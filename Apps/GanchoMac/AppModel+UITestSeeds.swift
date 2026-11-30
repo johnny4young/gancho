@@ -62,7 +62,8 @@ extension AppModel {
             seedCopyActionsIfRequested(),
             seedContextSessionIfRequested(),
             seedSnippetSuggestionsIfRequested(),
-            seedPanelSectionsIfRequested()
+            seedPanelSectionsIfRequested(),
+            seedMarketingShowcaseIfRequested()
         ].compactMap { $0 }
     }
 
