@@ -82,8 +82,8 @@ done < <(grep -oE 'data-i18n="[^"]+"' site/index.html \
 # namespace identifier, not an insecure resource fetch. Allow it; reject any
 # other http:// URL outside SVG namespaces.
 if grep -RIn --exclude='*.svg' 'http://' site \
-	| grep -qv 'www.andymatuschak.org/xml-namespaces/sparkle'; then
-	fail "site/ must not use insecure http:// URLs (only the Sparkle XML namespace is allowed)"
+	| grep -qvE 'www\.andymatuschak\.org/xml-namespaces/sparkle|www\.w3\.org/2000/svg'; then
+	fail "site/ must not use insecure http:// URLs (only XML/SVG namespaces are allowed)"
 fi
 ! grep -RIn 'TODO' site >/dev/null || fail "site/ contains TODO markers"
 
