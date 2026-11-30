@@ -8,7 +8,8 @@
 :root {
   /* Brand accent (the single confident color) */
   --green-500: #34c759; /* Apple system green */
-  --green-600: #2faa4d; /* pressed / hover-darken */
+  --green-600: #146c2e; /* accessible green text on light & tinted surfaces (>=5.5:1) */
+  --green-hover: #29b44c;
   --green-400: #5bd676;
   --green-100: #e3f8e8;
 
@@ -31,7 +32,7 @@
   --text-primary:    rgba(0, 0, 0, 0.88);
   --text-secondary:  rgba(0, 0, 0, 0.68);
   --text-tertiary:   rgba(0, 0, 0, 0.6);
-  --text-on-accent:  #ffffff;
+  --text-on-accent:  #071c0c;
 
   --surface-app:     var(--gray-50);
   --surface-card:    var(--gray-0);
@@ -39,41 +40,42 @@
   --hairline:        var(--gray-200);
 
   /* Liquid Glass: gancho's signature surface */
-  --glass-tint:      rgba(255, 255, 255, 0.62);
-  --glass-stroke:    rgba(255, 255, 255, 0.5);
+  --glass-tint:      rgba(255, 255, 255, 0.68);
+  --glass-stroke:    rgba(255, 255, 255, 0.58);
   --glass-blur:      24px;
   --glass-fallback:  rgba(245, 245, 247, 0.96);
 
   /* Status */
   --accent:          var(--green-500);
+  --accent-text:     var(--green-600);
   --sync-ok:         var(--green-500);
-  --warning:         #ff9f0a;
-  --danger:          #ff3b30;
+  --warning:         #b45309;
+  --danger:          #c92a2a;
 
-  /* Kind / type-badge colors (per content family) */
-  --kind-text:        #8e8e93;
-  --kind-richtext:    #a2845e;
-  --kind-url:         #32ade6;
-  --kind-email:       #30b0c7;
-  --kind-phone:       #00c2a8;
-  --kind-color:       #5ac8fa;
-  --kind-jwt:         #af52de;
-  --kind-json:        #5e5ce6;
-  --kind-uuid:        #bf5af2;
-  --kind-code:        #5856d6;
-  --kind-creditcard:  #ff2d55;
-  --kind-image:       #ff9f0a;
-  --kind-file:        #007aff;
-  --kind-address:     #ff6b5e;
-  --kind-date:        #e8a317;
-  --kind-tracking:    #7d8aa0;
-  --kind-secret:      #ff3b30;
+  /* Kind / type-badge colors (per content family, violet-free, >=4.5:1 on light) */
+  --kind-text:        #636366;
+  --kind-richtext:    #8a6840;
+  --kind-url:         #0277b5;
+  --kind-email:       #0e7c86;
+  --kind-phone:       #0c7b6b;
+  --kind-color:       #0284c7;
+  --kind-jwt:         #c81e5a;
+  --kind-json:        #0f766e;
+  --kind-uuid:        #b45309;
+  --kind-code:        #0369a1;
+  --kind-creditcard:  #c81e5a;
+  --kind-image:       #c2410c;
+  --kind-file:        #005fcc;
+  --kind-address:     #c2410c;
+  --kind-date:        #a16207;
+  --kind-tracking:    #526074;
+  --kind-secret:      #c92a2a;
 
   --kind-link:        var(--kind-url);
   --kind-filereference: var(--kind-file);
   --kind-phonenumber: var(--kind-phone);
 
-  --focus-ring: color-mix(in srgb, var(--accent) 50%, transparent);
+  --focus-ring: color-mix(in srgb, var(--accent) 55%, transparent);
   accent-color: var(--accent);
 }
 
@@ -83,16 +85,39 @@
     --text-primary:   rgba(255, 255, 255, 0.92);
     --text-secondary: rgba(255, 255, 255, 0.68);
     --text-tertiary:  rgba(255, 255, 255, 0.6);
+    --text-on-accent: #071c0c;
     --surface-app:    var(--gray-900);
     --surface-card:   var(--gray-800);
     --surface-selection: rgba(255, 255, 255, 0.1);
     --hairline:       rgba(255, 255, 255, 0.12);
-    --glass-tint:     rgba(44, 44, 46, 0.55);
-    --glass-stroke:   rgba(255, 255, 255, 0.12);
+    --glass-tint:     rgba(44, 44, 46, 0.58);
+    --glass-stroke:   rgba(255, 255, 255, 0.14);
     --glass-fallback: rgba(28, 28, 30, 0.96);
     --green-500:      #30d158;
+    --green-600:      #4ade80;
+    --green-hover:    #42de69;
     --accent:         #30d158;
+    --accent-text:    #4ade80;
     --sync-ok:        #30d158;
+    --warning:        #fbbf24;
+    --danger:         #ff6961;
+    --kind-text:      #aeaeb2;
+    --kind-richtext:  #d4b48c;
+    --kind-url:       #38bdf8;
+    --kind-email:     #2dd4bf;
+    --kind-phone:     #34d399;
+    --kind-color:     #38bdf8;
+    --kind-jwt:       #fb7185;
+    --kind-json:      #2dd4bf;
+    --kind-uuid:      #fbbf24;
+    --kind-code:      #60a5fa;
+    --kind-creditcard: #fb7185;
+    --kind-image:     #fb923c;
+    --kind-file:      #58a6ff;
+    --kind-address:   #fb923c;
+    --kind-date:      #fbbf24;
+    --kind-tracking:  #94a3b8;
+    --kind-secret:    #ff8078;
     color-scheme: dark;
   }
 }
@@ -102,16 +127,34 @@
   --text-primary:   rgba(0, 0, 0, 0.88);
   --text-secondary: rgba(0, 0, 0, 0.68);
   --text-tertiary:  rgba(0, 0, 0, 0.6);
+  --text-on-accent: #071c0c;
   --surface-app:    var(--gray-50);
   --surface-card:   var(--gray-0);
   --surface-selection: rgba(0, 0, 0, 0.06);
   --hairline:       var(--gray-200);
-  --glass-tint:     rgba(255, 255, 255, 0.62);
-  --glass-stroke:   rgba(255, 255, 255, 0.5);
+  --glass-tint:     rgba(255, 255, 255, 0.68);
+  --glass-stroke:   rgba(255, 255, 255, 0.58);
   --glass-fallback: rgba(245, 245, 247, 0.96);
   --green-500:      #34c759;
+  --green-600:      #146c2e;
+  --green-hover:    #29b44c;
   --accent:         #34c759;
+  --accent-text:    #146c2e;
   --sync-ok:        #34c759;
+  --warning:        #b45309;
+  --danger:         #c92a2a;
+  --kind-text:      #636366;
+  --kind-url:       #0277b5;
+  --kind-email:     #0e7c86;
+  --kind-phone:     #0c7b6b;
+  --kind-color:     #0284c7;
+  --kind-jwt:       #c81e5a;
+  --kind-json:      #0f766e;
+  --kind-uuid:      #b45309;
+  --kind-code:      #0369a1;
+  --kind-image:     #c2410c;
+  --kind-file:      #005fcc;
+  --kind-secret:    #c92a2a;
   color-scheme: light;
 }
 
@@ -120,16 +163,39 @@
   --text-primary:   rgba(255, 255, 255, 0.92);
   --text-secondary: rgba(255, 255, 255, 0.68);
   --text-tertiary:  rgba(255, 255, 255, 0.6);
+  --text-on-accent: #071c0c;
   --surface-app:    var(--gray-900);
   --surface-card:   var(--gray-800);
   --surface-selection: rgba(255, 255, 255, 0.1);
   --hairline:       rgba(255, 255, 255, 0.12);
-  --glass-tint:     rgba(44, 44, 46, 0.55);
-  --glass-stroke:   rgba(255, 255, 255, 0.12);
+  --glass-tint:     rgba(44, 44, 46, 0.58);
+  --glass-stroke:   rgba(255, 255, 255, 0.14);
   --glass-fallback: rgba(28, 28, 30, 0.96);
   --green-500:      #30d158;
+  --green-600:      #4ade80;
+  --green-hover:    #42de69;
   --accent:         #30d158;
+  --accent-text:    #4ade80;
   --sync-ok:        #30d158;
+  --warning:        #fbbf24;
+  --danger:         #ff6961;
+  --kind-text:      #aeaeb2;
+  --kind-richtext:  #d4b48c;
+  --kind-url:       #38bdf8;
+  --kind-email:     #2dd4bf;
+  --kind-phone:     #34d399;
+  --kind-color:     #38bdf8;
+  --kind-jwt:       #fb7185;
+  --kind-json:      #2dd4bf;
+  --kind-uuid:      #fbbf24;
+  --kind-code:      #60a5fa;
+  --kind-creditcard: #fb7185;
+  --kind-image:     #fb923c;
+  --kind-file:      #58a6ff;
+  --kind-address:   #fb923c;
+  --kind-date:      #fbbf24;
+  --kind-tracking:  #94a3b8;
+  --kind-secret:    #ff8078;
   color-scheme: dark;
 }
 
