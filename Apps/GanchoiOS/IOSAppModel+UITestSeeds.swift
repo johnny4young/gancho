@@ -17,6 +17,7 @@ extension IOSAppModel {
         seedImageTextIfRequested()
         seedOutboundPrivacyIfRequested()
         seedIntentionalCaptureIfRequested()
+        seedMarketingShowcaseIfRequested()
         return seedPrivateActivityReceiptIfRequested()
     }
 
