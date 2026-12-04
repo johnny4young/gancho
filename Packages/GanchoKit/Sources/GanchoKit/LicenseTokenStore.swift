@@ -4,7 +4,7 @@ import Synchronization
 
 /// Persists the direct-download activation record on THIS device. The record is
 /// never synchronized through iCloud Keychain: each machine activates its own
-/// Lemon Squeezy seat.
+/// Polar seat.
 ///
 /// The token-shaped API name and default Keychain account are retained for
 /// source and on-disk compatibility with builds that preceded activation

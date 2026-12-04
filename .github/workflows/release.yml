@@ -187,6 +187,9 @@ jobs:
           MACOS_NOTARY_APPLE_ID: ${{ secrets.MACOS_NOTARY_APPLE_ID }}
           MACOS_NOTARY_PASSWORD: ${{ secrets.MACOS_NOTARY_PASSWORD }}
           MACOS_NOTARY_TEAM_ID: ${{ secrets.MACOS_NOTARY_TEAM_ID }}
+          GANCHO_POLAR_ORGANIZATION_ID: ${{ vars.GANCHO_POLAR_ORGANIZATION_ID }}
+          GANCHO_POLAR_BENEFIT_ID: ${{ vars.GANCHO_POLAR_BENEFIT_ID }}
+          GANCHO_POLAR_CHECKOUT_URL: ${{ vars.GANCHO_POLAR_CHECKOUT_URL }}
           REQUIRE_PRODUCTION_RELEASE: "1"
         run: |
           set -euo pipefail

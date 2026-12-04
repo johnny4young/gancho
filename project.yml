@@ -82,6 +82,9 @@ targets:
         # the command line, the restricted values cannot leak to dependencies.
         GANCHO_MAC_ENTITLEMENTS_PATH: Apps/GanchoMac/Gancho.entitlements
         GANCHO_PROVISIONING_PROFILE_SPECIFIER: ""
+        GANCHO_POLAR_ORGANIZATION_ID: ${GANCHO_POLAR_ORGANIZATION_ID}
+        GANCHO_POLAR_BENEFIT_ID: ${GANCHO_POLAR_BENEFIT_ID}
+        GANCHO_POLAR_CHECKOUT_URL: ${GANCHO_POLAR_CHECKOUT_URL}
         CODE_SIGN_ENTITLEMENTS: $(GANCHO_MAC_ENTITLEMENTS_PATH)
         PROVISIONING_PROFILE_SPECIFIER: $(GANCHO_PROVISIONING_PROFILE_SPECIFIER)
     sources:
@@ -172,6 +175,9 @@ targets:
         SUFeedURL: https://johnny4young.github.io/gancho/appcast.xml
         SUPublicEDKey: Y5DOypMB7sZ04Ffw2gkLr9BlZRHKGWgWu0bB9jEsqmU=
         CFBundleDisplayName: Gancho
+        GanchoPolarOrganizationID: $(GANCHO_POLAR_ORGANIZATION_ID)
+        GanchoPolarBenefitID: $(GANCHO_POLAR_BENEFIT_ID)
+        GanchoPolarCheckoutURL: $(GANCHO_POLAR_CHECKOUT_URL)
         # Deep links let external integrations reach Settings and the panel
         # without requiring a Dock presence.
         CFBundleURLTypes:

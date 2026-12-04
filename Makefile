@@ -28,6 +28,11 @@ UI_EVIDENCE_DIR ?= build/ui-test-evidence
 # GANCHO_COMPILATION_CONDITIONS=GANCHO_DIRECT_DOWNLOAD. Exported so XcodeGen
 # can apply it to SWIFT_ACTIVE_COMPILATION_CONDITIONS.
 export GANCHO_COMPILATION_CONDITIONS ?=
+# Polar Customer Portal pins and checkout link injected at release build time.
+# Empty by default so unconfigured builds fail closed without contacting Polar.
+export GANCHO_POLAR_ORGANIZATION_ID ?=
+export GANCHO_POLAR_BENEFIT_ID ?=
+export GANCHO_POLAR_CHECKOUT_URL ?=
 
 # When xcode-select points at CommandLineTools, `swift test` cannot find the
 # Swift Testing module and `xcodebuild` is unavailable. Prefer the full Xcode

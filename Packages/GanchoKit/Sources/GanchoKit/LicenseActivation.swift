@@ -1,16 +1,42 @@
 import Foundation
 
-/// Talks to the Lemon Squeezy License API — the authority for direct-download
-/// entitlements. Gancho activates a purchased key, re-validates it on a
-/// schedule, and can release the slot again; it never issues an entitlement of
-/// its own, so no signing key has to ship inside the app.
+/// Build-time Polar Customer Portal identifiers injected into `Info.plist`.
+/// Empty or unexpanded values stay `nil` so unconfigured builds fail closed.
+public enum PolarConfiguration: Sendable {
+    public static let organizationIDInfoPlistKey = "GanchoPolarOrganizationID"
+    public static let benefitIDInfoPlistKey = "GanchoPolarBenefitID"
+    public static let checkoutURLInfoPlistKey = "GanchoPolarCheckoutURL"
+
+    public static var organizationID: String? {
+        normalizedValue(
+            Bundle.main.object(forInfoDictionaryKey: organizationIDInfoPlistKey) as? String)
+    }
+
+    public static var benefitID: String? {
+        normalizedValue(
+            Bundle.main.object(forInfoDictionaryKey: benefitIDInfoPlistKey) as? String)
+    }
+
+    public static func normalizedValue(_ raw: String?) -> String? {
+        guard let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines),
+            !trimmed.isEmpty,
+            !trimmed.hasPrefix("$(")
+        else { return nil }
+        return trimmed
+    }
+}
+
+/// Talks to the Polar Customer Portal License Keys API — the authority for
+/// direct-download entitlements. Gancho activates a purchased key, re-validates
+/// it on a schedule, and can release the slot again; it never issues an
+/// entitlement of its own, so no signing key has to ship inside the app.
 ///
 /// The network egress is injected (`Transport`) instead of performed here, so
 /// this type stays pure and testable and the single real network call is wired
 /// at the app's composition root — GanchoKit itself never reaches the network.
-/// Only the license key and instance id ever leave the device: no clipboard
-/// content, and nothing that identifies what the user copied.
-public struct LemonSqueezyValidator: Sendable {
+/// Only the license key, organization id, and activation id ever leave the
+/// device: no clipboard content, and nothing that identifies what the user copied.
+public struct PolarValidator: Sendable {
     public enum Result: Sendable, Equatable {
         case confirmed(instanceID: String)
         case rejected(reason: String)
@@ -21,159 +47,212 @@ public struct LemonSqueezyValidator: Sendable {
     /// tests pass a canned one.
     public typealias Transport = @Sendable (URLRequest) async throws -> (Data, URLResponse)
 
-    /// Public identifiers of the live Gancho Pro product — the same identity
-    /// the hosted checkout embeds. A merely-valid Lemon Squeezy key is not
-    /// authorization: the public License API accepts keys from every store,
-    /// so a granting answer must also name this store and product, and must
-    /// not be a test-mode key. Identifiers only, never a secret.
-    static let expectedStoreID = 408_765
-    static let expectedProductID = 1_178_223
-
     private let endpoint: URL
+    private let organizationID: String?
+    private let expectedBenefitID: String?
     private let transport: Transport
+    private let now: @Sendable () -> Date
 
     public init(
-        endpoint: URL = URL(string: "https://api.lemonsqueezy.com/v1/licenses")!,
-        transport: @escaping Transport
+        endpoint: URL = URL(string: "https://api.polar.sh/v1/customer-portal/license-keys")!,
+        organizationID: String? = PolarConfiguration.organizationID,
+        expectedBenefitID: String? = PolarConfiguration.benefitID,
+        transport: @escaping Transport,
+        now: @escaping @Sendable () -> Date = { Date() }
     ) {
         self.endpoint = endpoint
+        self.organizationID = PolarConfiguration.normalizedValue(organizationID)
+        self.expectedBenefitID = PolarConfiguration.normalizedValue(expectedBenefitID)
         self.transport = transport
+        self.now = now
     }
 
     public func activate(licenseKey: String, instanceName: String) async -> Result {
-        await post(
-            operation: .activate,
-            fields: ["license_key": licenseKey, "instance_name": instanceName]
-        ) { payload in
-            guard payload.activated == true, let id = payload.instance?.id else {
-                return Self.negative(payload, flag: payload.activated)
-            }
-            // An activation grants a brand-new entitlement, so it fails
-            // closed: the answer must name the live Gancho product. A key
-            // from another store, a test-mode key, or an answer with no
-            // identity at all activates nothing.
-            return Self.identity(payload) == .trusted
-                ? .confirmed(id)
-                : .denied(Self.foreignKeyReason)
+        guard let orgID = organizationID, let benefitID = expectedBenefitID else {
+            return .rejected(reason: Self.notConfiguredReason)
+        }
+        let body = ActivateRequest(key: licenseKey, organizationId: orgID, label: instanceName)
+        return await postJSON(operation: .activate, body: body) { status, data in
+            Self.parseActivation(
+                status: status, data: data,
+                expectedOrgID: orgID, expectedBenefitID: benefitID, now: now())
         }
     }
 
-    /// Re-confirms a license Gancho already activated. Lemon Squeezy reports a
-    /// refunded, expired, or disabled license here, which is how revocation
-    /// reaches an install that is already running.
+    /// Re-confirms a license Gancho already activated. Polar reports a
+    /// refunded, expired, revoked, or disabled license here, which is how
+    /// revocation reaches an install that is already running.
     public func validate(licenseKey: String, instanceID: String) async -> Result {
-        await post(
-            operation: .validate,
-            fields: ["license_key": licenseKey, "instance_id": instanceID]
-        ) { payload in
-            guard payload.valid == true else {
-                return Self.negative(payload, flag: payload.valid)
-            }
-            // Revalidation guards an entitlement the user already holds, so
-            // only an identity Lemon Squeezy actually stated may revoke it: a
-            // foreign store or a test-mode key is an explicit answer, while a
-            // valid-shaped answer that names no store at all is unrecognized
-            // and keeps the grace window — a response-shape change at their
-            // end must never read as a mass revocation.
-            switch Self.identity(payload) {
-            case .trusted: return .confirmed(instanceID)
-            case .foreign: return .denied(Self.foreignKeyReason)
-            case .absent: return .unrecognized
-            }
+        guard let orgID = organizationID, let benefitID = expectedBenefitID else {
+            return .unreachable(reason: Self.notConfiguredReason)
+        }
+        let body = ValidateRequest(key: licenseKey, organizationId: orgID, activationId: instanceID)
+        return await postJSON(operation: .validate, body: body) { status, data in
+            Self.parseValidation(
+                status: status, data: data, instanceID: instanceID,
+                expectedOrgID: orgID, expectedBenefitID: benefitID, now: now())
         }
     }
 
     /// Releases this install's activation slot so the license can be moved to
-    /// another Mac. Lemon Squeezy enforces the per-license activation limit.
-    /// Deliberately not identity-pinned: releasing a slot grants nothing, and
-    /// the caller drops the local record on a confirmation and on a denial
-    /// alike, so a pin here could not keep or mint an entitlement either way.
+    /// another Mac. Polar returns `204 No Content` on success and `404` when
+    /// the activation is already absent.
     public func deactivate(licenseKey: String, instanceID: String) async -> Result {
-        await post(
-            operation: .deactivate,
-            fields: ["license_key": licenseKey, "instance_id": instanceID]
-        ) { payload in
-            payload.deactivated == true
-                ? .confirmed(instanceID) : Self.negative(payload, flag: payload.deactivated)
+        guard let orgID = organizationID else {
+            return .unreachable(reason: Self.notConfiguredReason)
+        }
+        let body = ValidateRequest(key: licenseKey, organizationId: orgID, activationId: instanceID)
+        return await postJSON(operation: .deactivate, body: body) { status, data in
+            Self.parseDeactivation(status: status, data: data, instanceID: instanceID)
         }
     }
 
-    /// How an endpoint reads its own answer. Three-way on purpose: only an
-    /// explicit negative may revoke, so a body Gancho does not recognize is
-    /// never mistaken for Lemon Squeezy saying no. A denial carries its reason
-    /// when one is known; without one, a generic line is used.
     private enum Verdict {
         case confirmed(String)
         case denied(String?)
         case unrecognized
     }
 
-    /// The License API endpoints Gancho calls; each raw value is the URL path
-    /// component the request is posted to.
     private enum Operation: String {
         case activate
         case validate
         case deactivate
     }
 
-    /// An explicit `false` flag, or a readable error the server supplied, is
-    /// Lemon Squeezy denying the request. Anything else — a missing flag, a
-    /// blank error, a partial body, a future response shape — is unrecognized
-    /// and must NOT revoke: a change at their end would otherwise drop Pro for
-    /// every paying user at once, and the whole point of the grace window is
-    /// to survive exactly that.
-    private static func negative(_ payload: Response, flag: Bool?) -> Verdict {
-        let trimmed = payload.error?.trimmingCharacters(in: .whitespacesAndNewlines)
-        let reason = trimmed?.isEmpty == false ? trimmed : nil
-        return flag == false || reason != nil ? .denied(reason) : .unrecognized
-    }
-
-    /// The user-facing reason when a key is valid somewhere, just not here.
-    private static let foreignKeyReason = "That license key is not a Gancho Pro license"
-
-    /// Whose product an answer says the key belongs to. `absent` is distinct
-    /// from `foreign` on purpose: naming the wrong store (or `test_mode`) is
-    /// Lemon Squeezy answering, while naming no store at all — both pinned
-    /// fields missing — is a shape this code does not recognize. A partial
-    /// identity counts as absent so a renamed field can never mass-revoke.
     private enum Identity {
         case trusted
         case foreign
         case absent
     }
 
-    private static func identity(_ payload: Response) -> Identity {
-        if payload.licenseKey?.testMode == true { return .foreign }
-        guard let store = payload.meta?.storeId, let product = payload.meta?.productId else {
+    private static let foreignKeyReason = "That license key is not a Gancho Pro license"
+    private static let notConfiguredReason = "This build is not configured for license activation"
+    private static let serviceUnavailableReason = "Polar is temporarily unavailable"
+
+    private static func identity(
+        orgID: String?, benefitID: String?, expectedOrgID: String, expectedBenefitID: String
+    ) -> Identity {
+        guard let orgID, !orgID.isEmpty, let benefitID, !benefitID.isEmpty else {
             return .absent
         }
-        return store == expectedStoreID && product == expectedProductID ? .trusted : .foreign
+        return orgID == expectedOrgID && benefitID == expectedBenefitID ? .trusted : .foreign
     }
 
-    /// One form-encoded POST plus the shared failure semantics. Transport
-    /// failures, undecodable bodies, and 5xx/429 statuses are `unreachable`
-    /// (retry later and preserve existing grace). Every other status — 2xx and
-    /// 4xx alike, because Lemon Squeezy delivers denials as 4xx with an error
-    /// body — is decoded and judged by the endpoint's verdict. The 5xx/429
-    /// short-circuit deliberately never reads the body: a server error or a
-    /// rate limit is an intermediary failing, not the vendor answering, so it
-    /// must never read as Lemon Squeezy saying no — only a decodable answer
-    /// can deny.
-    private func post(
-        operation: Operation, fields: [String: String],
-        verdict: (Response) -> Verdict
+    private static func parseActivation(
+        status: Int?, data: Data,
+        expectedOrgID: String, expectedBenefitID: String, now: Date
+    ) -> Verdict {
+        if let status, !(200...299).contains(status) {
+            return parseClientError(status: status, data: data)
+        }
+        let decoder = Self.makeDecoder()
+        guard let payload = try? decoder.decode(ActivateResponse.self, from: data) else {
+            return .unrecognized
+        }
+        guard let id = payload.id?.trimmingCharacters(in: .whitespacesAndNewlines),
+            !id.isEmpty,
+            let keyObj = payload.licenseKey
+        else {
+            return payload.errorMessage.map { .denied($0) } ?? .unrecognized
+        }
+        if let outerKeyID = payload.licenseKeyId, let innerKeyID = keyObj.id,
+            outerKeyID != innerKeyID
+        {
+            return .denied(Self.foreignKeyReason)
+        }
+        guard keyObj.status == "granted" else {
+            if keyObj.status == "revoked" || keyObj.status == "disabled" {
+                return .denied("License key is not active")
+            }
+            return .unrecognized
+        }
+        if let expiresAt = keyObj.expiresAt, !expiresAt.isEmpty {
+            guard let expiryDate = parseISO8601(expiresAt), expiryDate > now else {
+                return .denied("License key has expired")
+            }
+        }
+        // Activation grants a new entitlement, so missing or mismatched pins fail closed.
+        let match = identity(
+            orgID: keyObj.organizationId, benefitID: keyObj.benefitId,
+            expectedOrgID: expectedOrgID, expectedBenefitID: expectedBenefitID)
+        return match == .trusted ? .confirmed(id) : .denied(Self.foreignKeyReason)
+    }
+
+    private static func parseValidation(
+        status: Int?, data: Data, instanceID: String,
+        expectedOrgID: String, expectedBenefitID: String, now: Date
+    ) -> Verdict {
+        if let status, !(200...299).contains(status) {
+            return parseClientError(status: status, data: data)
+        }
+        let decoder = Self.makeDecoder()
+        guard let payload = try? decoder.decode(ValidateResponse.self, from: data) else {
+            return .unrecognized
+        }
+        if let errorMessage = payload.errorMessage, payload.status == nil {
+            return .denied(errorMessage)
+        }
+        guard let keyStatus = payload.status else { return .unrecognized }
+        if keyStatus == "revoked" || keyStatus == "disabled" {
+            return .denied("License key is not active")
+        }
+        guard keyStatus == "granted" else { return .unrecognized }
+        if let expiresAt = payload.expiresAt, !expiresAt.isEmpty {
+            guard let expiryDate = parseISO8601(expiresAt) else { return .unrecognized }
+            if expiryDate <= now { return .denied("License key has expired") }
+        }
+        // Revalidation protects an existing entitlement: foreign pins revoke,
+        // while missing pins preserve offline grace against response-shape drift.
+        switch identity(
+            orgID: payload.organizationId, benefitID: payload.benefitId,
+            expectedOrgID: expectedOrgID, expectedBenefitID: expectedBenefitID)
+        {
+        case .trusted: return .confirmed(instanceID)
+        case .foreign: return .denied(Self.foreignKeyReason)
+        case .absent: return .unrecognized
+        }
+    }
+
+    private static func parseDeactivation(
+        status: Int?, data: Data, instanceID: String
+    ) -> Verdict {
+        if status == 204 || (status != nil && (200...299).contains(status!)) {
+            return .confirmed(instanceID)
+        }
+        if let status, !(200...299).contains(status) {
+            return parseClientError(status: status, data: data, treatEmpty404AsDenied: true)
+        }
+        return data.isEmpty ? .confirmed(instanceID) : .unrecognized
+    }
+
+    private static func parseClientError(
+        status: Int, data: Data, treatEmpty404AsDenied: Bool = false
+    ) -> Verdict {
+        if let message = extractErrorMessage(from: data) {
+            return .denied(message)
+        }
+        if status == 404 && treatEmpty404AsDenied {
+            return .denied("Activation not found")
+        }
+        return .unrecognized
+    }
+
+    private func postJSON<Body: Encodable>(
+        operation: Operation,
+        body: Body,
+        verdict: (Int?, Data) -> Verdict
     ) async -> Result {
         var request = URLRequest(url: endpoint.appendingPathComponent(operation.rawValue))
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Accept")
-        request.setValue(
-            "application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
-        request.httpBody = Data(
-            fields
-                .sorted { $0.key < $1.key }
-                .map { "\($0.key)=\(Self.formEncoded($0.value))" }
-                .joined(separator: "&")
-                .utf8)
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        encoder.keyEncodingStrategy = .convertToSnakeCase
+        guard let encodedBody = try? encoder.encode(body) else {
+            return .unreachable(reason: Self.serviceUnavailableReason)
+        }
+        request.httpBody = encodedBody
 
         let data: Data
         let response: URLResponse
@@ -183,78 +262,140 @@ public struct LemonSqueezyValidator: Sendable {
             return .unreachable(reason: Self.serviceUnavailableReason)
         }
 
-        // A 5xx or a rate limit is never an answer, so the body stays unread.
-        // A response with no HTTP status carries no outage signal at all and
-        // falls through to the body, like a 2xx.
-        if let status = (response as? HTTPURLResponse)?.statusCode,
-            status >= 500 || status == 429
-        {
+        let status = (response as? HTTPURLResponse)?.statusCode
+        if let status, status >= 500 || status == 429 {
             return .unreachable(reason: Self.serviceUnavailableReason)
         }
 
-        let decoder = JSONDecoder()
-        decoder.keyDecodingStrategy = .convertFromSnakeCase
-
-        guard let payload = try? decoder.decode(Response.self, from: data) else {
-            return .unreachable(reason: "Unexpected Lemon Squeezy response")
-        }
-        switch verdict(payload) {
+        switch verdict(status, data) {
         case .confirmed(let id): return .confirmed(instanceID: id)
         case .denied(let reason):
             return .rejected(reason: reason ?? "License key is not active")
-        case .unrecognized: return .unreachable(reason: "Unexpected Lemon Squeezy response")
+        case .unrecognized:
+            return .unreachable(reason: "Unexpected Polar response")
         }
     }
 
-    private static let serviceUnavailableReason = "Lemon Squeezy is temporarily unavailable"
-
-    private static func formEncoded(_ value: String) -> String {
-        value.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? value
+    private static func makeDecoder() -> JSONDecoder {
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        return decoder
     }
 
-    /// Lemon Squeezy answers all three endpoints with the same envelope; each
-    /// one only sets the flag that concerns it, so every flag is optional —
-    /// synthesized `Decodable` treats a missing key as an error rather than
-    /// falling back to a default, which would turn every well-formed answer
-    /// into `unreachable`. The instance id is what a later validate or
-    /// deactivate must quote, so activation reads it from `instance`.
-    private struct Response: Decodable {
-        let activated: Bool?
-        let valid: Bool?
-        let deactivated: Bool?
+    private static func parseISO8601(_ raw: String) -> Date? {
+        let fractional = ISO8601DateFormatter()
+        fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        if let date = fractional.date(from: raw) { return date }
+        let basic = ISO8601DateFormatter()
+        basic.formatOptions = [.withInternetDateTime]
+        return basic.date(from: raw)
+    }
+
+    private static func extractErrorMessage(from data: Data) -> String? {
+        guard !data.isEmpty,
+            let decoded = try? makeDecoder().decode(ErrorEnvelope.self, from: data)
+        else { return nil }
+        return decoded.message
+    }
+
+    private struct ActivateRequest: Encodable {
+        let key: String
+        let organizationId: String
+        let label: String
+    }
+
+    private struct ValidateRequest: Encodable {
+        let key: String
+        let organizationId: String
+        let activationId: String
+    }
+
+    private struct ActivateResponse: Decodable {
+        let id: String?
+        let licenseKeyId: String?
+        let licenseKey: LicenseKeyObject?
         let error: String?
-        let instance: ResponseInstance?
-        let licenseKey: ResponseLicenseKey?
-        let meta: ResponseMeta?
+        let detail: ErrorDetail?
+
+        var errorMessage: String? { ErrorEnvelope.resolve(error: error, detail: detail) }
     }
 
-    /// A sibling rather than a nested type: the lint budget allows one level of
-    /// nesting, and `Response` already spends it.
-    private struct ResponseInstance: Decodable {
-        let id: String
+    private struct LicenseKeyObject: Decodable {
+        let id: String?
+        let organizationId: String?
+        let benefitId: String?
+        let status: String?
+        let expiresAt: String?
     }
 
-    /// The identity slice of the `license_key` object; everything else in it
-    /// is unused. (`test_mode` arrives as `testMode` via snake-case decoding.)
-    private struct ResponseLicenseKey: Decodable {
-        let testMode: Bool?
+    private struct ValidateResponse: Decodable {
+        let id: String?
+        let organizationId: String?
+        let benefitId: String?
+        let status: String?
+        let expiresAt: String?
+        let error: String?
+        let detail: ErrorDetail?
+
+        var errorMessage: String? { ErrorEnvelope.resolve(error: error, detail: detail) }
     }
 
-    /// Who issued the key — what the pinned store/product check reads.
-    /// Property names match the decoder's snake-case conversion (`store_id`
-    /// becomes `storeId`), which is why the second letter is lowercase.
-    private struct ResponseMeta: Decodable {
-        let storeId: Int?
-        let productId: Int?
+    private struct ErrorEnvelope: Decodable {
+        let error: String?
+        let detail: ErrorDetail?
+
+        var message: String? { Self.resolve(error: error, detail: detail) }
+
+        static func resolve(error: String?, detail: ErrorDetail?) -> String? {
+            if let text = detail?.text?.trimmingCharacters(in: .whitespacesAndNewlines),
+                !text.isEmpty
+            {
+                return text
+            }
+            if let text = error?.trimmingCharacters(in: .whitespacesAndNewlines),
+                !text.isEmpty
+            {
+                return text
+            }
+            return nil
+        }
+    }
+
+    private enum ErrorDetail: Decodable {
+        case string(String)
+        case items([ErrorDetailItem])
+
+        var text: String? {
+            switch self {
+            case .string(let value): value
+            case .items(let items):
+                items.compactMap(\.msg).joined(separator: "; ")
+            }
+        }
+
+        init(from decoder: any Decoder) throws {
+            let container = try decoder.singleValueContainer()
+            if let value = try? container.decode(String.self) {
+                self = .string(value)
+            } else if let items = try? container.decode([ErrorDetailItem].self) {
+                self = .items(items)
+            } else {
+                self = .string("")
+            }
+        }
+    }
+
+    private struct ErrorDetailItem: Decodable {
+        let msg: String?
     }
 }
 
-/// Turns a Lemon Squeezy license key into a stored activation, and keeps that
+/// Turns a Polar license key into a stored activation, and keeps that
 /// activation honest afterwards.
 ///
-/// There is no signing key: Lemon Squeezy issues the entitlement and Gancho
-/// records it. That is the whole point of this design — a distributed build
-/// carries nothing an attacker could extract to mint entitlements with.
+/// There is no signing key: Polar issues the entitlement and Gancho records it.
+/// A distributed build carries nothing an attacker could extract to mint
+/// entitlements with.
 public struct LicenseActivationService: Sendable {
     public enum Outcome: Sendable, Equatable {
         case activated(LicenseActivationRecord)
@@ -266,19 +407,19 @@ public struct LicenseActivationService: Sendable {
     public enum Refresh: Sendable, Equatable {
         /// Still valid; the record carries a fresh `lastValidatedAt`.
         case confirmed(LicenseActivationRecord)
-        /// Lemon Squeezy says this license is no longer entitled — refunded,
-        /// expired, or deactivated elsewhere. Drop Pro and forget the record.
+        /// Polar says this license is no longer entitled — refunded, expired,
+        /// revoked, or deactivated elsewhere. Drop Pro and forget the record.
         case revoked(reason: String)
-        /// Could not reach Lemon Squeezy. The caller keeps the existing record
-        /// and lets `LicenseEntitlementPolicy` decide whether grace still holds.
+        /// Could not reach Polar. The caller keeps the existing record and lets
+        /// `LicenseEntitlementPolicy` decide whether grace still holds.
         case unreachable(reason: String)
     }
 
-    private let validator: LemonSqueezyValidator
+    private let validator: PolarValidator
     private let now: @Sendable () -> Date
 
     public init(
-        validator: LemonSqueezyValidator,
+        validator: PolarValidator,
         now: @escaping @Sendable () -> Date = { Date() }
     ) {
         self.validator = validator
@@ -300,7 +441,7 @@ public struct LicenseActivationService: Sendable {
         }
     }
 
-    /// Asks Lemon Squeezy whether a stored activation is still entitled.
+    /// Asks Polar whether a stored activation is still entitled.
     ///
     /// A rejection is authoritative and revokes; an unreachable network is not,
     /// so it never takes Pro away on its own.
@@ -331,10 +472,27 @@ public struct LicenseActivationService: Sendable {
     }
 }
 
-/// The Lemon Squeezy hosted checkout where a buyer purchases a direct-download
-/// license. The paywall opens this; the buyer then activates the emailed key.
-public enum LemonSqueezyStore {
-    public static let checkoutURL = URL(
-        string: "https://johnny4young.lemonsqueezy.com/checkout/buy/"
-            + "be41fa28-055d-4803-893d-9ddada3cc89d")!
+/// The Polar hosted checkout where a buyer purchases a direct-download license.
+/// Injected at release build time via `GanchoPolarCheckoutURL`, falling back to
+/// the public pricing section when unset in local or CI builds.
+public enum PolarStore {
+    public static let fallbackCheckoutURL = URL(string: "https://gancho.app/#pricing")!
+
+    public static var checkoutURL: URL {
+        checkoutURL(
+            configuredURL: Bundle.main.object(
+                forInfoDictionaryKey: PolarConfiguration.checkoutURLInfoPlistKey) as? String)
+    }
+
+    public static func checkoutURL(configuredURL: String?) -> URL {
+        guard let raw = PolarConfiguration.normalizedValue(configuredURL),
+            let components = URLComponents(string: raw),
+            components.scheme?.lowercased() == "https",
+            components.host?.isEmpty == false,
+            components.user == nil,
+            components.password == nil,
+            let url = components.url
+        else { return fallbackCheckoutURL }
+        return url
+    }
 }

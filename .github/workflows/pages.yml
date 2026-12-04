@@ -49,9 +49,19 @@ jobs:
       # Stage the landing WITHOUT the appcast: the appcast lives on GitHub Pages
       # (published by the Release workflow), not on the marketing domain.
       - name: Stage landing
+        env:
+          PUBLIC_POLAR_CHECKOUT_PRO: ${{ vars.PUBLIC_POLAR_CHECKOUT_PRO }}
         run: |
           mkdir -p dist-web
           rsync -a --exclude appcast.xml site/ dist-web/
+          if [[ "${PUBLIC_POLAR_CHECKOUT_PRO:-}" == https://* ]]; then
+            python3 -c '
+            import os, pathlib
+            p = pathlib.Path("dist-web/index.html")
+            url = os.environ["PUBLIC_POLAR_CHECKOUT_PRO"].strip()
+            p.write_text(p.read_text().replace("data-polar-checkout href=\"https://github.com/johnny4young/gancho/releases/latest\"", f"data-polar-checkout href=\"{url}\""), encoding="utf-8")
+            '
+          fi
 
       # Guarded by the Cloudflare secrets so a fork (or this repo before the
       # secrets exist) doesn't fail the workflow.

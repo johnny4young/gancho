@@ -6,34 +6,39 @@ import Testing
 @MainActor
 @Suite("Direct-download license purchase handler")
 struct LicensePurchaseHandlerTests {
+    nonisolated private static let testOrgID = "org-gancho-test-uuid"
+    nonisolated private static let testBenefitID = "benefit-gancho-pro-uuid"
+
+    private static func makeValidator(
+        transport: @escaping PolarValidator.Transport
+    ) -> PolarValidator {
+        PolarValidator(
+            organizationID: testOrgID,
+            expectedBenefitID: testBenefitID,
+            transport: transport)
+    }
+
     private func service(activated: Bool) -> LicenseActivationService {
-        // The happy path carries the pinned Gancho store/product identity,
-        // mirroring what the live License API always sends. Derived from the
-        // pinned constants so retuning them can't rot this fixture; the
-        // literal identity is asserted once, in
-        // `LicenseActivationTests.pinnedIdentityIsTheLiveProduct`.
+        let status = activated ? 200 : 404
         let json =
             activated
-            ? #"{"activated":true,"valid":true,"instance":{"id":"inst-99"},"#
-                + #""meta":{"store_id":\#(LemonSqueezyValidator.expectedStoreID),"#
-                + #""product_id":\#(LemonSqueezyValidator.expectedProductID)}}"#
-            : #"{"activated":false,"error":"license_key not found."}"#
-        let transport: LemonSqueezyValidator.Transport = { request in
+            ? #"{"id":"inst-99","license_key_id":"lk-99","label":"Test Mac","#
+                + #""license_key":{"id":"lk-99","organization_id":"\#(Self.testOrgID)","#
+                + #""benefit_id":"\#(Self.testBenefitID)","status":"granted","expires_at":null}}"#
+            : #"{"error":"ResourceNotFound","detail":"License key not found."}"#
+        let transport: PolarValidator.Transport = { request in
             (
                 Data(json.utf8),
                 HTTPURLResponse(
-                    url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+                    url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!
             )
         }
-        return LicenseActivationService(
-            validator: LemonSqueezyValidator(transport: transport))
+        return LicenseActivationService(validator: Self.makeValidator(transport: transport))
     }
 
     private func handler(
         store: any LicenseTokenStore, activated: Bool
-    )
-        -> LicenseKeyPurchaseHandler
-    {
+    ) -> LicenseKeyPurchaseHandler {
         LicenseKeyPurchaseHandler(
             store: store, activation: service(activated: activated),
             instanceName: "Test Mac")
@@ -54,7 +59,7 @@ struct LicensePurchaseHandlerTests {
         #expect(store.load() != nil)
     }
 
-    @Test("A key Lemon Squeezy rejects leaves the user Free")
+    @Test("A key Polar rejects leaves the user Free")
     func rejectedStaysFree() async {
         let store = InMemoryLicenseTokenStore()
         let handler = handler(store: store, activated: false)
@@ -69,9 +74,6 @@ struct LicensePurchaseHandlerTests {
         #expect(await handler.activate(licenseKey: "   ") == false)
     }
 
-    /// Whatever ends up in the Keychain slot, only a record Gancho can actually
-    /// decode may unlock Pro — a stray value, a truncated write, or a leftover
-    /// from an older format must read as Free rather than as an entitlement.
     @Test("Unreadable stored content is not an entitlement")
     func unreadableRecordRejected() async {
         for junk in ["", "not-json", #"{"licenseKey":"K"}"#, "eyJhIjoxfQ=="] {
@@ -89,7 +91,7 @@ struct LicensePurchaseHandlerTests {
         #expect(await handler.activateResult(licenseKey: "GOOD-KEY") == .activated)
     }
 
-    @Test("A key Lemon Squeezy rejects reports .invalidKey, not a network error")
+    @Test("A key Polar rejects reports .invalidKey, not a network error")
     func resultInvalidKey() async {
         let handler = handler(store: InMemoryLicenseTokenStore(), activated: false)
         guard case .invalidKey = await handler.activateResult(licenseKey: "BAD-KEY") else {
@@ -109,13 +111,13 @@ struct LicensePurchaseHandlerTests {
 
     @Test("A server that can't be reached reports .networkUnavailable")
     func resultNetworkUnavailable() async {
-        let transport: LemonSqueezyValidator.Transport = { _ in
+        let transport: PolarValidator.Transport = { _ in
             throw URLError(.notConnectedToInternet)
         }
         let handler = LicenseKeyPurchaseHandler(
             store: InMemoryLicenseTokenStore(),
             activation: LicenseActivationService(
-                validator: LemonSqueezyValidator(transport: transport)),
+                validator: Self.makeValidator(transport: transport)),
             instanceName: "Test Mac")
         guard case .networkUnavailable = await handler.activateResult(licenseKey: "GOOD-KEY")
         else {
@@ -141,16 +143,9 @@ struct LicensePurchaseHandlerTests {
             Issue.record("expected .storageUnavailable when the store can't save")
             return
         }
-        // The entitlement must not have "taken" — currentTier still reads Free.
         #expect(await handler.currentTier() == .free)
     }
 
-    /// A revocation that cannot be written to the Keychain must still revoke.
-    /// Otherwise a failing clear would silently keep Pro alive on a refunded
-    /// license — the exact outcome the "Lemon Squeezy is the authority" design
-    /// exists to prevent.
-    /// Encodes a record exactly as the handler persists it, so a test can seed
-    /// a store with an activation that is already in place.
     private func storedJSON(_ record: LicenseActivationRecord) throws -> String {
         let data = try JSONEncoder.license.encode(record)
         return String(bytes: data, encoding: .utf8) ?? ""
@@ -163,25 +158,25 @@ struct LicensePurchaseHandlerTests {
             activatedAt: Date(timeIntervalSince1970: 0),
             lastValidatedAt: Date(timeIntervalSince1970: 0))
         let store = UnclearableLicenseTokenStore(token: try storedJSON(stored))
-        let transport: LemonSqueezyValidator.Transport = { request in
+        let transport: PolarValidator.Transport = { request in
             (
-                Data(#"{"valid":false,"error":"license_key is disabled."}"#.utf8),
+                Data(
+                    #"{"id":"lk-1","organization_id":"\#(Self.testOrgID)","benefit_id":"\#(Self.testBenefitID)","status":"revoked"}"#
+                        .utf8),
                 HTTPURLResponse(
                     url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
             )
         }
-        // Far past the revalidation interval, so the refresh actually runs.
         let later = Date(
             timeIntervalSince1970: LicenseEntitlementPolicy.revalidationInterval + 1)
         let handler = LicenseKeyPurchaseHandler(
             store: store,
             activation: LicenseActivationService(
-                validator: LemonSqueezyValidator(transport: transport), now: { later }),
+                validator: Self.makeValidator(transport: transport), now: { later }),
             instanceName: "Test Mac", now: { later })
 
         #expect(await handler.currentTier() == .pro)
         #expect(await handler.refreshIfNeeded() == .free)
-        // The store still holds the stale record; the entitlement must not.
         #expect(store.load() != nil)
         #expect(await handler.currentTier() == .free)
     }
@@ -198,9 +193,9 @@ struct LicensePurchaseHandlerTests {
 
         for status in [429, 500, 503] {
             let store = InMemoryLicenseTokenStore(token: encoded)
-            let transport: LemonSqueezyValidator.Transport = { request in
+            let transport: PolarValidator.Transport = { request in
                 (
-                    Data(#"{"valid":false,"error":"license_key is disabled."}"#.utf8),
+                    Data(#"{"status":"revoked","detail":"License key is disabled."}"#.utf8),
                     HTTPURLResponse(
                         url: request.url!, statusCode: status,
                         httpVersion: nil, headerFields: nil)!
@@ -209,7 +204,7 @@ struct LicensePurchaseHandlerTests {
             let handler = LicenseKeyPurchaseHandler(
                 store: store,
                 activation: LicenseActivationService(
-                    validator: LemonSqueezyValidator(transport: transport), now: { later }),
+                    validator: Self.makeValidator(transport: transport), now: { later }),
                 instanceName: "Test Mac", now: { later })
 
             #expect(await handler.refreshIfNeeded() == .pro)
@@ -218,9 +213,6 @@ struct LicensePurchaseHandlerTests {
         }
     }
 
-    /// Lemon Squeezy reports a refunded or disabled key as a 4xx denial. That
-    /// is the authority saying no, so it must revoke and clear the record —
-    /// not read as an outage that preserves grace forever.
     @Test("A refunded license delivered as a 4xx denial revokes and clears")
     func fourXXDenialRevokesStoredLicense() async throws {
         let stored = LicenseActivationRecord(
@@ -230,17 +222,17 @@ struct LicensePurchaseHandlerTests {
         let store = InMemoryLicenseTokenStore(token: try storedJSON(stored))
         let later = Date(
             timeIntervalSince1970: LicenseEntitlementPolicy.revalidationInterval + 1)
-        let transport: LemonSqueezyValidator.Transport = { request in
+        let transport: PolarValidator.Transport = { request in
             (
-                Data(#"{"valid":false,"error":"license_key is disabled."}"#.utf8),
+                Data(#"{"error":"NotPermitted","detail":"License key is disabled."}"#.utf8),
                 HTTPURLResponse(
-                    url: request.url!, statusCode: 400, httpVersion: nil, headerFields: nil)!
+                    url: request.url!, statusCode: 403, httpVersion: nil, headerFields: nil)!
             )
         }
         let handler = LicenseKeyPurchaseHandler(
             store: store,
             activation: LicenseActivationService(
-                validator: LemonSqueezyValidator(transport: transport), now: { later }),
+                validator: Self.makeValidator(transport: transport), now: { later }),
             instanceName: "Test Mac", now: { later })
 
         #expect(await handler.refreshIfNeeded() == .free)
@@ -248,11 +240,6 @@ struct LicensePurchaseHandlerTests {
         #expect(await handler.currentTier() == .free)
     }
 
-    /// The paywall's "Check again" must work the moment a lapsed user
-    /// reconnects. If it merely deferred to the schedule it would strand them
-    /// until the next interval — so this asserts the schedule is BYPASSED:
-    /// the record was just validated, `needsRevalidation` is false, and a
-    /// recheck still reaches Lemon Squeezy and applies the answer.
     @Test("Check again revalidates immediately, even when not due")
     func recheckIgnoresTheSchedule() async throws {
         let stamp = Date(timeIntervalSince1970: 1_000)
@@ -263,10 +250,12 @@ struct LicensePurchaseHandlerTests {
 
         final class Box: @unchecked Sendable { var calls = 0 }
         let box = Box()
-        let transport: LemonSqueezyValidator.Transport = { request in
+        let transport: PolarValidator.Transport = { request in
             box.calls += 1
             return (
-                Data(#"{"valid":false,"error":"license_key is disabled."}"#.utf8),
+                Data(
+                    #"{"id":"lk-1","organization_id":"\#(Self.testOrgID)","benefit_id":"\#(Self.testBenefitID)","status":"disabled"}"#
+                        .utf8),
                 HTTPURLResponse(
                     url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
             )
@@ -275,33 +264,27 @@ struct LicensePurchaseHandlerTests {
         let handler = LicenseKeyPurchaseHandler(
             store: store,
             activation: LicenseActivationService(
-                validator: LemonSqueezyValidator(transport: transport), now: { stamp }),
+                validator: Self.makeValidator(transport: transport), now: { stamp }),
             instanceName: "Test Mac", now: { stamp })
 
-        // The scheduled path declines to call out; the on-demand path must not.
         #expect(await handler.refreshIfNeeded() == .pro)
         #expect(box.calls == 0)
         #expect(await handler.recheckNow() == .free)
         #expect(box.calls == 1)
     }
 
-    /// Signing out releases the Lemon Squeezy slot. Even when that call cannot
-    /// reach Lemon Squeezy, the local entitlement goes away: the user asked to
-    /// sign out here, and the slot is reclaimable from their account.
-    @Test("Deactivation drops Pro locally even when Lemon Squeezy is unreachable")
+    @Test("Deactivation drops Pro locally even when Polar is unreachable")
     func deactivateClearsLocallyWhenOffline() async throws {
         let stored = LicenseActivationRecord(
             licenseKey: "K", instanceID: "i-1",
             activatedAt: Date(timeIntervalSince1970: 0),
             lastValidatedAt: Date(timeIntervalSince1970: 0))
         let store = InMemoryLicenseTokenStore(token: try storedJSON(stored))
-        // Just after the stamp: comfortably inside grace, so the record starts
-        // out entitled and the test measures deactivation, not expiry.
         let soon = Date(timeIntervalSince1970: 60)
         let handler = LicenseKeyPurchaseHandler(
             store: store,
             activation: LicenseActivationService(
-                validator: LemonSqueezyValidator(transport: { _ in
+                validator: Self.makeValidator(transport: { _ in
                     throw URLError(.notConnectedToInternet)
                 }),
                 now: { soon }),
@@ -316,10 +299,6 @@ struct LicensePurchaseHandlerTests {
         #expect(await handler.currentTier() == .free)
     }
 
-    /// A slot that was already released elsewhere (a support reset, a wiped
-    /// Mac) answers deactivate with a 404 denial. That is Lemon Squeezy
-    /// confirming there is nothing left to release, so the user must see a
-    /// clean sign-out — not a network error implying the slot is still held.
     @Test("Deactivating an already-released slot reads as a clean release")
     func deactivateAlreadyReleasedSlotIsClean() async throws {
         let stored = LicenseActivationRecord(
@@ -327,11 +306,10 @@ struct LicensePurchaseHandlerTests {
             activatedAt: Date(timeIntervalSince1970: 0),
             lastValidatedAt: Date(timeIntervalSince1970: 0))
         let store = InMemoryLicenseTokenStore(token: try storedJSON(stored))
-        // Comfortably inside grace, so the record starts out entitled.
         let soon = Date(timeIntervalSince1970: 60)
-        let transport: LemonSqueezyValidator.Transport = { request in
+        let transport: PolarValidator.Transport = { request in
             (
-                Data(#"{"deactivated":false,"error":"instance not found."}"#.utf8),
+                Data(#"{"error":"ResourceNotFound","detail":"Activation not found."}"#.utf8),
                 HTTPURLResponse(
                     url: request.url!, statusCode: 404, httpVersion: nil, headerFields: nil)!
             )
@@ -339,7 +317,7 @@ struct LicensePurchaseHandlerTests {
         let handler = LicenseKeyPurchaseHandler(
             store: store,
             activation: LicenseActivationService(
-                validator: LemonSqueezyValidator(transport: transport), now: { soon }),
+                validator: Self.makeValidator(transport: transport), now: { soon }),
             instanceName: "Test Mac", now: { soon })
 
         #expect(await handler.currentTier() == .pro)
@@ -349,8 +327,6 @@ struct LicensePurchaseHandlerTests {
     }
 }
 
-/// A store that holds a record but refuses to forget it — the Keychain clear
-/// fails. Revocation must still take Pro away.
 private final class UnclearableLicenseTokenStore: LicenseTokenStore, @unchecked Sendable {
     struct ClearFailed: Error {}
     private var token: String?
@@ -360,8 +336,6 @@ private final class UnclearableLicenseTokenStore: LicenseTokenStore, @unchecked 
     func clear() throws { throw ClearFailed() }
 }
 
-/// A store whose Keychain write always fails — exercises the activation path
-/// where the key validates but its activation record cannot be persisted.
 private struct FailingLicenseTokenStore: LicenseTokenStore {
     struct WriteFailed: Error {}
     func load() -> String? { nil }

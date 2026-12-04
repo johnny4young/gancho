@@ -7602,12 +7602,12 @@
         }
       }
     },
-    "Removed from this Mac, but the Lemon Squeezy slot couldn’t be released. Free it in your account.": {
+    "Removed from this Mac, but the Polar slot couldn’t be released. Free it in your account.": {
       "localizations": {
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Se quitó de este Mac, pero no se pudo liberar el espacio en Lemon Squeezy. Libéralo desde tu cuenta."
+            "value": "Se quitó de este Mac, pero no se pudo liberar el espacio en Polar. Libéralo desde tu cuenta."
           }
         }
       }

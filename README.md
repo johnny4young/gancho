@@ -19,7 +19,7 @@
 **Status: public v0.12.0; in active development toward 1.0.**
 **Source version: v0.12.0.** The published direct download requires an Apple
 Silicon Mac with macOS 26 (build 24); Macs on Intel or macOS 15 keep v0.10.2.
-Local history and manual OCR are Free; Pro activation through Lemon Squeezy is
+Local history and manual OCR are Free; Pro activation through Polar is
 included.
 
 ![The Gancho panel in its graphite look: rows that show each clip, the selected row's lime Return key, and a link preview that lists what each key pastes](site/assets/v0.12.0-release.png)
