@@ -55,12 +55,16 @@ jobs:
           mkdir -p dist-web
           rsync -a --exclude appcast.xml site/ dist-web/
           if [[ "${PUBLIC_POLAR_CHECKOUT_PRO:-}" == https://* ]]; then
-            python3 -c '
-            import os, pathlib
-            p = pathlib.Path("dist-web/index.html")
-            url = os.environ["PUBLIC_POLAR_CHECKOUT_PRO"].strip()
-            p.write_text(p.read_text().replace("data-polar-checkout href=\"https://github.com/johnny4young/gancho/releases/latest\"", f"data-polar-checkout href=\"{url}\""), encoding="utf-8")
-            '
+          python3 - <<'PY'
+          import html, os, pathlib, sys
+          p = pathlib.Path("dist-web/index.html")
+          src = p.read_text(encoding="utf-8")
+          old = 'data-polar-checkout href="https://github.com/johnny4young/gancho/releases/latest"'
+          if old not in src:
+              sys.exit("Expected Polar checkout placeholder not found in dist-web/index.html")
+          url = html.escape(os.environ["PUBLIC_POLAR_CHECKOUT_PRO"].strip(), quote=True)
+          p.write_text(src.replace(old, f'data-polar-checkout href="{url}"', 1), encoding="utf-8")
+          PY
           fi
 
       # Guarded by the Cloudflare secrets so a fork (or this repo before the

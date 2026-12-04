@@ -110,40 +110,6 @@ struct LicenseActivationTests {
         }
     }
 
-    @Test("Server errors and rate limits are unreachable, even with a denial body")
-    func outageStatusesNeverRevoke() async {
-        let body = #"{"status":"revoked","detail":"License key is disabled."}"#
-        for status in [429, 500, 502, 503] {
-            let validator = Self.makeValidator(transport: Self.transport(body, status: status))
-            guard
-                case .unreachable = await validator.validate(
-                    licenseKey: "K", instanceID: "i-1")
-            else {
-                Issue.record("HTTP \(status) must not revoke an existing entitlement")
-                return
-            }
-        }
-    }
-
-    @Test("A 4xx denial body is authoritative for validate and deactivate")
-    func denialBodiesOn4xxAreAuthoritative() async {
-        for body in [
-            #"{"error":"NotPermitted","detail":"License key is disabled."}"#,
-            #"{"detail":[{"msg":"License key is disabled."}]}"#
-        ] {
-            for status in [400, 403, 404, 422] {
-                let validator = Self.makeValidator(transport: Self.transport(body, status: status))
-                #expect(
-                    await validator.validate(licenseKey: "K", instanceID: "i-1")
-                        == .rejected(reason: "License key is disabled."))
-            }
-        }
-        let deactivate404 = Self.makeValidator(transport: Self.transport("", status: 404))
-        #expect(
-            await deactivate404.deactivate(licenseKey: "K", instanceID: "i-1")
-                == .rejected(reason: "Activation not found"))
-    }
-
     @Test("Unrecognized or unreadable 4xx bodies are unreachable")
     func ambiguous4xxFailuresAreUnreachable() async {
         for (body, status) in [
@@ -428,6 +394,154 @@ struct LicenseActivationTests {
             }))
         guard case .unreachable = await offline.refresh(record) else {
             Issue.record("an outage must never revoke")
+            return
+        }
+    }
+}
+
+@Suite("Polar validator hardening")
+struct PolarValidatorHardeningTests {
+    private static let testOrgID = "org-gancho-test-uuid"
+    private static let testBenefitID = "benefit-gancho-pro-uuid"
+
+    private static let activatedJSON = """
+        {"id":"inst-42","license_key_id":"lk-42","label":"Mac",
+         "license_key":{"id":"lk-42","organization_id":"\(testOrgID)",
+         "benefit_id":"\(testBenefitID)","status":"granted","expires_at":null}}
+        """
+
+    private static func transport(
+        _ body: String, status: Int = 200
+    ) -> PolarValidator.Transport {
+        { request in
+            let response = HTTPURLResponse(
+                url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!
+            return (Data(body.utf8), response)
+        }
+    }
+
+    @Test("Server, proxy, timeout, and rate-limit errors are unreachable, even with a denial body")
+    func outageStatusesNeverRevoke() async {
+        let body = #"{"status":"revoked","detail":"License key is disabled."}"#
+        for status in [302, 401, 407, 408, 429, 500, 502, 503] {
+            let validator = PolarValidator(
+                organizationID: Self.testOrgID,
+                expectedBenefitID: Self.testBenefitID,
+                transport: Self.transport(body, status: status))
+            guard
+                case .unreachable = await validator.validate(
+                    licenseKey: "K", instanceID: "i-1")
+            else {
+                Issue.record("HTTP \(status) must not revoke an existing entitlement")
+                return
+            }
+        }
+    }
+
+    @Test("Validate revokes only on 403/404 denials; 422/400 and bodyless 404 preserve grace")
+    func denialBodiesOn4xxAreAuthoritative() async {
+        for body in [
+            #"{"error":"NotPermitted","detail":"License key is disabled."}"#,
+            #"{"detail":[{"msg":"License key is disabled."}]}"#
+        ] {
+            for status in [403, 404] {
+                let validator = PolarValidator(
+                    organizationID: Self.testOrgID,
+                    expectedBenefitID: Self.testBenefitID,
+                    transport: Self.transport(body, status: status))
+                #expect(
+                    await validator.validate(licenseKey: "K", instanceID: "i-1")
+                        == .rejected(reason: "License key is disabled."))
+            }
+            for status in [400, 422] {
+                let validator = PolarValidator(
+                    organizationID: Self.testOrgID,
+                    expectedBenefitID: Self.testBenefitID,
+                    transport: Self.transport(body, status: status))
+                guard
+                    case .unreachable = await validator.validate(
+                        licenseKey: "K", instanceID: "i-1")
+                else {
+                    Issue.record("HTTP \(status) on validate must preserve grace")
+                    return
+                }
+            }
+        }
+        let deactivateEmpty404 = PolarValidator(
+            organizationID: Self.testOrgID,
+            expectedBenefitID: Self.testBenefitID,
+            transport: Self.transport("", status: 404))
+        guard
+            case .unreachable = await deactivateEmpty404.deactivate(
+                licenseKey: "K", instanceID: "i-1")
+        else {
+            Issue.record("bodyless 404 on deactivate must be unreachable, not authoritative")
+            return
+        }
+        let deactivateStructured404 = PolarValidator(
+            organizationID: Self.testOrgID,
+            expectedBenefitID: Self.testBenefitID,
+            transport: Self.transport(
+                #"{"error":"ResourceNotFound","detail":"Activation not found"}"#, status: 404))
+        #expect(
+            await deactivateStructured404.deactivate(licenseKey: "K", instanceID: "i-1")
+                == .rejected(reason: "Activation not found"))
+    }
+
+    @Test(
+        "UUID pin comparisons are case-insensitive and foreign 2xx activations release their slot")
+    func uuidCaseAndForeignSlotCleanup() async {
+        let upperValidator = PolarValidator(
+            organizationID: Self.testOrgID.uppercased(),
+            expectedBenefitID: Self.testBenefitID.uppercased(),
+            transport: Self.transport(Self.activatedJSON))
+        #expect(
+            await upperValidator.activate(licenseKey: "K-1", instanceName: "Mac")
+                == .confirmed(instanceID: "inst-42"))
+
+        final class Box: @unchecked Sendable { var paths: [String] = [] }
+        let box = Box()
+        let foreignJSON = """
+            {"id":"leaked-inst-9","license_key_id":"lk-other",
+             "license_key":{"id":"lk-other","organization_id":"\(Self.testOrgID)",
+             "benefit_id":"sibling-product-benefit","status":"granted","expires_at":null}}
+            """
+        let cleanupValidator = PolarValidator(
+            organizationID: Self.testOrgID,
+            expectedBenefitID: Self.testBenefitID,
+            transport: { request in
+                let path = request.url?.lastPathComponent ?? ""
+                box.paths.append(path)
+                let status = path == "deactivate" ? 204 : 200
+                let body = path == "deactivate" ? "" : foreignJSON
+                return (
+                    Data(body.utf8),
+                    HTTPURLResponse(
+                        url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!
+                )
+            })
+        let result = await cleanupValidator.activate(licenseKey: "K-SIBLING", instanceName: "Mac")
+        guard case .rejected = result else {
+            Issue.record("foreign benefit_id must be rejected")
+            return
+        }
+        #expect(box.paths == ["activate", "deactivate"])
+    }
+
+    @Test("Unparseable expires_at on activation returns unreachable instead of expired")
+    func unparseableExpiryOnActivationIsUnreachable() async {
+        let badDateJSON = """
+            {"id":"inst-42","license_key_id":"lk-42",
+             "license_key":{"id":"lk-42","organization_id":"\(Self.testOrgID)",
+             "benefit_id":"\(Self.testBenefitID)","status":"granted","expires_at":"not-a-date"}}
+            """
+        let validator = PolarValidator(
+            organizationID: Self.testOrgID,
+            expectedBenefitID: Self.testBenefitID,
+            transport: Self.transport(badDateJSON))
+        guard case .unreachable = await validator.activate(licenseKey: "K", instanceName: "Mac")
+        else {
+            Issue.record("unparseable expires_at must be unreachable, not misreported as expired")
             return
         }
     }

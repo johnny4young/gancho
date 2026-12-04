@@ -38,19 +38,9 @@ public enum LicenseEntitlement: Sendable, Equatable {
     case none
 }
 
-/// Decides, offline, what a stored activation is worth — and when to ask Polar
-/// again.
-///
-/// The two windows are deliberately different. Re-validation is attempted often
-/// so a revoked or refunded license stops working promptly. Grace is much
-/// longer so an ordinary offline stretch — a flight, a laptop that lives on a
-/// train — never takes Pro away from someone who paid.
-///
-/// Without a signing key there is no cryptographic barrier against a user
-/// editing their own Keychain record to postpone the next check. That is
-/// accepted: the exposure is one install extending its own Pro until the next
-/// successful validation, whereas an embedded private key would let a single
-/// extracted build mint entitlements for everyone, permanently.
+/// Decides offline whether a stored Polar activation is still valid and when to
+/// re-confirm it. Short revalidation catches refunds promptly while longer grace
+/// keeps paying installs working offline.
 public enum LicenseEntitlementPolicy: Sendable {
     /// How often Gancho asks Polar to confirm a license it already holds.
     public static let revalidationInterval: TimeInterval = 7 * 24 * 60 * 60

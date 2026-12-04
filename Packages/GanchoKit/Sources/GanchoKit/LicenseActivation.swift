@@ -26,16 +26,9 @@ public enum PolarConfiguration: Sendable {
     }
 }
 
-/// Talks to the Polar Customer Portal License Keys API — the authority for
-/// direct-download entitlements. Gancho activates a purchased key, re-validates
-/// it on a schedule, and can release the slot again; it never issues an
-/// entitlement of its own, so no signing key has to ship inside the app.
-///
-/// The network egress is injected (`Transport`) instead of performed here, so
-/// this type stays pure and testable and the single real network call is wired
-/// at the app's composition root — GanchoKit itself never reaches the network.
-/// Only the license key, organization id, and activation id ever leave the
-/// device: no clipboard content, and nothing that identifies what the user copied.
+/// Talks to the Polar Customer Portal License Keys API for direct-download
+/// activation, periodic revalidation, and slot release via an injected `Transport`
+/// so GanchoKit stays pure and no clipboard content ever leaves the device.
 public struct PolarValidator: Sendable {
     public enum Result: Sendable, Equatable {
         case confirmed(instanceID: String)
@@ -72,7 +65,8 @@ public struct PolarValidator: Sendable {
             return .rejected(reason: Self.notConfiguredReason)
         }
         let body = ActivateRequest(key: licenseKey, organizationId: orgID, label: instanceName)
-        return await postJSON(operation: .activate, body: body) { status, data in
+        return await postJSON(operation: .activate, body: body, licenseKeyForCleanup: licenseKey) {
+            status, data in
             Self.parseActivation(
                 status: status, data: data,
                 expectedOrgID: orgID, expectedBenefitID: benefitID, now: now())
@@ -109,7 +103,7 @@ public struct PolarValidator: Sendable {
 
     private enum Verdict {
         case confirmed(String)
-        case denied(String?)
+        case denied(String?, releaseInstanceID: String? = nil)
         case unrecognized
     }
 
@@ -129,13 +123,46 @@ public struct PolarValidator: Sendable {
     private static let notConfiguredReason = "This build is not configured for license activation"
     private static let serviceUnavailableReason = "Polar is temporarily unavailable"
 
+    private static func uuidEquals(_ lhs: String, _ rhs: String) -> Bool {
+        lhs.caseInsensitiveCompare(rhs) == .orderedSame
+    }
+
     private static func identity(
         orgID: String?, benefitID: String?, expectedOrgID: String, expectedBenefitID: String
     ) -> Identity {
         guard let orgID, !orgID.isEmpty, let benefitID, !benefitID.isEmpty else {
             return .absent
         }
-        return orgID == expectedOrgID && benefitID == expectedBenefitID ? .trusted : .foreign
+        return uuidEquals(orgID, expectedOrgID) && uuidEquals(benefitID, expectedBenefitID)
+            ? .trusted : .foreign
+    }
+
+    private enum ExpiryState {
+        case valid
+        case expired
+        case unparseable
+    }
+
+    private static func checkExpiry(_ raw: String?, now: Date) -> ExpiryState {
+        guard let raw, !raw.isEmpty else { return .valid }
+        guard let expiryDate = parseISO8601(raw) else { return .unparseable }
+        return expiryDate <= now ? .expired : .valid
+    }
+
+    private static func checkKeyStatus(
+        _ status: String?, expiresAt: String?, now: Date, releaseInstanceID: String? = nil
+    ) -> Verdict? {
+        guard let status else { return .unrecognized }
+        if status == "revoked" || status == "disabled" {
+            return .denied("License key is not active", releaseInstanceID: releaseInstanceID)
+        }
+        guard status == "granted" else { return .unrecognized }
+        switch checkExpiry(expiresAt, now: now) {
+        case .valid: return nil
+        case .expired:
+            return .denied("License key has expired", releaseInstanceID: releaseInstanceID)
+        case .unparseable: return .unrecognized
+        }
     }
 
     private static func parseActivation(
@@ -143,10 +170,10 @@ public struct PolarValidator: Sendable {
         expectedOrgID: String, expectedBenefitID: String, now: Date
     ) -> Verdict {
         if let status, !(200...299).contains(status) {
-            return parseClientError(status: status, data: data)
+            guard [400, 403, 404, 422].contains(status) else { return .unrecognized }
+            return parseClientError(data: data)
         }
-        let decoder = Self.makeDecoder()
-        guard let payload = try? decoder.decode(ActivateResponse.self, from: data) else {
+        guard let payload = try? Self.makeDecoder().decode(ActivateResponse.self, from: data) else {
             return .unrecognized
         }
         guard let id = payload.id?.trimmingCharacters(in: .whitespacesAndNewlines),
@@ -156,26 +183,22 @@ public struct PolarValidator: Sendable {
             return payload.errorMessage.map { .denied($0) } ?? .unrecognized
         }
         if let outerKeyID = payload.licenseKeyId, let innerKeyID = keyObj.id,
-            outerKeyID != innerKeyID
+            !uuidEquals(outerKeyID, innerKeyID)
         {
-            return .denied(Self.foreignKeyReason)
+            return .denied(Self.foreignKeyReason, releaseInstanceID: id)
         }
-        guard keyObj.status == "granted" else {
-            if keyObj.status == "revoked" || keyObj.status == "disabled" {
-                return .denied("License key is not active")
-            }
-            return .unrecognized
-        }
-        if let expiresAt = keyObj.expiresAt, !expiresAt.isEmpty {
-            guard let expiryDate = parseISO8601(expiresAt), expiryDate > now else {
-                return .denied("License key has expired")
-            }
+        if let failure = checkKeyStatus(
+            keyObj.status, expiresAt: keyObj.expiresAt, now: now, releaseInstanceID: id)
+        {
+            return failure
         }
         // Activation grants a new entitlement, so missing or mismatched pins fail closed.
         let match = identity(
             orgID: keyObj.organizationId, benefitID: keyObj.benefitId,
             expectedOrgID: expectedOrgID, expectedBenefitID: expectedBenefitID)
-        return match == .trusted ? .confirmed(id) : .denied(Self.foreignKeyReason)
+        return match == .trusted
+            ? .confirmed(id)
+            : .denied(Self.foreignKeyReason, releaseInstanceID: id)
     }
 
     private static func parseValidation(
@@ -183,23 +206,18 @@ public struct PolarValidator: Sendable {
         expectedOrgID: String, expectedBenefitID: String, now: Date
     ) -> Verdict {
         if let status, !(200...299).contains(status) {
-            return parseClientError(status: status, data: data)
+            // Only 403/404 are authoritative revocations; 422/400 preserve grace against schema drift.
+            guard status == 403 || status == 404 else { return .unrecognized }
+            return parseClientError(data: data)
         }
-        let decoder = Self.makeDecoder()
-        guard let payload = try? decoder.decode(ValidateResponse.self, from: data) else {
+        guard let payload = try? Self.makeDecoder().decode(ValidateResponse.self, from: data) else {
             return .unrecognized
         }
         if let errorMessage = payload.errorMessage, payload.status == nil {
             return .denied(errorMessage)
         }
-        guard let keyStatus = payload.status else { return .unrecognized }
-        if keyStatus == "revoked" || keyStatus == "disabled" {
-            return .denied("License key is not active")
-        }
-        guard keyStatus == "granted" else { return .unrecognized }
-        if let expiresAt = payload.expiresAt, !expiresAt.isEmpty {
-            guard let expiryDate = parseISO8601(expiresAt) else { return .unrecognized }
-            if expiryDate <= now { return .denied("License key has expired") }
+        if let failure = checkKeyStatus(payload.status, expiresAt: payload.expiresAt, now: now) {
+            return failure
         }
         // Revalidation protects an existing entitlement: foreign pins revoke,
         // while missing pins preserve offline grace against response-shape drift.
@@ -220,19 +238,15 @@ public struct PolarValidator: Sendable {
             return .confirmed(instanceID)
         }
         if let status, !(200...299).contains(status) {
-            return parseClientError(status: status, data: data, treatEmpty404AsDenied: true)
+            guard [400, 403, 404, 422].contains(status) else { return .unrecognized }
+            return parseClientError(data: data)
         }
         return data.isEmpty ? .confirmed(instanceID) : .unrecognized
     }
 
-    private static func parseClientError(
-        status: Int, data: Data, treatEmpty404AsDenied: Bool = false
-    ) -> Verdict {
+    private static func parseClientError(data: Data) -> Verdict {
         if let message = extractErrorMessage(from: data) {
             return .denied(message)
-        }
-        if status == 404 && treatEmpty404AsDenied {
-            return .denied("Activation not found")
         }
         return .unrecognized
     }
@@ -240,6 +254,7 @@ public struct PolarValidator: Sendable {
     private func postJSON<Body: Encodable>(
         operation: Operation,
         body: Body,
+        licenseKeyForCleanup: String? = nil,
         verdict: (Int?, Data) -> Verdict
     ) async -> Result {
         var request = URLRequest(url: endpoint.appendingPathComponent(operation.rawValue))
@@ -263,13 +278,19 @@ public struct PolarValidator: Sendable {
         }
 
         let status = (response as? HTTPURLResponse)?.statusCode
-        if let status, status >= 500 || status == 429 {
+        if let status,
+            status >= 500 || status == 429 || status == 408 || status == 401 || status == 407
+                || (status < 400 && !(200...299).contains(status))
+        {
             return .unreachable(reason: Self.serviceUnavailableReason)
         }
 
         switch verdict(status, data) {
         case .confirmed(let id): return .confirmed(instanceID: id)
-        case .denied(let reason):
+        case .denied(let reason, let leakedInstanceID):
+            if let key = licenseKeyForCleanup, let leakedInstanceID {
+                _ = await deactivate(licenseKey: key, instanceID: leakedInstanceID)
+            }
             return .rejected(reason: reason ?? "License key is not active")
         case .unrecognized:
             return .unreachable(reason: "Unexpected Polar response")
