@@ -46,6 +46,13 @@ extension SingleInstancePolicy {
         return String(parts[0])
     }
 
+    /// Whether the kernel no longer has `processID`. On a loaded Mac, LaunchServices
+    /// can report a killed app as running for seconds; a process owned by someone
+    /// else (`EPERM`) still exists.
+    public static func processHasExited(_ processID: Int32) -> Bool {
+        kill(processID, 0) == -1 && errno == ESRCH
+    }
+
     /// How long a silent incumbent that has not finished launching is presumed to be starting.
     public static let launchGrace: TimeInterval = 15
 
