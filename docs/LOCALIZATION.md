@@ -35,7 +35,7 @@ per bundle, keyed off the source file's directory under `Apps/`:
 | `GanchoWidgets/`                       | `GanchoWidgets`                    |
 | `GanchoKeyboard/`                      | `GanchoKeyboard`                   |
 | `GanchoShared/`                        | **`GanchoiOS` AND `GanchoWidgets`** |
-| `GanchoShare/`, `GanchoMenuBarHelper/` | any catalog (no dedicated bundle)  |
+| `GanchoShare/` | any catalog (no dedicated bundle)  |
 
 `GanchoShared` compiles into the iOS app, the widget AND the keyboard, but only
 the app and widget vend its App Intents to users — so those two catalogs are

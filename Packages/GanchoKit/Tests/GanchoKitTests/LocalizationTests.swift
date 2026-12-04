@@ -108,7 +108,7 @@ struct LocalizationTests {
     /// iOS app, the widget AND the keyboard, but only the app + widget vend its
     /// App Intents to users, so those are the catalogs required (the keyboard
     /// extension does not surface them). Directories without their own catalog
-    /// (`GanchoShare`, `GanchoMenuBarHelper`) fall back to "present in any".
+    /// (`GanchoShare`) fall back to "present in any".
     ///
     /// Two forms the sweep used to miss, both common enough to have shipped a
     /// gap. Interpolated copy counts: `Text("No clips for “\(query)”.")`

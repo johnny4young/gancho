@@ -16,7 +16,7 @@ set -euo pipefail
 
 # Targets built from `Apps/**`. Anything else in a result bundle is a package
 # product, a third-party dependency, or a test bundle.
-APP_TARGETS='Gancho.app GanchoiOS.app GanchoMenuBarHelper GanchoShare.appex GanchoKeyboard.appex GanchoWidgets.appex'
+APP_TARGETS='Gancho.app GanchoiOS.app GanchoShare.appex GanchoKeyboard.appex GanchoWidgets.appex'
 
 require_command() {
 	command -v "$1" >/dev/null 2>&1 || { echo "missing required command: $1" >&2; exit 2; }
@@ -104,7 +104,7 @@ self_test() {
 	# that is deliberately NOT on the list — the case that must be surfaced.
 	fixture='[
 		{"name":"Gancho.app","executableLines":1000,"coveredLines":250},
-		{"name":"GanchoMenuBarHelper","executableLines":100,"coveredLines":50},
+		{"name":"GanchoiOS.app","executableLines":100,"coveredLines":50},
 		{"name":"GanchoAppCore","executableLines":900,"coveredLines":800},
 		{"name":"KeyboardShortcuts","executableLines":500,"coveredLines":10},
 		{"name":"Sneaky.appex","executableLines":40,"coveredLines":4}]'

@@ -47,18 +47,20 @@ final class PanelUITests: XCTestCase {
 
     @MainActor
     func testMenuBarAgentStaysResidentOnPlainLaunch() throws {
-        if ProcessInfo.processInfo.environment["GANCHO_UI_ADHOC_SIGNING"] == "1" {
-            throw XCTSkip(
-                "menu-bar helper launch requires Apple Development signing; CI uses entitlements-free ad-hoc signing"
-            )
+        #if DEBUG
+            let bundleID = "com.johnny4young.gancho.debug"
+        #else
+            let bundleID = "com.johnny4young.gancho"
+        #endif
+        let existing = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID)
+            .filter { $0.executableURL?.lastPathComponent == "Gancho" }
+        guard existing.isEmpty else {
+            throw XCTSkip("another \(bundleID) instance is already running locally")
         }
-        terminateMenuBarHelpers()
+
         let app = GanchoUITestApplication()
         app.launch()
-        defer {
-            app.terminate()
-            _ = waitForMenuBarHelpersToExit(timeout: 5)
-        }
+        defer { app.terminate() }
 
         let deadline = Date().addingTimeInterval(5)
         while app.state == .notRunning && Date() < deadline {
@@ -67,9 +69,12 @@ final class PanelUITests: XCTestCase {
 
         XCTAssertNotEqual(
             app.state, .notRunning, "plain Xcode Run launch must keep Gancho resident")
-        XCTAssertTrue(
-            waitForMenuBarHelper(timeout: 5),
-            "plain launch must start the visible menu-bar helper")
+        let running = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID)
+            .first { $0.executableURL?.lastPathComponent == "Gancho" }
+        XCTAssertEqual(
+            running?.activationPolicy, .accessory,
+            "plain launch must stay an accessory menu-bar agent rather than falling back to the Dock"
+        )
     }
 
     @MainActor
@@ -195,42 +200,6 @@ final class PanelUITests: XCTestCase {
         let deadline = Date().addingTimeInterval(5)
         while app.state == .notRunning && Date() < deadline {
             RunLoop.current.run(until: Date().addingTimeInterval(0.1))
-        }
-    }
-
-    @MainActor
-    private func waitForMenuBarHelper(timeout: TimeInterval) -> Bool {
-        let deadline = Date().addingTimeInterval(timeout)
-        while Date() < deadline {
-            if !menuBarHelpers().isEmpty { return true }
-            RunLoop.current.run(until: Date().addingTimeInterval(0.1))
-        }
-        return !menuBarHelpers().isEmpty
-    }
-
-    @MainActor
-    private func waitForMenuBarHelpersToExit(timeout: TimeInterval) -> Bool {
-        let deadline = Date().addingTimeInterval(timeout)
-        while Date() < deadline {
-            if menuBarHelpers().isEmpty { return true }
-            RunLoop.current.run(until: Date().addingTimeInterval(0.1))
-        }
-        return menuBarHelpers().isEmpty
-    }
-
-    @MainActor
-    private func terminateMenuBarHelpers() {
-        for app in menuBarHelpers() {
-            _ = app.terminate()
-        }
-        _ = waitForMenuBarHelpersToExit(timeout: 2)
-    }
-
-    @MainActor
-    private func menuBarHelpers() -> [NSRunningApplication] {
-        NSWorkspace.shared.runningApplications.filter { app in
-            app.localizedName == "GanchoMenuBarHelper"
-                || app.executableURL?.lastPathComponent == "GanchoMenuBarHelper"
         }
     }
 

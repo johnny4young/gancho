@@ -183,5 +183,265 @@
             #expect(sentinel.isHidden)
             #expect(!sentinel.isAccessibilityElement())
         }
+
+        @Test("Watchdog with onRestored reports loss once, keeps watching, and reports recovery")
+        func reportsLossAndRecoveryTransitions() {
+            let affordance = Affordance()
+            var restoredCount = 0
+            let clock = CheckClock()
+            let watchdog = MenuBarAffordanceWatchdog(
+                isPresent: { affordance.isPresent },
+                onLost: { affordance.lostCount += 1 },
+                onRestored: { restoredCount += 1 },
+                timing: timing,
+                initialDelay: 3,
+                schedule: clock.schedule)
+            watchdog.start()
+            #expect(clock.live.map(\.delay) == [3])
+
+            // Initial check passes.
+            clock.fire()
+            #expect(affordance.lostCount == 0)
+            #expect(restoredCount == 0)
+
+            // Icon disappears: reported once, still watching.
+            affordance.isPresent = false
+            watchdog.affordanceMayHaveChanged()
+            clock.fire()
+            clock.fire()
+            #expect(affordance.lostCount == 1)
+            #expect(restoredCount == 0)
+            #expect(!clock.live.isEmpty)
+
+            // Icon returns: recovery reported once, and watchdog keeps watching for a second loss.
+            affordance.isPresent = true
+            watchdog.affordanceMayHaveChanged()
+            clock.fire()
+            clock.fire()
+            #expect(affordance.lostCount == 1)
+            #expect(restoredCount == 1)
+            #expect(!clock.live.isEmpty)
+
+            // Icon disappears again: second loss reported.
+            affordance.isPresent = false
+            watchdog.affordanceMayHaveChanged()
+            clock.fire()
+            #expect(affordance.lostCount == 2)
+        }
+
+        @Test("Stopping the watchdog inside onLost or onRestored never re-arms a timer")
+        func stopInsideCallbacksDoesNotRearm() {
+            let affordance = Affordance()
+            let clock = CheckClock()
+            var watchdog: MenuBarAffordanceWatchdog?
+            watchdog = MenuBarAffordanceWatchdog(
+                isPresent: { affordance.isPresent },
+                onLost: {
+                    affordance.lostCount += 1
+                    watchdog?.stop()
+                },
+                onRestored: {},
+                timing: timing,
+                schedule: clock.schedule)
+            watchdog?.start()
+            affordance.isPresent = false
+            clock.fire()
+            #expect(affordance.lostCount == 1)
+            #expect(clock.live.isEmpty)
+
+            var restoredCount = 0
+            let restoreClock = CheckClock()
+            var restoreWatchdog: MenuBarAffordanceWatchdog?
+            restoreWatchdog = MenuBarAffordanceWatchdog(
+                isPresent: { affordance.isPresent },
+                onLost: {},
+                onRestored: {
+                    restoredCount += 1
+                    restoreWatchdog?.stop()
+                },
+                timing: timing,
+                schedule: restoreClock.schedule)
+            restoreWatchdog?.start()
+            restoreClock.fire()
+            affordance.isPresent = true
+            restoreClock.fire()
+            #expect(restoredCount == 1)
+            #expect(restoreClock.live.isEmpty)
+        }
+
+        @Test("Events arriving inside onLost are not suppressed by a stale event-check flag")
+        func affordanceChangeInsideOnLostSchedulesEventCheck() {
+            let affordance = Affordance()
+            let clock = CheckClock()
+            var watchdog: MenuBarAffordanceWatchdog?
+            watchdog = MenuBarAffordanceWatchdog(
+                isPresent: { affordance.isPresent },
+                onLost: {
+                    affordance.lostCount += 1
+                    watchdog?.affordanceMayHaveChanged()
+                },
+                onRestored: {},
+                timing: timing,
+                schedule: clock.schedule)
+            watchdog?.start()
+            affordance.isPresent = false
+            clock.fire()
+            #expect(affordance.lostCount == 1)
+            #expect(clock.scheduled.filter { $0.delay == timing.afterEvent }.count == 2)
+        }
+    }
+
+    @Suite("Menu-bar placement, Dock notice, capture resume, and single-instance policies")
+    struct MenuBarPresencePolicyTests {
+        @Test("MenuBarPlacement requires visible status item taller than 22 pt")
+        func placementThreshold() {
+            #expect(
+                MenuBarPlacement.isPlaced(
+                    isVisible: true,
+                    buttonWindowFrame: CGRect(x: 800, y: 950, width: 32, height: 33)))
+            #expect(
+                MenuBarPlacement.isPlaced(
+                    isVisible: true,
+                    buttonWindowFrame: CGRect(x: 800, y: 950, width: 28, height: 23)))
+            #expect(
+                !MenuBarPlacement.isPlaced(
+                    isVisible: true,
+                    buttonWindowFrame: CGRect(x: 800, y: 950, width: 28, height: 22)))
+            #expect(
+                !MenuBarPlacement.isPlaced(
+                    isVisible: true,
+                    buttonWindowFrame: CGRect(x: 800, y: 950, width: 0, height: 24)))
+            #expect(
+                !MenuBarPlacement.isPlaced(
+                    isVisible: true,
+                    buttonWindowFrame: CGRect(x: 0, y: 0, width: 22, height: 22)))
+            #expect(
+                !MenuBarPlacement.isPlaced(
+                    isVisible: false,
+                    buttonWindowFrame: CGRect(x: 800, y: 950, width: 32, height: 33)))
+            #expect(!MenuBarPlacement.isPlaced(isVisible: true, buttonWindowFrame: nil))
+            #expect(!MenuBarPlacement.isPlaced(isVisible: true, buttonWindowFrame: .null))
+            #expect(!MenuBarPlacement.isPlaced(isVisible: true, buttonWindowFrame: .zero))
+        }
+
+        @Test("Notice shows once per version and stays suppressed under tests")
+        func noticePolicy() {
+            #expect(
+                MenuBarNoticePolicy.shouldShowNotice(
+                    lastShownVersion: nil, currentVersion: "0.13.0", suppressForTests: false))
+            #expect(
+                !MenuBarNoticePolicy.shouldShowNotice(
+                    lastShownVersion: "0.13.0", currentVersion: "0.13.0", suppressForTests: false))
+            #expect(
+                MenuBarNoticePolicy.shouldShowNotice(
+                    lastShownVersion: "0.12.0", currentVersion: "0.13.0", suppressForTests: false))
+            #expect(
+                !MenuBarNoticePolicy.shouldShowNotice(
+                    lastShownVersion: "", currentVersion: nil, suppressForTests: false))
+            #expect(
+                MenuBarNoticePolicy.shouldShowNotice(
+                    lastShownVersion: nil, currentVersion: nil, suppressForTests: false))
+            #expect(
+                !MenuBarNoticePolicy.shouldShowNotice(
+                    lastShownVersion: nil, currentVersion: "0.13.0", suppressForTests: true))
+            #expect(
+                MenuBarNoticePolicy.shouldOpenPanelOnReopen(
+                    inDockFallback: true, hasVisibleWindows: false))
+            #expect(
+                !MenuBarNoticePolicy.shouldOpenPanelOnReopen(
+                    inDockFallback: true, hasVisibleWindows: true))
+            #expect(
+                !MenuBarNoticePolicy.shouldOpenPanelOnReopen(
+                    inDockFallback: false, hasVisibleWindows: false))
+        }
+
+        @Test("MenuBarCapturePolicy never resumes capture during Private Mode, denial, or sharing")
+        func captureResumePolicy() {
+            #expect(
+                MenuBarCapturePolicy.shouldResumeAfterRestore(
+                    pausedForMenuBarUnavailable: true,
+                    isPrivateModePaused: false,
+                    isDeniedByPrivacySettings: false,
+                    isScreenSharing: false))
+            #expect(
+                !MenuBarCapturePolicy.shouldResumeAfterRestore(
+                    pausedForMenuBarUnavailable: false,
+                    isPrivateModePaused: false,
+                    isDeniedByPrivacySettings: false,
+                    isScreenSharing: false))
+            #expect(
+                !MenuBarCapturePolicy.shouldResumeAfterRestore(
+                    pausedForMenuBarUnavailable: true,
+                    isPrivateModePaused: true,
+                    isDeniedByPrivacySettings: false,
+                    isScreenSharing: false))
+            #expect(
+                !MenuBarCapturePolicy.shouldResumeAfterRestore(
+                    pausedForMenuBarUnavailable: true,
+                    isPrivateModePaused: false,
+                    isDeniedByPrivacySettings: true,
+                    isScreenSharing: false))
+            #expect(
+                !MenuBarCapturePolicy.shouldResumeAfterRestore(
+                    pausedForMenuBarUnavailable: true,
+                    isPrivateModePaused: false,
+                    isDeniedByPrivacySettings: false,
+                    isScreenSharing: true))
+        }
+
+        @Test(
+            "SingleInstancePolicy defers only to an older instance so simultaneous launches keep one"
+        )
+        func singleInstancePolicy() {
+            #expect(SingleInstancePolicy.shouldEnforce(environment: [:], arguments: ["Gancho"]))
+            #expect(
+                !SingleInstancePolicy.shouldEnforce(
+                    environment: ["XCTestConfigurationFilePath": "/tmp/test.xctestconfiguration"],
+                    arguments: ["Gancho"]))
+            #expect(
+                !SingleInstancePolicy.shouldEnforce(
+                    environment: [:], arguments: ["Gancho", "-use-temp-durable-store"]))
+            #expect(
+                !SingleInstancePolicy.shouldEnforce(
+                    environment: [:], arguments: ["Gancho", "-force-ephemeral-store"]))
+            #expect(
+                !SingleInstancePolicy.shouldEnforce(
+                    environment: [:],
+                    arguments: ["Gancho", "-ui-test-defaults-suite", "suite"]))
+
+            let t0 = Date(timeIntervalSinceReferenceDate: 1_000)
+            let t1 = Date(timeIntervalSinceReferenceDate: 1_001)
+            let candidates = [
+                SingleInstancePolicy.RunningInstance(
+                    processID: 100, isTerminated: false, launchDate: t0),
+                SingleInstancePolicy.RunningInstance(
+                    processID: 101, isTerminated: false, isLegacyHelper: true, launchDate: t0),
+                SingleInstancePolicy.RunningInstance(
+                    processID: 102, isTerminated: true, launchDate: t0),
+                SingleInstancePolicy.RunningInstance(
+                    processID: 103, isTerminated: false, launchDate: t1)
+            ]
+            // Symmetric race: newer PID 103 yields to older PID 100; older PID 100 stays.
+            #expect(
+                SingleInstancePolicy.existingInstance(
+                    among: candidates, currentProcessID: 103, currentLaunchDate: t1) == 100)
+            #expect(
+                SingleInstancePolicy.existingInstance(
+                    among: candidates, currentProcessID: 100, currentLaunchDate: t0) == nil)
+
+            // Same-timestamp tie-breaker: higher PID yields to lower PID, never mutually.
+            let tied = [
+                SingleInstancePolicy.RunningInstance(
+                    processID: 200, isTerminated: false, launchDate: t0),
+                SingleInstancePolicy.RunningInstance(
+                    processID: 205, isTerminated: false, launchDate: t0)
+            ]
+            #expect(
+                SingleInstancePolicy.existingInstance(
+                    among: tied, currentProcessID: 205, currentLaunchDate: t0) == 200)
+            #expect(
+                SingleInstancePolicy.existingInstance(
+                    among: tied, currentProcessID: 200, currentLaunchDate: t0) == nil)
+        }
     }
 #endif

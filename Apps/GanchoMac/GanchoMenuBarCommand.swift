@@ -1,17 +1,8 @@
 import AppKit
 import Foundation
+import GanchoKit
 
-#if !STANDALONE_MENU_BAR
-    import GanchoKit
-#endif
-
-/// Shared command metadata for Gancho's menu-bar surfaces.
-///
-/// Command titles, shortcuts, symbols, and accessibility identifiers live in
-/// one enum so menus and equivalent controls cannot drift: the in-process
-/// `NSStatusItem` fallback and the external paint-only helper both render this
-/// command surface, while the main app remains the only process that performs
-/// private clipboard work.
+/// Shared command metadata for Gancho's menu-bar menu.
 enum GanchoMenuBarCommand: String, CaseIterable {
     case copyScreenText
     case library
@@ -27,44 +18,23 @@ enum GanchoMenuBarCommand: String, CaseIterable {
     case quit
 
     static let appTitle = String(localized: "Gancho")
-    /// Let the status item hug its template image (the hook ~18 pt) plus the
-    /// system's standard padding, instead of a fixed slot that left the mark
-    /// floating in too much width. Used by both the in-process item and the helper.
+    /// Hug the template hook (~18 pt) plus system padding instead of a fixed slot.
     static let statusItemLength = NSStatusItem.variableLength
     static let statusAccessibilityLabel = String(localized: "Gancho")
 
-    /// A content-free cross-process command channel. Each command gets its own
-    /// notification name and carries only the per-launch nonce as `object`, so
-    /// it remains valid for sandboxed builds (distributed notifications forbid
-    /// `userInfo` dictionaries there) and never needs Automation permission.
-    var distributedNotificationName: Notification.Name {
-        Notification.Name("com.johnny4young.gancho.menu-bar-command.\(rawValue)")
-    }
+    #if DEBUG
+        /// Nonce-validated command channel used by UI tests to invoke menu
+        /// commands without brittle pointer clicks on the status bar.
+        var distributedNotificationName: Notification.Name {
+            Notification.Name("com.johnny4young.gancho.menu-bar-command.\(rawValue)")
+        }
 
-    static func command(
-        forDistributedNotification name: Notification.Name
-    )
-        -> GanchoMenuBarCommand?
-    {
-        allCases.first { $0.distributedNotificationName == name }
-    }
-
-    func postDistributed(token: String) {
-        DistributedNotificationCenter.default().postNotificationName(
-            distributedNotificationName,
-            object: token,
-            userInfo: nil,
-            options: [.deliverImmediately])
-    }
-
-    /// The helper's own menu, shown only when the app doesn't answer a click:
-    /// commands, no clips. State-dependent commands keep neutral titles there.
-    static let helperMenuSections: [[GanchoMenuBarCommand]] = [
-        [.openPanel, .library, .copyScreenText],
-        [.toggleCapture, .togglePrivateMode, .ignoreNextCopy],
-        [.settings, .privacyCenter, .welcome, .wrapped],
-        [.quit]
-    ]
+        static func command(
+            forDistributedNotification name: Notification.Name
+        ) -> GanchoMenuBarCommand? {
+            allCases.first { $0.distributedNotificationName == name }
+        }
+    #endif
 
     var title: String {
         switch self {
@@ -80,16 +50,6 @@ enum GanchoMenuBarCommand: String, CaseIterable {
         case .wrapped: String(localized: "My Clipboard, Wrapped…")
         case .fixClipboardAccess: String(localized: "Fix clipboard access…")
         case .quit: String(localized: "Quit Gancho")
-        }
-    }
-
-    var helperTitle: String {
-        switch self {
-        case .togglePrivateMode: String(localized: "Toggle Private Mode")
-        case .copyScreenText, .library, .openPanel, .toggleCapture, .ignoreNextCopy, .settings,
-            .welcome,
-            .privacyCenter, .wrapped, .fixClipboardAccess, .quit:
-            title
         }
     }
 
@@ -130,8 +90,7 @@ enum GanchoMenuBarCommand: String, CaseIterable {
         }
     }
 
-    /// Fixed key equivalents only. Open panel shows the user's recorded panel
-    /// shortcut instead, applied by each menu from KeyboardShortcuts or the bridge.
+    /// Fixed key equivalents only; Open panel binds the recorded panel shortcut.
     var keyEquivalent: String {
         switch self {
         case .settings: ","
@@ -158,29 +117,6 @@ enum GanchoMenuBarCommand: String, CaseIterable {
         return captureIsRunning
             ? String(localized: "Pause capture")
             : String(localized: "Resume capture")
-    }
-}
-
-/// Content-free signals around the status-item menu. The helper asks the app
-/// to show its menu; the app says when that menu opens and closes so the
-/// helper can hold the button's highlight. Each carries only the nonce.
-enum GanchoMenuBarSignal: String, CaseIterable {
-    case showMenu
-    case menuDidOpen
-    case menuDidClose
-
-    /// How long the app has to answer `showMenu` before the helper opens its
-    /// own menu; the app drops requests older than this.
-    static let menuAnswerTimeout: TimeInterval = 0.5
-
-    var distributedNotificationName: Notification.Name {
-        Notification.Name("com.johnny4young.gancho.menu-bar-signal.\(rawValue)")
-    }
-
-    func post(token: String) {
-        DistributedNotificationCenter.default().postNotificationName(
-            distributedNotificationName, object: token, userInfo: nil,
-            options: [.deliverImmediately])
     }
 }
 

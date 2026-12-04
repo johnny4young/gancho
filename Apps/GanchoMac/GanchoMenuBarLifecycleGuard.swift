@@ -1,81 +1,157 @@
 import AppKit
-import ClipboardCore
 import GanchoAppCore
+import OSLog
 
-/// Couples the clipboard-history process to its menu-bar affordance.
+/// Keeps Gancho visible and privacy-safe when macOS hides the menu-bar icon.
 ///
-/// The external helper and the in-process fallback are deliberately different
-/// processes/implementations, but they share one lifetime rule: if the active
-/// status-item owner disappears, Gancho terminates instead of continuing as an
-/// unreachable background history recorder. Events that can take the
-/// affordance away trigger the check; a slow check at rest covers the rest.
+/// Instead of terminating the process (or silently recording without an icon),
+/// losing menu-bar placement pauses capture and moves Gancho into the Dock
+/// (`.regular` activation policy). When the icon returns, Gancho returns to
+/// `.accessory` and resumes capture if it paused it for this reason.
 @MainActor
 final class GanchoMenuBarLifecycleGuard {
+    private static let noticeVersionKey = "menu-bar-unavailable-notice-version"
+    private static let startupGraceDelay: TimeInterval = 3
+    private static let logger = Logger(
+        subsystem: Bundle.main.bundleIdentifier ?? "com.johnny4young.gancho",
+        category: "menubar")
+
     private var watchdog: MenuBarAffordanceWatchdog?
     private weak var statusItemController: StatusItemController?
-    private var runningApplicationsObservation: AnyObject?
+    private weak var model: AppModel?
+    private var keepsRegularActivationForUITests = false
+    private var suppressNoticeForTests = false
+    private var noticeTask: Task<Void, Never>?
     private var observers: [(NotificationCenter, any NSObjectProtocol)] = []
 
-    func monitorExternalHelper() {
-        stop()
-        // The list `runningHelper()` reads, so a helper exit is always announced.
-        runningApplicationsObservation = ScreenShareDetector.observeRunningApplications {
-            [weak self] in self?.watchdog?.affordanceMayHaveChanged()
-        }
-        var helper: NSRunningApplication?
-        startWatchdog {
-            if let known = helper, !known.isTerminated { return true }
-            helper = GanchoMenuBarHelperLauncher.runningHelper()
-            return helper != nil
-        }
-    }
+    private(set) var isInDockFallback = false
 
-    func monitorInProcessStatusItem(_ controller: StatusItemController) {
+    func monitor(
+        statusItem controller: StatusItemController,
+        model: AppModel,
+        keepsRegularActivationForUITests: Bool,
+        suppressNoticeForTests: Bool
+    ) {
         stop()
         statusItemController = controller
+        self.model = model
+        self.keepsRegularActivationForUITests = keepsRegularActivationForUITests
+        self.suppressNoticeForTests = suppressNoticeForTests
+
         controller.onAffordanceChange = { [weak self] in
             self?.watchdog?.affordanceMayHaveChanged()
         }
         observeMenuBarRebuilds()
-        startWatchdog { [weak controller] in controller?.hasVisibleAffordance == true }
-    }
 
-    func stop() {
-        watchdog?.stop()
-        watchdog = nil
-        runningApplicationsObservation = nil
-        statusItemController?.onAffordanceChange = nil
-        statusItemController = nil
-        for (center, observer) in observers { center.removeObserver(observer) }
-        observers = []
-    }
-
-    private func startWatchdog(isPresent: @escaping @MainActor () -> Bool) {
         let watchdog = MenuBarAffordanceWatchdog(
-            isPresent: isPresent,
-            onLost: { [weak self] in
-                self?.stop()
-                NSApplication.shared.terminate(nil)
-            })
+            isPresent: { [weak controller] in controller?.hasVisibleAffordance == true },
+            onLost: { [weak self] in self?.enterDockFallback() },
+            onRestored: { [weak self] in self?.exitDockFallback() },
+            initialDelay: Self.startupGraceDelay)
         self.watchdog = watchdog
         watchdog.start()
     }
 
-    /// Changes that can come with the menu bar being rebuilt. Occlusion is
-    /// for any app window, so the status item's own window may post it too.
+    func stop() {
+        noticeTask?.cancel()
+        noticeTask = nil
+        watchdog?.stop()
+        watchdog = nil
+        isInDockFallback = false
+        statusItemController?.onAffordanceChange = nil
+        statusItemController = nil
+        model = nil
+        for (center, observer) in observers { center.removeObserver(observer) }
+        observers = []
+    }
+
+    private func enterDockFallback() {
+        guard !isInDockFallback else { return }
+        isInDockFallback = true
+        Self.logger.error("Menu-bar icon unavailable; pausing capture and falling back to Dock")
+
+        model?.pauseCaptureForMenuBarUnavailable()
+        model?.diagnostics.record(
+            String(localized: "Menu bar"),
+            String(
+                localized:
+                    "Menu-bar icon unavailable; paused capture and moved Gancho to the Dock."))
+        NSApp.setActivationPolicy(.regular)
+        noticeTask?.cancel()
+        noticeTask = Task { @MainActor [weak self] in
+            // Yield so the watchdog finishes re-arming and WindowServer settles
+            // the `.regular` activation policy before presenting the modal alert.
+            await Task.yield()
+            guard let self, !Task.isCancelled, isInDockFallback else { return }
+            presentMenuBarUnavailableNoticeIfNeeded()
+        }
+    }
+
+    private func exitDockFallback() {
+        guard isInDockFallback else { return }
+        isInDockFallback = false
+        noticeTask?.cancel()
+        noticeTask = nil
+        Self.logger.notice("Menu-bar icon restored; returning to accessory mode")
+
+        if !keepsRegularActivationForUITests {
+            NSApp.setActivationPolicy(.accessory)
+        }
+        model?.resumeCaptureIfPausedForMenuBarUnavailable()
+    }
+
+    private func presentMenuBarUnavailableNoticeIfNeeded() {
+        guard let model else { return }
+        let version =
+            Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
+        let lastShown = model.defaults.string(forKey: Self.noticeVersionKey)
+        guard
+            MenuBarNoticePolicy.shouldShowNotice(
+                lastShownVersion: lastShown,
+                currentVersion: version,
+                suppressForTests: suppressNoticeForTests)
+        else { return }
+        model.defaults.set(version ?? "", forKey: Self.noticeVersionKey)
+
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = String(localized: "Gancho Can’t Show Its Menu-Bar Icon")
+        alert.informativeText = String(
+            localized: """
+                macOS is hiding Gancho’s menu-bar icon. Clipboard capture is paused and \
+                Gancho stays in the Dock until the icon returns.
+                """
+        )
+        alert.addButton(withTitle: String(localized: "Open Menu Bar Settings"))
+        alert.addButton(withTitle: String(localized: "OK"))
+        NSApp.activate()
+        if alert.runModal() == .alertFirstButtonReturn,
+            let url = URL(
+                string: "x-apple.systempreferences:com.apple.ControlCenter-Settings.extension")
+        {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
     private func observeMenuBarRebuilds() {
         let app = NotificationCenter.default
         let workspace = NSWorkspace.shared.notificationCenter
-        let events = [
-            (app, NSApplication.didChangeScreenParametersNotification),
-            (app, NSWindow.didChangeOcclusionStateNotification),
-            (workspace, NSWorkspace.activeSpaceDidChangeNotification),
-            (workspace, NSWorkspace.screensDidWakeNotification)
+        let events: [(NotificationCenter, Notification.Name, Bool)] = [
+            (app, NSApplication.didChangeScreenParametersNotification, true),
+            (app, NSWindow.didChangeOcclusionStateNotification, false),
+            (workspace, NSWorkspace.activeSpaceDidChangeNotification, false),
+            (workspace, NSWorkspace.screensDidWakeNotification, true),
+            (workspace, NSWorkspace.didWakeNotification, true)
         ]
-        for (center, name) in events {
+        for (center, name, shouldNudgeVisibility) in events {
             let observer = center.addObserver(forName: name, object: nil, queue: .main) {
                 [weak self] _ in
-                MainActor.assumeIsolated { self?.watchdog?.affordanceMayHaveChanged() }
+                MainActor.assumeIsolated {
+                    if shouldNudgeVisibility {
+                        self?.statusItemController?.restoreVisibilityIfNeeded()
+                    }
+                    self?.watchdog?.affordanceMayHaveChanged()
+                }
             }
             observers.append((center, observer))
         }

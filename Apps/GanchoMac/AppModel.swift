@@ -109,6 +109,7 @@ final class AppModel {
 
     let monitor: MacPasteboardMonitor
     private let captureLifecycle: CaptureLifecycleController
+    private var pausedForMenuBarUnavailable = false
     var monitorStatus: MonitorStatus { captureLifecycle.status }
     var ignoresNextCopy: Bool { captureLifecycle.ignoresNextCopy }
     /// The app sharing the screen while capture is paused for it.
@@ -1011,12 +1012,8 @@ final class AppModel {
         PasteBackWorkflow(
             effects: .init(
                 hidePanel: { [panel] in panel.hide() },
-                // One beat for focus to return to the app the user was in, once
-                // no menu of ours would take the ⌘V.
-                waitForFocusToReturn: { [pasteBack] in
-                    if pasteBack.canPostPaste {
-                        await GanchoMenuBarHelperLauncher.menuClearance.clear()
-                    }
+                // One beat for focus to return to the app the user was in.
+                waitForFocusToReturn: {
                     try? await Task.sleep(for: .milliseconds(80))
                 },
                 paste: { [pasteBack] content, asPlainText in
@@ -1590,10 +1587,32 @@ final class AppModel {
     }
 
     func togglePause() {
+        pausedForMenuBarUnavailable = false
         captureLifecycle.toggleCapture()
     }
 
+    func pauseCaptureForMenuBarUnavailable() {
+        guard monitorStatus != .stopped,
+            monitorStatus != .deniedByPrivacySettings,
+            !preferences.isPrivateModePaused
+        else { return }
+        pausedForMenuBarUnavailable = true
+        captureLifecycle.stopCapture()
+    }
+
+    func resumeCaptureIfPausedForMenuBarUnavailable() {
+        let shouldResume = MenuBarCapturePolicy.shouldResumeAfterRestore(
+            pausedForMenuBarUnavailable: pausedForMenuBarUnavailable,
+            isPrivateModePaused: preferences.isPrivateModePaused,
+            isDeniedByPrivacySettings: monitorStatus == .deniedByPrivacySettings,
+            isScreenSharing: sharingAppName != nil)
+        pausedForMenuBarUnavailable = false
+        guard shouldResume else { return }
+        captureLifecycle.startCapture()
+    }
+
     func togglePrivateMode() {
+        pausedForMenuBarUnavailable = false
         captureLifecycle.togglePrivateMode()
     }
 
