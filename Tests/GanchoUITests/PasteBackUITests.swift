@@ -11,7 +11,7 @@ final class PasteBackUITests: XCTestCase {
     private func launchSeededPanel(pasteSink answer: String) -> XCUIApplication {
         let app = GanchoUITestApplication()
         app.launchArguments = [
-            "-open-panel-on-launch", "-use-in-process-status-item",
+            "-open-panel-on-launch",
             "-force-ephemeral-store", "-seed-sample-clips",
             "-ui-test-paste-sink", answer,
             "-telemetry-consent", "disabled", "-AppleLanguages", "(en)"

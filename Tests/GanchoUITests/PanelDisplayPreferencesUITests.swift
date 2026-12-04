@@ -20,7 +20,7 @@ final class PanelDisplayPreferencesUITests: XCTestCase {
     private func firstRowHeight(textSize: String) throws -> CGFloat {
         let app = GanchoUITestApplication()
         app.launchArguments = [
-            "-open-panel-on-launch", "-use-in-process-status-item", "-use-temp-durable-store",
+            "-open-panel-on-launch", "-use-temp-durable-store",
             "-seed-visual-library", "-force-free-tier", "-start-capture-paused",
             "-opaque-panel-for-ui-test", "-place-panel-for-ui-test",
             "-suppress-storage-notice-for-ui-test", "-AppleLanguages", "(en)",
@@ -52,7 +52,7 @@ final class PanelDisplayPreferencesUITests: XCTestCase {
             "-suppress-storage-notice-for-ui-test"
         ]
         let settingsArguments = [
-            "-regular-activation-for-ui-tests", "-use-in-process-status-item",
+            "-regular-activation-for-ui-tests",
             "-command-nonce", commandToken,
             "-open-deep-link-on-launch", settingsURL.absoluteString
         ]
@@ -126,7 +126,7 @@ final class PanelDisplayPreferencesUITests: XCTestCase {
     @MainActor
     private func launchWithPanel(extraArguments: [String]) -> XCUIApplication {
         let app = GanchoUITestApplication()
-        app.launchArguments = ["-open-panel-on-launch", "-use-in-process-status-item"]
+        app.launchArguments = ["-open-panel-on-launch"]
         app.launchArguments += extraArguments
         app.launch()
         waitForAppToStart(app)

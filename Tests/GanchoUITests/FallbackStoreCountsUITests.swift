@@ -14,7 +14,7 @@ final class FallbackStoreCountsUITests: XCTestCase {
     private func checkAllClipsCount(appearance: String) throws {
         let app = GanchoUITestApplication()
         app.launchArguments = [
-            "-open-panel-on-launch", "-use-in-process-status-item", "-force-ephemeral-store",
+            "-open-panel-on-launch", "-force-ephemeral-store",
             "-seed-sample-clips", "-force-free-tier", "-start-capture-paused",
             "-place-panel-for-ui-test", "-appearance", appearance, "-AppleLanguages", "(en)",
             "-ui-test-defaults-suite",

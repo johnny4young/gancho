@@ -10,7 +10,7 @@ final class PanelUITests: XCTestCase {
     func testPanelShortcutRestoresAndRegistersOnLaunch() throws {
         let app = GanchoUITestApplication()
         app.launchArguments = [
-            "-regular-activation-for-ui-tests", "-use-in-process-status-item",
+            "-regular-activation-for-ui-tests",
             "-diagnose-global-shortcut-for-ui-test",
             "-has-seen-welcome", "YES",
             "-force-ephemeral-store", "-force-pasteboard-access-allowed",
@@ -79,7 +79,7 @@ final class PanelUITests: XCTestCase {
 
     @MainActor
     func testMenuBarStatusItemResolvesToARealFrame() throws {
-        let app = launchWithInProcessStatusItem()
+        let app = launchWithStatusItem()
         defer { app.terminate() }
 
         // Existence in the accessibility tree is not enough — assert the status
@@ -98,7 +98,7 @@ final class PanelUITests: XCTestCase {
 
     @MainActor
     func testMenuBarStatusItemOpensSettingsWindow() throws {
-        let app = launchWithInProcessStatusItem()
+        let app = launchWithStatusItem()
         defer { app.terminate() }
 
         let statusItem = app.statusItems.firstMatch
@@ -131,7 +131,7 @@ final class PanelUITests: XCTestCase {
 
     @MainActor
     func testMenuBarStatusItemCanQuitGancho() throws {
-        let app = launchWithInProcessStatusItem()
+        let app = launchWithStatusItem()
         defer {
             if app.state != .notRunning { app.terminate() }
         }
@@ -167,12 +167,11 @@ final class PanelUITests: XCTestCase {
     }
 
     @MainActor
-    private func launchWithInProcessStatusItem() -> XCUIApplication {
+    private func launchWithStatusItem() -> XCUIApplication {
         let app = GanchoUITestApplication()
-        // Regular activation is a UI-test-only host requirement. On macOS 26 a
-        // hidden accessory status item correctly triggers Gancho's production
-        // terminationOnRemoval contract before XCUITest can attach.
-        app.launchArguments = ["-open-panel-on-launch", "-use-in-process-status-item"]
+        // Regular activation is a UI-test-only host requirement so XCUITest can
+        // attach to the app and interact with its status item.
+        app.launchArguments = ["-open-panel-on-launch"]
         app.launch()
         waitForAppToStart(app)
         _ = app.wait(for: .runningForeground, timeout: 5)
@@ -182,7 +181,7 @@ final class PanelUITests: XCTestCase {
     @MainActor
     private func launchWithPanel(extraArguments: [String] = []) -> XCUIApplication {
         let app = GanchoUITestApplication()
-        app.launchArguments = ["-open-panel-on-launch", "-use-in-process-status-item"]
+        app.launchArguments = ["-open-panel-on-launch"]
         app.launchArguments += extraArguments
         app.launch()
         waitForAppToStart(app)
@@ -351,7 +350,7 @@ final class PanelUITests: XCTestCase {
     func testEphemeralStorageShowsWarningBanner() {
         let app = GanchoUITestApplication()
         app.launchArguments = [
-            "-open-panel-on-launch", "-use-in-process-status-item", "-force-ephemeral-store",
+            "-open-panel-on-launch", "-force-ephemeral-store",
             "-force-capture-active", "-force-pasteboard-access-allowed",
             "-disable-screen-share-auto-pause"
         ]
@@ -387,7 +386,7 @@ final class PanelUITests: XCTestCase {
         // "Storage" issue at launch, then open the Privacy Center directly.
         let app = GanchoUITestApplication()
         app.launchArguments = [
-            "-open-panel-on-launch", "-use-in-process-status-item", "-force-ephemeral-store",
+            "-open-panel-on-launch", "-force-ephemeral-store",
             "-open-privacy-center-on-launch"
         ]
         app.launch()

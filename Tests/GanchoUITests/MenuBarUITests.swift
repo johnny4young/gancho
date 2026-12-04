@@ -10,7 +10,7 @@ final class MenuBarUITests: XCTestCase {
         let app = GanchoUITestApplication()
         app.launchArguments =
             [
-                "-open-panel-on-launch", "-use-in-process-status-item",
+                "-open-panel-on-launch",
                 "-use-temp-durable-store", "-seed-visual-library",
                 "-force-free-tier", "-isolate-ui-test-system-clipboard",
                 "-suppress-storage-notice-for-ui-test", "-ui-test-paste-sink", "pasted",

@@ -15,7 +15,7 @@ final class PanelAmbientTintUITests: XCTestCase {
             "-suppress-storage-notice-for-ui-test", "-AppleLanguages", "(en)"
         ]
         let settingsArguments = [
-            "-regular-activation-for-ui-tests", "-use-in-process-status-item",
+            "-regular-activation-for-ui-tests",
             "-command-nonce", commandToken,
             "-open-deep-link-on-launch", settingsURL.absoluteString
         ]

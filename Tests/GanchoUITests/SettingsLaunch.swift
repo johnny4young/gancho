@@ -25,7 +25,7 @@ func launchSettingsWindow(
     let app = GanchoUITestApplication()
     app.launchArguments =
         [
-            "-regular-activation-for-ui-tests", "-use-in-process-status-item",
+            "-regular-activation-for-ui-tests",
             "-has-seen-welcome", "YES",
             "-open-deep-link-on-launch", "gancho://settings",
             "-AppleLanguages", "(en)"
