@@ -229,6 +229,37 @@
             #expect(affordance.lostCount == 2)
         }
 
+        @Test("An immediate check reports the restore on one timer and still catches the next loss")
+        func immediateCheckReportsRestoreAndNextLoss() {
+            let affordance = Affordance()
+            var restoredCount = 0
+            let clock = CheckClock()
+            let watchdog = MenuBarAffordanceWatchdog(
+                isPresent: { affordance.isPresent },
+                onLost: { affordance.lostCount += 1 },
+                onRestored: { restoredCount += 1 },
+                timing: timing,
+                schedule: clock.schedule)
+            watchdog.start()
+            affordance.isPresent = false
+            clock.fire()
+            #expect(affordance.lostCount == 1)
+
+            affordance.isPresent = true
+            watchdog.checkNow()
+            #expect(restoredCount == 1)
+            #expect(clock.live.map(\.delay) == [timing.idle])
+
+            affordance.isPresent = false
+            clock.fire()
+            #expect(affordance.lostCount == 2)
+            #expect(clock.live.count == 1)
+
+            watchdog.stop()
+            watchdog.checkNow()
+            #expect(clock.live.isEmpty)
+        }
+
         @Test("Stopping the watchdog inside onLost or onRestored never re-arms a timer")
         func stopInsideCallbacksDoesNotRearm() {
             let affordance = Affordance()

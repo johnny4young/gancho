@@ -120,7 +120,7 @@ private enum GanchoSingleInstance {
         let currentProcessID = ProcessInfo.processInfo.processIdentifier
         let currentBuild = Bundle.main.infoDictionary?["CFBundleVersion"] as? String
 
-        for _ in 0..<maxReplacements {
+        for round in 0...maxReplacements {
             let running = NSRunningApplication.runningApplications(
                 withBundleIdentifier: bundleIdentifier)
             let candidates = running.map {
@@ -139,6 +139,8 @@ private enum GanchoSingleInstance {
                 let incumbent = candidates.first(where: { $0.processID == incumbentID }),
                 let app = running.first(where: { $0.processIdentifier == incumbentID })
             else { break }
+            // Out of rounds with a copy still standing: never run beside it.
+            guard round < maxReplacements else { activateAndExit(app) }
 
             let reply = ping(incumbentID, names: names)
             switch SingleInstancePolicy.decision(

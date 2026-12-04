@@ -94,7 +94,8 @@ final class GanchoMenuBarLifecycleGuard {
             let placed = statusItemController?.hasVisibleAffordance == true
             switch MenuBarRecoveryPolicy.outcome(placedAfterProbe: placed) {
             case .exitFallback:
-                exitDockFallback()
+                // Through the watchdog, so it reports the next loss too.
+                watchdog?.checkNow()
             case .returnToDock:
                 Self.logger.notice("Menu-bar icon still unavailable; staying in the Dock")
                 NSApp.setActivationPolicy(.regular)

@@ -32,6 +32,7 @@ final class StatusItemController: NSObject {
     private var menu: MenuBarMenu?
     private var visibilityObservation: NSKeyValueObservation?
     private var visibilityRepairTask: Task<Void, Never>?
+    private var isObservingStatus = false
 
     /// Called when either input of `hasVisibleAffordance` may have changed.
     var onAffordanceChange: (() -> Void)?
@@ -78,7 +79,11 @@ final class StatusItemController: NSObject {
 
         updateStatusPresentation()
         restoreVisibility()
-        observeStatus()
+        // The chain renews itself for the controller's life; a re-attach must not add another.
+        if !isObservingStatus {
+            isObservingStatus = true
+            observeStatus()
+        }
         observeAffordance(of: item)
         scheduleVisibilityRepair()
     }

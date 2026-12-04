@@ -72,6 +72,14 @@
             arm(eventCheck: true)
         }
 
+        /// Checks now, for a caller that just acted on the icon, so loss and
+        /// restore are still reported from here alone.
+        public func checkNow() {
+            guard isRunning else { return }
+            cancelPending?()
+            check()
+        }
+
         public func stop() {
             isRunning = false
             isLost = false
