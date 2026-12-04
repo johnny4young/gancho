@@ -126,7 +126,8 @@ private enum GanchoSingleInstance {
             let candidates = running.map {
                 SingleInstancePolicy.RunningInstance(
                     processID: $0.processIdentifier,
-                    isTerminated: $0.isTerminated,
+                    isTerminated: $0.isTerminated
+                        || SingleInstancePolicy.processHasExited($0.processIdentifier),
                     isLegacyHelper: $0.executableURL?.lastPathComponent == legacyHelperExecutable,
                     launchDate: $0.launchDate,
                     isFinishedLaunching: $0.isFinishedLaunching)
@@ -191,15 +192,19 @@ private enum GanchoSingleInstance {
         return collector.reply
     }
 
+    /// Asks the kernel too: under load `isTerminated` can trail the exit by seconds,
+    /// and reading that as a failed quit would reopen the copy just replaced.
     private static func quit(_ app: NSRunningApplication) -> Bool {
+        let processID = app.processIdentifier
+        let hasExited = { app.isTerminated || SingleInstancePolicy.processHasExited(processID) }
         if app.terminate() {
-            waitUntil(timeout: gracefulQuitTimeout) { app.isTerminated }
+            waitUntil(timeout: gracefulQuitTimeout, hasExited)
         }
-        if !app.isTerminated {
+        if !hasExited() {
             app.forceTerminate()
-            waitUntil(timeout: forcedQuitTimeout) { app.isTerminated }
+            waitUntil(timeout: forcedQuitTimeout, hasExited)
         }
-        return app.isTerminated
+        return hasExited()
     }
 
     private static func waitUntil(timeout: TimeInterval, _ condition: () -> Bool) {

@@ -98,6 +98,26 @@ struct SingleInstanceHandshakeTests {
         #expect(SingleInstancePolicy.Reply(payload: "|100|24") == nil)
     }
 
+    #if os(macOS)
+        @Test("A process counts as exited only once the kernel no longer has it")
+        func processExitIsReadFromTheKernel() throws {
+            #expect(!SingleInstancePolicy.processHasExited(getpid()))
+            // launchd exists but is not ours: EPERM, not ESRCH.
+            #expect(!SingleInstancePolicy.processHasExited(1))
+
+            let child = Process()
+            child.executableURL = URL(fileURLWithPath: "/bin/sleep")
+            child.arguments = ["30"]
+            try child.run()
+            let pid = child.processIdentifier
+            #expect(!SingleInstancePolicy.processHasExited(pid))
+
+            kill(pid, SIGKILL)
+            child.waitUntilExit()
+            #expect(SingleInstancePolicy.processHasExited(pid))
+        }
+    #endif
+
     /// Two launches race a wedged copy: both replace it, then the total order
     /// leaves the older launch running and the younger one deferring to it.
     @Test("Re-evaluating after a replace leaves exactly one of two simultaneous launches")
