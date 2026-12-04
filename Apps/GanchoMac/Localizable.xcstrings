@@ -459,6 +459,16 @@
         }
       }
     },
+    "Show Menu-Bar Icon": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostrar el ícono en la barra de menú"
+          }
+        }
+      }
+    },
     "macOS is hiding Gancho’s menu-bar icon. Clipboard capture is paused and Gancho stays in the Dock until the icon returns.": {
       "localizations": {
         "es": {

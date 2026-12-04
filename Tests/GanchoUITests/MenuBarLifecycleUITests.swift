@@ -53,6 +53,31 @@ final class MenuBarLifecycleUITests: XCTestCase {
             "Losing the menu-bar icon must keep Gancho alive in Dock fallback")
     }
 
+    /// Covers the way back: the icon returning while Gancho is `.regular` in the Dock.
+    @MainActor
+    func testRestoredAffordanceLeavesDockFallback() throws {
+        let preExistingPIDs = runningGanchoPIDs()
+        let app = GanchoUITestApplication()
+        app.launchArguments = [
+            "-use-temp-durable-store", "-start-capture-paused",
+            "-remove-menu-bar-affordance-after-launch",
+            "-restore-menu-bar-affordance-after", "4",
+            "-ui-test-defaults-suite", defaultsSuiteName()
+        ]
+        app.launch()
+        defer { if app.state != .notRunning { app.terminate() } }
+
+        waitForAppToStart(app)
+        let mainApp = try waitForLaunchedGancho(excluding: preExistingPIDs)
+        XCTAssertTrue(
+            waitForActivationPolicy(.regular, of: mainApp, timeout: 10),
+            "Losing the menu-bar icon must surface Gancho in the Dock first")
+        XCTAssertTrue(
+            waitForActivationPolicy(.accessory, of: mainApp, timeout: 15),
+            "A returning menu-bar icon must take Gancho out of the Dock")
+        XCTAssertFalse(mainApp.isTerminated)
+    }
+
     // MARK: - Process observation
 
     private func defaultsSuiteName() -> String {

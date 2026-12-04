@@ -12,6 +12,7 @@ import OSLog
 final class GanchoMenuBarLifecycleGuard {
     private static let noticeVersionKey = "menu-bar-unavailable-notice-version"
     private static let startupGraceDelay: TimeInterval = 3
+    private static let retryProbeDelay: Duration = .milliseconds(750)
     private static let logger = Logger(
         subsystem: Bundle.main.bundleIdentifier ?? "com.johnny4young.gancho",
         category: "menubar")
@@ -22,6 +23,7 @@ final class GanchoMenuBarLifecycleGuard {
     private var keepsRegularActivationForUITests = false
     private var suppressNoticeForTests = false
     private var noticeTask: Task<Void, Never>?
+    private var retryTask: Task<Void, Never>?
     private var observers: [(NotificationCenter, any NSObjectProtocol)] = []
 
     private(set) var isInDockFallback = false
@@ -55,6 +57,8 @@ final class GanchoMenuBarLifecycleGuard {
     func stop() {
         noticeTask?.cancel()
         noticeTask = nil
+        retryTask?.cancel()
+        retryTask = nil
         watchdog?.stop()
         watchdog = nil
         isInDockFallback = false
@@ -63,6 +67,40 @@ final class GanchoMenuBarLifecycleGuard {
         model = nil
         for (center, observer) in observers { center.removeObserver(observer) }
         observers = []
+    }
+
+    /// The Dock menu's one-shot way out: Control Center reliably hosts an
+    /// accessory app's item, so re-create it there and return to the Dock if
+    /// it still isn't placed one event delay later.
+    func retryMenuBarPlacement() {
+        guard isInDockFallback, retryTask == nil, let controller = statusItemController else {
+            return
+        }
+        Self.logger.notice("Retrying menu-bar placement from the Dock menu")
+        if !keepsRegularActivationForUITests {
+            NSApp.setActivationPolicy(.accessory)
+        }
+        controller.reattach()
+        retryTask = Task { @MainActor [weak self] in
+            do {
+                try await Task.sleep(for: Self.retryProbeDelay)
+            } catch {
+                return
+            }
+            guard let self else { return }
+            retryTask = nil
+            // The watchdog may have seen the icon return first.
+            guard isInDockFallback else { return }
+            let placed = statusItemController?.hasVisibleAffordance == true
+            switch MenuBarRecoveryPolicy.outcome(placedAfterProbe: placed) {
+            case .exitFallback:
+                // Through the watchdog, so it reports the next loss too.
+                watchdog?.checkNow()
+            case .returnToDock:
+                Self.logger.notice("Menu-bar icon still unavailable; staying in the Dock")
+                NSApp.setActivationPolicy(.regular)
+            }
+        }
     }
 
     private func enterDockFallback() {
