@@ -9,7 +9,7 @@ final class ActivationFunnelUITests: XCTestCase {
     func testOnboardingHandsOffToRealPanel() throws {
         let app = GanchoUITestApplication()
         app.launchArguments = [
-            "-regular-activation-for-ui-tests", "-use-in-process-status-item",
+            "-regular-activation-for-ui-tests",
             "-force-ephemeral-store", "-force-capture-active",
             "-force-pasteboard-access-allowed", "-disable-screen-share-auto-pause",
             // No `-open-welcome-on-launch`: the fresh defaults suite below makes

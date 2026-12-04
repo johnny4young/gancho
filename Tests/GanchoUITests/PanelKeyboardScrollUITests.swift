@@ -9,7 +9,7 @@ final class PanelKeyboardScrollUITests: XCTestCase {
     func testMovingUpKeepsTheSelectedRowClearOfTheStickyHeader() throws {
         let app = GanchoUITestApplication()
         app.launchArguments = [
-            "-open-panel-on-launch", "-use-in-process-status-item", "-use-temp-durable-store",
+            "-open-panel-on-launch", "-use-temp-durable-store",
             "-seed-panel-sections", "-force-free-tier", "-start-capture-paused",
             "-opaque-panel-for-ui-test", "-place-panel-for-ui-test", "-AppleLanguages", "(en)",
             "-suppress-storage-notice-for-ui-test", "-telemetry-consent", "disabled",

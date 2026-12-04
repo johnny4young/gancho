@@ -6,7 +6,7 @@ final class ReuseSuggestionUITests: XCTestCase {
         continueAfterFailure = false
         let app = GanchoUITestApplication()
         app.launchArguments = [
-            "-open-panel-on-launch", "-use-in-process-status-item",
+            "-open-panel-on-launch",
             "-use-temp-durable-store", "-seed-reuse-suggestion", "-start-capture-paused",
             "-ui-test-defaults-suite", "com.johnny4young.gancho.uitests.reuse.\(UUID())",
             "-opaque-panel-for-ui-test", "-place-panel-for-ui-test",

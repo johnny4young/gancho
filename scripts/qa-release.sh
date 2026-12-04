@@ -124,7 +124,6 @@ else
 	fail_app "LSUIElement is not set; the app would show a Dock icon"
 fi
 [ -n "$EXECUTABLE" ] && [ -x "$APP/Contents/MacOS/$EXECUTABLE" ] && pass "Main executable is present" || fail_app "main executable missing or not executable"
-[ -x "$APP/Contents/MacOS/GanchoMenuBarHelper" ] && pass "Menu-bar helper is embedded" || warn "GanchoMenuBarHelper was not found as an executable in Contents/MacOS"
 
 section "Signing and Gatekeeper"
 SIGNED=0

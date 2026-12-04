@@ -5,7 +5,7 @@ final class TelemetryConsentUITests: XCTestCase {
     func testTelemetryConsentStartsDisabledAndCanBeDeclined() throws {
         let app = GanchoUITestApplication()
         app.launchArguments = [
-            "-open-panel-on-launch", "-use-in-process-status-item",
+            "-open-panel-on-launch",
             "-force-capture-active", "-force-pasteboard-access-allowed",
             "-disable-screen-share-auto-pause", "-show-telemetry-consent",
             "-telemetry-consent", "notAsked", "-AppleLanguages", "(en)"

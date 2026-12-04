@@ -4,7 +4,8 @@ import CoreSpotlight
 import GanchoAppCore
 import GanchoDesign
 import GanchoKit
-import KeyboardShortcuts
+import OSLog
+import ServiceManagement
 import SwiftUI
 
 /// Menu-bar agent. The panel (⇧⌘V) is the primary surface; the status-item
@@ -17,7 +18,7 @@ struct GanchoMacApp: App {
     @State private var model: AppModel
 
     init() {
-        GanchoSingleInstance.terminateOlderCopies()
+        GanchoSingleInstance.activateExistingAndExitIfNeeded()
         Task.detached(priority: .userInitiated) { GanchoFonts.registerIfNeeded() }
         let model = AppModel()
         _model = State(initialValue: model)
@@ -38,17 +39,6 @@ struct GanchoMacApp: App {
 private enum GanchoRuntime {
     static var model: AppModel?
     static let statusItem = StatusItemController()
-    /// Per-launch nonce used to validate helper notifications. A UI test can pin it via
-    /// `-command-nonce <value>` without reading cross-process state.
-    static let commandNonce: String = {
-        let arguments = CommandLine.arguments
-        if let index = arguments.firstIndex(of: "-command-nonce"), index + 1 < arguments.count {
-            return arguments[index + 1]
-        }
-        return UUID().uuidString
-    }()
-    static let menuBarPublisher = GanchoMenuBarStatusPublisher()
-    /// The status-item menu, drawn here for the helper's icon and the fallback.
     private static var sharedMenu: MenuBarMenu?
     static func menuBarMenu(for model: AppModel) -> MenuBarMenu {
         if let sharedMenu { return sharedMenu }
@@ -58,16 +48,28 @@ private enum GanchoRuntime {
     }
     static let menuBarLifecycleGuard = GanchoMenuBarLifecycleGuard()
 
-    static var usesInProcessStatusItem: Bool {
-        CommandLine.arguments.contains("-use-in-process-status-item")
-    }
-
     static var needsRegularActivationForUITests: Bool {
         CommandLine.arguments.contains("-open-panel-on-launch")
             || CommandLine.arguments.contains("-regular-activation-for-ui-tests")
     }
 
+    static var suppressesMenuBarNoticeForTests: Bool {
+        !SingleInstancePolicy.shouldEnforce(
+            environment: ProcessInfo.processInfo.environment,
+            arguments: CommandLine.arguments)
+            || CommandLine.arguments.contains("-remove-menu-bar-affordance-after-launch")
+    }
+
     #if DEBUG
+        /// Per-launch nonce used by UI tests to validate distributed menu commands.
+        static let commandNonce: String = {
+            let arguments = CommandLine.arguments
+            if let index = arguments.firstIndex(of: "-command-nonce"), index + 1 < arguments.count {
+                return arguments[index + 1]
+            }
+            return UUID().uuidString
+        }()
+
         static var removesMenuBarAffordanceForUITests: Bool {
             CommandLine.arguments.contains("-remove-menu-bar-affordance-after-launch")
         }
@@ -84,47 +86,91 @@ private enum GanchoRuntime {
 
 @MainActor
 private enum GanchoSingleInstance {
-    static func terminateOlderCopies() {
-        guard let bundleIdentifier = Bundle.main.bundleIdentifier else { return }
+    private static let legacyHelperExecutable = "GanchoMenuBarHelper"
+
+    /// Defers a duplicate launch to the running copy instead of killing it.
+    static func activateExistingAndExitIfNeeded() {
+        guard
+            SingleInstancePolicy.shouldEnforce(
+                environment: ProcessInfo.processInfo.environment,
+                arguments: CommandLine.arguments),
+            let bundleIdentifier = Bundle.main.bundleIdentifier
+        else { return }
 
         let currentProcessID = ProcessInfo.processInfo.processIdentifier
-        for app in NSRunningApplication.runningApplications(withBundleIdentifier: bundleIdentifier)
-        where app.processIdentifier != currentProcessID {
-            if app.terminate() {
-                waitForTermination(of: app, timeout: 1)
-            }
-
-            if !app.isTerminated {
-                app.forceTerminate()
-                waitForTermination(of: app, timeout: 0.5)
-            }
+        let running = NSRunningApplication.runningApplications(
+            withBundleIdentifier: bundleIdentifier)
+        let candidates = running.map {
+            SingleInstancePolicy.RunningInstance(
+                processID: $0.processIdentifier,
+                isTerminated: $0.isTerminated,
+                isLegacyHelper: $0.executableURL?.lastPathComponent == legacyHelperExecutable,
+                launchDate: $0.launchDate)
         }
-    }
-
-    private static func waitForTermination(of app: NSRunningApplication, timeout: TimeInterval) {
-        let deadline = Date().addingTimeInterval(timeout)
-        while !app.isTerminated && Date() < deadline {
-            RunLoop.current.run(until: Date().addingTimeInterval(0.02))
+        if let existingID = SingleInstancePolicy.existingInstance(
+            among: candidates,
+            currentProcessID: currentProcessID,
+            currentLaunchDate: NSRunningApplication.current.launchDate),
+            let existing = running.first(where: { $0.processIdentifier == existingID })
+        {
+            if let bundleURL = existing.bundleURL {
+                _ = NSWorkspace.shared.open(bundleURL)
+            } else {
+                existing.activate()
+            }
+            exit(0)
         }
     }
 }
 
-/// A menu-bar agent must outlive its windows. By default AppKit calls
-/// `terminate:` once the last window closes (and an idle, window-less agent is
-/// also eligible for Automatic Termination) — so opening then closing Settings,
-/// onboarding, the Library, or even a transient launch window would quit
-/// Gancho and drop it out of the menu bar. Returning `false` keeps the agent
-/// resident; only the explicit "Quit Gancho" command (or ⌘Q) ends it.
+/// Retires legacy external helper agents left behind by upgrades from pre-single-process
+/// builds. Skipped in Debug so development runs never touch the installed app's registration.
+@MainActor
+private enum LegacyMenuBarHelperCleanup {
+    private static let legacyAgentPlistNames = [
+        "com.johnny4young.gancho.menubar-helper.agent.plist",
+        "com.johnny4young.gancho.menubar-helper.plist"
+    ]
+    private static let legacyExecutableName = "GanchoMenuBarHelper"
+
+    static func retireIfNeeded() {
+        #if !DEBUG
+            let currentBundleID = Bundle.main.bundleIdentifier
+            Task { @MainActor in
+                for plistName in legacyAgentPlistNames {
+                    let service = SMAppService.agent(plistName: plistName)
+                    if service.status != .notRegistered {
+                        try? await service.unregister()
+                    }
+                }
+                for app in NSWorkspace.shared.runningApplications
+                where app.executableURL?.lastPathComponent == legacyExecutableName
+                    && (app.bundleIdentifier == nil
+                        || app.bundleIdentifier == currentBundleID
+                        || app.bundleIdentifier?.hasPrefix("com.johnny4young.gancho") == true)
+                {
+                    _ = app.terminate()
+                }
+            }
+        #endif
+    }
+}
+
+/// A menu-bar agent must outlive its windows. Returning `false` from
+/// `applicationShouldTerminateAfterLastWindowClosed` and disabling Automatic
+/// Termination keeps Gancho resident until an explicit Quit (⌘Q).
 @MainActor
 final class GanchoAppDelegate: NSObject, NSApplicationDelegate {
+    private static let logger = Logger(
+        subsystem: Bundle.main.bundleIdentifier ?? "com.johnny4young.gancho",
+        category: "lifecycle")
+
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         false
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        // Re-assert the launch-time policy after SwiftUI finishes scene bring-up.
-        // Gancho is intentionally menu-bar-only; regular activation remains a
-        // narrow UI-test hook so XCUITest can drive its otherwise-agent windows.
+        Self.logger.notice("Gancho launched")
         NSApp.setActivationPolicy(
             GanchoRuntime.needsRegularActivationForUITests
                 ? .regular : .accessory)
@@ -132,44 +178,25 @@ final class GanchoAppDelegate: NSObject, NSApplicationDelegate {
             _ = NSRunningApplication.current.activate(options: [.activateAllWindows])
         }
 
-        // Apply the saved appearance override (Auto = follow the system). AppModel
-        // also re-applies this when the user changes it in Settings.
         let savedAppearance = GanchoRuntime.model?.appearance ?? .auto
         NSApp.appearance = savedAppearance.nsAppearance
 
-        // Belt-and-suspenders for the window-less case: a resident agent should
-        // not be reclaimed by Automatic Termination while it sits in the menu bar.
         ProcessInfo.processInfo.disableAutomaticTermination(
             "Gancho runs as a resident menu-bar agent")
 
-        // CKSyncEngine delivers remote changes over APNs push and observes them
-        // itself — but only if the process is registered with APNs. A window app
-        // gets registered through the normal activation path; a menu-bar AGENT
-        // (`.accessory`, no key window) does not, so it must ask explicitly or it
-        // never hears about clips copied on other devices and inbound sync only
-        // catches up on a manual cycle. AppKit's guidance is to register at
-        // launch; the push entitlement authorizes it, this activates it. Free /
-        // signed-out users simply get a benign failure (logged content-free).
+        // CKSyncEngine needs explicit APNs registration for an accessory app
+        // with no key window; free/signed-out users get a benign failure.
         NSApp.registerForRemoteNotifications()
 
-        // Publish the initial content-free command/status state BEFORE the
-        // helper paints: the command nonce (#5), localized menu titles (#4),
-        // and current status presentation (#3). No clip-derived value is
-        // written during this startup step.
-        if let model = GanchoRuntime.model {
-            GanchoMenuBarBridge.writeNonce(GanchoRuntime.commandNonce)
-            GanchoRuntime.menuBarPublisher.start(model: model)
-        }
-
-        startMenuBarCommandChannel()
+        LegacyMenuBarHelperCleanup.retireIfNeeded()
+        #if DEBUG
+            startMenuBarCommandChannelForUITests()
+        #endif
         establishMenuBarPresence()
 
         #if DEBUG
             if let deepLink = GanchoRuntime.deepLinkForUITests {
                 Task { @MainActor in
-                    // Exercise the production handler after AppKit has finished
-                    // wiring the test process, without asking the hardened UI
-                    // runner to send a TCC-protected Apple Event.
                     try? await Task.sleep(for: .milliseconds(300))
                     GanchoDeepLinks.open(deepLink)
                     if GanchoRuntime.needsRegularActivationForUITests {
@@ -180,160 +207,73 @@ final class GanchoAppDelegate: NSObject, NSApplicationDelegate {
         #endif
     }
 
-    private func startMenuBarCommandChannel() {
-        let center = DistributedNotificationCenter.default()
-        for command in GanchoMenuBarCommand.allCases {
-            center.addObserver(
-                self,
-                selector: #selector(receiveMenuBarCommand(_:)),
-                name: command.distributedNotificationName,
-                object: nil,
-                suspensionBehavior: .deliverImmediately)
-        }
-        center.addObserver(
-            self, selector: #selector(receiveShowMenu(_:)),
-            name: GanchoMenuBarSignal.showMenu.distributedNotificationName, object: nil,
-            suspensionBehavior: .deliverImmediately)
-    }
-
-    /// The helper's icon was clicked: open this app's menu under it, and tell
-    /// the helper when it opens and closes so it holds the highlight.
-    @objc private func receiveShowMenu(_ notification: Notification) {
-        guard let token = notification.object as? String, token == GanchoRuntime.commandNonce,
+    func applicationShouldHandleReopen(
+        _ sender: NSApplication, hasVisibleWindows flag: Bool
+    ) -> Bool {
+        if MenuBarNoticePolicy.shouldOpenPanelOnReopen(
+            inDockFallback: GanchoRuntime.menuBarLifecycleGuard.isInDockFallback,
+            hasVisibleWindows: flag),
             let model = GanchoRuntime.model
-        else { return }
-        let request = GanchoMenuBarBridge.takeMenuRequest()
-        // Too late: the helper has already opened its own menu.
-        if let requestedAt = request.requestedAt,
-            Date().timeIntervalSince(requestedAt) > GanchoMenuBarSignal.menuAnswerTimeout
         {
-            return
+            model.panel.show(model: model)
+            return false
         }
-        let menu = GanchoRuntime.menuBarMenu(for: model)
-        menu.onOpen = { GanchoMenuBarSignal.menuDidOpen.post(token: token) }
-        menu.onClose = { GanchoMenuBarSignal.menuDidClose.post(token: token) }
-        // An icon frame on a screen anchors the menu; otherwise the pointer
-        // that just clicked the icon is close.
-        let anchor =
-            request.buttonFrame.flatMap(Self.onScreen).map { NSPoint(x: $0.minX, y: $0.minY - 2) }
-            ?? NSEvent.mouseLocation
-        menu.popUp(atScreenPoint: anchor)
-    }
-
-    private static func onScreen(_ frame: NSRect) -> NSRect? {
-        let finite = [frame.minX, frame.minY, frame.width, frame.height].allSatisfy(\.isFinite)
-        guard finite, NSScreen.screens.contains(where: { $0.frame.intersects(frame) }) else {
-            return nil
-        }
-        return frame
-    }
-
-    @objc private func receiveMenuBarCommand(_ notification: Notification) {
-        guard
-            let command = GanchoMenuBarCommand.command(
-                forDistributedNotification: notification.name),
-            let token = notification.object as? String,
-            token == GanchoRuntime.commandNonce,
-            let model = GanchoRuntime.model
-        else { return }
-
-        command.perform(on: model)
-        GanchoRuntime.menuBarPublisher.publishNow()
-    }
-
-    /// Establishes the menu-bar affordance that owns the background lifetime.
-    ///
-    /// The external helper spawns asynchronously (launchd `RunAtLoad` or a direct
-    /// `Process`), and either can silently fail — launchd declines to respawn a
-    /// self-exited agent, the sandbox blocks the child, or the helper crashes. So
-    /// we do not trust `launch()`'s return: we VERIFY the helper actually appears
-    /// in the process table shortly after, and if it never does, attach the
-    /// in-process `NSStatusItem` fallback. Once an owner is confirmed, the
-    /// lifecycle guard watches it continuously and terminates Gancho if the
-    /// affordance disappears; clipboard history can never remain resident and
-    /// unreachable in the background.
-    private func establishMenuBarPresence() {
-        guard let model = GanchoRuntime.model else { return }
-        if GanchoRuntime.usesInProcessStatusItem {
-            monitorInProcessStatusItem(model: model)
-            return
-        }
-
-        GanchoMenuBarHelperLauncher.launch()
-
-        Task { @MainActor in
-            // Poll briefly for the helper (a local Developer ID spawn appears in
-            // well under a second; give launchd's RunAtLoad generous headroom).
-            for _ in 0..<14 {
-                if GanchoMenuBarHelperLauncher.isHelperRunning() {
-                    // The helper owns the icon — never paint a duplicate.
-                    monitorExternalHelper()
-                    return
-                }
-                try? await Task.sleep(for: .milliseconds(150))
-            }
-            // The helper may have appeared on the final interval — re-check once
-            // more so a slightly-slow spawn isn't reported as a failure.
-            if GanchoMenuBarHelperLauncher.isHelperRunning() {
-                monitorExternalHelper()
-                return
-            }
-            // The helper never came up: fall back to the AppKit-owned item so the
-            // menu bar is never silently empty. Do not re-attach or re-log if a
-            // duplicate launch callback arrives (the DiagnosticLog is capped).
-            guard !GanchoRuntime.statusItem.isAttached else { return }
-            model.diagnostics.record(
-                String(localized: "Menu bar"),
-                String(localized: "The menu-bar helper didn’t start; using the built-in icon."))
-            monitorInProcessStatusItem(model: model)
-        }
-    }
-
-    private func monitorExternalHelper() {
-        GanchoRuntime.statusItem.detach()
-        GanchoRuntime.menuBarLifecycleGuard.monitorExternalHelper()
-        #if DEBUG
-            scheduleAffordanceRemovalForUITests {
-                GanchoMenuBarHelperLauncher.stop()
-            }
-        #endif
-    }
-
-    private func monitorInProcessStatusItem(model: AppModel) {
-        GanchoRuntime.statusItem.attach(
-            model: model, menu: GanchoRuntime.menuBarMenu(for: model))
-        GanchoRuntime.menuBarLifecycleGuard.monitorInProcessStatusItem(GanchoRuntime.statusItem)
-        #if DEBUG
-            scheduleAffordanceRemovalForUITests {
-                GanchoRuntime.statusItem.detach()
-            }
-        #endif
+        return true
     }
 
     #if DEBUG
-        /// Gives the UI harness a deterministic way to remove whichever
-        /// production affordance won launch without exposing a user-facing
-        /// command that could strand clipboard history accidentally.
-        private func scheduleAffordanceRemovalForUITests(
-            _ removeAffordance: @escaping @MainActor () -> Void
-        ) {
-            guard GanchoRuntime.removesMenuBarAffordanceForUITests else { return }
-            Task { @MainActor in
-                try? await Task.sleep(for: .seconds(4))
-                removeAffordance()
+        private func startMenuBarCommandChannelForUITests() {
+            let center = DistributedNotificationCenter.default()
+            for command in GanchoMenuBarCommand.allCases {
+                center.addObserver(
+                    self,
+                    selector: #selector(receiveMenuBarCommand(_:)),
+                    name: command.distributedNotificationName,
+                    object: nil,
+                    suspensionBehavior: .deliverImmediately)
             }
+        }
+
+        @objc private func receiveMenuBarCommand(_ notification: Notification) {
+            guard
+                let command = GanchoMenuBarCommand.command(
+                    forDistributedNotification: notification.name),
+                let token = notification.object as? String,
+                token == GanchoRuntime.commandNonce,
+                let model = GanchoRuntime.model
+            else { return }
+
+            command.perform(on: model)
         }
     #endif
 
-    func applicationWillTerminate(_ notification: Notification) {
-        DistributedNotificationCenter.default().removeObserver(self)
-        GanchoRuntime.menuBarLifecycleGuard.stop()
-        GanchoMenuBarHelperLauncher.stop()
+    private func establishMenuBarPresence() {
+        guard let model = GanchoRuntime.model else { return }
+        GanchoRuntime.statusItem.attach(
+            model: model, menu: GanchoRuntime.menuBarMenu(for: model))
+        GanchoRuntime.menuBarLifecycleGuard.monitor(
+            statusItem: GanchoRuntime.statusItem,
+            model: model,
+            keepsRegularActivationForUITests: GanchoRuntime.needsRegularActivationForUITests,
+            suppressNoticeForTests: GanchoRuntime.suppressesMenuBarNoticeForTests)
+        #if DEBUG
+            if GanchoRuntime.removesMenuBarAffordanceForUITests {
+                Task { @MainActor in
+                    try? await Task.sleep(for: .seconds(4))
+                    GanchoRuntime.statusItem.detach()
+                }
+            }
+        #endif
     }
 
-    // CKSyncEngine subscribes to and consumes CloudKit's change pushes on its
-    // own — the app only needs to BE registered (hold a device token), never to
-    // forward the payload — so the success callback has nothing to do.
+    func applicationWillTerminate(_ notification: Notification) {
+        Self.logger.notice("Gancho terminating")
+        #if DEBUG
+            DistributedNotificationCenter.default().removeObserver(self)
+        #endif
+        GanchoRuntime.menuBarLifecycleGuard.stop()
+    }
+
     func application(
         _ application: NSApplication,
         didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data
@@ -343,8 +283,6 @@ final class GanchoAppDelegate: NSObject, NSApplicationDelegate {
         _ application: NSApplication,
         didFailToRegisterForRemoteNotificationsWithError error: Error
     ) {
-        // Without push, inbound sync degrades to manual catch-up (panel open,
-        // wake) — surface it content-free so it's diagnosable, never fatal.
         GanchoRuntime.model?.diagnostics.record(
             String(localized: "Sync"),
             String(
@@ -356,9 +294,6 @@ final class GanchoAppDelegate: NSObject, NSApplicationDelegate {
         urls.forEach(GanchoDeepLinks.open)
     }
 
-    /// A curated snippet opened from Spotlight brings the history panel up —
-    /// the donation's identifier is the clip id, so row-level reveal can layer
-    /// on later without re-donating anything.
     func application(
         _ application: NSApplication,
         continue userActivity: NSUserActivity,
@@ -390,60 +325,5 @@ private enum GanchoDeepLinks {
         default:
             return
         }
-    }
-}
-
-/// Publishes the content-free menu-bar state to the App Group bridge so the
-/// external helper renders a localized, status-aware menu without ever touching
-/// clipboard data. Writes follow the model's observable state and the stored
-/// panel shortcut; nothing polls. Runs on both launch paths (helper and
-/// in-process fallback).
-@MainActor
-final class GanchoMenuBarStatusPublisher {
-    nonisolated private struct Status: Equatable {
-        let label: String
-        let badge: MenuBarBadge?
-    }
-
-    private var status: ObservedValueMirror<Status>?
-    private let panelShortcut = ObservedValueMirror<MenuBarKeyEquivalent?>(
-        read: {
-            KeyboardShortcuts.getShortcut(for: .togglePanel).flatMap {
-                MenuBarKeyEquivalent(key: $0.nsMenuItemKeyEquivalent, modifiers: $0.modifiers)
-            }
-        },
-        write: GanchoMenuBarBridge.writePanelShortcut)
-    private var defaultsObserver: (any NSObjectProtocol)?
-
-    func start(model: AppModel) {
-        GanchoMenuBarBridge.removeRetiredValues()
-        publishTitles()
-        let status = ObservedValueMirror(
-            read: { Status(label: model.menuBarAccessibilityLabel, badge: model.menuBarBadge) },
-            write: { GanchoMenuBarBridge.writeStatus(label: $0.label, badge: $0.badge) })
-        self.status = status
-        status.start()
-        panelShortcut.start()
-        // KeyboardShortcuts keeps recordings in standard defaults, outside Observation.
-        defaultsObserver = NotificationCenter.default.addObserver(
-            forName: UserDefaults.didChangeNotification, object: nil, queue: .main
-        ) { [weak self] _ in
-            MainActor.assumeIsolated { self?.panelShortcut.refresh() }
-        }
-    }
-
-    private func publishTitles() {
-        var titles: [String: String] = [:]
-        for command in GanchoMenuBarCommand.allCases {
-            titles[command.rawValue] = command.helperTitle
-        }
-        GanchoMenuBarBridge.writeTitles(titles)
-    }
-
-    /// Writes at once what a helper command just changed, before the observed
-    /// change arrives on the next turn.
-    func publishNow() {
-        panelShortcut.refresh()
-        status?.refresh()
     }
 }

@@ -419,12 +419,52 @@
         }
       }
     },
-    "The menu-bar helper didn’t start; using the built-in icon.": {
+    "Gancho Can’t Show Its Menu-Bar Icon": {
       "localizations": {
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "El asistente de la barra de menú no arrancó; usando el ícono integrado."
+            "value": "Gancho no puede mostrar su ícono en la barra de menú"
+          }
+        }
+      }
+    },
+    "Menu-bar icon unavailable; paused capture and moved Gancho to the Dock.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El ícono de la barra de menú no está disponible; se pausó la captura y Gancho se movió al Dock."
+          }
+        }
+      }
+    },
+    "OK": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aceptar"
+          }
+        }
+      }
+    },
+    "Open Menu Bar Settings": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abrir Ajustes de la barra de menú"
+          }
+        }
+      }
+    },
+    "macOS is hiding Gancho’s menu-bar icon. Clipboard capture is paused and Gancho stays in the Dock until the icon returns.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS está ocultando el ícono de Gancho en la barra de menú. La captura del portapapeles está pausada y Gancho permanecerá en el Dock hasta que el ícono vuelva."
           }
         }
       }

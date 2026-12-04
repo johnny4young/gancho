@@ -83,7 +83,10 @@ def main():
     if os.geteuid() != 0 or len(sys.argv) != 3:
         raise RuntimeError("Expected root on the hosted VM and exactly two test application paths")
     applications = [Path(argument).resolve() for argument in sys.argv[1:]]
-    expected = {"com.johnny4young.gancho", "com.johnny4young.gancho.GanchoSignedIntegrationUITests.xctrunner"}
+    expected = {
+        "com.johnny4young.gancho.debug",
+        "com.johnny4young.gancho.GanchoSignedIntegrationUITests.xctrunner",
+    }
     records = []
     for application in applications:
         if "/build/" not in str(application) or not str(application).startswith("/Users/runner/"):

@@ -274,7 +274,7 @@ jobs:
             -only-testing:GanchoUITests/MigrationImportUITests/testOnboardingOffersGuidedMigration \
             -only-testing:GanchoUITests/MigrationImportUITests/testApprovedImportShowsFinalSummary \
             -only-testing:GanchoUITests/PanelUITests/testPanelShortcutRestoresAndRegistersOnLaunch \
-            -only-testing:GanchoUITests/MenuBarKeyEquivalentTests \
+            -only-testing:GanchoUITests/MenuBarLifecycleUITests \
             -skip-testing:GanchoUITests/AppQualityUITests/testSettingsNavigationSpanishDark \
             -test-timeouts-enabled YES \
             -default-test-execution-time-allowance 120 \
@@ -282,7 +282,7 @@ jobs:
             -resultBundlePath build/macos-ui.xcresult \
             2>&1 | tee build/macos-ui.log
 
-      - name: Require 26 passing macOS UI tests without skips
+      - name: Require 24 passing macOS UI tests without skips
         if: always()
         run: |
           ./scripts/collect-ui-test-evidence.sh \
@@ -292,7 +292,7 @@ jobs:
           from pathlib import Path
           summary = json.loads(Path('build/macos-ui-evidence/summary.json').read_text())
           assert summary['result'] == 'Passed', summary
-          assert summary['totalTestCount'] == summary['passedTests'] == 26, summary
+          assert summary['totalTestCount'] == summary['passedTests'] == 24, summary
           assert summary['failedTests'] == summary['skippedTests'] == summary['expectedFailures'] == 0, summary
           PY
 

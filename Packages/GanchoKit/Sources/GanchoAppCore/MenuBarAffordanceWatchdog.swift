@@ -30,27 +30,39 @@
 
         private let isPresent: @MainActor () -> Bool
         private let onLost: @MainActor () -> Void
+        private let onRestored: (@MainActor () -> Void)?
         private let timing: Timing
+        private let initialDelay: TimeInterval?
         private let schedule: Schedule
         private var cancelPending: (@MainActor () -> Void)?
         private var pendingIsEventCheck = false
         private var isRunning = false
+        private var isLost = false
 
         public init(
             isPresent: @escaping @MainActor () -> Bool,
             onLost: @escaping @MainActor () -> Void,
+            onRestored: (@MainActor () -> Void)? = nil,
             timing: Timing = .standard,
+            initialDelay: TimeInterval? = nil,
             schedule: @escaping Schedule = MenuBarAffordanceWatchdog.runLoopTimer
         ) {
             self.isPresent = isPresent
             self.onLost = onLost
+            self.onRestored = onRestored
             self.timing = timing
+            self.initialDelay = initialDelay
             self.schedule = schedule
         }
 
         public func start() {
             isRunning = true
-            arm(eventCheck: true)
+            isLost = false
+            if let initialDelay {
+                arm(delay: initialDelay, tolerance: 0, eventCheck: true)
+            } else {
+                arm(eventCheck: true)
+            }
         }
 
         /// A burst never brings a pending event check closer, so a menu bar
@@ -62,26 +74,47 @@
 
         public func stop() {
             isRunning = false
+            isLost = false
             cancelPending?()
             cancelPending = nil
         }
 
         private func check() {
             cancelPending = nil
+            pendingIsEventCheck = false
             guard isRunning else { return }
-            guard isPresent() else {
-                stop()
-                onLost()
+            if isPresent() {
+                if isLost {
+                    isLost = false
+                    onRestored?()
+                }
+                guard isRunning else { return }
+                arm(eventCheck: false)
                 return
             }
+
+            if !isLost {
+                isLost = true
+                if onRestored == nil {
+                    stop()
+                    onLost()
+                    return
+                }
+                onLost()
+            }
+            guard isRunning else { return }
             arm(eventCheck: false)
         }
 
         private func arm(eventCheck: Bool) {
+            let delay = eventCheck ? timing.afterEvent : timing.idle
+            arm(delay: delay, tolerance: eventCheck ? 0 : delay / 10, eventCheck: eventCheck)
+        }
+
+        private func arm(delay: TimeInterval, tolerance: TimeInterval, eventCheck: Bool) {
             cancelPending?()
             pendingIsEventCheck = eventCheck
-            let delay = eventCheck ? timing.afterEvent : timing.idle
-            cancelPending = schedule(delay, eventCheck ? 0 : delay / 10) { [weak self] in
+            cancelPending = schedule(delay, tolerance) { [weak self] in
                 self?.check()
             }
         }

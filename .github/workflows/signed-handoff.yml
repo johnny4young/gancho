@@ -1,7 +1,7 @@
-name: Signed helper and real paste
+name: Signed menu bar and real paste
 
 # The account's five macOS runners serve every repository. A pull request runs this
-# only when it touches the helper, signing, entitlements, paste-back or this harness;
+# only when it touches the menu bar, signing, entitlements, paste-back or this harness;
 # every other app change is covered by the run on main after the merge.
 on:
   pull_request:
@@ -11,9 +11,10 @@ on:
       - Makefile
       - Dependencies/Package.resolved
       - Apps/GanchoMac/*.entitlements
+      - Apps/GanchoMac/GanchoMacApp.swift
       - Apps/GanchoMac/*MenuBar*.swift
+      - Apps/GanchoMac/StatusItemController.swift
       - Packages/GanchoKit/Sources/*/MenuBar*.swift
-      - Apps/GanchoMenuBarHelper/**
       - Apps/GanchoShared/**
       - Packages/GanchoKit/Sources/ClipboardCore/PasteBack*.swift
       - Packages/GanchoKit/Sources/GanchoAppCore/PasteBack*.swift
@@ -33,7 +34,6 @@ on:
       - Makefile
       - Dependencies/Package.resolved
       - Apps/GanchoMac/**
-      - Apps/GanchoMenuBarHelper/**
       - Apps/GanchoShared/**
       - Packages/GanchoKit/**
       - Tests/GanchoSignedIntegrationUITests/**
@@ -127,7 +127,7 @@ jobs:
               json.dumps({'native_driver_sandbox_disabled': True}) + '\n')
           PY
 
-      - name: Sign sender and helper in a temporary keychain
+      - name: Sign sender in a temporary keychain
         env:
           MACOS_CERTIFICATE_P12: ${{ secrets.MACOS_CERTIFICATE_P12 }}
           MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
@@ -168,16 +168,14 @@ jobs:
           if [ "$ready" = 1 ]; then
             echo "First launch reported its fixtures after $(( $(date +%s) - start )) s"
           fi
-          running() { pgrep -x Gancho >/dev/null || pgrep -x GanchoMenuBarHelper >/dev/null; }
+          running() { pgrep -x Gancho >/dev/null; }
           pkill -x Gancho || true
-          pkill -x GanchoMenuBarHelper || true
           for _ in $(seq 1 100); do
             running || break
             sleep 0.1
           done
           if running; then
             pkill -9 -x Gancho || true
-            pkill -9 -x GanchoMenuBarHelper || true
             sleep 1
           fi
           defaults delete "$suite" 2>/dev/null || true
@@ -190,7 +188,7 @@ jobs:
             exit 1
           fi
 
-      - name: Exercise signed helper and real cross-application paste
+      - name: Exercise signed menu bar and real cross-application paste
         env:
           TEST_RUNNER_GANCHO_DISPOSABLE_SIGNED_HOST: github-hosted
           TEST_RUNNER_GANCHO_SIGNED_APP: ${{ github.workspace }}/build/signed-handoff/Build/Products/Debug/Gancho.app
@@ -209,17 +207,17 @@ jobs:
             -resultBundlePath build/signed-handoff.xcresult \
             2>&1 | tee build/signed-handoff.log
 
-      - name: Require all four tests without skips
+      - name: Require all three tests without skips
         if: always()
         run: |
           ./scripts/collect-ui-test-evidence.sh \
-            build/signed-handoff.xcresult "Signed helper and real paste" build/signed-handoff-evidence
+            build/signed-handoff.xcresult "Signed menu bar and real paste" build/signed-handoff-evidence
           python3 - <<'PY'
           import json
           from pathlib import Path
           summary = json.loads(Path('build/signed-handoff-evidence/summary.json').read_text())
           assert summary['result'] == 'Passed', summary
-          assert summary['totalTestCount'] == summary['passedTests'] == 4, summary
+          assert summary['totalTestCount'] == summary['passedTests'] == 3, summary
           assert summary['failedTests'] == summary['skippedTests'] == summary['expectedFailures'] == 0, summary
           assert summary['devicesAndConfigurations'][0]['device']['architecture'] == 'arm64', summary
           PY

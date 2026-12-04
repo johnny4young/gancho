@@ -7,8 +7,6 @@ import SwiftUI
 
 /// The status item's menu as a mini-panel: the capture state, five recent clips
 /// with their tiles (⌘1–5, ⌥ pastes plain), the paste stack and the commands.
-/// The main app draws it for both the helper's icon and its own fallback, so
-/// no clip ever leaves this process.
 @MainActor
 final class MenuBarMenu: NSObject, NSMenuDelegate {
     private static let tileSide: CGFloat = 18
@@ -29,7 +27,6 @@ final class MenuBarMenu: NSObject, NSMenuDelegate {
     private weak var model: AppModel?
     private var pausedPanelShortcut = false
     private var tiles: [TileKey: NSImage] = [:]
-    /// Called as the menu opens and closes; the helper path forwards them.
     var onOpen: () -> Void = {}
     var onClose: () -> Void = {}
 
@@ -38,12 +35,6 @@ final class MenuBarMenu: NSObject, NSMenuDelegate {
         super.init()
         menu.autoenablesItems = false
         menu.delegate = self
-    }
-
-    /// Opens the menu with its top-left corner at a screen point.
-    func popUp(atScreenPoint point: NSPoint) {
-        rebuild()
-        menu.popUp(positioning: nil, at: point, in: nil)
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {

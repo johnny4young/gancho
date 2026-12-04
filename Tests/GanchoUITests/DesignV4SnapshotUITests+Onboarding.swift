@@ -14,7 +14,7 @@ extension DesignV4SnapshotUITests {
     @MainActor private func onboarding(step: Int, appearance: String) throws {
         let app = GanchoUITestApplication()
         app.launchArguments = [
-            "-regular-activation-for-ui-tests", "-use-in-process-status-item",
+            "-regular-activation-for-ui-tests",
             "-use-temp-durable-store", "-seed-peek-link", "-force-capture-active",
             "-force-pasteboard-access-allowed", "-disable-screen-share-auto-pause",
             "-isolate-ui-test-system-clipboard",

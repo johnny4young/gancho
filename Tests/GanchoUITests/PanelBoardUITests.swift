@@ -121,7 +121,7 @@ final class PanelBoardUITests: XCTestCase {
     private func launchWithPanel() -> XCUIApplication {
         let app = GanchoUITestApplication()
         app.launchArguments = [
-            "-open-panel-on-launch", "-use-in-process-status-item",
+            "-open-panel-on-launch",
             "-use-temp-durable-store", "-seed-panel-repro", "-force-free-tier"
         ]
         app.launch()

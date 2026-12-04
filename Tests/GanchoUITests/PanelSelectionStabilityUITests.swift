@@ -8,7 +8,7 @@ final class PanelSelectionStabilityUITests: XCTestCase {
     func testSelectedIdentitySurvivesEditRefreshAndEnterPastes() throws {
         let app = GanchoUITestApplication()
         app.launchArguments = [
-            "-open-panel-on-launch", "-use-in-process-status-item",
+            "-open-panel-on-launch",
             "-use-temp-durable-store", "-seed-source-apps", "-start-capture-paused",
             "-ui-test-paste-sink", "pasted", "-opaque-panel-for-ui-test",
             "-AppleLanguages", "(en)"

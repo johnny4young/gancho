@@ -1,22 +1,20 @@
 import AppKit
 import XCTest
 
-/// The status item as a mini-panel: its menu, its badge and modifier clicks,
-/// and the helper's request to open the app's menu.
+/// The status item as a mini-panel: its menu, its badge, modifier clicks,
+/// and screen-share preview hiding.
 final class MenuBarUITests: XCTestCase {
-    private static let nonce = "menu-bar-ui-test"
-
     @MainActor
     private func launch(_ extra: [String] = []) -> XCUIApplication {
         continueAfterFailure = false
         let app = GanchoUITestApplication()
         app.launchArguments =
             [
-                "-open-panel-on-launch", "-use-in-process-status-item",
+                "-open-panel-on-launch",
                 "-use-temp-durable-store", "-seed-visual-library",
                 "-force-free-tier", "-isolate-ui-test-system-clipboard",
                 "-suppress-storage-notice-for-ui-test", "-ui-test-paste-sink", "pasted",
-                "-command-nonce", Self.nonce, "-AppleLanguages", "(en)",
+                "-AppleLanguages", "(en)",
                 "-ui-test-defaults-suite",
                 "com.johnny4young.gancho.uitests.menubar.\(UUID().uuidString)"
             ] + extra
@@ -87,73 +85,6 @@ final class MenuBarUITests: XCTestCase {
 
         XCUIElement.perform(withKeyModifiers: [.option, .shift]) { item.click() }
         XCTAssertTrue(waitForBadge("ignore-next", on: item), "⌥⇧-click ignores the next copy")
-    }
-
-    /// The helper's click with another app in front: the app's menu opens,
-    /// stays open, takes ⌘1 and says it closed. No icon frame is published
-    /// here, so the menu opens at the pointer.
-    @MainActor
-    func testHelperRequestOpensTheAppsMenu() throws {
-        let app = launch()
-        defer { app.terminate() }
-        _ = try statusItem(app)
-        // The menu lists recents once, as it opens: ⌘1 needs the seeded clips loaded.
-        let seeded = app.descendants(matching: .any).matching(identifier: "clip-row").firstMatch
-        XCTAssertTrue(seeded.appears(within: 10), "the seeded clips must load first")
-        // In production another app is in front when the icon is clicked.
-        let finder = XCUIApplication(bundleIdentifier: "com.apple.finder")
-        finder.activate()
-        XCTAssertTrue(finder.wait(for: .runningForeground, timeout: 5))
-        // Gancho must see Finder in front first: a deactivation that lands
-        // while the menu tracks closes it.
-        let target = app.descendants(matching: .any)
-            .matching(NSPredicate(format: "label CONTAINS 'Paste into Finder'")).firstMatch
-        XCTAssertTrue(target.appears(within: 5), "Gancho sees Finder in front")
-
-        let center = DistributedNotificationCenter.default()
-        let opened = expectation(
-            forNotification: Notification.Name(
-                "com.johnny4young.gancho.menu-bar-signal.menuDidOpen"),
-            object: Self.nonce, notificationCenter: center)
-        center.postNotificationName(
-            Notification.Name("com.johnny4young.gancho.menu-bar-signal.showMenu"),
-            object: Self.nonce, userInfo: nil, options: [.deliverImmediately])
-        wait(for: [opened], timeout: 5)
-        // A menu popped up away from a window isn't in the app's AX tree; its
-        // rows are covered by the in-process test, which builds the same menu.
-        let stillOpen = expectation(
-            forNotification: Notification.Name(
-                "com.johnny4young.gancho.menu-bar-signal.menuDidClose"),
-            object: Self.nonce, notificationCenter: center)
-        stillOpen.isInverted = true
-        wait(for: [stillOpen], timeout: 1)
-
-        // ⌘1 reaches the menu although Finder is in front: it pastes the
-        // first clip (into the test's sink) and closes the menu.
-        let closed = expectation(
-            forNotification: Notification.Name(
-                "com.johnny4young.gancho.menu-bar-signal.menuDidClose"),
-            object: Self.nonce, notificationCenter: center)
-        finder.typeKey("1", modifierFlags: .command)
-        wait(for: [closed], timeout: 5)
-    }
-
-    /// A forged request without the launch's nonce opens nothing.
-    @MainActor
-    func testHelperRequestWithoutTheNonceIsIgnored() throws {
-        let app = launch()
-        defer { app.terminate() }
-        _ = try statusItem(app)
-        let center = DistributedNotificationCenter.default()
-        let opened = expectation(
-            forNotification: Notification.Name(
-                "com.johnny4young.gancho.menu-bar-signal.menuDidOpen"),
-            object: nil, notificationCenter: center)
-        opened.isInverted = true
-        center.postNotificationName(
-            Notification.Name("com.johnny4young.gancho.menu-bar-signal.showMenu"),
-            object: "forged", userInfo: nil, options: [.deliverImmediately])
-        wait(for: [opened], timeout: 2)
     }
 
     /// Sharing the screen masks the rows and names the app; Show anyway

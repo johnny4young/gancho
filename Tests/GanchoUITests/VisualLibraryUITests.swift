@@ -7,7 +7,7 @@ final class VisualLibraryUITests: XCTestCase {
         let app = GanchoUITestApplication()
         let nonce = UUID().uuidString
         app.launchArguments = [
-            "-open-panel-on-launch", "-use-in-process-status-item", "-use-temp-durable-store",
+            "-open-panel-on-launch", "-use-temp-durable-store",
             "-seed-visual-library", "-force-free-tier", "-start-capture-paused",
             "-place-library-for-ui-test", "-place-panel-for-ui-test",
             "-ui-test-paste-sink", "copiedOnly", "-AppleLanguages", "(en)",
@@ -61,7 +61,7 @@ final class VisualLibraryUITests: XCTestCase {
         let app = GanchoUITestApplication()
         let nonce = UUID().uuidString
         app.launchArguments = [
-            "-open-panel-on-launch", "-use-in-process-status-item", "-force-ephemeral-store",
+            "-open-panel-on-launch", "-force-ephemeral-store",
             "-seed-sample-clips", "-force-free-tier", "-start-capture-paused",
             "-place-library-for-ui-test", "-place-panel-for-ui-test",
             "-ui-test-paste-sink", "copiedOnly", "-AppleLanguages", "(en)",

@@ -5,53 +5,51 @@ import GanchoDesign
 import GanchoKit
 import Observation
 
-/// Owns Gancho's in-process AppKit status-item fallback.
+/// Owns Gancho's single-process AppKit `NSStatusItem`.
 ///
-/// SwiftUI `MenuBarExtra` is intentionally not used here: on macOS 26 a hidden
-/// Control Center-hosted scene can remain registered while never painting. A
-/// plain `NSStatusItem` gives Gancho an AppKit-owned resident item for local
-/// UI tests and for builds where the external helper cannot launch. Production
-/// launches `GanchoMenuBarHelper` first because macOS can hide the main bundle's
-/// status-item owner while still exposing it to Accessibility. The fallback
-/// intentionally has no autosave name: persisted menu-bar customization state
-/// is exactly what can keep a repaired agent registered in Accessibility while
-/// not painting. Both paths open the same `MenuBarMenu`, drawn by this app.
+/// SwiftUI `MenuBarExtra` is intentionally not used: on macOS 26/27 a Control
+/// Center-hidden `MenuBarExtra` scene can silently terminate an accessory app.
+/// A direct `NSStatusItem` with `behavior = []`, a stable autosave name, and
+/// bounded post-attach visibility repair keeps the icon inside the main app.
 @MainActor
 final class StatusItemController: NSObject {
     private static let autosaveName = "GanchoPrimaryStatusItem"
-    private static var visibilityAutosaveNames: [String] {
-        [
-            autosaveName,
-            "GanchoStatusItem",
-            "gancho-status-item",
-            "Item-0",
-            "Item-1",
-            "Item-2"
-        ]
-    }
+    private static let visibilityAutosaveNames: [String] = [
+        autosaveName,
+        "GanchoStatusItem",
+        "gancho-status-item",
+        "Item-0",
+        "Item-1",
+        "Item-2"
+    ]
+    private static let visibilityRepairDelays: [Duration] = [
+        .milliseconds(100),
+        .milliseconds(500)
+    ]
 
     private weak var model: AppModel?
     private var statusItem: NSStatusItem?
     private var menu: MenuBarMenu?
     private var visibilityObservation: NSKeyValueObservation?
+    private var visibilityRepairTask: Task<Void, Never>?
 
     /// Called when either input of `hasVisibleAffordance` may have changed.
     var onAffordanceChange: (() -> Void)?
 
-    /// Whether the in-process fallback item is currently painting.
+    /// Whether the status item is currently installed.
     var isAttached: Bool { statusItem != nil }
 
-    /// The process-local signal used by the lifecycle guard. If macOS or a
-    /// menu-bar manager removes this item, the history process must not remain
-    /// alive without a manipulation affordance.
+    /// Whether Control Center is hosting this item in a real menu bar.
     var hasVisibleAffordance: Bool {
-        guard let statusItem, statusItem.isVisible else { return false }
-        return statusItem.button?.window != nil
+        guard let statusItem else { return false }
+        return MenuBarPlacement.isPlaced(
+            isVisible: statusItem.isVisible,
+            buttonWindowFrame: statusItem.button?.window?.frame)
     }
 
-    /// Removes the in-process fallback item. Called when the external helper is
-    /// confirmed running so the two never paint a duplicate icon.
     func detach() {
+        visibilityRepairTask?.cancel()
+        visibilityRepairTask = nil
         guard let statusItem else { return }
         visibilityObservation = nil
         NSStatusBar.system.removeStatusItem(statusItem)
@@ -69,21 +67,52 @@ final class StatusItemController: NSObject {
 
         let item = NSStatusBar.system.statusItem(
             withLength: GanchoMenuBarCommand.statusItemLength)
-        // AppKit's native fail-closed contract: Command-dragging the last
-        // manipulation affordance out of the menu bar terminates Gancho.
-        item.behavior = .terminationOnRemoval
+        item.autosaveName = Self.autosaveName
+        // Keep the process alive if macOS hides or removes the item; the
+        // lifecycle guard pauses capture and surfaces Gancho in the Dock.
+        item.behavior = []
         item.button?.target = self
         item.button?.action = #selector(statusItemClicked)
         item.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
         statusItem = item
 
         updateStatusPresentation()
-        // AppKit can apply its automatically chosen visibility autosave state
-        // while materializing the button. Repair it once after that first host
-        // setup; later presentation refreshes must never mask a real removal.
-        item.isVisible = true
+        restoreVisibility()
         observeStatus()
         observeAffordance(of: item)
+        scheduleVisibilityRepair()
+    }
+
+    /// Reasserts visibility if AppKit or Control Center flips `isVisible` off
+    /// while the item is still attached.
+    func restoreVisibilityIfNeeded() {
+        guard let statusItem, !statusItem.isVisible else { return }
+        restoreVisibility()
+    }
+
+    private func restoreVisibility() {
+        guard let statusItem else { return }
+        repairHiddenStatusItemVisibilityDefaults()
+        statusItem.length = GanchoMenuBarCommand.statusItemLength
+        statusItem.isVisible = true
+    }
+
+    /// Control Center can apply hosted scene state asynchronously after `attach()`.
+    private func scheduleVisibilityRepair() {
+        visibilityRepairTask?.cancel()
+        visibilityRepairTask = Task { [weak self] in
+            for delay in Self.visibilityRepairDelays {
+                do {
+                    try await Task.sleep(for: delay)
+                } catch {
+                    return
+                }
+                guard let self, !Task.isCancelled, statusItem != nil else { return }
+                if !hasVisibleAffordance {
+                    restoreVisibility()
+                }
+            }
+        }
     }
 
     /// `isVisible` is key-value observable; the button losing its window
@@ -168,9 +197,6 @@ final class StatusItemController: NSObject {
     }
 
     #if DEBUG
-        /// Logs which screen the status item resolved onto (or warns if it
-        /// landed off-screen) — the signal that makes a hidden or mis-placed
-        /// item obvious at launch instead of only in the accessibility tree.
         private func logResolvedPlacement(of button: NSStatusBarButton) {
             guard let frame = button.window?.frame else {
                 print("status-item: no host window yet")
@@ -186,8 +212,7 @@ final class StatusItemController: NSObject {
 }
 
 extension MonitorStatus {
-    /// The status item's spoken capture state, for both the in-process item
-    /// and the helper.
+    /// The status item's spoken capture state.
     var menuBarLabel: String {
         switch self {
         case .running: String(localized: "Gancho: capturing")

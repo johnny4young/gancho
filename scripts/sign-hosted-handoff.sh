@@ -14,7 +14,6 @@ products="$GITHUB_WORKSPACE/build/signed-handoff/Build/Products/Debug"
 app="$products/Gancho.app"
 for target in \
 	"$app/Contents/Frameworks/SQLCipher.framework" \
-	"$app/Contents/MacOS/GanchoMenuBarHelper" \
 	"$app/Contents/MacOS/gancho-cli" \
 	"$app" \
 	"$products/GanchoPasteReceiver.app"; do
@@ -30,8 +29,7 @@ import subprocess
 
 products = Path(os.environ['GITHUB_WORKSPACE']) / 'build/signed-handoff/Build/Products/Debug'
 records = []
-for path in [products / 'Gancho.app', products / 'Gancho.app/Contents/MacOS/GanchoMenuBarHelper',
-             products / 'GanchoPasteReceiver.app']:
+for path in [products / 'Gancho.app', products / 'GanchoPasteReceiver.app']:
     subprocess.run(['codesign', '--verify', '--strict', str(path)], check=True)
     details = subprocess.check_output(['codesign', '-dvv', str(path)], stderr=subprocess.STDOUT, text=True)
     assert 'TeamIdentifier=' + os.environ['MACOS_SIGN_TEAM_ID'] in details

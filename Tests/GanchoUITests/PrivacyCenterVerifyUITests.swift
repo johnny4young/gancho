@@ -6,7 +6,7 @@ final class PrivacyCenterVerifyUITests: XCTestCase {
     func testVerifyGroupComesFirstAndVerifiesTheStore() throws {
         let app = GanchoUITestApplication()
         app.launchArguments = [
-            "-regular-activation-for-ui-tests", "-use-in-process-status-item",
+            "-regular-activation-for-ui-tests",
             "-use-temp-durable-store", "-open-privacy-center-on-launch", "-start-capture-paused",
             "-ui-test-defaults-suite", "com.johnny4young.gancho.uitests.\(UUID().uuidString)",
             "-AppleLanguages", "(en)"

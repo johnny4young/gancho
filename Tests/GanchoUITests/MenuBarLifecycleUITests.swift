@@ -1,94 +1,93 @@
 import AppKit
 import XCTest
 
-/// Black-box coverage for Gancho's menu-bar-only lifetime contract. The main
-/// process owns clipboard history; either the helper or the in-process fallback
-/// owns the active affordance. Losing that affordance must end the main process
-/// instead of leaving history resident and unreachable.
+/// Black-box coverage for Gancho's single-process menu-bar lifetime contract.
+/// Normal launches run as a menu-bar accessory; if macOS hides or removes the
+/// status item, Gancho pauses capture and surfaces in the Dock instead of
+/// terminating or recording invisibly.
 final class MenuBarLifecycleUITests: XCTestCase {
-    private let ganchoBundleID = "com.johnny4young.gancho"
+    #if DEBUG
+        private let ganchoBundleID = "com.johnny4young.gancho.debug"
+    #else
+        private let ganchoBundleID = "com.johnny4young.gancho"
+    #endif
 
     @MainActor
     func testPlainLaunchUsesAccessoryActivationPolicy() throws {
+        let preExistingPIDs = runningGanchoPIDs()
         let app = GanchoUITestApplication()
         app.launchArguments = [
-            "-use-in-process-status-item", "-use-temp-durable-store", "-start-capture-paused",
+            "-use-temp-durable-store", "-start-capture-paused",
             "-ui-test-defaults-suite", defaultsSuiteName()
         ]
         app.launch()
         defer { app.terminate() }
 
         waitForAppToStart(app)
-        let runningApp = NSRunningApplication.runningApplications(
-            withBundleIdentifier: ganchoBundleID
-        ).first { $0.executableURL?.lastPathComponent == "Gancho" }
+        let runningApp = try waitForLaunchedGancho(excluding: preExistingPIDs)
         XCTAssertEqual(
-            runningApp?.activationPolicy, .accessory,
-            "Gancho must remain menu-bar-only and never create a Dock presence")
+            runningApp.activationPolicy, .accessory,
+            "Gancho must launch as a menu-bar accessory without a Dock presence")
     }
 
     @MainActor
-    func testAffordanceLossTerminatesTheHistoryProcess() throws {
+    func testAffordanceLossFallsBackToDockWithoutTerminating() throws {
+        let preExistingPIDs = runningGanchoPIDs()
         let app = GanchoUITestApplication()
         app.launchArguments = [
             "-use-temp-durable-store", "-start-capture-paused",
             "-remove-menu-bar-affordance-after-launch", "-ui-test-defaults-suite",
             defaultsSuiteName()
         ]
-        if ProcessInfo.processInfo.environment["GANCHO_UI_ADHOC_SIGNING"] == "1" {
-            // Exercise the same lifetime contract without launching a helper that
-            // requires Apple Development signing on this host.
-            app.launchArguments.append("-use-in-process-status-item")
-        }
         app.launch()
         defer { if app.state != .notRunning { app.terminate() } }
 
         waitForAppToStart(app)
-        let mainApp = try XCTUnwrap(
-            NSRunningApplication.runningApplications(
-                withBundleIdentifier: ganchoBundleID
-            ).first { $0.executableURL?.lastPathComponent == "Gancho" })
+        let mainApp = try waitForLaunchedGancho(excluding: preExistingPIDs)
         XCTAssertTrue(
-            waitForTermination(of: mainApp, timeout: 10),
-            "Gancho must not leave an iconless main process behind")
-    }
-
-    @MainActor
-    func testExternalHelperExitsAfterMainProcessIsKilled() throws {
-        if ProcessInfo.processInfo.environment["GANCHO_UI_ADHOC_SIGNING"] == "1" {
-            throw XCTSkip(
-                "menu-bar helper launch requires Apple Development signing; CI uses entitlements-free ad-hoc signing"
-            )
-        }
-
-        terminateMenuBarHelpers()
-        let app = GanchoUITestApplication()
-        app.launchArguments = ["-use-temp-durable-store", "-start-capture-paused"]
-        app.launch()
-        defer {
-            if app.state != .notRunning { app.terminate() }
-            terminateMenuBarHelpers()
-        }
-
-        waitForAppToStart(app)
-        XCTAssertTrue(
-            waitForMenuBarHelper(present: true, timeout: 5),
-            "plain launch must start the external menu-bar helper")
-
-        let mainApp = NSRunningApplication.runningApplications(
-            withBundleIdentifier: ganchoBundleID
-        ).first { $0.executableURL?.lastPathComponent == "Gancho" }
-        XCTAssertTrue(try XCTUnwrap(mainApp).forceTerminate())
-
-        XCTAssertTrue(
-            waitForMenuBarHelper(present: false, timeout: 5),
-            "the helper watchdog must exit after its exact main process is gone")
+            waitForActivationPolicy(.regular, of: mainApp, timeout: 10),
+            "Losing the menu-bar icon must surface Gancho in the Dock instead of hiding it")
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        XCTAssertFalse(
+            mainApp.isTerminated,
+            "Losing the menu-bar icon must keep Gancho alive in Dock fallback")
     }
 
     // MARK: - Process observation
 
     private func defaultsSuiteName() -> String {
         "com.johnny4young.gancho.uitests.menu-bar-lifecycle.\(UUID().uuidString)"
+    }
+
+    @MainActor
+    private func runningGanchoPIDs() -> Set<pid_t> {
+        Set(
+            NSRunningApplication.runningApplications(withBundleIdentifier: ganchoBundleID)
+                .filter { $0.executableURL?.lastPathComponent == "Gancho" }
+                .map(\.processIdentifier))
+    }
+
+    @MainActor
+    private func waitForLaunchedGancho(
+        excluding existingPIDs: Set<pid_t>, timeout: TimeInterval = 5
+    ) throws -> NSRunningApplication {
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            if let launched = NSRunningApplication.runningApplications(
+                withBundleIdentifier: ganchoBundleID
+            ).first(where: {
+                $0.executableURL?.lastPathComponent == "Gancho"
+                    && !existingPIDs.contains($0.processIdentifier)
+            }) {
+                return launched
+            }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+        }
+        return try XCTUnwrap(
+            NSRunningApplication.runningApplications(
+                withBundleIdentifier: ganchoBundleID
+            ).first { $0.executableURL?.lastPathComponent == "Gancho" },
+            "Gancho process must appear after launch")
     }
 
     @MainActor
@@ -101,41 +100,16 @@ final class MenuBarLifecycleUITests: XCTestCase {
     }
 
     @MainActor
-    private func waitForTermination(
+    private func waitForActivationPolicy(
+        _ policy: NSApplication.ActivationPolicy,
         of application: NSRunningApplication,
         timeout: TimeInterval
     ) -> Bool {
         let deadline = Date().addingTimeInterval(timeout)
         while Date() < deadline {
-            if application.isTerminated { return true }
+            if application.activationPolicy == policy { return true }
             RunLoop.current.run(until: Date().addingTimeInterval(0.1))
         }
-        return application.isTerminated
-    }
-
-    @MainActor
-    private func waitForMenuBarHelper(present: Bool, timeout: TimeInterval) -> Bool {
-        let deadline = Date().addingTimeInterval(timeout)
-        while Date() < deadline {
-            let isRunning = !menuBarHelpers().isEmpty
-            if isRunning == present { return true }
-            RunLoop.current.run(until: Date().addingTimeInterval(0.1))
-        }
-        return !menuBarHelpers().isEmpty == present
-    }
-
-    @MainActor
-    private func terminateMenuBarHelpers() {
-        for helper in menuBarHelpers() {
-            _ = helper.forceTerminate()
-        }
-        _ = waitForMenuBarHelper(present: false, timeout: 2)
-    }
-
-    @MainActor
-    private func menuBarHelpers() -> [NSRunningApplication] {
-        NSWorkspace.shared.runningApplications.filter {
-            $0.executableURL?.lastPathComponent == "GanchoMenuBarHelper"
-        }
+        return application.activationPolicy == policy
     }
 }

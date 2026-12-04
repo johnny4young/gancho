@@ -8,7 +8,7 @@ final class VisualLibraryScaleUITests: XCTestCase {
         let app = GanchoUITestApplication()
         let nonce = UUID().uuidString
         app.launchArguments = [
-            "-open-panel-on-launch", "-use-in-process-status-item", "-use-temp-durable-store",
+            "-open-panel-on-launch", "-use-temp-durable-store",
             "-seed-visual-library", "-seed-visual-library-scale", "-force-free-tier",
             "-start-capture-paused", "-ui-test-paste-sink", "copiedOnly",
             "-ui-test-defaults-suite", "com.johnny4young.gancho.uitests.library-scale.\(UUID())",

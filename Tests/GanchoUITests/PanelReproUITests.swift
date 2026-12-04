@@ -168,7 +168,7 @@ final class PanelReproUITests: XCTestCase {
     func testMultiFileClipDragsEveryFileAndKeepsPanelOpen() throws {
         let app = GanchoUITestApplication()
         app.launchArguments = [
-            "-open-panel-on-launch", "-use-in-process-status-item",
+            "-open-panel-on-launch",
             "-use-temp-durable-store", "-seed-multi-file-drag",
             "-show-multi-file-drop-target", "-place-panel-for-ui-test",
             "-force-free-tier"
@@ -227,7 +227,7 @@ final class PanelReproUITests: XCTestCase {
     func testMultiFileRowControlClickOpensContextMenu() throws {
         let app = GanchoUITestApplication()
         app.launchArguments = [
-            "-open-panel-on-launch", "-use-in-process-status-item",
+            "-open-panel-on-launch",
             "-use-temp-durable-store", "-seed-multi-file-drag",
             "-show-multi-file-drop-target", "-place-panel-for-ui-test",
             "-force-free-tier"
@@ -264,7 +264,7 @@ final class PanelReproUITests: XCTestCase {
     func testGroupedPanelKeepsOneSelectionAndDistinctShortcuts() throws {
         let app = GanchoUITestApplication()
         app.launchArguments = [
-            "-open-panel-on-launch", "-use-in-process-status-item",
+            "-open-panel-on-launch",
             "-use-temp-durable-store", "-seed-panel-repro", "-force-free-tier"
         ]
         app.launch()
@@ -305,7 +305,7 @@ final class PanelReproUITests: XCTestCase {
     func testKeyboardSelectionLoadsOnlyTheSelectedPreview() throws {
         let app = GanchoUITestApplication()
         app.launchArguments = [
-            "-open-panel-on-launch", "-use-in-process-status-item",
+            "-open-panel-on-launch",
             "-use-temp-durable-store", "-seed-panel-repro", "-force-free-tier",
             "-start-capture-paused"
         ]
@@ -353,7 +353,7 @@ final class PanelReproUITests: XCTestCase {
     func testShiftArrowExtendsAContiguousSelection() throws {
         let app = GanchoUITestApplication()
         app.launchArguments = [
-            "-open-panel-on-launch", "-use-in-process-status-item",
+            "-open-panel-on-launch",
             "-use-temp-durable-store", "-seed-panel-repro", "-force-free-tier",
             "-start-capture-paused", "-place-panel-for-ui-test", "-opaque-panel-for-ui-test"
         ]

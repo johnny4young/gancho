@@ -76,7 +76,7 @@ final class MCPAccessUITests: XCTestCase {
     private func launchMCPAccess() throws -> XCUIApplication {
         let app = GanchoUITestApplication()
         app.launchArguments = [
-            "-regular-activation-for-ui-tests", "-use-in-process-status-item",
+            "-regular-activation-for-ui-tests",
             "-use-temp-durable-store",
             "-force-capture-active",
             "-disable-screen-share-auto-pause",

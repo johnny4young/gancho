@@ -5,7 +5,11 @@ import XCTest
 /// These tests intentionally use the real session clipboard and keyboard.
 /// The dedicated scheme fails closed outside a disposable hosted runner.
 final class SignedHandoffUITests: XCTestCase {
-    private let bundleID = "com.johnny4young.gancho"
+    #if DEBUG
+        private let bundleID = "com.johnny4young.gancho.debug"
+    #else
+        private let bundleID = "com.johnny4young.gancho"
+    #endif
     private let receiverID = "com.johnny4young.gancho.validation.paste-receiver"
 
     override func setUpWithError() throws {
@@ -18,7 +22,7 @@ final class SignedHandoffUITests: XCTestCase {
     }
 
     @MainActor
-    func testSignedHelperStaysResidentAndRoutesSettingsAcrossTwoLaunches() async throws {
+    func testSignedAppStaysResidentAndRoutesSettingsAcrossTwoLaunches() async throws {
         let app = makeApp()
         defer { if app.isRunning { app.terminate() } }
         for _ in 0..<2 {
@@ -26,16 +30,15 @@ final class SignedHandoffUITests: XCTestCase {
                 waitUntil { noGanchoProcesses() }, "The disposable host must start without Gancho")
             try await app.launch()
             let owner = try ownedMainApplication(app: app)
-            let helper = try waitForHelper(owner: owner)
             XCTAssertEqual(owner.activationPolicy, .accessory)
-            try pressHelperCommand("settings", helper: helper)
+            try pressMenuBarCommand("settings", owner: owner)
             let root = AXUIElementCreateApplication(owner.processIdentifier)
             var settingsWindow: AXUIElement?
             try require(
                 waitUntil(timeout: 10) {
                     settingsWindow = windows(in: root, titled: "Settings")?.first
                     return settingsWindow != nil
-                }, "The helper must open the owner's real Settings window")
+                }, "The status item must open the owner's real Settings window")
             let settings = try XCTUnwrap(settingsWindow)
             let close = try relatedElement(settings, attribute: kAXCloseButtonAttribute)
             try require(
@@ -46,39 +49,11 @@ final class SignedHandoffUITests: XCTestCase {
                     windows(in: root, titled: "Settings")?.isEmpty == true
                 })
             observeQuietPeriod()
-            XCTAssertFalse(owner.isTerminated, "Closing Settings must keep the owner resident")
-            XCTAssertFalse(
-                helper.isTerminated, "Closing Settings must keep the signed helper resident")
-            try pressHelperCommand("quit", helper: helper)
+            XCTAssertFalse(owner.isTerminated, "Closing Settings must keep Gancho resident")
+            try pressMenuBarCommand("quit", owner: owner)
             XCTAssertTrue(
-                waitUntil { owner.isTerminated }, "The real Quit command must stop its owner")
-            XCTAssertTrue(
-                waitUntil { helper.isTerminated }, "A clean quit must stop the exact helper")
+                waitUntil { owner.isTerminated }, "The real Quit command must stop Gancho")
         }
-    }
-
-    @MainActor
-    func testSignedHelperExitsWhenItsExactOwnerIsKilled() async throws {
-        try require(
-            waitUntil { noGanchoProcesses() }, "The disposable host must start without Gancho")
-        let app = makeApp()
-        defer { if app.isRunning { app.terminate() } }
-        try await app.launch()
-        let owner = try ownedMainApplication(app: app)
-        let helper = try waitForHelper(owner: owner)
-        XCTAssertTrue(owner.forceTerminate())
-        XCTAssertTrue(waitUntil { owner.isTerminated })
-        XCTAssertTrue(
-            waitUntil { helper.isTerminated },
-            "The signed helper watchdog must stop without its owner")
-        try await app.launch()
-        let restartedOwner = try ownedMainApplication(app: app)
-        let restartedHelper = try waitForHelper(owner: restartedOwner)
-        XCTAssertNotEqual(restartedOwner.processIdentifier, owner.processIdentifier)
-        XCTAssertNotEqual(restartedHelper.processIdentifier, helper.processIdentifier)
-        try pressHelperCommand("quit", helper: restartedHelper)
-        XCTAssertTrue(waitUntil { restartedOwner.isTerminated })
-        XCTAssertTrue(waitUntil { restartedHelper.isTerminated })
     }
 
     @MainActor
@@ -111,13 +86,12 @@ extension SignedHandoffUITests {
         }
         try await app.launch()
         let owner = try ownedMainApplication(app: app)
-        let helper = try waitForHelper(owner: owner)
         try activateReceiver(editor: editor)
-        try pressHelperCommand("openPanel", helper: helper)
+        try pressMenuBarCommand("openPanel", owner: owner)
         let root = AXUIElementCreateApplication(owner.processIdentifier)
         let panel = try waitForElement(
             root, value: "history-panel", inWindows: true,
-            message: "The helper must open the real panel in its exact owner process")
+            message: "The menu-bar command must open the real panel")
         let search = try waitForElement(
             panel, value: "search-field",
             message: "The panel must expose its search field")
@@ -150,7 +124,7 @@ extension SignedHandoffUITests {
         XCTAssertTrue(
             textValue(receipt) == expected, "No delayed or duplicate paste may arrive")
         XCTAssertEqual(NSWorkspace.shared.frontmostApplication?.bundleIdentifier, receiverID)
-        XCTAssertFalse(helper.isTerminated, "Paste must keep the external helper resident")
+        XCTAssertFalse(owner.isTerminated, "Paste must keep Gancho resident")
     }
 
     @MainActor
@@ -240,37 +214,26 @@ extension SignedHandoffUITests {
     private func noGanchoProcesses() -> Bool {
         !NSWorkspace.shared.runningApplications.contains {
             $0.bundleIdentifier == bundleID
-                || $0.executableURL?.lastPathComponent == "GanchoMenuBarHelper"
         }
     }
 
     @MainActor
-    private func waitForHelper(owner: NSRunningApplication) throws -> NSRunningApplication {
-        let expected = try XCTUnwrap(owner.executableURL).deletingLastPathComponent()
-            .appendingPathComponent("GanchoMenuBarHelper").standardizedFileURL
-        var helper: NSRunningApplication?
-        try require(
-            waitUntil {
-                helper = NSWorkspace.shared.runningApplications.first {
-                    $0.executableURL?.standardizedFileURL == expected
-                }
-                return helper != nil
-            }, "The signed helper must run from the exact app under test")
-        return try XCTUnwrap(helper)
-    }
-
-    @MainActor
-    private func pressHelperCommand(_ command: String, helper: NSRunningApplication) throws {
-        let root = AXUIElementCreateApplication(helper.processIdentifier)
+    private func pressMenuBarCommand(_ command: String, owner: NSRunningApplication) throws {
+        let root = AXUIElementCreateApplication(owner.processIdentifier)
         var status: AXUIElement?
         try require(
             waitUntil {
-                status = findElement(root, attribute: kAXRoleAttribute, value: kAXMenuBarItemRole)
+                guard
+                    let extrasMenuBar = try? relatedElement(
+                        root, attribute: kAXExtrasMenuBarAttribute)
+                else { return false }
+                status = findElement(
+                    extrasMenuBar, attribute: kAXRoleAttribute, value: kAXMenuBarItemRole)
                 return status != nil
-            }, "The exact helper must expose its status item")
+            }, "Gancho must expose its status item in the extras menu bar")
         // Pressed, not clicked: a click sent while a new status item slides in
         // or its menu opens lands on the wallpaper and activates Finder.
-        try press(try XCTUnwrap(status), "The helper status item must accept a press")
+        try press(try XCTUnwrap(status), "The status item must accept a press")
         var item: AXUIElement?
         try require(
             waitUntil {
@@ -279,8 +242,8 @@ extension SignedHandoffUITests {
                     value: "menu-bar-command-\(command)")
                 // A closed menu still exposes its items, with an empty frame.
                 return item.flatMap { frame(of: $0) }.map { !$0.isEmpty } ?? false
-            }, "The real helper menu must open and expose the requested command")
-        try press(try XCTUnwrap(item), "The requested helper command must accept a press")
+            }, "The menu must open and expose the requested command")
+        try press(try XCTUnwrap(item), "The requested menu command must accept a press")
     }
 
     /// A press whose reply arrives after the menu it opens starts tracking

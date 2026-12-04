@@ -19,7 +19,7 @@ final class AppQualityUITests: XCTestCase {
         let app = GanchoUITestApplication()
         let token = UUID().uuidString
         app.launchArguments = [
-            "-regular-activation-for-ui-tests", "-use-in-process-status-item",
+            "-regular-activation-for-ui-tests",
             "-has-seen-welcome", "YES", "-start-capture-paused",
             "-open-deep-link-on-launch", "gancho://settings",
             "-AppleLanguages", "(\(language))", "-appearance", appearance,
@@ -148,7 +148,7 @@ final class AppQualityUITests: XCTestCase {
         let app = GanchoUITestApplication()
         let token = UUID().uuidString
         app.launchArguments = [
-            "-open-panel-on-launch", "-use-in-process-status-item", "-use-temp-durable-store",
+            "-open-panel-on-launch", "-use-temp-durable-store",
             "-seed-visual-library", "-start-capture-paused", "-has-seen-welcome", "YES",
             "-opaque-panel-for-ui-test", "-place-panel-for-ui-test", "-place-library-for-ui-test",
             "-suppress-storage-notice-for-ui-test", "-command-nonce", token

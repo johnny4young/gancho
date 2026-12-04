@@ -60,7 +60,7 @@ final class PerformanceBaselineUITests: XCTestCase {
         let token = UUID().uuidString
         let app = GanchoUITestApplication()
         app.launchArguments = [
-            "-regular-activation-for-ui-tests", "-use-in-process-status-item",
+            "-regular-activation-for-ui-tests",
             "-command-nonce", token, "-has-seen-welcome", "YES",
             "-use-temp-durable-store", "-seed-source-apps", "-start-capture-paused",
             "-opaque-panel-for-ui-test", "-suppress-storage-notice-for-ui-test",

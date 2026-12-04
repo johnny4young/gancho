@@ -290,7 +290,7 @@ reads the value as `xml1` instead.
 **Symptom: `notarization status was Invalid` (statusCode 4000) with `The
 executable requests the com.apple.security.get-task-allow entitlement`.**
 `xcodebuild build` injects that debugging entitlement into every executable in
-the bundle — the app, the embedded `gancho-cli`, and `GanchoMenuBarHelper` — and
+the bundle — the app and the embedded `gancho-cli` — and
 notarization rejects all of them. Passing `ENABLE_GET_TASK_ALLOW=NO` does **not**
 affect the `build` action (only `archive`, whose export path has its own
 problems). `package-macos-dmg.sh` therefore strips the entitlement after the
