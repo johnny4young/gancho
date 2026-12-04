@@ -31,6 +31,12 @@
 	</array>
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
+	<key>GanchoPolarBenefitID</key>
+	<string>$(GANCHO_POLAR_BENEFIT_ID)</string>
+	<key>GanchoPolarCheckoutURL</key>
+	<string>$(GANCHO_POLAR_CHECKOUT_URL)</string>
+	<key>GanchoPolarOrganizationID</key>
+	<string>$(GANCHO_POLAR_ORGANIZATION_ID)</string>
 	<key>LSUIElement</key>
 	<true/>
 	<key>NSHumanReadableCopyright</key>
