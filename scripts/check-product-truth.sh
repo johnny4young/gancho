@@ -47,12 +47,9 @@ published_floor="$(sed -nE 's/^Gancho requires macOS ([0-9.]+) or later.*/\1/p' 
 require_literal site/index.html "data-i18n=\"hero.f1\">macOS ${published_floor}+ · iOS/iPadOS: aún no disponible"
 require_literal site/index.html "\"hero.f1\": \"macOS ${published_floor}+ · iOS/iPadOS: not yet available\""
 require_literal_count site/index.html '$19.99' 2
-require_literal site/index.html 'data-i18n="pro.cta">Consultar precio y total en Lemon Squeezy'
-# The site's checkout link must be the one the app's paywall opens.
-checkout_id="$(sed -nE 's/^[[:space:]]*\+ "([0-9a-f-]{36})"\)!$/\1/p' \
-	Packages/GanchoKit/Sources/GanchoKit/LicenseActivation.swift)"
-[[ -n "$checkout_id" ]] || fail "LemonSqueezyStore.checkoutURL must name its checkout product"
-require_literal site/index.html "https://johnny4young.lemonsqueezy.com/checkout/buy/${checkout_id}"
+require_literal site/index.html 'data-i18n="pro.cta">Obtener Gancho Pro en Polar'
+require_literal site/index.html 'data-polar-checkout href='
+forbid_regex site/index.html 'lemonsqueezy\.com'
 forbid_regex site/index.html 'pro.availability.*(Desde la app|In the app)|Check the current price in Settings'
 require_literal docs/PRODUCT-TRUTH.md "GitHub release \`v${published_version}\`"
 published_sha="$(sed -nE 's/^SHA-256: `([a-f0-9]{64})`.*/\1/p' "$published_notes")"
@@ -113,8 +110,8 @@ else
 fi
 require_literal site/index.html "data-i18n=\"hero.badge\">Privado por diseño · versión pública ${release_series}"
 require_literal site/index.html "\"hero.badge\": \"Private by design · public v${release_series}\""
-require_literal site/index.html "Código abierto bajo licencia MIT · versión pública ${release_series}."
-require_literal site/index.html "Open source under the MIT license · public v${release_series}."
+require_literal site/index.html "Código fuente disponible bajo FSL-1.1-MIT · versión pública ${release_series}."
+require_literal site/index.html "Source-available under FSL-1.1-MIT · public v${release_series}."
 require_literal site/index.html "data-i18n=\"pro.free\">El DMG v${published_version} "
 require_literal site/index.html "\"pro.free\": \"The v${published_version} DMG "
 

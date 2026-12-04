@@ -3,14 +3,14 @@ import Testing
 
 @testable import GanchoKit
 
-@Suite("Lemon Squeezy activation")
+@Suite("Polar license activation")
 struct LicenseActivationTests {
-    /// A canned transport that returns a fixed JSON body and HTTP status.
+    private static let testOrgID = "org-gancho-test-uuid"
+    private static let testBenefitID = "benefit-gancho-pro-uuid"
+
     private static func transport(
         _ json: String, status: Int = 200
-    )
-        -> LemonSqueezyValidator.Transport
-    {
+    ) -> PolarValidator.Transport {
         { request in
             let response = HTTPURLResponse(
                 url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!
@@ -18,107 +18,106 @@ struct LicenseActivationTests {
         }
     }
 
-    /// Live Lemon Squeezy answers always name the key's store and product;
-    /// the validator pins that identity, so the happy-path fixtures carry it.
-    /// Derived from the pinned constants so retuning them can't rot this file;
-    /// the literal identity itself is asserted once, in
-    /// `pinnedIdentityIsTheLiveProduct`.
-    private static let ganchoMeta =
-        #""meta":{"store_id":\#(LemonSqueezyValidator.expectedStoreID),"#
-        + #""product_id":\#(LemonSqueezyValidator.expectedProductID)}"#
+    private static func makeValidator(
+        transport: @escaping PolarValidator.Transport,
+        organizationID: String? = testOrgID,
+        expectedBenefitID: String? = testBenefitID,
+        now: @escaping @Sendable () -> Date = { Date(timeIntervalSince1970: 1_770_000_000) }
+    ) -> PolarValidator {
+        PolarValidator(
+            organizationID: organizationID,
+            expectedBenefitID: expectedBenefitID,
+            transport: transport,
+            now: now)
+    }
 
     private static let activatedJSON =
-        #"{"activated":true,"error":null,"instance":{"id":"inst-42"},"#
-        + #""license_key":{"test_mode":false},"# + ganchoMeta + "}"
+        #"{"id":"inst-42","license_key_id":"lk-1","label":"Mac","#
+        + #""license_key":{"id":"lk-1","organization_id":"\#(testOrgID)","#
+        + #""benefit_id":"\#(testBenefitID)","status":"granted","expires_at":null}}"#
 
     private static let validJSON =
-        #"{"valid":true,"instance":{"id":"i-1"},"# + ganchoMeta + "}"
+        #"{"id":"lk-1","organization_id":"\#(testOrgID)","#
+        + #""benefit_id":"\#(testBenefitID)","status":"granted","expires_at":null,"#
+        + #""activation":{"id":"i-1","label":"Mac"}}"#
 
-    @Test("An active license key yields the instance id Lemon Squeezy assigned")
+    @Test("Polar configuration ignores empty and unexpanded Info.plist placeholders")
+    func polarConfigurationNormalization() {
+        #expect(PolarConfiguration.normalizedValue(nil) == nil)
+        #expect(PolarConfiguration.normalizedValue("") == nil)
+        #expect(PolarConfiguration.normalizedValue("  \n ") == nil)
+        #expect(PolarConfiguration.normalizedValue("$(GANCHO_POLAR_ORGANIZATION_ID)") == nil)
+        #expect(PolarConfiguration.normalizedValue(" org-123 ") == "org-123")
+    }
+
+    @Test("PolarStore uses a trusted HTTPS checkout URL or falls back to pricing")
+    func polarStoreCheckoutURL() {
+        #expect(
+            PolarStore.checkoutURL(configuredURL: "https://buy.polar.sh/polar_cl_test")
+                .absoluteString == "https://buy.polar.sh/polar_cl_test")
+        for invalid in [
+            nil, "", " ", "$(GANCHO_POLAR_CHECKOUT_URL)",
+            "http://buy.polar.sh/insecure", "https://user:pass@buy.polar.sh/x"
+        ] {
+            #expect(
+                PolarStore.checkoutURL(configuredURL: invalid) == PolarStore.fallbackCheckoutURL)
+        }
+    }
+
+    @Test("An active license key yields the activation id Polar assigned")
     func activated() async {
-        let validator = LemonSqueezyValidator(transport: Self.transport(Self.activatedJSON))
+        let validator = Self.makeValidator(transport: Self.transport(Self.activatedJSON))
         let result = await validator.activate(licenseKey: "K-1", instanceName: "Mac")
         #expect(result == .confirmed(instanceID: "inst-42"))
     }
 
+    @Test("Missing Polar org or benefit pins fail closed on activation and keep grace on validate")
+    func unconfiguredPinsFailClosed() async {
+        let unconfigured = Self.makeValidator(
+            transport: Self.transport(Self.activatedJSON),
+            organizationID: nil,
+            expectedBenefitID: nil)
+        guard case .rejected = await unconfigured.activate(licenseKey: "K", instanceName: "Mac")
+        else {
+            Issue.record("unconfigured build must reject activation before networking")
+            return
+        }
+        guard case .unreachable = await unconfigured.validate(licenseKey: "K", instanceID: "i-1")
+        else {
+            Issue.record("unconfigured build must preserve grace on validate")
+            return
+        }
+    }
+
     @Test("An unknown or inactive key is rejected with the server's reason")
     func rejected() async {
-        let json = #"{"activated":false,"error":"license_key not found.","instance":null}"#
-        let validator = LemonSqueezyValidator(transport: Self.transport(json))
+        let json = #"{"error":"ResourceNotFound","detail":"License key not found."}"#
+        let validator = Self.makeValidator(transport: Self.transport(json, status: 404))
         let result = await validator.activate(licenseKey: "bad", instanceName: "Mac")
-        #expect(result == .rejected(reason: "license_key not found."))
+        #expect(result == .rejected(reason: "License key not found."))
     }
 
     @Test("A 4xx denial body rejects an activation with the server's reason")
     func activationClientErrorsReject() async {
-        for status in [400, 404, 409, 422] {
-            let validator = LemonSqueezyValidator(
-                transport: Self.transport(#"{"error":"license_key not found."}"#, status: status))
+        for status in [400, 403, 404, 422] {
+            let validator = Self.makeValidator(
+                transport: Self.transport(
+                    #"{"error":"NotPermitted","detail":"License key activation limit reached."}"#,
+                    status: status))
             #expect(
                 await validator.activate(licenseKey: "bad", instanceName: "Mac")
-                    == .rejected(reason: "license_key not found."))
+                    == .rejected(reason: "License key activation limit reached."))
         }
     }
 
-    /// A 5xx or a rate limit is the infrastructure failing, never Lemon
-    /// Squeezy answering — so the body is not even read, and a denial-shaped
-    /// one arriving on such a status must not revoke.
-    @Test("Server errors and rate limits are unreachable, even with a denial body")
-    func outageStatusesNeverRevoke() async {
-        let body = #"{"valid":false,"error":"license_key is disabled."}"#
-        for status in [429, 500, 502, 503] {
-            let validator = LemonSqueezyValidator(
-                transport: Self.transport(body, status: status))
-            guard
-                case .unreachable = await validator.validate(
-                    licenseKey: "K", instanceID: "i-1")
-            else {
-                Issue.record("HTTP \(status) must not revoke an existing entitlement")
-                return
-            }
-        }
-    }
-
-    /// Lemon Squeezy delivers denials as 4xx with the same envelope a 2xx
-    /// uses, so a refunded or disabled key must revoke even though the status
-    /// is not 2xx — and a deactivation slot that was already released (404)
-    /// must read as Lemon Squeezy answering, not as an outage.
-    @Test("A 4xx denial body is authoritative for validate and deactivate")
-    func denialBodiesOn4xxAreAuthoritative() async {
-        for body in [
-            #"{"valid":false,"error":"license_key is disabled."}"#,
-            #"{"error":"license_key is disabled."}"#
-        ] {
-            for status in [400, 404, 422] {
-                let validator = LemonSqueezyValidator(
-                    transport: Self.transport(body, status: status))
-                #expect(
-                    await validator.validate(licenseKey: "K", instanceID: "i-1")
-                        == .rejected(reason: "license_key is disabled."))
-            }
-        }
-        for body in [
-            #"{"deactivated":false,"error":"instance not found."}"#,
-            #"{"error":"instance not found."}"#
-        ] {
-            let validator = LemonSqueezyValidator(transport: Self.transport(body, status: 404))
-            #expect(
-                await validator.deactivate(licenseKey: "K", instanceID: "i-1")
-                    == .rejected(reason: "instance not found."))
-        }
-    }
-
-    /// A 4xx whose body denies nothing — no explicit `false` flag, no readable
-    /// error — is unrecognized, not a denial, for every endpoint alike.
     @Test("Unrecognized or unreadable 4xx bodies are unreachable")
     func ambiguous4xxFailuresAreUnreachable() async {
         for (body, status) in [
-            (#"{"error":"   "}"#, 422),
+            (#"{"detail":"   "}"#, 422),
             ("not-json", 400),
             (#"{}"#, 404)
         ] {
-            let validator = LemonSqueezyValidator(
-                transport: Self.transport(body, status: status))
+            let validator = Self.makeValidator(transport: Self.transport(body, status: status))
             guard
                 case .unreachable = await validator.activate(
                     licenseKey: "K", instanceName: "Mac")
@@ -136,12 +135,9 @@ struct LicenseActivationTests {
         }
     }
 
-    /// Only canned transports can answer without an HTTP status; with no
-    /// outage signal to read, the body decides — and an unrecognized one
-    /// keeps grace, exactly as it would on a 2xx.
     @Test("A response with no HTTP status is judged by its body")
     func statuslessResponseIsJudgedByBody() async {
-        let validator = LemonSqueezyValidator(transport: { request in
+        let validator = Self.makeValidator(transport: { request in
             let response = URLResponse(
                 url: request.url!, mimeType: "application/json",
                 expectedContentLength: 2, textEncodingName: "utf-8")
@@ -156,7 +152,7 @@ struct LicenseActivationTests {
 
     @Test("A malformed success body is unreachable")
     func malformedSuccessBodyIsUnreachable() async {
-        let validator = LemonSqueezyValidator(transport: Self.transport("not-json"))
+        let validator = Self.makeValidator(transport: Self.transport("not-json"))
         guard case .unreachable = await validator.validate(licenseKey: "K", instanceID: "i-1")
         else {
             Issue.record("a malformed 2xx body must preserve grace")
@@ -166,7 +162,7 @@ struct LicenseActivationTests {
 
     @Test("A transport failure surfaces as unreachable, never a crash")
     func unreachable() async {
-        let validator = LemonSqueezyValidator(transport: { _ in
+        let validator = Self.makeValidator(transport: { _ in
             throw URLError(.notConnectedToInternet)
         })
         guard case .unreachable = await validator.activate(licenseKey: "K", instanceName: "Mac")
@@ -176,13 +172,15 @@ struct LicenseActivationTests {
         }
     }
 
-    @Test("Each endpoint posts its own fields, form-encoded, to its own path")
+    @Test("Each endpoint posts JSON fields to its Polar Customer Portal path")
     func requestShape() async {
         final class Box: @unchecked Sendable { var requests: [URLRequest] = [] }
         let box = Box()
-        let validator = LemonSqueezyValidator(transport: { request in
+        let validator = Self.makeValidator(transport: { request in
             box.requests.append(request)
-            let body = #"{"activated":true,"valid":true,"instance":{"id":"i-1"}}"#
+            let body =
+                request.url?.lastPathComponent == "activate"
+                ? Self.activatedJSON : Self.validJSON
             return (
                 Data(body.utf8),
                 HTTPURLResponse(
@@ -196,20 +194,26 @@ struct LicenseActivationTests {
             String(bytes: $0.httpBody ?? Data(), encoding: .utf8) ?? ""
         }
         #expect(box.requests.allSatisfy { $0.httpMethod == "POST" })
+        #expect(
+            box.requests.allSatisfy {
+                $0.value(forHTTPHeaderField: "Content-Type") == "application/json"
+            })
         #expect(box.requests.first?.url?.lastPathComponent == "activate")
         #expect(box.requests.last?.url?.lastPathComponent == "validate")
-        #expect(bodies.first?.contains("license_key=ABC") == true)
-        #expect(bodies.first?.contains("instance_name=My%20Mac") == true)
-        // formEncoded percent-encodes everything non-alphanumeric, so the
-        // dash arrives as %2D — valid form encoding, just conservative.
-        #expect(bodies.last?.contains("instance_id=i%2D1") == true)
+        #expect(
+            bodies.first
+                == #"{"key":"ABC","label":"My Mac","organization_id":"org-gancho-test-uuid"}"#)
+        #expect(
+            bodies.last
+                == #"{"activation_id":"i-1","key":"ABC","organization_id":"org-gancho-test-uuid"}"#
+        )
     }
 
-    @Test("Activation records what Lemon Squeezy issued, stamped with the clock")
+    @Test("Activation records what Polar issued, stamped with the clock")
     func serviceRecordsActivation() async {
         let stamp = Date(timeIntervalSince1970: 1_000)
         let service = LicenseActivationService(
-            validator: LemonSqueezyValidator(transport: Self.transport(Self.activatedJSON)),
+            validator: Self.makeValidator(transport: Self.transport(Self.activatedJSON)),
             now: { stamp })
         let outcome = await service.activate(licenseKey: "K", instanceName: "Mac")
         #expect(
@@ -220,13 +224,11 @@ struct LicenseActivationTests {
                         activatedAt: stamp, lastValidatedAt: stamp)))
     }
 
-    /// The whole point of dropping the embedded signing key: nothing in the
-    /// build can produce an entitlement Lemon Squeezy did not grant.
     @Test("A rejected key never produces a record")
     func rejectedKeyProducesNoRecord() async {
-        let json = #"{"activated":false,"error":"refunded","instance":null}"#
+        let json = #"{"error":"NotPermitted","detail":"refunded"}"#
         let service = LicenseActivationService(
-            validator: LemonSqueezyValidator(transport: Self.transport(json)))
+            validator: Self.makeValidator(transport: Self.transport(json, status: 403)))
         #expect(
             await service.activate(licenseKey: "K", instanceName: "Mac")
                 == .rejected(reason: "refunded"))
@@ -237,7 +239,7 @@ struct LicenseActivationTests {
         let activated = Date(timeIntervalSince1970: 0)
         let checked = Date(timeIntervalSince1970: 9_000)
         let service = LicenseActivationService(
-            validator: LemonSqueezyValidator(transport: Self.transport(Self.validJSON)),
+            validator: Self.makeValidator(transport: Self.transport(Self.validJSON)),
             now: { checked })
         let record = LicenseActivationRecord(
             licenseKey: "K", instanceID: "i-1",
@@ -251,14 +253,10 @@ struct LicenseActivationTests {
         #expect(refreshed.instanceID == "i-1")
     }
 
-    /// A shape change at Lemon Squeezy's end must never read as "no". Before
-    /// this, any decodable body that failed the endpoint's check was reported
-    /// as a rejection — which would have revoked Pro for every paying user the
-    /// day their response format shifted.
     @Test("A decodable but unrecognized body is unreachable, never a rejection")
     func unrecognizedBodyDoesNotRevoke() async {
-        for json in [#"{}"#, #"{"instance":{"id":"i-1"}}"#, #"{"meta":{"page":1}}"#] {
-            let validator = LemonSqueezyValidator(transport: Self.transport(json))
+        for json in [#"{}"#, #"{"activation":{"id":"i-1"}}"#, #"{"meta":{"page":1}}"#] {
+            let validator = Self.makeValidator(transport: Self.transport(json))
             guard case .unreachable = await validator.validate(licenseKey: "K", instanceID: "i-1")
             else {
                 Issue.record("unrecognized body \(json) must not revoke")
@@ -267,93 +265,75 @@ struct LicenseActivationTests {
         }
     }
 
-    /// `activated: true` with no instance is a broken payload, not a grant and
-    /// not a denial.
-    @Test("A success flag without an instance id is unreachable")
+    @Test("An activation payload without an activation id is unreachable")
     func successWithoutInstanceIsUnreachable() async {
-        let validator = LemonSqueezyValidator(
-            transport: Self.transport(#"{"activated":true}"#))
+        let validator = Self.makeValidator(
+            transport: Self.transport(#"{"license_key":{"status":"granted"}}"#))
         guard case .unreachable = await validator.activate(licenseKey: "K", instanceName: "Mac")
         else {
-            Issue.record("a success flag with no instance must not be treated as activated")
+            Issue.record("a payload with no activation id must not be treated as activated")
             return
         }
     }
 
-    @Test("An explicit false flag still rejects, with or without a reason")
-    func explicitFalseStillRejects() async {
-        let validator = LemonSqueezyValidator(
-            transport: Self.transport(#"{"valid":false}"#))
-        #expect(
-            await validator.validate(licenseKey: "K", instanceID: "i-1")
-                == .rejected(reason: "License key is not active"))
+    @Test("Revoked, disabled, or expired keys reject on validate")
+    func explicitRevokedOrExpiredRejects() async {
+        for json in [
+            #"{"id":"lk-1","organization_id":"\#(Self.testOrgID)","benefit_id":"\#(Self.testBenefitID)","status":"revoked"}"#,
+            #"{"id":"lk-1","organization_id":"\#(Self.testOrgID)","benefit_id":"\#(Self.testBenefitID)","status":"disabled"}"#,
+            #"{"id":"lk-1","organization_id":"\#(Self.testOrgID)","benefit_id":"\#(Self.testBenefitID)","status":"granted","expires_at":"2020-01-01T00:00:00Z"}"#
+        ] {
+            let validator = Self.makeValidator(transport: Self.transport(json))
+            guard case .rejected = await validator.validate(licenseKey: "K", instanceID: "i-1")
+            else {
+                Issue.record("revoked/disabled/expired payload \(json) must reject")
+                return
+            }
+        }
     }
 
-    @Test("Deactivation posts the instance to /deactivate and confirms")
+    @Test("Deactivation posts JSON to /deactivate and confirms HTTP 204 No Content")
     func deactivateShapeAndResult() async {
         final class Box: @unchecked Sendable { var request: URLRequest? }
         let box = Box()
-        let validator = LemonSqueezyValidator(transport: { request in
+        let validator = Self.makeValidator(transport: { request in
             box.request = request
             return (
-                Data(#"{"deactivated":true}"#.utf8),
+                Data(),
                 HTTPURLResponse(
-                    url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+                    url: request.url!, statusCode: 204, httpVersion: nil, headerFields: nil)!
             )
         })
         let result = await validator.deactivate(licenseKey: "ABC", instanceID: "i-1")
         let body = String(bytes: box.request?.httpBody ?? Data(), encoding: .utf8) ?? ""
         #expect(box.request?.url?.lastPathComponent == "deactivate")
-        #expect(body.contains("license_key=ABC"))
-        #expect(body.contains("instance_id=i%2D1"))
+        #expect(
+            body
+                == #"{"activation_id":"i-1","key":"ABC","organization_id":"org-gancho-test-uuid"}"#
+        )
         #expect(result == .confirmed(instanceID: "i-1"))
     }
 
-    // MARK: - Store/product identity pinning
+    // MARK: - Organization / benefit identity pinning
 
-    /// The one place the literal identity is asserted. These are the public
-    /// identifiers the hosted checkout (`LemonSqueezyStore.checkoutURL`) embeds
-    /// for the live Gancho Pro product. If this fails, the pin was retuned —
-    /// verify the checkout page and the constants still name the same product.
-    @Test("The pinned identity names the live Gancho store and product")
-    func pinnedIdentityIsTheLiveProduct() {
-        #expect(LemonSqueezyValidator.expectedStoreID == 408_765)
-        #expect(LemonSqueezyValidator.expectedProductID == 1_178_223)
-    }
-
-    /// The public License API accepts keys from every Lemon Squeezy store, so
-    /// a merely-valid foreign key must never mint a Gancho entitlement.
-    @Test("A valid key for someone else's product activates nothing")
+    @Test("A valid key for another organization or sibling benefit activates nothing")
     func foreignKeyDoesNotActivate() async {
-        let json =
-            #"{"activated":true,"instance":{"id":"inst-42"},"#
-            + #""meta":{"store_id":999,"product_id":111}}"#
-        let validator = LemonSqueezyValidator(transport: Self.transport(json))
-        #expect(
-            await validator.activate(licenseKey: "K", instanceName: "Mac")
-                == .rejected(reason: "That license key is not a Gancho Pro license"))
-    }
-
-    @Test("A test-mode key activates nothing, even for the right product")
-    func testModeKeyDoesNotActivate() async {
-        let json =
-            #"{"activated":true,"instance":{"id":"inst-42"},"#
-            + #""license_key":{"test_mode":true},"# + Self.ganchoMeta + "}"
-        let validator = LemonSqueezyValidator(transport: Self.transport(json))
-        guard
-            case .rejected = await validator.activate(licenseKey: "K", instanceName: "Mac")
-        else {
-            Issue.record("a test-mode key must not activate")
-            return
+        for json in [
+            #"{"id":"inst-42","license_key_id":"lk-1","license_key":{"id":"lk-1","organization_id":"other-org","benefit_id":"\#(Self.testBenefitID)","status":"granted"}}"#,
+            #"{"id":"inst-42","license_key_id":"lk-1","license_key":{"id":"lk-1","organization_id":"\#(Self.testOrgID)","benefit_id":"other-benefit","status":"granted"}}"#
+        ] {
+            let validator = Self.makeValidator(transport: Self.transport(json))
+            #expect(
+                await validator.activate(licenseKey: "K", instanceName: "Mac")
+                    == .rejected(reason: "That license key is not a Gancho Pro license"))
         }
     }
 
-    /// Activation has no existing entitlement to protect, so it fails closed:
-    /// an answer that names no store grants nothing.
     @Test("An activation answer with no identity activates nothing")
     func identitylessActivationFailsClosed() async {
-        let validator = LemonSqueezyValidator(
-            transport: Self.transport(#"{"activated":true,"instance":{"id":"inst-42"}}"#))
+        let validator = Self.makeValidator(
+            transport: Self.transport(
+                #"{"id":"inst-42","license_key":{"id":"lk-1","status":"granted"}}"#))
         guard
             case .rejected = await validator.activate(licenseKey: "K", instanceName: "Mac")
         else {
@@ -362,15 +342,12 @@ struct LicenseActivationTests {
         }
     }
 
-    /// Revalidation is the opposite trade: a foreign identity is Lemon Squeezy
-    /// answering (revoke), while a missing one is a shape change (grace).
-    @Test("Refresh revokes a key that names a foreign store")
+    @Test("Refresh revokes a key that names a foreign organization or benefit")
     func refreshRevokesForeignKey() async {
         let json =
-            #"{"valid":true,"instance":{"id":"i-1"},"#
-            + #""meta":{"store_id":999,"product_id":111}}"#
+            #"{"id":"lk-1","organization_id":"other-org","benefit_id":"other-benefit","status":"granted"}"#
         let service = LicenseActivationService(
-            validator: LemonSqueezyValidator(transport: Self.transport(json)))
+            validator: Self.makeValidator(transport: Self.transport(json)))
         let record = LicenseActivationRecord(
             licenseKey: "K", instanceID: "i-1",
             activatedAt: .init(timeIntervalSince1970: 0),
@@ -380,15 +357,13 @@ struct LicenseActivationTests {
                 == .revoked(reason: "That license key is not a Gancho Pro license"))
     }
 
-    /// If Lemon Squeezy ever stops sending `meta`, every paying user's next
-    /// revalidation hits this path — it must keep grace, not revoke.
-    @Test("Refresh keeps grace when a valid answer names no store at all")
+    @Test("Refresh keeps grace when a granted answer omits org or benefit identity")
     func refreshWithoutIdentityKeepsGrace() async {
         for json in [
-            #"{"valid":true,"instance":{"id":"i-1"}}"#,
-            #"{"valid":true,"instance":{"id":"i-1"},"meta":{"store_id":408765}}"#
+            #"{"id":"lk-1","status":"granted"}"#,
+            #"{"id":"lk-1","organization_id":"\#(Self.testOrgID)","status":"granted"}"#
         ] {
-            let validator = LemonSqueezyValidator(transport: Self.transport(json))
+            let validator = Self.makeValidator(transport: Self.transport(json))
             guard
                 case .unreachable = await validator.validate(licenseKey: "K", instanceID: "i-1")
             else {
@@ -398,7 +373,7 @@ struct LicenseActivationTests {
         }
     }
 
-    @Test("Lemon Squeezy saying no revokes; an unreachable network does not")
+    @Test("Polar saying revoked revokes; an unreachable network does not")
     func refreshDistinguishesRevocationFromOutage() async {
         let record = LicenseActivationRecord(
             licenseKey: "K", instanceID: "i-1",
@@ -406,17 +381,167 @@ struct LicenseActivationTests {
             lastValidatedAt: .init(timeIntervalSince1970: 0))
 
         let revoking = LicenseActivationService(
-            validator: LemonSqueezyValidator(
-                transport: Self.transport(#"{"valid":false,"error":"license_key is disabled."}"#)))
+            validator: Self.makeValidator(
+                transport: Self.transport(
+                    #"{"error":"NotPermitted","detail":"License key is disabled."}"#,
+                    status: 403)))
         #expect(
-            await revoking.refresh(record) == .revoked(reason: "license_key is disabled."))
+            await revoking.refresh(record) == .revoked(reason: "License key is disabled."))
 
         let offline = LicenseActivationService(
-            validator: LemonSqueezyValidator(transport: { _ in
+            validator: Self.makeValidator(transport: { _ in
                 throw URLError(.notConnectedToInternet)
             }))
         guard case .unreachable = await offline.refresh(record) else {
             Issue.record("an outage must never revoke")
+            return
+        }
+    }
+}
+
+@Suite("Polar validator hardening")
+struct PolarValidatorHardeningTests {
+    private static let testOrgID = "org-gancho-test-uuid"
+    private static let testBenefitID = "benefit-gancho-pro-uuid"
+
+    private static let activatedJSON = """
+        {"id":"inst-42","license_key_id":"lk-42","label":"Mac",
+         "license_key":{"id":"lk-42","organization_id":"\(testOrgID)",
+         "benefit_id":"\(testBenefitID)","status":"granted","expires_at":null}}
+        """
+
+    private static func transport(
+        _ body: String, status: Int = 200
+    ) -> PolarValidator.Transport {
+        { request in
+            let response = HTTPURLResponse(
+                url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!
+            return (Data(body.utf8), response)
+        }
+    }
+
+    @Test("Server, proxy, timeout, and rate-limit errors are unreachable, even with a denial body")
+    func outageStatusesNeverRevoke() async {
+        let body = #"{"status":"revoked","detail":"License key is disabled."}"#
+        for status in [302, 401, 407, 408, 429, 500, 502, 503] {
+            let validator = PolarValidator(
+                organizationID: Self.testOrgID,
+                expectedBenefitID: Self.testBenefitID,
+                transport: Self.transport(body, status: status))
+            guard
+                case .unreachable = await validator.validate(
+                    licenseKey: "K", instanceID: "i-1")
+            else {
+                Issue.record("HTTP \(status) must not revoke an existing entitlement")
+                return
+            }
+        }
+    }
+
+    @Test("Validate revokes only on 403/404 denials; 422/400 and bodyless 404 preserve grace")
+    func denialBodiesOn4xxAreAuthoritative() async {
+        for body in [
+            #"{"error":"NotPermitted","detail":"License key is disabled."}"#,
+            #"{"detail":[{"msg":"License key is disabled."}]}"#
+        ] {
+            for status in [403, 404] {
+                let validator = PolarValidator(
+                    organizationID: Self.testOrgID,
+                    expectedBenefitID: Self.testBenefitID,
+                    transport: Self.transport(body, status: status))
+                #expect(
+                    await validator.validate(licenseKey: "K", instanceID: "i-1")
+                        == .rejected(reason: "License key is disabled."))
+            }
+            for status in [400, 422] {
+                let validator = PolarValidator(
+                    organizationID: Self.testOrgID,
+                    expectedBenefitID: Self.testBenefitID,
+                    transport: Self.transport(body, status: status))
+                guard
+                    case .unreachable = await validator.validate(
+                        licenseKey: "K", instanceID: "i-1")
+                else {
+                    Issue.record("HTTP \(status) on validate must preserve grace")
+                    return
+                }
+            }
+        }
+        let deactivateEmpty404 = PolarValidator(
+            organizationID: Self.testOrgID,
+            expectedBenefitID: Self.testBenefitID,
+            transport: Self.transport("", status: 404))
+        guard
+            case .unreachable = await deactivateEmpty404.deactivate(
+                licenseKey: "K", instanceID: "i-1")
+        else {
+            Issue.record("bodyless 404 on deactivate must be unreachable, not authoritative")
+            return
+        }
+        let deactivateStructured404 = PolarValidator(
+            organizationID: Self.testOrgID,
+            expectedBenefitID: Self.testBenefitID,
+            transport: Self.transport(
+                #"{"error":"ResourceNotFound","detail":"Activation not found"}"#, status: 404))
+        #expect(
+            await deactivateStructured404.deactivate(licenseKey: "K", instanceID: "i-1")
+                == .rejected(reason: "Activation not found"))
+    }
+
+    @Test(
+        "UUID pin comparisons are case-insensitive and foreign 2xx activations release their slot")
+    func uuidCaseAndForeignSlotCleanup() async {
+        let upperValidator = PolarValidator(
+            organizationID: Self.testOrgID.uppercased(),
+            expectedBenefitID: Self.testBenefitID.uppercased(),
+            transport: Self.transport(Self.activatedJSON))
+        #expect(
+            await upperValidator.activate(licenseKey: "K-1", instanceName: "Mac")
+                == .confirmed(instanceID: "inst-42"))
+
+        final class Box: @unchecked Sendable { var paths: [String] = [] }
+        let box = Box()
+        let foreignJSON = """
+            {"id":"leaked-inst-9","license_key_id":"lk-other",
+             "license_key":{"id":"lk-other","organization_id":"\(Self.testOrgID)",
+             "benefit_id":"sibling-product-benefit","status":"granted","expires_at":null}}
+            """
+        let cleanupValidator = PolarValidator(
+            organizationID: Self.testOrgID,
+            expectedBenefitID: Self.testBenefitID,
+            transport: { request in
+                let path = request.url?.lastPathComponent ?? ""
+                box.paths.append(path)
+                let status = path == "deactivate" ? 204 : 200
+                let body = path == "deactivate" ? "" : foreignJSON
+                return (
+                    Data(body.utf8),
+                    HTTPURLResponse(
+                        url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!
+                )
+            })
+        let result = await cleanupValidator.activate(licenseKey: "K-SIBLING", instanceName: "Mac")
+        guard case .rejected = result else {
+            Issue.record("foreign benefit_id must be rejected")
+            return
+        }
+        #expect(box.paths == ["activate", "deactivate"])
+    }
+
+    @Test("Unparseable expires_at on activation returns unreachable instead of expired")
+    func unparseableExpiryOnActivationIsUnreachable() async {
+        let badDateJSON = """
+            {"id":"inst-42","license_key_id":"lk-42",
+             "license_key":{"id":"lk-42","organization_id":"\(Self.testOrgID)",
+             "benefit_id":"\(Self.testBenefitID)","status":"granted","expires_at":"not-a-date"}}
+            """
+        let validator = PolarValidator(
+            organizationID: Self.testOrgID,
+            expectedBenefitID: Self.testBenefitID,
+            transport: Self.transport(badDateJSON))
+        guard case .unreachable = await validator.activate(licenseKey: "K", instanceName: "Mac")
+        else {
+            Issue.record("unparseable expires_at must be unreachable, not misreported as expired")
             return
         }
     }
@@ -444,8 +569,6 @@ struct LicenseEntitlementPolicyTests {
                 for: record(validatedAt: 0), now: Date(timeIntervalSince1970: 60)) == .pro)
     }
 
-    /// Someone who paid must not lose Pro on a plane. Grace covers the whole
-    /// window; only past its edge does the entitlement lapse.
     @Test("Pro survives an offline stretch right up to the edge of grace")
     func graceHoldsThenLapses() {
         let grace = LicenseEntitlementPolicy.offlineGrace
@@ -458,8 +581,6 @@ struct LicenseEntitlementPolicyTests {
                 for: stored, now: Date(timeIntervalSince1970: grace + 1)) == .lapsed)
     }
 
-    /// A lapsed record is distinct from no record: the paywall should offer to
-    /// reconnect, not to buy something already bought.
     @Test("Lapsed is not the same as never activated")
     func lapsedIsDistinct() {
         let lapsed = LicenseEntitlementPolicy.entitlement(
@@ -469,9 +590,6 @@ struct LicenseEntitlementPolicyTests {
         #expect(lapsed != .none)
     }
 
-    /// A clock moved backwards keeps Pro — a skewed clock is not the user's
-    /// fault — but it must NOT postpone the next check, or a refunded license
-    /// would keep working for as long as the clock stayed wrong.
     @Test("A backwards clock keeps Pro but is due for revalidation immediately")
     func backwardsClockIsSafe() {
         let stored = record(validatedAt: 10_000)

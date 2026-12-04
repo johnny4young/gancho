@@ -4,6 +4,9 @@ import Testing
 @testable import GanchoKit
 
 private actor DelayedLicenseTransport {
+    static let testOrgID = "org-gancho-test-uuid"
+    static let testBenefitID = "benefit-gancho-pro-uuid"
+
     private let delayedPath: String
     private let delayedKey: String?
     private var pending: CheckedContinuation<Void, Never>?
@@ -26,8 +29,9 @@ private actor DelayedLicenseTransport {
     }
 
     func response(_ request: URLRequest) async -> (Data, URLResponse) {
-        let body = String(bytes: request.httpBody ?? Data(), encoding: .utf8) ?? ""
-        let selectedKey = delayedKey.map { body.contains("license_key=\($0)") } ?? true
+        let body = request.httpBody ?? Data()
+        let key = Self.licenseKey(in: body)
+        let selectedKey = delayedKey.map { key == $0 } ?? true
         if request.url?.lastPathComponent == delayedPath && selectedKey {
             await withCheckedContinuation { continuation in
                 pending = continuation
@@ -36,12 +40,18 @@ private actor DelayedLicenseTransport {
             }
         }
         let path = request.url?.lastPathComponent
-        let key = Self.licenseKey(in: body)
-        if path == "deactivate" { deactivatedKeys.append(key) }
+        if path == "deactivate" {
+            deactivatedKeys.append(key)
+            return (
+                Data(),
+                HTTPURLResponse(
+                    url: request.url!, statusCode: 204, httpVersion: nil, headerFields: nil)!
+            )
+        }
         let json =
             path == "activate"
             ? Self.activated(instance: "instance-\(key)")
-            : #"{"valid":false,"deactivated":true}"#
+            : #"{"id":"lk-1","organization_id":"\#(Self.testOrgID)","benefit_id":"\#(Self.testBenefitID)","status":"revoked"}"#
         return (
             Data(json.utf8),
             HTTPURLResponse(
@@ -49,16 +59,15 @@ private actor DelayedLicenseTransport {
         )
     }
 
-    /// Lemon Squeezy creates a distinct instance per activation.
     static func activated(instance: String) -> String {
-        #"{"activated":true,"instance":{"id":"\#(instance)"},"#
-            + #""meta":{"store_id":\#(LemonSqueezyValidator.expectedStoreID),"#
-            + #""product_id":\#(LemonSqueezyValidator.expectedProductID)}}"#
+        #"{"id":"\#(instance)","license_key_id":"lk-1","label":"Fixture Mac","#
+            + #""license_key":{"id":"lk-1","organization_id":"\#(Self.testOrgID)","#
+            + #""benefit_id":"\#(Self.testBenefitID)","status":"granted","expires_at":null}}"#
     }
 
-    private static func licenseKey(in body: String) -> String {
-        let field = body.split(separator: "&").first { $0.hasPrefix("license_key=") }
-        return field.map { String($0.dropFirst("license_key=".count)) } ?? ""
+    private static func licenseKey(in body: Data) -> String {
+        struct Payload: Decodable { let key: String? }
+        return (try? JSONDecoder().decode(Payload.self, from: body))?.key ?? ""
     }
 }
 
@@ -66,12 +75,15 @@ private actor DelayedLicenseTransport {
 @Suite("License reactivation and stale operation admission")
 struct LicenseSessionReactivationTests {
     private func makeHandler(
-        store: any LicenseTokenStore, transport: @escaping LemonSqueezyValidator.Transport
+        store: any LicenseTokenStore, transport: @escaping PolarValidator.Transport
     ) -> LicenseKeyPurchaseHandler {
         LicenseKeyPurchaseHandler(
             store: store,
             activation: LicenseActivationService(
-                validator: LemonSqueezyValidator(transport: transport)),
+                validator: PolarValidator(
+                    organizationID: DelayedLicenseTransport.testOrgID,
+                    expectedBenefitID: DelayedLicenseTransport.testBenefitID,
+                    transport: transport)),
             instanceName: "Fixture Mac")
     }
 
@@ -132,7 +144,6 @@ struct LicenseSessionReactivationTests {
         }
         #expect(store.load()?.contains("NEW") == true)
         #expect(await handler.currentTier() == .pro)
-        // The superseded reply's remote seat is released; the stored one is not.
         #expect(await fake.deactivatedKeys == ["OLD"])
     }
 
@@ -165,7 +176,6 @@ struct LicenseSessionReactivationTests {
                 Issue.record("failed admission must report storage failure")
                 return
             }
-            // Readback recovers, so only the latch can still be keeping Pro off.
             store.failReadback = false
             #expect(await handler.currentTier() == .free)
         }

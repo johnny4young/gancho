@@ -344,7 +344,7 @@ arbitrary board or widen their own scope.
 ### Commercial entitlement boundary
 
 App Store builds use StoreKit transactions as their entitlement authority.
-Direct-download builds use the Lemon Squeezy License API instead: activation
+Direct-download builds use the Polar Customer Portal License Keys API instead: activation
 returns an instance identifier, scheduled validation confirms or revokes the
 seat, and deactivation releases it. Gancho stores the license key, instance
 identifier, and validation timestamps as a device-only Keychain record; the
@@ -353,7 +353,7 @@ preserve source and installed-record compatibility.
 
 No direct-download build mints or verifies a local token, embeds a private
 payments key, or sends clipboard content across this boundary. Only an explicit
-Lemon Squeezy denial revokes an entitlement. Transport errors and unrecognized
+Polar denial revokes an entitlement. Transport errors and unrecognized
 responses retain the last confirmed record, subject to the bounded offline grace
 policy. Keychain replacement updates the existing record in place so a failed
 write cannot delete the last confirmed entitlement before its replacement is

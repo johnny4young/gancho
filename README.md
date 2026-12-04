@@ -12,14 +12,14 @@
 
 [![CI](https://github.com/johnny4young/gancho/actions/workflows/ci.yml/badge.svg)](https://github.com/johnny4young/gancho/actions/workflows/ci.yml)
 [![Latest release](https://img.shields.io/github/v/release/johnny4young/gancho?sort=semver)](https://github.com/johnny4young/gancho/releases/latest)
-[![License: MIT](https://img.shields.io/github/license/johnny4young/gancho)](LICENSE)
+[![License: FSL-1.1-MIT](https://img.shields.io/badge/License-FSL--1.1--MIT-blue.svg)](LICENSE)
 ![Platforms](https://img.shields.io/badge/platforms-macOS%20·%20iOS%20·%20iPadOS-blue)
 ![Swift 6.2](https://img.shields.io/badge/Swift-6.2-orange)
 
 **Status: public v0.12.0; in active development toward 1.0.**
 **Source version: v0.12.0.** The published direct download requires an Apple
 Silicon Mac with macOS 26 (build 24); Macs on Intel or macOS 15 keep v0.10.2.
-Local history and manual OCR are Free; Pro activation through Lemon Squeezy is
+Local history and manual OCR are Free; Pro activation through Polar is
 included.
 
 ![The Gancho panel in its graphite look: rows that show each clip, the selected row's lime Return key, and a link preview that lists what each key pastes](site/assets/v0.12.0-release.png)
@@ -410,4 +410,4 @@ explicitly enabled, content-free metrics.
 
 ## License
 
-[MIT](LICENSE) © 2026 Johnny Young.
+[FSL-1.1-MIT](LICENSE) © 2026 Johnny Young.

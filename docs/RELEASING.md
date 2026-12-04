@@ -449,26 +449,28 @@ are configured.
 
 ### Direct-download Pro status (payments)
 
-**Lemon Squeezy is the entitlement authority.** The app never issues an
-entitlement of its own, so no signing key exists to embed, extract, or rotate —
-a distributed build carries no payments secret at all.
+**Polar is the entitlement authority.** The app never issues an entitlement of
+its own, so no signing key exists to embed, extract, or rotate — a distributed
+build carries no payments secret at all.
 
-The lifecycle, all through the Lemon Squeezy License API:
+The lifecycle, all through the Polar Customer Portal License Keys API:
 
-1. the buyer purchases through the hosted checkout (`LemonSqueezyStore`) and
-   receives a license key;
-2. activation POSTs to `/v1/licenses/activate`, and Gancho records what Lemon
-   Squeezy issued — license key, instance id, and validation stamps — in the
+1. the buyer purchases through the hosted checkout (`PolarStore`) and receives
+   a license key;
+2. activation POSTs to `/v1/customer-portal/license-keys/activate` with the
+   build-pinned `organization_id` (and validates the pinned `benefit_id`), and
+   Gancho records the license key, activation id, and validation stamps in the
    Keychain (`LicenseActivationRecord`);
-3. Gancho re-confirms weekly against `/v1/licenses/validate`. A rejection is
-   authoritative and revokes; an unreachable network never does, so Pro
-   survives a 30-day offline grace window before lapsing;
-4. `/v1/licenses/deactivate` releases this Mac's slot, which is how a license
-   moves between machines. Lemon Squeezy enforces the activation limit.
+3. Gancho re-confirms weekly against `/v1/customer-portal/license-keys/validate`.
+   A rejection is authoritative and revokes; an unreachable network never does,
+   so Pro survives a 30-day offline grace window before lapsing;
+4. `/v1/customer-portal/license-keys/deactivate` releases this Mac's slot (HTTP
+   204), which is how a license moves between machines. Polar enforces the
+   activation limit.
 
 Refunds and revocations therefore reach an install on its next due launch
-check. There is no Gancho-operated server: Lemon Squeezy, which already takes
-the money, is also the authority on who is entitled.
+check. There is no Gancho-operated server: Polar, which already takes the
+money, is also the authority on who is entitled.
 
 The accepted trade-off: with no signing key there is no cryptographic barrier
 against a user editing their own Keychain record to postpone the next check.

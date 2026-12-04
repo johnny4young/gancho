@@ -1,18 +1,17 @@
 import Foundation
 
-/// What Lemon Squeezy returned when this install activated a license, plus when
+/// What Polar returned when this install activated a license, plus when
 /// Gancho last re-confirmed it.
 ///
-/// Lemon Squeezy is the authority. Gancho never mints an entitlement — it
-/// records the one Lemon Squeezy issued and re-confirms it, so no signing key
-/// has to exist inside a distributed build. `instanceID` is what Lemon Squeezy
-/// counts against the license's activation limit and what a deactivation
-/// releases, so it identifies this install for the license's whole lifetime.
+/// Polar is the authority. Gancho never mints an entitlement — it records the
+/// one Polar issued and re-confirms it, so no signing key has to exist inside
+/// a distributed build. `instanceID` is the Polar activation id counted against
+/// the license's activation limit and released on deactivation.
 public struct LicenseActivationRecord: Codable, Equatable, Sendable {
     public let licenseKey: String
     public let instanceID: String
     public let activatedAt: Date
-    /// The last time Lemon Squeezy confirmed the license was still valid.
+    /// The last time Polar confirmed the license was still valid.
     /// Offline grace is measured from here, not from `activatedAt`.
     public var lastValidatedAt: Date
 
@@ -28,9 +27,9 @@ public struct LicenseActivationRecord: Codable, Equatable, Sendable {
 
 /// What a stored activation entitles this install to right now.
 public enum LicenseEntitlement: Sendable, Equatable {
-    /// Confirmed by Lemon Squeezy, or within the offline grace window.
+    /// Confirmed by Polar, or within the offline grace window.
     case pro
-    /// A real activation exists, but Lemon Squeezy has been unreachable for
+    /// A real activation exists, but Polar has been unreachable for
     /// longer than the grace window, so Pro can no longer be assumed. Kept
     /// distinct from `none` so the paywall can say "reconnect to keep Pro"
     /// rather than "buy Gancho".
@@ -39,21 +38,11 @@ public enum LicenseEntitlement: Sendable, Equatable {
     case none
 }
 
-/// Decides, offline, what a stored activation is worth — and when to ask Lemon
-/// Squeezy again.
-///
-/// The two windows are deliberately different. Re-validation is attempted often
-/// so a revoked or refunded license stops working promptly. Grace is much
-/// longer so an ordinary offline stretch — a flight, a laptop that lives on a
-/// train — never takes Pro away from someone who paid.
-///
-/// Without a signing key there is no cryptographic barrier against a user
-/// editing their own Keychain record to postpone the next check. That is
-/// accepted: the exposure is one install extending its own Pro until the next
-/// successful validation, whereas an embedded private key would let a single
-/// extracted build mint entitlements for everyone, permanently.
+/// Decides offline whether a stored Polar activation is still valid and when to
+/// re-confirm it. Short revalidation catches refunds promptly while longer grace
+/// keeps paying installs working offline.
 public enum LicenseEntitlementPolicy: Sendable {
-    /// How often Gancho asks Lemon Squeezy to confirm a license it already holds.
+    /// How often Gancho asks Polar to confirm a license it already holds.
     public static let revalidationInterval: TimeInterval = 7 * 24 * 60 * 60
     /// How long a confirmed license keeps working with no reachable network.
     public static let offlineGrace: TimeInterval = 30 * 24 * 60 * 60
@@ -69,7 +58,7 @@ public enum LicenseEntitlementPolicy: Sendable {
         return .pro
     }
 
-    /// True when the record is old enough that Gancho should try Lemon Squeezy
+    /// True when the record is old enough that Gancho should try Polar
     /// again. A lapsed record always wants revalidation: reconnecting is the
     /// only way back to Pro.
     ///
