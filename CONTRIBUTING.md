@@ -1,8 +1,13 @@
 # Contributing
 
-Gancho is open source under the [MIT license](LICENSE). Contributions — bug
-reports, fixes, and features — are welcome. Open an issue to discuss larger
-changes first, then send a pull request.
+Gancho is source-available under **[FSL-1.1-MIT](LICENSE)** (Functional Source
+License, Version 1.1, converting to MIT two years after each release).
+Contributions — bug reports, fixes, and features — are welcome. By submitting
+a contribution, you grant the project maintainer a perpetual, worldwide,
+non-exclusive, royalty-free license under the MIT License to use, redistribute,
+and relicense your contribution as part of Gancho (including under FSL-1.1-MIT
+and commercial offerings). Open an issue to discuss larger changes first, then
+send a pull request.
 
 ## Prerequisites
 

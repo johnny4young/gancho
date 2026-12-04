@@ -113,8 +113,8 @@ else
 fi
 require_literal site/index.html "data-i18n=\"hero.badge\">Privado por diseño · versión pública ${release_series}"
 require_literal site/index.html "\"hero.badge\": \"Private by design · public v${release_series}\""
-require_literal site/index.html "Código abierto bajo licencia MIT · versión pública ${release_series}."
-require_literal site/index.html "Open source under the MIT license · public v${release_series}."
+require_literal site/index.html "Código fuente disponible bajo FSL-1.1-MIT · versión pública ${release_series}."
+require_literal site/index.html "Source-available under FSL-1.1-MIT · public v${release_series}."
 require_literal site/index.html "data-i18n=\"pro.free\">El DMG v${published_version} "
 require_literal site/index.html "\"pro.free\": \"The v${published_version} DMG "
 

@@ -12,7 +12,7 @@
 
 [![CI](https://github.com/johnny4young/gancho/actions/workflows/ci.yml/badge.svg)](https://github.com/johnny4young/gancho/actions/workflows/ci.yml)
 [![Latest release](https://img.shields.io/github/v/release/johnny4young/gancho?sort=semver)](https://github.com/johnny4young/gancho/releases/latest)
-[![License: MIT](https://img.shields.io/github/license/johnny4young/gancho)](LICENSE)
+[![License: FSL-1.1-MIT](https://img.shields.io/badge/License-FSL--1.1--MIT-blue.svg)](LICENSE)
 ![Platforms](https://img.shields.io/badge/platforms-macOS%20·%20iOS%20·%20iPadOS-blue)
 ![Swift 6.2](https://img.shields.io/badge/Swift-6.2-orange)
 
@@ -410,4 +410,4 @@ explicitly enabled, content-free metrics.
 
 ## License
 
-[MIT](LICENSE) © 2026 Johnny Young.
+[FSL-1.1-MIT](LICENSE) © 2026 Johnny Young.
