@@ -18,7 +18,7 @@ struct GanchoMacApp: App {
     @State private var model: AppModel
 
     init() {
-        GanchoSingleInstance.activateExistingAndExitIfNeeded()
+        GanchoSingleInstance.deferOrReplaceExisting()
         Task.detached(priority: .userInitiated) { GanchoFonts.registerIfNeeded() }
         let model = AppModel()
         _model = State(initialValue: model)
@@ -74,6 +74,15 @@ private enum GanchoRuntime {
             CommandLine.arguments.contains("-remove-menu-bar-affordance-after-launch")
         }
 
+        /// Seconds after the removal to re-create the item, so UI tests reach the restore path.
+        static var menuBarAffordanceRestoreDelayForUITests: Double? {
+            let arguments = CommandLine.arguments
+            guard let index = arguments.firstIndex(of: "-restore-menu-bar-affordance-after"),
+                index + 1 < arguments.count
+            else { return nil }
+            return Double(arguments[index + 1])
+        }
+
         static var deepLinkForUITests: URL? {
             let arguments = CommandLine.arguments
             guard let index = arguments.firstIndex(of: "-open-deep-link-on-launch"),
@@ -84,12 +93,22 @@ private enum GanchoRuntime {
     #endif
 }
 
+/// Keeps one Gancho per bundle id. A duplicate launch pings the oldest running
+/// copy and defers to it when it answers with the same or a newer build; a copy
+/// that is an older build, or silent past its launch grace, is replaced.
 @MainActor
 private enum GanchoSingleInstance {
     private static let legacyHelperExecutable = "GanchoMenuBarHelper"
+    private static let replyTimeout: TimeInterval = 2
+    private static let gracefulQuitTimeout: TimeInterval = 3
+    private static let forcedQuitTimeout: TimeInterval = 0.5
+    private static let maxReplacements = 4
+    private static var responder: SingleInstanceResponder?
+    private static let logger = Logger(
+        subsystem: Bundle.main.bundleIdentifier ?? "com.johnny4young.gancho",
+        category: "lifecycle")
 
-    /// Defers a duplicate launch to the running copy instead of killing it.
-    static func activateExistingAndExitIfNeeded() {
+    static func deferOrReplaceExisting() {
         guard
             SingleInstancePolicy.shouldEnforce(
                 environment: ProcessInfo.processInfo.environment,
@@ -97,29 +116,152 @@ private enum GanchoSingleInstance {
             let bundleIdentifier = Bundle.main.bundleIdentifier
         else { return }
 
+        let names = SingleInstanceResponder.Names(bundleIdentifier: bundleIdentifier)
         let currentProcessID = ProcessInfo.processInfo.processIdentifier
-        let running = NSRunningApplication.runningApplications(
-            withBundleIdentifier: bundleIdentifier)
-        let candidates = running.map {
-            SingleInstancePolicy.RunningInstance(
-                processID: $0.processIdentifier,
-                isTerminated: $0.isTerminated,
-                isLegacyHelper: $0.executableURL?.lastPathComponent == legacyHelperExecutable,
-                launchDate: $0.launchDate)
-        }
-        if let existingID = SingleInstancePolicy.existingInstance(
-            among: candidates,
-            currentProcessID: currentProcessID,
-            currentLaunchDate: NSRunningApplication.current.launchDate),
-            let existing = running.first(where: { $0.processIdentifier == existingID })
-        {
-            if let bundleURL = existing.bundleURL {
-                _ = NSWorkspace.shared.open(bundleURL)
-            } else {
-                existing.activate()
+        let currentBuild = Bundle.main.infoDictionary?["CFBundleVersion"] as? String
+
+        for _ in 0..<maxReplacements {
+            let running = NSRunningApplication.runningApplications(
+                withBundleIdentifier: bundleIdentifier)
+            let candidates = running.map {
+                SingleInstancePolicy.RunningInstance(
+                    processID: $0.processIdentifier,
+                    isTerminated: $0.isTerminated,
+                    isLegacyHelper: $0.executableURL?.lastPathComponent == legacyHelperExecutable,
+                    launchDate: $0.launchDate,
+                    isFinishedLaunching: $0.isFinishedLaunching)
             }
-            exit(0)
+            guard
+                let incumbentID = SingleInstancePolicy.existingInstance(
+                    among: candidates,
+                    currentProcessID: currentProcessID,
+                    currentLaunchDate: NSRunningApplication.current.launchDate),
+                let incumbent = candidates.first(where: { $0.processID == incumbentID }),
+                let app = running.first(where: { $0.processIdentifier == incumbentID })
+            else { break }
+
+            let reply = ping(incumbentID, names: names)
+            switch SingleInstancePolicy.decision(
+                incumbent: incumbent, reply: reply, currentBuild: currentBuild, now: Date())
+            {
+            case .deferTo:
+                activateAndExit(app)
+            case .replace:
+                logger.notice(
+                    "Replacing \(reply == nil ? "an unresponsive" : "an older", privacy: .public) Gancho instance"
+                )
+                if !quit(app) {
+                    logger.error("Couldn’t quit the running Gancho instance; deferring to it")
+                    activateAndExit(app)
+                }
+            }
         }
+
+        responder = SingleInstanceResponder(names: names, build: currentBuild ?? "")
+    }
+
+    private static func activateAndExit(_ app: NSRunningApplication) -> Never {
+        if let bundleURL = app.bundleURL {
+            _ = NSWorkspace.shared.open(bundleURL)
+        } else {
+            app.activate()
+        }
+        exit(0)
+    }
+
+    /// Spins the run loop: this runs in `App.init`, before `NSApplication` does.
+    private static func ping(
+        _ processID: Int32, names: SingleInstanceResponder.Names
+    ) -> SingleInstancePolicy.Reply? {
+        let collector = SingleInstanceReplyCollector(
+            nonce: UUID().uuidString, expectedProcessID: processID)
+        let center = DistributedNotificationCenter.default()
+        center.addObserver(
+            collector, selector: #selector(SingleInstanceReplyCollector.receive(_:)),
+            name: names.reply, object: nil, suspensionBehavior: .deliverImmediately)
+        defer { center.removeObserver(collector) }
+        center.postNotificationName(
+            names.ping,
+            object: SingleInstancePolicy.pingPayload(
+                nonce: collector.nonce, targetProcessID: processID),
+            userInfo: nil, deliverImmediately: true)
+        waitUntil(timeout: replyTimeout) { collector.reply != nil }
+        return collector.reply
+    }
+
+    private static func quit(_ app: NSRunningApplication) -> Bool {
+        if app.terminate() {
+            waitUntil(timeout: gracefulQuitTimeout) { app.isTerminated }
+        }
+        if !app.isTerminated {
+            app.forceTerminate()
+            waitUntil(timeout: forcedQuitTimeout) { app.isTerminated }
+        }
+        return app.isTerminated
+    }
+
+    private static func waitUntil(timeout: TimeInterval, _ condition: () -> Bool) {
+        let deadline = Date().addingTimeInterval(timeout)
+        while !condition() && Date() < deadline {
+            RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.02))
+        }
+    }
+}
+
+/// Answers a newer launch's ping on the main thread, which is the liveness it checks.
+@MainActor
+private final class SingleInstanceResponder: NSObject {
+    struct Names {
+        let ping: Notification.Name
+        let reply: Notification.Name
+
+        init(bundleIdentifier: String) {
+            ping = Notification.Name("\(bundleIdentifier).single-instance.ping")
+            reply = Notification.Name("\(bundleIdentifier).single-instance.reply")
+        }
+    }
+
+    private let names: Names
+    private let build: String
+
+    init(names: Names, build: String) {
+        self.names = names
+        self.build = build
+        super.init()
+        DistributedNotificationCenter.default().addObserver(
+            self, selector: #selector(receivePing(_:)), name: names.ping, object: nil,
+            suspensionBehavior: .deliverImmediately)
+    }
+
+    @objc private func receivePing(_ notification: Notification) {
+        let processID = ProcessInfo.processInfo.processIdentifier
+        guard let payload = notification.object as? String,
+            let nonce = SingleInstancePolicy.nonceToAnswer(
+                pingPayload: payload, processID: processID)
+        else { return }
+        let reply = SingleInstancePolicy.Reply(nonce: nonce, processID: processID, build: build)
+        DistributedNotificationCenter.default().postNotificationName(
+            names.reply, object: reply.payload, userInfo: nil, deliverImmediately: true)
+    }
+}
+
+@MainActor
+private final class SingleInstanceReplyCollector: NSObject {
+    let nonce: String
+    private let expectedProcessID: Int32
+    private(set) var reply: SingleInstancePolicy.Reply?
+
+    init(nonce: String, expectedProcessID: Int32) {
+        self.nonce = nonce
+        self.expectedProcessID = expectedProcessID
+    }
+
+    @objc func receive(_ notification: Notification) {
+        guard let payload = notification.object as? String,
+            let reply = SingleInstancePolicy.Reply(payload: payload),
+            reply.nonce == nonce, reply.processID == expectedProcessID
+        else { return }
+        self.reply = reply
     }
 }
 
@@ -221,6 +363,28 @@ final class GanchoAppDelegate: NSObject, NSApplicationDelegate {
         return true
     }
 
+    func applicationDockMenu(_ sender: NSApplication) -> NSMenu? {
+        let commands = MenuBarRecoveryPolicy.dockMenuCommands(
+            inDockFallback: GanchoRuntime.menuBarLifecycleGuard.isInDockFallback)
+        guard !commands.isEmpty else { return nil }
+        let menu = NSMenu()
+        for command in commands {
+            switch command {
+            case .showMenuBarIcon:
+                let item = NSMenuItem(
+                    title: String(localized: "Show Menu-Bar Icon"),
+                    action: #selector(showMenuBarIcon), keyEquivalent: "")
+                item.target = self
+                menu.addItem(item)
+            }
+        }
+        return menu
+    }
+
+    @objc private func showMenuBarIcon() {
+        GanchoRuntime.menuBarLifecycleGuard.retryMenuBarPlacement()
+    }
+
     #if DEBUG
         private func startMenuBarCommandChannelForUITests() {
             let center = DistributedNotificationCenter.default()
@@ -261,6 +425,10 @@ final class GanchoAppDelegate: NSObject, NSApplicationDelegate {
                 Task { @MainActor in
                     try? await Task.sleep(for: .seconds(4))
                     GanchoRuntime.statusItem.detach()
+                    guard let delay = GanchoRuntime.menuBarAffordanceRestoreDelayForUITests
+                    else { return }
+                    try? await Task.sleep(for: .seconds(delay))
+                    GanchoRuntime.statusItem.reattach()
                 }
             }
         #endif

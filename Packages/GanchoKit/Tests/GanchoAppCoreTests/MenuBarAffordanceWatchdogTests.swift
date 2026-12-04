@@ -291,7 +291,8 @@
         }
     }
 
-    @Suite("Menu-bar placement, Dock notice, capture resume, and single-instance policies")
+    @Suite(
+        "Menu-bar placement, Dock notice, recovery, capture resume, and single-instance policies")
     struct MenuBarPresencePolicyTests {
         @Test("MenuBarPlacement requires visible status item taller than 22 pt")
         func placementThreshold() {
@@ -366,6 +367,15 @@
             #expect(
                 !MenuBarCapturePolicy.shouldRestartMonitorAfterRestore(
                     pausedForMenuBarUnavailable: true, isDeniedByPrivacySettings: true))
+        }
+
+        @Test("The Dock menu offers the icon retry only in fallback, which exits if it places")
+        func recoveryPolicy() {
+            #expect(
+                MenuBarRecoveryPolicy.dockMenuCommands(inDockFallback: true) == [.showMenuBarIcon])
+            #expect(MenuBarRecoveryPolicy.dockMenuCommands(inDockFallback: false).isEmpty)
+            #expect(MenuBarRecoveryPolicy.outcome(placedAfterProbe: true) == .exitFallback)
+            #expect(MenuBarRecoveryPolicy.outcome(placedAfterProbe: false) == .returnToDock)
         }
 
         @Test(

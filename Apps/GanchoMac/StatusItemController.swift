@@ -83,6 +83,13 @@ final class StatusItemController: NSObject {
         scheduleVisibilityRepair()
     }
 
+    /// Re-creates the item so Control Center hosts it again.
+    func reattach() {
+        guard let model, let menu else { return }
+        detach()
+        attach(model: model, menu: menu)
+    }
+
     /// Reasserts visibility if AppKit or Control Center flips `isVisible` off
     /// while the item is still attached.
     func restoreVisibilityIfNeeded() {

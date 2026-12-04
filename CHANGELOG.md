@@ -9,6 +9,11 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A new launch no longer gives way to a stale or frozen copy of Gancho: it
+  replaces a copy that is an older build (left running by a DMG or Homebrew
+  upgrade) or that stops responding, and defers only to a healthy, current one.
+- When macOS hides the menu-bar icon, the Dock menu offers **Show Menu-Bar
+  Icon** to bring it back and resume capture without relaunching.
 - Align post-release documentation, the bilingual website, the Sparkle feed
   mirror and Homebrew cask metadata with the published v0.12.0 DMG.
   Physical-device acceptance remains pending; the published app, tag and

@@ -52,25 +52,50 @@ public enum MenuBarCapturePolicy {
     }
 }
 
-/// Non-destructive single-instance rules: a duplicate normal launch defers to
-/// an older running copy instead of terminating it, and test hosts are exempt.
+/// Pure rules for the manual way out of Dock fallback, for when Control Center
+/// does not host the icon again on its own.
+public enum MenuBarRecoveryPolicy {
+    public enum DockCommand: Equatable, Sendable {
+        case showMenuBarIcon
+    }
+
+    public enum ProbeOutcome: Equatable, Sendable {
+        case exitFallback
+        case returnToDock
+    }
+
+    public static func dockMenuCommands(inDockFallback: Bool) -> [DockCommand] {
+        inDockFallback ? [.showMenuBarIcon] : []
+    }
+
+    public static func outcome(placedAfterProbe: Bool) -> ProbeOutcome {
+        placedAfterProbe ? .exitFallback : .returnToDock
+    }
+}
+
+/// Single-instance rules: a duplicate normal launch compares itself with the
+/// oldest running copy, defers to it if it is healthy and current, and replaces
+/// it if it is wedged or an older build. Test hosts are exempt.
 public enum SingleInstancePolicy {
     public struct RunningInstance: Equatable, Sendable {
         public let processID: Int32
         public let isTerminated: Bool
         public let isLegacyHelper: Bool
         public let launchDate: Date?
+        public let isFinishedLaunching: Bool
 
         public init(
             processID: Int32,
             isTerminated: Bool,
             isLegacyHelper: Bool = false,
-            launchDate: Date? = nil
+            launchDate: Date? = nil,
+            isFinishedLaunching: Bool = true
         ) {
             self.processID = processID
             self.isTerminated = isTerminated
             self.isLegacyHelper = isLegacyHelper
             self.launchDate = launchDate
+            self.isFinishedLaunching = isFinishedLaunching
         }
     }
 
