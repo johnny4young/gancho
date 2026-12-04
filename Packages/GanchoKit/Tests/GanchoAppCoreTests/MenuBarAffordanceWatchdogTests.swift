@@ -355,38 +355,17 @@
                     inDockFallback: false, hasVisibleWindows: false))
         }
 
-        @Test("MenuBarCapturePolicy never resumes capture during Private Mode, denial, or sharing")
-        func captureResumePolicy() {
+        @Test("The monitor restarts after a menu-bar pause unless pasteboard access is denied")
+        func monitorRestartPolicy() {
             #expect(
-                MenuBarCapturePolicy.shouldResumeAfterRestore(
-                    pausedForMenuBarUnavailable: true,
-                    isPrivateModePaused: false,
-                    isDeniedByPrivacySettings: false,
-                    isScreenSharing: false))
+                MenuBarCapturePolicy.shouldRestartMonitorAfterRestore(
+                    pausedForMenuBarUnavailable: true, isDeniedByPrivacySettings: false))
             #expect(
-                !MenuBarCapturePolicy.shouldResumeAfterRestore(
-                    pausedForMenuBarUnavailable: false,
-                    isPrivateModePaused: false,
-                    isDeniedByPrivacySettings: false,
-                    isScreenSharing: false))
+                !MenuBarCapturePolicy.shouldRestartMonitorAfterRestore(
+                    pausedForMenuBarUnavailable: false, isDeniedByPrivacySettings: false))
             #expect(
-                !MenuBarCapturePolicy.shouldResumeAfterRestore(
-                    pausedForMenuBarUnavailable: true,
-                    isPrivateModePaused: true,
-                    isDeniedByPrivacySettings: false,
-                    isScreenSharing: false))
-            #expect(
-                !MenuBarCapturePolicy.shouldResumeAfterRestore(
-                    pausedForMenuBarUnavailable: true,
-                    isPrivateModePaused: false,
-                    isDeniedByPrivacySettings: true,
-                    isScreenSharing: false))
-            #expect(
-                !MenuBarCapturePolicy.shouldResumeAfterRestore(
-                    pausedForMenuBarUnavailable: true,
-                    isPrivateModePaused: false,
-                    isDeniedByPrivacySettings: false,
-                    isScreenSharing: true))
+                !MenuBarCapturePolicy.shouldRestartMonitorAfterRestore(
+                    pausedForMenuBarUnavailable: true, isDeniedByPrivacySettings: true))
         }
 
         @Test(

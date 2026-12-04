@@ -40,18 +40,15 @@ public enum MenuBarNoticePolicy {
     }
 }
 
-/// Pure rules for resuming capture after the menu-bar icon returns.
+/// Pure rules for restarting capture after the menu-bar icon returns.
 public enum MenuBarCapturePolicy {
-    public static func shouldResumeAfterRestore(
+    /// The pause stopped the monitor, so it must restart even while Private Mode
+    /// or a screen share is on: the monitor's own turn keeps those pauses in force.
+    public static func shouldRestartMonitorAfterRestore(
         pausedForMenuBarUnavailable: Bool,
-        isPrivateModePaused: Bool,
-        isDeniedByPrivacySettings: Bool,
-        isScreenSharing: Bool
+        isDeniedByPrivacySettings: Bool
     ) -> Bool {
-        pausedForMenuBarUnavailable
-            && !isPrivateModePaused
-            && !isDeniedByPrivacySettings
-            && !isScreenSharing
+        pausedForMenuBarUnavailable && !isDeniedByPrivacySettings
     }
 }
 

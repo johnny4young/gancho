@@ -1601,18 +1601,15 @@ final class AppModel {
     }
 
     func resumeCaptureIfPausedForMenuBarUnavailable() {
-        let shouldResume = MenuBarCapturePolicy.shouldResumeAfterRestore(
+        let shouldRestart = MenuBarCapturePolicy.shouldRestartMonitorAfterRestore(
             pausedForMenuBarUnavailable: pausedForMenuBarUnavailable,
-            isPrivateModePaused: preferences.isPrivateModePaused,
-            isDeniedByPrivacySettings: monitorStatus == .deniedByPrivacySettings,
-            isScreenSharing: sharingAppName != nil)
+            isDeniedByPrivacySettings: monitorStatus == .deniedByPrivacySettings)
         pausedForMenuBarUnavailable = false
-        guard shouldResume else { return }
+        guard shouldRestart else { return }
         captureLifecycle.startCapture()
     }
 
     func togglePrivateMode() {
-        pausedForMenuBarUnavailable = false
         captureLifecycle.togglePrivateMode()
     }
 
