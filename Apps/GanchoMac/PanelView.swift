@@ -1714,6 +1714,7 @@ struct PanelView: View {
         .onGeometryChange(for: Bool.self) {
             $0.size.height < Self.shortPeekHeight
         } action: {
+            if PanelScrollProbe.variant == "nopeekmeasure" { return }
             peekIsShort = $0
         }
         // Only behind the peek: the list stays on the neutral surface.

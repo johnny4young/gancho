@@ -20,8 +20,27 @@ final class PanelKeyboardScrollUITests: XCTestCase {
             render: "Keyboard back at the first row past a three-row section")
     }
 
+    @MainActor func testProbeBaseline() throws { try probe("baseline") }
+    @MainActor func testProbeNoScrollTo() throws { try probe("noscroll") }
+    @MainActor func testProbeUnpinned() throws { try probe("unpinned") }
+    @MainActor func testProbeNoScroller() throws { try probe("noscroller") }
+    @MainActor func testProbeNoScrollPhase() throws { try probe("nophase") }
+    @MainActor func testProbeCenterAnchor() throws { try probe("center") }
+    @MainActor func testProbeNoPeekMeasure() throws { try probe("nopeekmeasure") }
+
     @MainActor
-    private func moveDownAndBackUp(extraArguments: [String], render: String) throws {
+    private func probe(_ variant: String) throws {
+        try moveDownAndBackUp(
+            extraArguments: [
+                "-seed-panel-short-section", "-panel-scroll-probe", variant
+            ],
+            render: "Probe \(variant)", checkHeaders: variant != "noscroll" && variant != "unpinned")
+    }
+
+    @MainActor
+    private func moveDownAndBackUp(
+        extraArguments: [String], render: String, checkHeaders: Bool = true
+    ) throws {
         let app = GanchoUITestApplication()
         app.launchArguments =
             [
@@ -52,7 +71,11 @@ final class PanelKeyboardScrollUITests: XCTestCase {
         for index in stride(from: Self.rowCount - 2, through: 0, by: -1) {
             try SynthesizedInput.requireForeground(app)
             app.typeKey(.upArrow, modifierFlags: [])
-            assertClearOfHeaders(index, in: app)
+            if checkHeaders {
+                assertClearOfHeaders(index, in: app)
+            } else {
+                XCTAssertTrue(row(index, in: app).isSelected, "row \(index)")
+            }
         }
         try keepRender(of: "history-panel", in: app, named: render)
     }

@@ -8,6 +8,17 @@ import SwiftUI
 /// Search input, selection, pagination, and row effects stay with `PanelView`.
 /// This slice receives immutable presentation values and a row builder so it
 /// cannot become a second navigation owner or reach into `AppModel`.
+/// Throwaway probe: which part of the list the keyboard-scroll freeze needs.
+enum PanelScrollProbe {
+    static let variant: String = {
+        let arguments = CommandLine.arguments
+        guard let index = arguments.firstIndex(of: "-panel-scroll-probe"),
+            arguments.indices.contains(index + 1)
+        else { return "" }
+        return arguments[index + 1]
+    }()
+}
+
 struct PanelResultsView<RowContent: View>: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.ganchoOpaqueSurfaces) private var opaqueSurfaces
@@ -74,7 +85,8 @@ struct PanelResultsView<RowContent: View>: View {
                     case .list:
                         LazyVStack(
                             spacing: GanchoTokens.Spacing.xxs,
-                            pinnedViews: showsSections ? [.sectionHeaders] : []
+                            pinnedViews: showsSections && PanelScrollProbe.variant != "unpinned"
+                                ? [.sectionHeaders] : []
                         ) {
                             if showsSections {
                                 groupedRows
@@ -109,7 +121,12 @@ struct PanelResultsView<RowContent: View>: View {
                     guard let id else { return }
                     reveal(id, with: proxy)
                 }
-                .onScrollPhaseChange { _, phase in
+                .scrollIndicators(PanelScrollProbe.variant == "noscroller" ? .never : .automatic)
+                .onScrollPhaseChange { old, phase in
+                    if !PanelScrollProbe.variant.isEmpty {
+                        NSLog("panel-scroll-probe phase %@ -> %@", "\(old)", "\(phase)")
+                    }
+                    if PanelScrollProbe.variant == "nophase" { return }
                     listIsScrolling = phase != .idle
                     if phase == .interacting { onUserScroll() }
                 }
@@ -123,6 +140,11 @@ struct PanelResultsView<RowContent: View>: View {
     /// A row scrolled to the top edge lands behind the sticky header, so moving
     /// up reveals the row above it, or the top of the list for the first row.
     private func reveal(_ id: UUID, with proxy: ScrollViewProxy) {
+        if PanelScrollProbe.variant == "noscroll" { return }
+        if PanelScrollProbe.variant == "center" {
+            proxy.scrollTo(id, anchor: .center)
+            return
+        }
         guard showsSections, layout == .list, id == upwardMoveTarget,
             let index = items.firstIndex(where: { $0.id == id })
         else {
