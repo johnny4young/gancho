@@ -1,0 +1,46 @@
+# GitHub's macOS arm64 capacity sometimes never hands the weekly UI run a
+# runner, and the job is cancelled before a single test runs. That is not a
+# test result, so the first attempt of a scheduled run gets one automatic
+# re-run. A second capacity gap, or any real test failure, is left for the
+# failure issue the UI tests workflow opens.
+name: UI tests rerun
+
+on:
+  workflow_run:
+    workflows: ["UI tests"]
+    types: [completed]
+
+permissions:
+  contents: read
+
+jobs:
+  rerun-unacquired:
+    name: Re-run a weekly UI run that never got a runner
+    if: >-
+      github.event.workflow_run.event == 'schedule' &&
+      github.event.workflow_run.run_attempt == 1 &&
+      github.event.workflow_run.conclusion != 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Re-run jobs that were cancelled before getting a runner
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+        run: |
+          unacquired=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/attempts/1/jobs?per_page=100" \
+            --jq '[.jobs[] | select(.conclusion == "cancelled" and (.runner_id // 0) == 0) | .name]')
+          echo "Jobs that never got a runner: $unacquired"
+          if [ "$(jq 'length' <<<"$unacquired")" -eq 0 ]; then
+            echo "Every job ran; nothing to re-run."
+            exit 0
+          fi
+          # Re-runs the failed and cancelled jobs plus the jobs that depend on
+          # them; a job that already passed keeps its result.
+          gh api -X POST "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/rerun-failed-jobs"
+          {
+            echo "### Weekly UI run re-run"
+            echo "Run $RUN_ID: $(jq -r 'join(", ")' <<<"$unacquired") never got a runner, so its failed jobs were started again."
+          } >> "$GITHUB_STEP_SUMMARY"
