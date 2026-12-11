@@ -7,15 +7,31 @@ final class PanelKeyboardScrollUITests: XCTestCase {
 
     @MainActor
     func testMovingUpKeepsTheSelectedRowClearOfTheStickyHeader() throws {
+        try moveDownAndBackUp(extraArguments: [], render: "Keyboard back at the first row")
+    }
+
+    /// Three rows in one date section and five in the next froze the panel's
+    /// main thread mid-scroll. The default seed only falls that way on the 11th
+    /// of a month (the runs of Nov 11 and Dec 11, 2026), so this pins the split.
+    @MainActor
+    func testMovingThroughAThreeRowSectionKeepsThePanelResponsive() throws {
+        try moveDownAndBackUp(
+            extraArguments: ["-seed-panel-short-section"],
+            render: "Keyboard back at the first row past a three-row section")
+    }
+
+    @MainActor
+    private func moveDownAndBackUp(extraArguments: [String], render: String) throws {
         let app = GanchoUITestApplication()
-        app.launchArguments = [
-            "-open-panel-on-launch", "-use-temp-durable-store",
-            "-seed-panel-sections", "-force-free-tier", "-start-capture-paused",
-            "-opaque-panel-for-ui-test", "-place-panel-for-ui-test", "-AppleLanguages", "(en)",
-            "-suppress-storage-notice-for-ui-test", "-telemetry-consent", "disabled",
-            "-panel-content-width", "720", "-panel-content-height", "460",
-            "-appearance", "light"
-        ]
+        app.launchArguments =
+            [
+                "-open-panel-on-launch", "-use-temp-durable-store",
+                "-seed-panel-sections", "-force-free-tier", "-start-capture-paused",
+                "-opaque-panel-for-ui-test", "-place-panel-for-ui-test", "-AppleLanguages",
+                "(en)", "-suppress-storage-notice-for-ui-test", "-telemetry-consent", "disabled",
+                "-panel-content-width", "720", "-panel-content-height", "460",
+                "-appearance", "light"
+            ] + extraArguments
         app.launch()
         defer { app.terminate() }
 
@@ -38,7 +54,7 @@ final class PanelKeyboardScrollUITests: XCTestCase {
             app.typeKey(.upArrow, modifierFlags: [])
             assertClearOfHeaders(index, in: app)
         }
-        try keepRender(of: "history-panel", in: app, named: "Keyboard back at the first row")
+        try keepRender(of: "history-panel", in: app, named: render)
     }
 
     @MainActor
