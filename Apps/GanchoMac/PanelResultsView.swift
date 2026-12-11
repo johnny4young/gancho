@@ -19,10 +19,17 @@ enum PanelScrollProbe {
     }()
 }
 
+/// Row ids fully inside the scroll view. A plain reference, not observed: a
+/// visibility change must never re-render the list it is measuring.
+@MainActor final class PanelVisibleRows {
+    var ids: Set<UUID> = []
+}
+
 struct PanelResultsView<RowContent: View>: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.ganchoOpaqueSurfaces) private var opaqueSurfaces
     @State private var listIsScrolling = false
+    @State private var visibleRows = PanelVisibleRows()
 
     let query: String
     let hasActiveFilter: Bool
@@ -145,6 +152,10 @@ struct PanelResultsView<RowContent: View>: View {
             proxy.scrollTo(id, anchor: .center)
             return
         }
+        if PanelScrollProbe.variant.hasPrefix("gated") || PanelScrollProbe.variant == "edges" {
+            probeReveal(id, with: proxy)
+            return
+        }
         guard showsSections, layout == .list, id == upwardMoveTarget,
             let index = items.firstIndex(where: { $0.id == id })
         else {
@@ -156,6 +167,33 @@ struct PanelResultsView<RowContent: View>: View {
         } else {
             proxy.scrollTo(items[index - 1].id)
         }
+    }
+
+    /// Probe of the candidate fix: scroll only when the row is not fully in
+    /// view, and then to an explicit edge instead of the minimal-scroll nil anchor.
+    private func probeReveal(_ id: UUID, with proxy: ScrollViewProxy) {
+        guard let index = items.firstIndex(where: { $0.id == id }) else { return }
+        let movesUp = id == upwardMoveTarget && showsSections
+        let target = movesUp && index > 0 ? items[index - 1].id : id
+        let targetIndex = movesUp && index > 0 ? index - 1 : index
+        let gated = PanelScrollProbe.variant.hasPrefix("gated")
+        if gated && visibleRows.ids.contains(target) { return }
+        if PanelScrollProbe.variant == "gatednil" {
+            proxy.scrollTo(target)
+            return
+        }
+        if targetIndex == 0 {
+            proxy.scrollTo(target, anchor: .bottom)
+            return
+        }
+        let visibleIndices = items.indices.filter { visibleRows.ids.contains(items[$0].id) }
+        let above: Bool
+        if let first = visibleIndices.first {
+            above = targetIndex < first
+        } else {
+            above = movesUp
+        }
+        proxy.scrollTo(target, anchor: above ? .top : .bottom)
     }
 
     private var recentHeader: some View {
@@ -189,7 +227,7 @@ struct PanelResultsView<RowContent: View>: View {
         ForEach(groups) { group in
             Section {
                 ForEach(group.rows) { item in
-                    row(item)
+                    tracked(item)
                 }
             } header: {
                 sectionHeader(group.section, count: group.rows.count)
@@ -198,7 +236,18 @@ struct PanelResultsView<RowContent: View>: View {
     }
 
     private var flatRows: some View {
-        ForEach(items) { item in row(item) }
+        ForEach(items) { item in tracked(item) }
+    }
+
+    @ViewBuilder private func tracked(_ item: ClipItem) -> some View {
+        if PanelScrollProbe.variant.hasPrefix("gated") {
+            let rows = visibleRows
+            row(item).onScrollVisibilityChange(threshold: 0.99) { visible in
+                if visible { rows.ids.insert(item.id) } else { rows.ids.remove(item.id) }
+            }
+        } else {
+            row(item)
+        }
     }
 
     /// A sticky section header — "Pinned" (with a pin glyph) or a semantic date

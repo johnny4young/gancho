@@ -27,6 +27,13 @@ final class PanelKeyboardScrollUITests: XCTestCase {
     @MainActor func testProbeNoScrollPhase() throws { try probe("nophase") }
     @MainActor func testProbeCenterAnchor() throws { try probe("center") }
     @MainActor func testProbeNoPeekMeasure() throws { try probe("nopeekmeasure") }
+    @MainActor func testProbeGated() throws { try probe("gated") }
+    @MainActor func testProbeGatedNil() throws { try probe("gatednil") }
+    @MainActor func testProbeEdges() throws { try probe("edges") }
+    @MainActor func testProbeGatedDefaultSeed() throws {
+        try moveDownAndBackUp(
+            extraArguments: ["-panel-scroll-probe", "gated"], render: "Probe gated default")
+    }
 
     @MainActor
     private func probe(_ variant: String) throws {
