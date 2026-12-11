@@ -94,17 +94,20 @@ struct UIWorkflowScopeTests {
             !FileManager.default.fileExists(
                 atPath: directory.appendingPathComponent("INJECTED").path))
     }
+    private static let retryOnce = ["-retry-tests-on-failure", "-test-iterations", "2"]
+
     private func assertRoute(
         arguments: [String], exitStatus: Int32, platform: String, scope: String
     ) {
         switch (platform, scope) {
         case (_, "full"):
+            // Full platform gates retry a failed test once; stress scopes never do.
             #expect(exitStatus == 0)
             let target = platform == "macos" ? "GanchoUITests" : "GanchoiOSUITests"
-            #expect(arguments == ["-only-testing:\(target)"])
+            #expect(arguments == Self.retryOnce + ["-only-testing:\(target)"])
         case ("ios", "ios-full"):
             #expect(exitStatus == 0)
-            #expect(arguments == ["-only-testing:GanchoiOSUITests"])
+            #expect(arguments == Self.retryOnce + ["-only-testing:GanchoiOSUITests"])
         case ("macos", "interaction-stress"):
             let suites = [
                 "PasteBackUITests", "ReuseSuggestionUITests", "ClipLargePreviewUITests",
