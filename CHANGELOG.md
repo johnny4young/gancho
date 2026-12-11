@@ -9,6 +9,9 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Moving through the history panel with the arrow keys no longer freezes
+  Gancho when a date section ends at the edge of the list; the selected row
+  now stays near the middle of the list as you move.
 - A new launch no longer gives way to a stale or frozen copy of Gancho: it
   replaces a copy that is an older build (left running by a DMG or Homebrew
   upgrade) or that stops responding, and defers only to a healthy, current one.
