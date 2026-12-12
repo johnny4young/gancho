@@ -1,8 +1,9 @@
 # GitHub's macOS arm64 capacity sometimes never hands the weekly UI run a
 # runner, and the job is cancelled before a single test runs. That is not a
 # test result, so the first attempt of a scheduled run gets one automatic
-# re-run. A second capacity gap, or any real test failure, is left for the
-# failure issue the UI tests workflow opens.
+# re-run of exactly the jobs that never got a runner. A job that failed for
+# real is never re-run here: it keeps its result, and the UI tests workflow
+# opens the failure issue for it.
 name: UI tests rerun
 
 on:
@@ -30,17 +31,35 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RUN_ID: ${{ github.event.workflow_run.id }}
         run: |
-          unacquired=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/attempts/1/jobs?per_page=100" \
-            --jq '[.jobs[] | select(.conclusion == "cancelled" and (.runner_id // 0) == 0) | .name]')
-          echo "Jobs that never got a runner: $unacquired"
-          if [ "$(jq 'length' <<<"$unacquired")" -eq 0 ]; then
+          jobs=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/attempts/1/jobs?per_page=100")
+          unacquired=$(jq -c '[.jobs[] | select(.conclusion == "cancelled" and (.runner_id // 0) == 0) | {id, name}]' <<<"$jobs")
+          real_failures=$(jq '[.jobs[] | select(.conclusion == "failure" or .conclusion == "timed_out" or (.conclusion == "cancelled" and (.runner_id // 0) != 0))] | length' <<<"$jobs")
+          count=$(jq 'length' <<<"$unacquired")
+          names=$(jq -r '[.[].name] | join(", ")' <<<"$unacquired")
+          echo "Jobs that never got a runner: ${names:-none}"
+          echo "Jobs that failed for real: $real_failures"
+          if [ "$count" -eq 0 ]; then
             echo "Every job ran; nothing to re-run."
             exit 0
           fi
-          # Re-runs the failed and cancelled jobs plus the jobs that depend on
-          # them; a job that already passed keeps its result.
-          gh api -X POST "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/rerun-failed-jobs"
+          if [ "$count" -eq 1 ]; then
+            # Re-runs that one job and the jobs that depend on it; every other
+            # job, including one that failed for real, keeps its result.
+            job_id=$(jq -r '.[0].id' <<<"$unacquired")
+            gh api -X POST "repos/$GITHUB_REPOSITORY/actions/jobs/$job_id/rerun"
+          elif [ "$real_failures" -eq 0 ]; then
+            # Every failed job is a capacity gap, so re-running the failed jobs
+            # re-runs exactly those.
+            gh api -X POST "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/rerun-failed-jobs"
+          else
+            echo "Several jobs never got a runner next to a real failure; not re-running."
+            {
+              echo "### Weekly UI run not re-run"
+              echo "Run $RUN_ID: $names never got a runner, but another job failed for real."
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
           {
             echo "### Weekly UI run re-run"
-            echo "Run $RUN_ID: $(jq -r 'join(", ")' <<<"$unacquired") never got a runner, so its failed jobs were started again."
+            echo "Run $RUN_ID: $names never got a runner, so only that work was started again."
           } >> "$GITHUB_STEP_SUMMARY"
