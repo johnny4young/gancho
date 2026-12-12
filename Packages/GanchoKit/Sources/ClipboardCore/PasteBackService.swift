@@ -201,7 +201,7 @@
         /// show or record a write — the same ones Gancho honours on capture.
         public static let concealedMarkers: [NSPasteboard.PasteboardType] = [
             NSPasteboard.PasteboardType(SensitivePasteboardTypes.concealed),
-            NSPasteboard.PasteboardType(SensitivePasteboardTypes.transient),
+            NSPasteboard.PasteboardType(SensitivePasteboardTypes.transient)
         ]
 
         public func clear(ifUnchangedSince changeCount: Int) {
