@@ -9,20 +9,40 @@
 
     /// Records writes; thread-safe because restore happens from a Task.
     private final class SpyWriter: PasteboardWriting, @unchecked Sendable {
+        struct Write {
+            let content: ClipContent
+            let plain: Bool
+            let concealed: Bool
+        }
+
         private let lock = NSLock()
-        private var _writes: [(content: ClipContent, plain: Bool)] = []
+        private var _writes: [Write] = []
+        private var _clears: [Int] = []
         var current: String?
 
-        var writes: [(content: ClipContent, plain: Bool)] {
+        var writes: [Write] {
             lock.withLock { _writes }
         }
 
-        func write(_ content: ClipContent, asPlainText: Bool) {
-            lock.withLock { _writes.append((content, asPlainText)) }
+        /// The change counts each `clear(ifUnchangedSince:)` was asked about.
+        var clears: [Int] {
+            lock.withLock { _clears }
+        }
+
+        /// Each write answers its 1-based position as the change count.
+        func write(_ content: ClipContent, asPlainText: Bool, concealed: Bool) -> Int {
+            lock.withLock {
+                _writes.append(Write(content: content, plain: asPlainText, concealed: concealed))
+                return _writes.count
+            }
         }
 
         func currentText() -> String? {
             lock.withLock { current }
+        }
+
+        func clear(ifUnchangedSince changeCount: Int) {
+            lock.withLock { _clears.append(changeCount) }
         }
     }
 
@@ -45,12 +65,14 @@
 
     @MainActor
     private func makeService(
-        writer: SpyWriter, poster: SpyPoster, trusted: Bool, keyCode: CGKeyCode = 9
+        writer: SpyWriter, poster: SpyPoster, trusted: Bool, keyCode: CGKeyCode = 9,
+        concealedLifetime: Duration = PasteBackService.defaultConcealedLifetime
     ) -> PasteBackService {
         PasteBackService(
             writer: writer, poster: poster,
             keyCodeForV: { keyCode },
-            isAccessibilityTrusted: { trusted })
+            isAccessibilityTrusted: { trusted },
+            concealedLifetime: concealedLifetime)
     }
 
     @Suite("PasteBackService — synthetic ⌘V")
@@ -128,6 +150,88 @@
                 writer.writes.map(\.content) == [.fileReferences(["/tmp/a.txt", "/tmp/b.txt"])])
         }
 
+        @Test("An ordinary paste is not concealed and is never cleared")
+        func ordinaryPasteStays() async {
+            let writer = SpyWriter()
+            let service = makeService(
+                writer: writer, poster: SpyPoster(), trusted: true,
+                concealedLifetime: .milliseconds(10))
+
+            service.paste(.text("hello"))
+            try? await Task.sleep(for: .milliseconds(100))
+
+            #expect(writer.writes.map(\.concealed) == [false])
+            #expect(writer.clears.isEmpty)
+        }
+
+        @Test(
+            "A secret is written concealed and cleared after its lifetime",
+            arguments: [true, false])
+        func concealedPasteIsCleared(trusted: Bool) async {
+            let writer = SpyWriter()
+            let service = makeService(
+                writer: writer, poster: SpyPoster(), trusted: trusted,
+                concealedLifetime: .milliseconds(20))
+
+            service.paste(.text("s3cr3t"), concealed: true)
+
+            #expect(writer.writes.map(\.concealed) == [true])
+            for _ in 0..<200 where writer.clears.isEmpty {
+                try? await Task.sleep(for: .milliseconds(10))
+            }
+            // Cleared only if the board still holds the change the paste made.
+            #expect(writer.clears == [1])
+        }
+
+        @Test("A secret is not cleared before its lifetime")
+        func concealedPasteWaits() async {
+            let writer = SpyWriter()
+            let service = makeService(
+                writer: writer, poster: SpyPoster(), trusted: true,
+                concealedLifetime: .seconds(30))
+
+            service.paste(.text("s3cr3t"), concealed: true)
+            try? await Task.sleep(for: .milliseconds(100))
+
+            #expect(writer.clears.isEmpty)
+        }
+
+        @Test("Restoring the previous clipboard replaces a secret instead of clearing")
+        func concealedPasteWithRestore() async {
+            let writer = SpyWriter()
+            writer.current = "what was there before"
+            let service = makeService(
+                writer: writer, poster: SpyPoster(), trusted: true,
+                concealedLifetime: .milliseconds(10))
+
+            service.paste(.text("s3cr3t"), restorePrevious: true, concealed: true)
+            for _ in 0..<200 where writer.writes.count < 2 {
+                try? await Task.sleep(for: .milliseconds(10))
+            }
+
+            #expect(
+                writer.writes.map(\.content) == [.text("s3cr3t"), .text("what was there before")])
+            #expect(writer.writes.map(\.concealed) == [true, false])
+            #expect(writer.clears.isEmpty)
+        }
+
+        @Test("Without Accessibility a restore never happens, so the secret is still cleared")
+        func concealedCopyOnlyWithRestore() async {
+            let writer = SpyWriter()
+            writer.current = "what was there before"
+            let service = makeService(
+                writer: writer, poster: SpyPoster(), trusted: false,
+                concealedLifetime: .milliseconds(20))
+
+            service.paste(.text("s3cr3t"), restorePrevious: true, concealed: true)
+            for _ in 0..<200 where writer.clears.isEmpty {
+                try? await Task.sleep(for: .milliseconds(10))
+            }
+
+            #expect(writer.writes.map(\.content) == [.text("s3cr3t")])
+            #expect(writer.clears == [1])
+        }
+
         @MainActor
         @Test("The caret moves back with plain left arrows, within the cap, when trusted")
         func caretMove() {
@@ -163,6 +267,33 @@
             let types = NSPasteboard.general.types ?? []
             #expect(types.contains(MacPasteboardMonitor.selfWriteMarker))
             #expect(NSPasteboard.general.string(forType: .string) == "gancho paste-back probe")
+            let concealed = NSPasteboard.PasteboardType(SensitivePasteboardTypes.concealed)
+            #expect(!types.contains(concealed))
+        }
+
+        @Test("A concealed write carries the concealed and transient markers")
+        func concealedMarkers() {
+            let writer = SystemPasteboardWriter()
+            writer.write(.text("gancho concealed probe"), asPlainText: false, concealed: true)
+
+            let types = Set((NSPasteboard.general.types ?? []).map(\.rawValue))
+            #expect(types.contains(MacPasteboardMonitor.selfWriteMarker.rawValue))
+            #expect(types.contains(SensitivePasteboardTypes.concealed))
+            #expect(types.contains(SensitivePasteboardTypes.transient))
+        }
+
+        @Test("Clearing empties the board only while nothing new was copied")
+        func clearIfUnchanged() {
+            let writer = SystemPasteboardWriter()
+            let stale = writer.write(.text("first"), asPlainText: false, concealed: true)
+            writer.write(.text("second"), asPlainText: false)
+
+            writer.clear(ifUnchangedSince: stale)
+            #expect(NSPasteboard.general.string(forType: .string) == "second")
+
+            let current = writer.write(.text("third"), asPlainText: false, concealed: true)
+            writer.clear(ifUnchangedSince: current)
+            #expect(NSPasteboard.general.string(forType: .string) == nil)
         }
     }
 #endif

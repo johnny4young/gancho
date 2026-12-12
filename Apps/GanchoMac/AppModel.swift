@@ -26,8 +26,9 @@ import SwiftUI
     /// developer's desktop without replacing their clipboard. Opted in by launch
     /// argument only (see `AppModel.makePasteBackService`).
     private struct UITestDiscardingPasteboardWriter: PasteboardWriting {
-        func write(_ content: ClipContent, asPlainText: Bool) {}
+        func write(_ content: ClipContent, asPlainText: Bool, concealed: Bool) -> Int { 0 }
         func currentText() -> String? { nil }
+        func clear(ifUnchangedSince changeCount: Int) {}
     }
 
     /// UI-test paste sink: posts no ⌘V, so a test can never type into another app.
@@ -1008,7 +1009,12 @@ final class AppModel {
     }
 
     /// The paste sequence every entry point below shares; see `PasteBackWorkflow`.
-    private var pasteBackWorkflow: PasteBackWorkflow {
+    private var pasteBackWorkflow: PasteBackWorkflow { pasteBackWorkflow(concealed: false) }
+
+    /// The shared paste sequence. `concealed` is set for a clip stored as a
+    /// secret: the pasteboard write then carries the concealed/transient
+    /// markers, stays on this Mac and is cleared after a short while.
+    private func pasteBackWorkflow(concealed: Bool) -> PasteBackWorkflow {
         PasteBackWorkflow(
             effects: .init(
                 hidePanel: { [panel] in panel.hide() },
@@ -1017,7 +1023,7 @@ final class AppModel {
                     try? await Task.sleep(for: .milliseconds(80))
                 },
                 paste: { [pasteBack] content, asPlainText in
-                    pasteBack.paste(content, asPlainText: asPlainText)
+                    pasteBack.paste(content, asPlainText: asPlainText, concealed: concealed)
                 },
                 noticeCopyOnly: { [weak self] in self?.showCopyOnlyToast() }))
     }
@@ -1031,7 +1037,7 @@ final class AppModel {
             // unreadable clip closes it too, so it never reads as an eternal paste.
             let interval = Signpost.pasteDispatch.begin()
             let content = try? await store.content(for: item.id)
-            let delivery = await pasteBackWorkflow.deliver(
+            let delivery = await pasteBackWorkflow(concealed: item.isSensitive).deliver(
                 content,
                 asPlainText: asPlainText,
                 intendedTarget: intendedTarget,
@@ -1231,7 +1237,7 @@ final class AppModel {
                 paste(item, asPlainText: transform == .plainText)
                 return
             }
-            let delivery = await pasteBackWorkflow.deliver(
+            let delivery = await pasteBackWorkflow(concealed: item.isSensitive).deliver(
                 .text(transform.apply(to: text)),
                 asPlainText: true,
                 intendedTarget: intendedTarget,

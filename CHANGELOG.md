@@ -9,6 +9,10 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Pasting a secret from the history panel or the menu bar now marks it as
+  concealed and transient, keeps it off Universal Clipboard, and clears it
+  from the clipboard after a minute unless you have copied something else
+  since, so other clipboard managers and devices do not keep a copy.
 - Moving through the history panel with the arrow keys no longer freezes
   Gancho when a date section ends at the edge of the list; the selected row
   now stays near the middle of the list as you move.
