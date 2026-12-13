@@ -145,5 +145,20 @@ struct MCPServerTests {
         #expect(ok?.result == .object([:]))
         let bad = await transport.response(forLine: "this is not json")
         #expect(bad?.error?.code == -32700)
+        #expect(bad?.id == .null)
+    }
+
+    @Test("JSON that is not a request is refused with its id echoed")
+    func invalidRequestEchoesID() async throws {
+        let transport = MCPStdioTransport(server: try await server(enabled: true))
+
+        let missingMethod = await transport.response(forLine: #"{"jsonrpc":"2.0","id":7}"#)
+        #expect(missingMethod?.error == .invalidRequest)
+        #expect(missingMethod?.id == .int(7))
+
+        let batch = await transport.response(
+            forLine: #"[{"jsonrpc":"2.0","id":1,"method":"ping"}]"#)
+        #expect(batch?.error == .invalidRequest)
+        #expect(batch?.id == .null)
     }
 }

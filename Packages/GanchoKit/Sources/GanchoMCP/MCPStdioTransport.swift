@@ -27,14 +27,18 @@ public struct MCPStdioTransport: Sendable {
         }
     }
 
-    /// Decodes one line and dispatches it. A malformed line yields a parse
-    /// error with a null id (we have no id to echo).
+    /// Decodes one line and dispatches it. Text that is not JSON yields a parse
+    /// error with a null id; JSON that is not a request yields an invalid-request
+    /// error that echoes its id, so the client can match the reply.
     func response(forLine line: String) async -> JSONRPCResponse? {
-        guard let request = try? JSONDecoder().decode(JSONRPCRequest.self, from: Data(line.utf8))
-        else {
+        let data = Data(line.utf8)
+        if let request = try? JSONDecoder().decode(JSONRPCRequest.self, from: data) {
+            return await server.handle(request)
+        }
+        guard let value = try? JSONDecoder().decode(JSONValue.self, from: data) else {
             return JSONRPCResponse(id: .null, error: .parseFailure)
         }
-        return await server.handle(request)
+        return JSONRPCResponse(id: value["id"] ?? .null, error: .invalidRequest)
     }
 
     private func write(_ response: JSONRPCResponse, to output: FileHandle) {
