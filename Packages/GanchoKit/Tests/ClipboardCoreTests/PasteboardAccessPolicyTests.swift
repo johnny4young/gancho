@@ -44,7 +44,10 @@
             monitor.onCapture = { captured.append($0) }
 
             monitor.start()
-            defer { monitor.stop() }
+            defer {
+                gate.open()
+                monitor.stop()
+            }
             #expect(monitor.status == .running)
 
             // Trigger a pasteboard change whose off-main read blocks on the gate.
@@ -52,7 +55,9 @@
             _ = monitor.tick()
 
             // Wait past the consent threshold; monitor must surface waitingForSystemConsent.
-            try await Task.sleep(for: .milliseconds(80))
+            try await waitUntil {
+                reader.readAttempts == 1 && monitor.status == .waitingForSystemConsent
+            }
             #expect(monitor.status == .waitingForSystemConsent)
 
             // Another tick during the stall preserves waitingForSystemConsent and keeps running.
@@ -61,7 +66,7 @@
 
             // Release the blocked read; capture delivers the item and status returns to .running.
             gate.open()
-            try await Task.sleep(for: .milliseconds(80))
+            try await waitUntil { monitor.status == .running && captured.count == 1 }
             #expect(monitor.status == .running)
             #expect(captured.count == 1)
             #expect(captured.first?.payload == .text("delayed copy"))
@@ -87,6 +92,7 @@
             reader.post(text: "allowed copy")
             _ = monitor.tick()
 
+            try await waitUntil { reader.readAttempts == 1 }
             try await Task.sleep(for: .milliseconds(60))
             #expect(monitor.status == .running)
         }
@@ -115,6 +121,7 @@
             _ = monitor.tick()
             policy.set(.allowed)
             monitor.recheckAccess()
+            try await waitUntil { reader.readAttempts == 1 }
             try await Task.sleep(for: .milliseconds(90))
             #expect(monitor.status == .running)
             gate.open()
@@ -137,12 +144,13 @@
             }
             nilReader.post(text: "blocked")
             _ = denyMonitor.tick()
-            try await Task.sleep(for: .milliseconds(50))
-            #expect(denyMonitor.status == .waitingForSystemConsent)
+            try await waitUntil {
+                nilReader.readAttempts == 1 && denyMonitor.status == .waitingForSystemConsent
+            }
 
             denyPolicy.set(.denied)
             denyGate.open()
-            try await Task.sleep(for: .milliseconds(50))
+            try await waitUntil { denyMonitor.status == .deniedByPrivacySettings }
             #expect(denyMonitor.status == .deniedByPrivacySettings)
 
             // Re-enabling after denial must start cleanly in .running, not stale waiting.
@@ -172,15 +180,17 @@
             }
             reader.post(text: "secret while stalling")
             _ = monitor.tick()
-            try await Task.sleep(for: .milliseconds(50))
-            #expect(monitor.status == .waitingForSystemConsent)
+            try await waitUntil {
+                reader.readAttempts == 1 && monitor.status == .waitingForSystemConsent
+            }
 
             monitor.preferences.isPrivateModePaused = true
             _ = monitor.tick()
             #expect(monitor.status == .pausedByUser)
 
             gate.open()
-            try await Task.sleep(for: .milliseconds(50))
+            try await waitUntil { reader.completedReads == 1 }
+            await Task.yield()
             #expect(captured.isEmpty)
         }
 
@@ -210,14 +220,33 @@
             reader.post(text: "three")
             _ = monitor.tick()
 
-            try await Task.sleep(for: .milliseconds(50))
+            try await waitUntil {
+                reader.readAttempts == 1 && monitor.status == .waitingForSystemConsent
+            }
             #expect(reader.readAttempts == 1, "must not spawn overlapping stalled .ask reads")
             #expect(monitor.status == .waitingForSystemConsent)
 
             gate.open()
-            try await Task.sleep(for: .milliseconds(80))
+            try await waitUntil {
+                monitor.status == .running && captured.last?.payload == .text("three")
+            }
             #expect(monitor.status == .running)
             #expect(captured.last?.payload == .text("three"))
+        }
+
+        @MainActor
+        private func waitUntil(
+            timeout: Duration = .seconds(10),
+            condition: @MainActor () -> Bool
+        ) async throws {
+            let deadline = ContinuousClock.now + timeout
+            while !condition() {
+                if ContinuousClock.now >= deadline {
+                    Issue.record("Timed out waiting for monitor state transition")
+                    return
+                }
+                try await Task.sleep(for: .milliseconds(10))
+            }
         }
     }
 
@@ -251,6 +280,7 @@
         private var changeCount = 0
         private var text: String?
         private var attempts = 0
+        private var completions = 0
 
         init(gate: AsyncGate, returnNil: Bool = false) {
             self.gate = gate
@@ -259,6 +289,10 @@
 
         var readAttempts: Int {
             lock.withLock { attempts }
+        }
+
+        var completedReads: Int {
+            lock.withLock { completions }
         }
 
         func post(text: String) {
@@ -279,6 +313,7 @@
         func readPayload() -> PasteboardCapture.Payload? {
             lock.withLock { attempts += 1 }
             gate.wait()
+            defer { lock.withLock { completions += 1 } }
             if returnNil { return nil }
             return lock.withLock { text.map(PasteboardCapture.Payload.text) }
         }
