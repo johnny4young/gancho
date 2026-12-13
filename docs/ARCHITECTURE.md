@@ -471,8 +471,10 @@ inside the decrypted database.
   app uses its default keychain; the Homebrew CLI needs signing to reach the key
   (a known gap, tracked separately).
 - **Wiring.** `GRDBClipboardStore.encrypted(directory:)` loads the key and opens
-  the pool with `Configuration.prepareDatabase { try db.usePassphrase(key) }`.
-  In-memory test stores and the perf harness stay plaintext.
+  the pool with `Configuration.prepareDatabase { try SQLCipherKeying.configure(db, key: key) }`,
+  which checks the expected SQLCipher major version, applies `usePassphrase`,
+  and pins `PRAGMA cipher_compatibility = 4`. In-memory test stores and the perf
+  harness stay plaintext.
 - **Migration.** On the first encrypting launch, a pre-encryption plaintext store
   (detected by its SQLite magic header) is re-encrypted in place with
   `sqlcipher_export`; no clip is lost.
