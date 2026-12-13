@@ -121,6 +121,22 @@ collect_evidence() {
 		cat "$summary_markdown" >>"$GITHUB_STEP_SUMMARY"
 	fi
 
+	# A green run with flaky tests must still reach someone: the names go to a
+	# file in the evidence, to a step output the workflow turns into an issue,
+	# and to a warning annotation. Names are reduced to a safe character set so
+	# an output line can never be split or reinterpreted.
+	jq -r --arg retried "$retried" "$TEST_VERDICTS"' | select(.flaky) | .name' "$tests_json" \
+		| LC_ALL=C tr -c 'A-Za-z0-9_.()/\n -' '_' >"$output_directory/flaky-tests.txt"
+	if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
+		printf 'flaky=%s\n' "$flaky" >>"$GITHUB_OUTPUT"
+		printf 'flaky_tests=%s\n' "$(paste -s -d ',' "$output_directory/flaky-tests.txt")" \
+			>>"$GITHUB_OUTPUT"
+	fi
+	if ((flaky > 0)) && [[ -n "${GITHUB_ACTIONS:-}" ]]; then
+		printf '::warning::%s: %s UI test(s) passed only on retry\n' \
+			"$(markdown_escape "$label")" "$flaky"
+	fi
+
 	# A suite with no passing assertion is not evidence, even when every test
 	# reports Skipped. Failed tests remain non-zero here so this collector also
 	# cannot accidentally turn a red xcodebuild step green.
@@ -148,6 +164,8 @@ self_test() {
 	local fixture_directory fake_tool result_bundle
 	fixture_directory="$(mktemp -d -t gancho-ui-evidence.XXXXXX)"
 	trap 'rm -rf "${fixture_directory:-}"' EXIT
+	# Seeded runs must never write the calling step's outputs or annotations.
+	export GITHUB_OUTPUT="" GITHUB_ACTIONS=""
 	result_bundle="$fixture_directory/fixture.xcresult"
 	fake_tool="$fixture_directory/xcresulttool"
 	mkdir -p "$result_bundle"
@@ -233,6 +251,24 @@ EOF
 		>/dev/null 2>&1
 	grep -q '#### Passed on retry' "$fixture_directory/flaky/summary.md"
 	grep -q 'testRetried.*Seeded first-run timeout' "$fixture_directory/flaky/summary.md"
+	grep -qx 'testRetried' "$fixture_directory/flaky/flaky-tests.txt"
+
+	# The flaky count and names reach the step outputs the workflow reads.
+	: >"$fixture_directory/flaky-output"
+	GITHUB_STEP_SUMMARY='' GITHUB_OUTPUT="$fixture_directory/flaky-output" XCRESULTTOOL="$fake_tool" \
+		FAKE_SCENARIO=flaky UI_EVIDENCE_RETRIED=1 \
+		"$0" "$result_bundle" "Seeded flaky run" "$fixture_directory/flaky-outputs" \
+		>/dev/null 2>&1
+	grep -qx 'flaky=1' "$fixture_directory/flaky-output"
+	grep -qx 'flaky_tests=testRetried' "$fixture_directory/flaky-output"
+
+	# A clean run reports zero flaky tests.
+	: >"$fixture_directory/passed-output"
+	GITHUB_STEP_SUMMARY='' GITHUB_OUTPUT="$fixture_directory/passed-output" XCRESULTTOOL="$fake_tool" \
+		FAKE_SCENARIO=passed "$0" "$result_bundle" "Seeded passing run" \
+		"$fixture_directory/passed-outputs" >/dev/null
+	grep -qx 'flaky=0' "$fixture_directory/passed-output"
+	grep -qx 'flaky_tests=' "$fixture_directory/passed-output"
 
 	# Without retries, as in a stress run, one failed repetition fails the run.
 	if GITHUB_STEP_SUMMARY='' XCRESULTTOOL="$fake_tool" FAKE_SCENARIO=flaky UI_EVIDENCE_RETRIED=0 \
