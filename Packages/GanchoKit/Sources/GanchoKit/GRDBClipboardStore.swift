@@ -676,4 +676,13 @@ extension GRDBClipboardStore {
         }
         return nil
     }
+
+    /// Reads SQLite's per-connection `PRAGMA data_version` on the dedicated
+    /// writer connection (not the reader pool) so commits from external
+    /// processes (CLI, MCP) bump the counter while in-app writes do not.
+    public func dataVersion() async throws -> Int {
+        try await writer.writeWithoutTransaction { db in
+            try Int.fetchOne(db, sql: "PRAGMA data_version") ?? 0
+        }
+    }
 }

@@ -171,7 +171,8 @@ struct GanchoCLI {
         }
         let title = options.value("title") ?? CLIFormatting.defaultTitle(from: text)
         let store = try openStore()
-        let saved = try await store.saveSnippet(title: title, text: text, language: language)
+        let saved = try await CLIMutations.saveSnippet(
+            in: store, title: title, text: text, language: language)
         printRow("Saved snippet \(saved.id.uuidString)\(language.map { " [\($0)]" } ?? "").")
     }
 
@@ -233,7 +234,7 @@ struct GanchoCLI {
             printErr("Clip \(raw) is sensitive; the CLI does not \(verb) sensitive clips.")
             exit(1)
         }
-        try await store.setPinned(id: id, pinned)
+        try await CLIMutations.setPinned(in: store, id: id, pinned: pinned)
         printRow("\(pinned ? "Pinned" : "Unpinned") clip \(raw).")
     }
 
@@ -252,7 +253,8 @@ struct GanchoCLI {
             },
             log: MCPAccessLedger.log(
                 record: { try await store.recordMCPAccess($0) },
-                signal: { MCPAccessSignal.post() }))
+                signal: { MCPAccessSignal.post() }),
+            onStoreChanged: { StoreChangeSignal.post() })
         // The runner owns the live enabled/grant checks. Keep the protocol edge
         // open so enabling or renewing can take effect without restarting stdio.
         let server = MCPServer(runner: runner, isEnabled: true)

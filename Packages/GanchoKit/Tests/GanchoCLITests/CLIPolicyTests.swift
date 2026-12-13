@@ -61,4 +61,29 @@ struct CLIPolicyTests {
         #expect((attributes[.posixPermissions] as? NSNumber)?.intValue == 0o600)
         #expect(try Data(contentsOf: url) == Data("{}".utf8))
     }
+
+    @Test("CLI write helpers emit the store-change signal after saveSnippet and setPinned")
+    func cliMutationsEmitSignalOnSuccess() async throws {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("gancho-cli-signal-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = try GRDBClipboardStore(directory: dir)
+        let signals = SignalBox()
+
+        let saved = try await CLIMutations.saveSnippet(
+            in: store, title: "Greeting", text: "hello", language: "swift",
+            signal: { signals.increment() })
+        #expect(signals.count == 1)
+
+        try await CLIMutations.setPinned(
+            in: store, id: saved.id, pinned: true, signal: { signals.increment() })
+        #expect(signals.count == 2)
+    }
+}
+
+private final class SignalBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value = 0
+    func increment() { lock.withLock { value += 1 } }
+    var count: Int { lock.withLock { value } }
 }

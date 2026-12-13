@@ -8,6 +8,7 @@ public struct MCPToolRunner: Sendable {
     private let store: any MCPClipStore
     private let grantProvider: @Sendable () async -> MCPGrantResolution
     private let log: @Sendable (MCPAccessEvent) async -> Void
+    private let onStoreChanged: (@Sendable () -> Void)?
     private let now: @Sendable () -> Date
     private let requiresContextPack: Bool
 
@@ -20,7 +21,8 @@ public struct MCPToolRunner: Sendable {
         store: any MCPClipStore,
         scope: MCPAccessScope,
         accessMode: MCPAccessMode = .readOnly,
-        log: @escaping @Sendable (MCPAccessEvent) async -> Void = { _ in }
+        log: @escaping @Sendable (MCPAccessEvent) async -> Void = { _ in },
+        onStoreChanged: (@Sendable () -> Void)? = nil
     ) {
         let grant = MCPClientGrant(
             clientName: "Embedded client", scope: scope, accessMode: accessMode)
@@ -28,6 +30,7 @@ public struct MCPToolRunner: Sendable {
             store: store,
             grantProvider: { .active(grant) },
             log: log,
+            onStoreChanged: onStoreChanged,
             requiresContextPack: false)
     }
 
@@ -35,12 +38,14 @@ public struct MCPToolRunner: Sendable {
         store: any MCPClipStore,
         grantProvider: @escaping @Sendable () async -> MCPGrantResolution,
         log: @escaping @Sendable (MCPAccessEvent) async -> Void = { _ in },
+        onStoreChanged: (@Sendable () -> Void)? = nil,
         now: @escaping @Sendable () -> Date = { .now },
         requiresContextPack: Bool = true
     ) {
         self.store = store
         self.grantProvider = grantProvider
         self.log = log
+        self.onStoreChanged = onStoreChanged
         self.now = now
         self.requiresContextPack = requiresContextPack
     }
@@ -252,6 +257,7 @@ public struct MCPToolRunner: Sendable {
                 boardName = board.name
             }
             try await store.setPinned(id: id, true)
+            onStoreChanged?()
             await record(.createPin, grant: grant)
             return ok(CreatePinResult(id: args.id, pinned: true, board: boardName))
         }
@@ -276,6 +282,7 @@ public struct MCPToolRunner: Sendable {
         }
 
         try await store.setPinned(id: id, true)
+        onStoreChanged?()
         await record(.createPin, grant: grant)
         // Report a board only for a genuine board pack, so a curated pack that
         // merely carries a name never claims an assignment that never happened.
@@ -437,7 +444,9 @@ public struct MCPToolRunner: Sendable {
                     occurredAt: now()))
         }
     }
+}
 
+extension MCPToolRunner {
     private func denialMessage(for resolution: MCPGrantResolution) -> String {
         switch resolution {
         case .active:

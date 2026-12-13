@@ -525,6 +525,33 @@ struct MCPToolRunnerTests {
         #expect(await sink.events.last?.wasDenied == true)
     }
 
+    @Test("create_pin signals store changes on success and stays silent on failure or read-only")
+    func createPinSignalsStoreChangesOnlyOnSuccess() async throws {
+        let store = try MCPTestStore.make()
+        try await store.seedFixtures()
+        let signals = SignalCounter()
+        let readOnlyRunner = MCPToolRunner(
+            store: store, scope: .all, accessMode: .readOnly,
+            onStoreChanged: { signals.increment() })
+        let denied = await readOnlyRunner.call(
+            tool: "create_pin", arguments: .object(["id": .string(Fixture.plain.uuidString)]))
+        #expect(denied.isError == true)
+        #expect(signals.total == 0)
+
+        let writeRunner = MCPToolRunner(
+            store: store, scope: .all, accessMode: .readWrite,
+            onStoreChanged: { signals.increment() })
+        let secretDenied = await writeRunner.call(
+            tool: "create_pin", arguments: .object(["id": .string(Fixture.secret.uuidString)]))
+        #expect(secretDenied.isError == true)
+        #expect(signals.total == 0)
+
+        let ok = await writeRunner.call(
+            tool: "create_pin", arguments: .object(["id": .string(Fixture.plain.uuidString)]))
+        #expect(ok.isError != true)
+        #expect(signals.total == 1)
+    }
+
     private func liveGrant(
         scope: MCPAccessScope,
         accessMode: MCPAccessMode = .readWrite
@@ -548,4 +575,11 @@ private actor GrantResolutionBox {
 
     func get() -> MCPGrantResolution { resolution }
     func set(_ resolution: MCPGrantResolution) { self.resolution = resolution }
+}
+
+private final class SignalCounter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value = 0
+    var total: Int { lock.withLock { value } }
+    func increment() { lock.withLock { value += 1 } }
 }
