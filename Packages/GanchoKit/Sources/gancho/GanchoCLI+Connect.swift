@@ -240,7 +240,7 @@ enum CLIConnect {
     }
 
     private static func rollback(_ upserted: UpsertResult, in directory: URL) {
-        try? MCPServerConfig.update(in: directory) { config in
+        _ = try? MCPServerConfig.update(in: directory) { config in
             config.isEnabled = upserted.previousEnabled
             if upserted.createdNew {
                 config.grants.removeAll { $0.id == upserted.grant.id }
