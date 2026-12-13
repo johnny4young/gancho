@@ -496,17 +496,43 @@
         nonisolated private static func readDetached(
             _ reader: any PasteboardReading, changeCount: Int
         ) async -> PasteboardCapture.Payload? {
-            await Task.detached(priority: .utility) {
-                guard !Task.isCancelled, reader.currentChangeCount() == changeCount else {
-                    return nil
+            let cancelled = CancellationFlag()
+            if Task.isCancelled { cancelled.cancel() }
+            return await withTaskCancellationHandler {
+                await withCheckedContinuation { continuation in
+                    // Run on a GCD queue rather than Swift's cooperative pool: under
+                    // macOS 27.2+ `.ask` consent prompts, `readPayload()` can block its
+                    // OS thread indefinitely waiting for user interaction.
+                    DispatchQueue.global(qos: .utility).async {
+                        guard !cancelled.isCancelled,
+                            reader.currentChangeCount() == changeCount
+                        else {
+                            continuation.resume(returning: nil)
+                            return
+                        }
+                        let typesNow = reader.currentTypes()
+                        guard !typesNow.contains(Self.selfWriteMarker.rawValue),
+                            SensitivePasteboardTypes.captureVeto.isDisjoint(with: typesNow)
+                        else {
+                            continuation.resume(returning: nil)
+                            return
+                        }
+                        let payload = reader.readPayload()
+                        continuation.resume(
+                            returning: reader.currentChangeCount() == changeCount ? payload : nil)
+                    }
                 }
-                let typesNow = reader.currentTypes()
-                guard !typesNow.contains(Self.selfWriteMarker.rawValue),
-                    SensitivePasteboardTypes.captureVeto.isDisjoint(with: typesNow)
-                else { return nil }
-                let payload = reader.readPayload()
-                return reader.currentChangeCount() == changeCount ? payload : nil
-            }.value
+            } onCancel: {
+                cancelled.cancel()
+            }
         }
+    }
+
+    private final class CancellationFlag: @unchecked Sendable {
+        private let lock = NSLock()
+        private var flag = false
+
+        var isCancelled: Bool { lock.withLock { flag } }
+        func cancel() { lock.withLock { flag = true } }
     }
 #endif

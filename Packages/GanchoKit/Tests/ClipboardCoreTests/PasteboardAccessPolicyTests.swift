@@ -215,14 +215,16 @@
             }
             reader.post(text: "one")
             _ = monitor.tick()
+            // Wait until the first read is actually stalled on the consent prompt,
+            // then land a burst of newer copies before the user responds.
+            try await waitUntil {
+                reader.readAttempts == 1 && monitor.status == .waitingForSystemConsent
+            }
             reader.post(text: "two")
             _ = monitor.tick()
             reader.post(text: "three")
             _ = monitor.tick()
 
-            try await waitUntil {
-                reader.readAttempts == 1 && monitor.status == .waitingForSystemConsent
-            }
             #expect(reader.readAttempts == 1, "must not spawn overlapping stalled .ask reads")
             #expect(monitor.status == .waitingForSystemConsent)
 
