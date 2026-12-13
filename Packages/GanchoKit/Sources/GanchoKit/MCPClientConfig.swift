@@ -24,7 +24,7 @@ public enum MCPClientKind: String, Sendable, CaseIterable, Identifiable, Codable
 
     /// Default per-user configuration file path on macOS.
     public func defaultConfigURL(
-        homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser
+        homeDirectory: URL = URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true)
     ) -> URL {
         switch self {
         case .claudeDesktop:
