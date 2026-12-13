@@ -123,16 +123,16 @@ struct IOSSettingsView: View {
                 }
             }
             .fileExporter(
-                isPresented: $showExporter, document: exportDocument, contentType: .folder,
-                defaultFilename: "gancho-backup.ganchoarchive"
-            ) { result in
-                if case .failure = result {
-                    transferNote = String(localized: "Couldn’t save the backup.")
-                }
-                // The archive is plaintext: it must not outlive the export.
-                exportDocument?.removeStagedArchive()
-                exportDocument = nil
-            }
+                isPresented: $showExporter, document: exportDocument, contentTypes: [.folder],
+                defaultFilename: "gancho-backup.ganchoarchive",
+                onCompletion: { result in
+                    if case .failure = result {
+                        transferNote = String(localized: "Couldn’t save the backup.")
+                    }
+                    discardStagedBackup()
+                },
+                onCancellation: { discardStagedBackup() }
+            )
             .fileImporter(isPresented: $showImporter, allowedContentTypes: [.folder]) { result in
                 guard case .success(let url) = result else { return }
                 Task {
@@ -152,11 +152,21 @@ struct IOSSettingsView: View {
     /// Build the .ganchoarchive in a temp dir, then hand it to the system
     /// exporter — the file lands wherever the user picks in Files. Off-device
     /// only if THEY choose an off-device location.
+    /// The staged archive is plaintext: it must not outlive the export,
+    /// whether the export saved, failed or was cancelled.
+    private func discardStagedBackup() {
+        exportDocument?.removeStagedArchive()
+        exportDocument = nil
+    }
+
     private func startBackup() {
         Task {
-            guard let url = await model.makeBackupArchive(),
-                let document = try? GanchoArchiveDocument(directory: url)
-            else {
+            guard let url = await model.makeBackupArchive() else {
+                transferNote = String(localized: "Couldn’t prepare the backup.")
+                return
+            }
+            guard let document = try? GanchoArchiveDocument(directory: url) else {
+                try? FileManager.default.removeItem(at: url)
                 transferNote = String(localized: "Couldn’t prepare the backup.")
                 return
             }
