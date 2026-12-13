@@ -324,8 +324,9 @@ public final class GRDBClipboardStore: ClipboardStore, ClipImporting {
         }
     }
 
-    /// Reclaims space after large deletes. Runs on GRDB's writer queue —
-    /// never the main thread; the retention engine calls it after purges.
+    /// Reclaims space after large deletes. Runs on GRDB's writer queue, never
+    /// the main thread. Nothing schedules it: only the performance harness
+    /// calls it, to measure what a vacuum would cost.
     public func vacuum() async throws {
         try await writer.writeWithoutTransaction { db in
             try db.execute(sql: "VACUUM")

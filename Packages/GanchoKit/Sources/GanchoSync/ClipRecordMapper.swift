@@ -132,13 +132,6 @@ public enum ClipRecordMapper {
         (record["boardIDs"] as? [String])?.compactMap { UUID(uuidString: $0) } ?? []
     }
 
-    /// Last-writer-wins by `updatedAt`: apply the remote only if it is at
-    /// least as new as the local copy. Pure, so it is unit-tested directly.
-    public static func remoteWins(localUpdatedAt: Date?, remoteUpdatedAt: Date) -> Bool {
-        guard let localUpdatedAt else { return true }
-        return remoteUpdatedAt >= localUpdatedAt
-    }
-
     /// Archives a record's system fields (change tag etc.) for persistence.
     public static func encodeSystemFields(_ record: CKRecord) -> Data {
         let coder = NSKeyedArchiver(requiringSecureCoding: true)

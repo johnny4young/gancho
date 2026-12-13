@@ -12,7 +12,8 @@ public enum WordDiff {
         public let text: String
     }
 
-    /// Longer texts compare line by line, which keeps the table small.
+    /// Past this many tokens the LCS table costs too much: the two texts are
+    /// shown whole, one removed and one added.
     static let maximumTokens = 2_000
 
     public static func diff(_ old: String, _ new: String) -> [Segment] {
