@@ -193,7 +193,10 @@ final class KeyboardModel: ObservableObject {
                 flashNote("This clip is no longer available")
                 return
             }
-            if let text = KeyboardInsertedMarks.fieldText(for: payload.content) {
+            // A rich clip types as its words: a keyboard cannot insert RTF.
+            if let text = KeyboardInsertedMarks.fieldText(for: payload.content)
+                ?? payload.content.plainText
+            {
                 if let document = onInsert(text) {
                     inserted.markInserted(entry.id, into: document)
                     await logInsert(entry.id)
@@ -280,14 +283,7 @@ final class KeyboardModel: ObservableObject {
                 flashNote("This clip is no longer available")
                 return
             }
-            switch payload.content {
-            case .text(let text):
-                UIPasteboard.general.string = text
-            case .fileReferences(let paths):
-                UIPasteboard.general.string = paths.joined(separator: "\n")
-            case .binary(let data, let type):
-                UIPasteboard.general.setData(data, forPasteboardType: type)
-            }
+            UIPasteboard.general.setClip(payload.content)
             flashNote("Copied")
         }
     }

@@ -1227,7 +1227,8 @@ final class AppModel {
     func paste(_ item: ClipItem, transform: PasteTransform) {
         let intendedTarget = currentReuseTargetBundleID()
         Task {
-            guard case .text(let text)? = try? await store.content(for: item.id) else {
+            // Rich text transforms through its words; images and files cannot.
+            guard let text = (try? await store.content(for: item.id))?.plainText else {
                 paste(item, asPlainText: transform == .plainText)
                 return
             }

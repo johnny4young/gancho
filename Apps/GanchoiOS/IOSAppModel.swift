@@ -827,14 +827,7 @@ final class IOSAppModel {
                 String(localized: "A clip’s content couldn’t be loaded."))
             return
         }
-        switch content {
-        case .text(let text):
-            UIPasteboard.general.string = text
-        case .binary(let data, _):
-            UIPasteboard.general.image = UIImage(data: data)
-        case .fileReferences(let paths):
-            UIPasteboard.general.string = paths.joined(separator: "\n")
-        }
+        UIPasteboard.general.setClip(content)
         UINotificationFeedbackGenerator().notificationOccurred(.success)
         // Frecency signal: iOS's "use" is the Copy tap (there's no paste-back).
         // The atomic return contains metadata only and never flags a re-upload.
