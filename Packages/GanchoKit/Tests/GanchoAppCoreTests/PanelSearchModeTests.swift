@@ -37,4 +37,22 @@ struct PanelSearchModeTests {
         #expect(source.lastSearchQuery?.mode == .fuzzy)
         #expect(model.results.map(\.preview) == ["pinned"])
     }
+
+    @Test("A whitespace query skips pinned on followNewestClip and skips snippet lookup")
+    func blankQuerySkipsPinnedAndSnippetLookup() async {
+        let source = PanelSearchFakeSource()
+        let pinned = ClipItem(preview: "pinned", isPinned: true)
+        let unpinned = ClipItem(preview: "recent")
+        source.recent = [pinned, unpinned]
+        var snippetLookedUp = false
+        source.onSnippet = { snippetLookedUp = true }
+        let model = PanelSearchModel(source: source)
+
+        model.query = "   "
+        await model.refresh()
+        model.followNewestClip()
+
+        #expect(model.selectedItem?.id == unpinned.id)
+        #expect(!snippetLookedUp)
+    }
 }

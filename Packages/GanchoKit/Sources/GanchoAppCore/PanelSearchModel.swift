@@ -375,7 +375,7 @@ public struct PanelDateGroup: Identifiable, Sendable {
     /// Opening the panel selects the first row (the first unpinned one without a
     /// query) and keeps it selected through refreshes until the user interacts.
     public func followNewestClip() {
-        selectionModel.followNewest(skippingPinned: query.isEmpty, in: filtered)
+        selectionModel.followNewest(skippingPinned: ClipListShape.isBlank(query), in: filtered)
     }
 
     public func endNewestFollow() {
@@ -422,7 +422,7 @@ public struct PanelDateGroup: Identifiable, Sendable {
         // A query that exactly matches a snippet's keyword offers a one-keystroke
         // insert (filling {fields} first if it's a template).
         let snippet =
-            requestedContext.query.isEmpty
+            ClipListShape.isBlank(requestedContext.query)
             ? nil : await source.snippet(matchingKeyword: requestedContext.query)
         guard refreshID == request, context == requestedContext, !Task.isCancelled else { return }
         let resetSelection = displayedContext != requestedContext

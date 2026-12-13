@@ -37,9 +37,17 @@ struct CLIOptions {
     func int(_ key: String) -> Int? { values[key].flatMap(Int.init) }
     func flag(_ key: String) -> Bool { flags.contains(key) }
 
-    /// True when `key` was passed without a whole number after it, so a
-    /// command can refuse instead of silently using its default.
-    func hasMalformedInt(_ key: String) -> Bool {
-        flags.contains(key) || (values[key] != nil && int(key) == nil)
+    /// Returns the option's value when given, `fallback` when absent, or `""`
+    /// when passed without a value so enum parsing refuses it.
+    func value(_ key: String, default fallback: String) -> String {
+        flags.contains(key) ? "" : (values[key] ?? fallback)
+    }
+
+    /// Parses an integer option when present: returns `fallback` when omitted,
+    /// and `nil` when missing a value, non-numeric, or outside `range`.
+    func int(_ key: String, in range: ClosedRange<Int>, default fallback: Int) -> Int? {
+        guard flags.contains(key) || values[key] != nil else { return fallback }
+        guard let parsed = int(key), range.contains(parsed) else { return nil }
+        return parsed
     }
 }

@@ -60,6 +60,23 @@ struct ExpiredClipVisibilityTests {
         #expect(try #require(visible.first).createdAt > stale.createdAt)
     }
 
+    @Test("Recopying an expired secret without a new expiry keeps its expiry")
+    func recopyExpiredSecretWithoutExpiryKeepsExpiry() async throws {
+        let store = try makeStore()
+        let stale = ClipItem(
+            createdAt: Date.now.addingTimeInterval(-3_600), kind: .secret, preview: "••••",
+            contentHash: "secret-no-expiry", isSensitive: true,
+            expiresAt: Date.now.addingTimeInterval(-60))
+        try await store.insert(stale, content: .text("s3cret"))
+
+        let stored = try await store.insert(
+            ClipItem(kind: .secret, preview: "••••", contentHash: "secret-no-expiry"),
+            content: .text("s3cret"))
+
+        #expect(stored.expiresAt != nil)
+        #expect(try await store.items(offset: 0, limit: 10).isEmpty)
+    }
+
     @Test("Recopying a live clip keeps its original dates")
     func recopyBeforeExpiryKeepsDates() async throws {
         let store = try makeStore()

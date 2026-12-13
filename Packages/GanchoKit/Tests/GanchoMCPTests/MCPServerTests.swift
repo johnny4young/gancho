@@ -160,5 +160,17 @@ struct MCPServerTests {
             forLine: #"[{"jsonrpc":"2.0","id":1,"method":"ping"}]"#)
         #expect(batch?.error == .invalidRequest)
         #expect(batch?.id == .null)
+
+        let objectID = await transport.response(forLine: #"{"jsonrpc":"2.0","id":{"nested":1}}"#)
+        #expect(objectID?.error == .invalidRequest)
+        #expect(objectID?.id == .null)
+
+        let arrayID = await transport.response(forLine: #"{"jsonrpc":"2.0","id":[1]}"#)
+        #expect(arrayID?.error == .invalidRequest)
+        #expect(arrayID?.id == .null)
+
+        let boolID = await transport.response(forLine: #"{"jsonrpc":"2.0","id":true}"#)
+        #expect(boolID?.error == .invalidRequest)
+        #expect(boolID?.id == .null)
     }
 }

@@ -38,7 +38,18 @@ public struct MCPStdioTransport: Sendable {
         guard let value = try? JSONDecoder().decode(JSONValue.self, from: data) else {
             return JSONRPCResponse(id: .null, error: .parseFailure)
         }
-        return JSONRPCResponse(id: value["id"] ?? .null, error: .invalidRequest)
+        return JSONRPCResponse(id: Self.echoableID(from: value), error: .invalidRequest)
+    }
+
+    /// JSON-RPC 2.0 restricts `id` to string, number, or null; non-scalar or
+    /// boolean ids on an invalid request must reply with `null`.
+    private static func echoableID(from value: JSONValue) -> JSONValue {
+        switch value["id"] {
+        case .string(let id): .string(id)
+        case .int(let id): .int(id)
+        case .double(let id): .double(id)
+        default: .null
+        }
     }
 
     private func write(_ response: JSONRPCResponse, to output: FileHandle) {

@@ -22,7 +22,8 @@ struct MeaningSearchControls: View {
         switch search.meaning.status {
         case .idle:
             // Navigation cancels a pending request; the query is already there.
-            search.query.isEmpty ? "Type a search to find clips by meaning." : nil
+            ClipListShape.isBlank(search.query)
+                ? "Type a search to find clips by meaning." : nil
         case .loading: "Finding related clips…"
         case .ready: "Related suggestions may include weak matches."
         case .incomplete: "Some clips are not indexed; conventional search remains complete."

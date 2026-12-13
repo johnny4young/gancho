@@ -73,14 +73,13 @@ struct GanchoCLI {
                 "usage: gancho search <query> [--limit N] [--mode exact|fuzzy|regex] [--json]")
             exit(2)
         }
-        guard !options.hasMalformedInt("limit") else {
+        guard let limit = options.int("limit", in: 1...200, default: 25) else {
             printErr("Invalid --limit value. Use a whole number from 1 to 200.")
             exit(2)
         }
         let store = try openStore()
-        let limit = options.int("limit") ?? 25
         let q = ClipSearchQuery(text: query, mode: mode(options.value("mode")))
-        let hits = try await store.search(q, limit: min(max(limit, 1), 200))
+        let hits = try await store.search(q, limit: limit)
 
         if options.flag("json") {
             let payload = hits.map(CLIClip.init)
@@ -335,29 +334,24 @@ struct GanchoCLI {
             printErr("No board with id \(rawBoard). Run `gancho boards --json` first.")
             exit(2)
         }
-        let rawScope = options.value("scope") ?? MCPAccessScope.metadata.rawValue
+        let rawScope = options.value("scope", default: MCPAccessScope.metadata.rawValue)
         guard let scope = MCPAccessScope(rawValue: rawScope) else {
             printErr("Invalid --scope value: \(rawScope). Use metadata, boards, or all.")
             exit(2)
         }
-        let rawTimeScope = options.value("time") ?? MCPTimeScope.lastWeek.rawValue
+        let rawTimeScope = options.value("time", default: MCPTimeScope.lastWeek.rawValue)
         guard let timeScope = MCPTimeScope(rawValue: rawTimeScope) else {
             printErr(
                 "Invalid --time value: \(rawTimeScope). Use last-hour, last-day, "
                     + "last-week, last-month, or all-time.")
             exit(2)
         }
-        let requestedExpiryHours: Int
-        if let rawExpiry = options.value("expires-hours") {
-            guard let parsed = Int(rawExpiry), parsed > 0 else {
-                printErr("Invalid --expires-hours value: \(rawExpiry). Use a positive integer.")
-                exit(2)
-            }
-            requestedExpiryHours = parsed
-        } else {
-            requestedExpiryHours = 168
+        guard let hours = options.int("expires-hours", in: 1...Int.max, default: 168) else {
+            let raw = options.value("expires-hours") ?? ""
+            printErr("Invalid --expires-hours value: \(raw). Use a positive integer.")
+            exit(2)
         }
-        let expiryHours = min(requestedExpiryHours, 24 * 365)
+        let expiryHours = min(hours, 24 * 365)
         let grant = MCPClientGrant(
             clientName: String(rawClient.prefix(MCPClientGrant.maximumClientNameLength)),
             scope: scope,

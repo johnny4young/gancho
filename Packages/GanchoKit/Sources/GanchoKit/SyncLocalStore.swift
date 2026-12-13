@@ -207,7 +207,7 @@ extension SyncLocalStore {
 extension GRDBClipboardStore: SyncLocalStore {
     /// A clip the cloud has not seen, or has seen an older version of.
     /// Sensitive clips never leave the device, so they are never pending.
-    private static let pendingUploadPredicate =
+    static let pendingUploadPredicate =
         "isSensitive = 0 AND (syncSystemFields IS NULL OR needsUpload = 1)"
 
     public func pendingUploads() async throws -> [(item: ClipItem, content: ClipContent?)] {

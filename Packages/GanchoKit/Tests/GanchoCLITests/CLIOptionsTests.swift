@@ -10,8 +10,8 @@ struct CLIOptionsTests {
 
         #expect(options.positionals == ["hello", "world"])
         #expect(options.int("limit") == 5)
+        #expect(options.int("limit", in: 1...200, default: 25) == 5)
         #expect(options.flag("json"))
-        #expect(!options.hasMalformedInt("limit"))
     }
 
     @Test(
@@ -34,18 +34,40 @@ struct CLIOptionsTests {
     }
 
     @Test(
-        "A number that is missing or not a number is reported, not defaulted",
-        arguments: [["--limit", "abc"], ["--limit"], ["--limit", "--json"]])
-    func malformedInt(arguments: [String]) {
+        "A number that is missing, non-numeric, or out of range is refused, not defaulted",
+        arguments: [
+            ["--limit", "abc"], ["--limit"], ["--limit", "--json"], ["--limit", "0"],
+            ["--limit", "-5"], ["--limit", "201"]
+        ])
+    func malformedOrOutOfRangeLimit(arguments: [String]) {
         let options = CLIOptions(arguments)
 
-        #expect(options.int("limit") == nil)
-        #expect(options.hasMalformedInt("limit"))
+        #expect(options.int("limit", in: 1...200, default: 25) == nil)
     }
 
-    @Test("An absent number option is not malformed")
-    func absentInt() {
-        #expect(!CLIOptions(["query"]).hasMalformedInt("limit"))
+    @Test(
+        "A missing or non-positive --expires-hours is refused instead of issuing a 7-day grant",
+        arguments: [
+            ["--expires-hours"], ["--expires-hours", "--write"], ["--expires-hours", "0"],
+            ["--expires-hours", "-12"], ["--expires-hours", "soon"]
+        ])
+    func malformedExpiresHours(arguments: [String]) {
+        let options = CLIOptions(arguments)
+
+        #expect(options.int("expires-hours", in: 1...Int.max, default: 168) == nil)
+    }
+
+    @Test("An absent number option uses its default")
+    func absentIntUsesDefault() {
+        #expect(CLIOptions(["query"]).int("limit", in: 1...200, default: 25) == 25)
+        #expect(CLIOptions(["--write"]).int("expires-hours", in: 1...Int.max, default: 168) == 168)
+    }
+
+    @Test("A value option passed without a value does not silently fall back to its default")
+    func missingValueDoesNotDefault() {
+        #expect(CLIOptions(["--scope", "--write"]).value("scope", default: "metadata").isEmpty)
+        #expect(CLIOptions(["--scope"]).value("scope", default: "metadata").isEmpty)
+        #expect(CLIOptions(["--write"]).value("scope", default: "metadata") == "metadata")
     }
 
     @Test("The default snippet title is the first line with visible text")

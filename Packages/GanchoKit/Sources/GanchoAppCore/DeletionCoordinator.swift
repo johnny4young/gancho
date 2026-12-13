@@ -46,6 +46,10 @@ public final class DeletionCoordinator {
     /// bookkeeping, and Tasks are not a view input.
     @ObservationIgnored private var tasks: [UUID: Task<Void, Never>] = [:]
     @ObservationIgnored private var transactions: [UUID: DeletionTransaction] = [:]
+    /// Clip IDs currently inside `performDelete`: their undo window is closed,
+    /// so new delete requests ignore them and concurrent finishes never clear
+    /// another active transaction's pending state.
+    @ObservationIgnored private var inFlight: [UUID: [UUID]] = [:]
     /// Creation order per transaction. `transactions` is a Dictionary, whose
     /// iteration order is not stable, so folding overlapping transactions must
     /// sort by this — otherwise the folded `clipIDs` order (and with it the
@@ -133,7 +137,8 @@ public final class DeletionCoordinator {
         performDelete: @escaping @MainActor ([UUID]) async -> Void,
         didFinish: @escaping @MainActor ([UUID]) async -> Void
     ) -> DeletionTransaction {
-        let requested = unique(ids)
+        let inFlightIDs = Set(inFlight.values.flatMap { $0 })
+        let requested = unique(ids).filter { !inFlightIDs.contains($0) }
         guard !requested.isEmpty else { return DeletionTransaction(clipIDs: []) }
 
         let requestedSet = Set(requested)
@@ -167,8 +172,12 @@ public final class DeletionCoordinator {
             tasks[transaction.id] = nil
             transactions[transaction.id] = nil
             sequences[transaction.id] = nil
+            inFlight[transaction.id] = transaction.clipIDs
             await performDelete(transaction.clipIDs)
-            pending.subtract(transaction.clipIDs)
+            inFlight[transaction.id] = nil
+            let stillHeld = Set(transactions.values.flatMap(\.clipIDs))
+                .union(inFlight.values.flatMap { $0 })
+            pending.subtract(Set(transaction.clipIDs).subtracting(stillHeld))
             await didFinish(transaction.clipIDs)
         }
         return transaction

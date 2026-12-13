@@ -12,6 +12,7 @@ struct IOSSettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(IOSAppModel.self) var model
     @State private var exportDocument: GanchoArchiveDocument?
+    @State private var backupTask: Task<Void, Never>?
     @State private var showExporter = false
     @State private var showImporter = false
     @State private var transferNote: String?
@@ -74,6 +75,7 @@ struct IOSSettingsView: View {
                     } label: {
                         Label("Back up history…", systemImage: "arrow.down.doc")
                     }
+                    .disabled(backupTask != nil)
                     .accessibilityIdentifier("backup-history")
                     Button {
                         showImporter = true
@@ -147,11 +149,12 @@ struct IOSSettingsView: View {
                 }
             }
         }
+        .onDisappear {
+            backupTask?.cancel()
+            if !showExporter { discardStagedBackup() }
+        }
     }
 
-    /// Build the .ganchoarchive in a temp dir, then hand it to the system
-    /// exporter — the file lands wherever the user picks in Files. Off-device
-    /// only if THEY choose an off-device location.
     /// The staged archive is plaintext: it must not outlive the export,
     /// whether the export saved, failed or was cancelled.
     private func discardStagedBackup() {
@@ -159,10 +162,20 @@ struct IOSSettingsView: View {
         exportDocument = nil
     }
 
+    /// Build the .ganchoarchive in a temp dir, then hand it to the system
+    /// exporter — the file lands wherever the user picks in Files. Off-device
+    /// only if THEY choose an off-device location.
     private func startBackup() {
-        Task {
+        guard backupTask == nil else { return }
+        backupTask = Task {
+            defer { backupTask = nil }
             guard let url = await model.makeBackupArchive() else {
+                guard !Task.isCancelled else { return }
                 transferNote = String(localized: "Couldn’t prepare the backup.")
+                return
+            }
+            guard !Task.isCancelled else {
+                try? FileManager.default.removeItem(at: url)
                 return
             }
             guard let document = try? GanchoArchiveDocument(directory: url) else {

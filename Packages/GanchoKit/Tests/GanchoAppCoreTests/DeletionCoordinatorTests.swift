@@ -249,6 +249,55 @@ struct DeletionCoordinatorTests {
         #expect(!coordinator.hasPending)
     }
 
+    @Test(
+        "Starting another delete during an in-flight commit ignores the committing clip and keeps the new one pending"
+    )
+    func beginDeletionDuringInFlightDeleteDoesNotClobberPending() async {
+        let first = UUID()
+        let second = UUID()
+        let coordinator = DeletionCoordinator(grace: .milliseconds(1))
+        var deleteStarted = false
+        var release: CheckedContinuation<Void, Never>?
+        var firstFinished = false
+
+        coordinator.beginDeletion(
+            [first],
+            performDelete: { _ in
+                deleteStarted = true
+                await withCheckedContinuation { release = $0 }
+            },
+            didFinish: { _ in firstFinished = true })
+        await waitUntil { deleteStarted }
+
+        var secondRelease: CheckedContinuation<Void, Never>?
+        var secondFinished = false
+
+        let duplicate = coordinator.beginDeletion(
+            [first], performDelete: { _ in }, didFinish: { _ in })
+        #expect(duplicate.clipIDs.isEmpty)
+
+        let overlapping = coordinator.beginDeletion(
+            [first, second],
+            performDelete: { _ in
+                await withCheckedContinuation { secondRelease = $0 }
+            },
+            didFinish: { _ in secondFinished = true })
+        #expect(overlapping.clipIDs == [second])
+
+        release?.resume()
+        await waitUntil { firstFinished }
+
+        #expect(!coordinator.isPending(first))
+        #expect(coordinator.isPending(second))
+
+        coordinator.undo(overlapping, then: { _ in })
+        if let secondRelease {
+            secondRelease.resume()
+            await waitUntil { secondFinished }
+        }
+        #expect(!coordinator.isPending(second))
+    }
+
     @Test("Folding several overlapping batches keeps a deterministic clip order")
     func foldingOverlappingBatchesIsDeterministic() async {
         // Two pending batches, then a third request that overlaps BOTH. The

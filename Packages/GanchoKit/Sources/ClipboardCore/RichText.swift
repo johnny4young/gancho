@@ -47,9 +47,16 @@ extension ClipContent {
             case .fileReferences(let paths):
                 string = paths.joined(separator: "\n")
             case .binary(let data, let typeIdentifier):
-                var item: [String: Any] = [typeIdentifier: data]
-                if let plain = content.plainText { item["public.utf8-plain-text"] = plain }
-                setItems([item])
+                if typeIdentifier == RichText.typeIdentifier {
+                    var item: [String: Any] = [typeIdentifier: data]
+                    if let plain = content.plainText { item["public.utf8-plain-text"] = plain }
+                    setItems([item])
+                } else if let uiImage = UIImage(data: data) {
+                    // Expose standard iOS image representations for synced TIFF/HEIC captures.
+                    image = uiImage
+                } else {
+                    setItems([[typeIdentifier: data]])
+                }
             }
         }
     }

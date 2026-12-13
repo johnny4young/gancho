@@ -21,10 +21,25 @@ public enum ByteSize {
     /// "Image (N bytes)" and "Image (uti, N bytes)"). The whole preview must be
     /// that shape: a text clip that merely starts the same way is left alone.
     static func legacyImageByteCount(_ preview: String) -> Int? {
+        let prefix = "Image ("
         let suffix = " bytes)"
-        guard preview.hasPrefix("Image ("), preview.hasSuffix(suffix) else { return nil }
-        let digits = String(
-            preview.dropLast(suffix.count).reversed().prefix { $0.isNumber }.reversed())
+        guard preview.hasPrefix(prefix), preview.hasSuffix(suffix),
+            preview.count > prefix.count + suffix.count
+        else { return nil }
+        let inner = preview.dropFirst(prefix.count).dropLast(suffix.count)
+        let digits: Substring
+        if let comma = inner.range(of: ", ") {
+            let uti = inner[..<comma.lowerBound]
+            guard !uti.isEmpty,
+                uti.allSatisfy({
+                    $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "." || $0 == "-")
+                })
+            else { return nil }
+            digits = inner[comma.upperBound...]
+        } else {
+            digits = inner
+        }
+        guard !digits.isEmpty, digits.allSatisfy({ $0.isASCII && $0.isNumber }) else { return nil }
         return Int(digits)
     }
 }

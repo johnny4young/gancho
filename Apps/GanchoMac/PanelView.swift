@@ -517,7 +517,7 @@ struct PanelView: View {
     /// the lesson over a non-empty history.
     private var historyIsEmpty: Bool { scopeCounts.total == 0 && search.filtered.isEmpty }
 
-    private var isNarrowed: Bool { !search.query.isEmpty || search.hasActiveFilter }
+    private var isNarrowed: Bool { !ClipListShape.isBlank(search.query) || search.hasActiveFilter }
 
     /// The colour the ambient wash takes: an image's average, otherwise the
     /// kind's tint; nil when the wash is off, legibility settings veto it, or
@@ -856,7 +856,7 @@ struct PanelView: View {
             }
 
             // An answer quotes clips, so it hides with the previews.
-            if model.askAvailable, !model.previewsHidden, !search.query.isEmpty,
+            if model.askAvailable, !model.previewsHidden, !ClipListShape.isBlank(search.query),
                 !search.isShowingContext
             {
                 askRow
@@ -1788,7 +1788,8 @@ struct PanelView: View {
         guard !search.isShowingContext else { return nil }
         let visibility = UpNextVisibility(
             isEnabled: model.intelligence.upNext, previewsHidden: model.previewsHidden,
-            isBrowsing: search.query.isEmpty && !search.hasActiveFilter, firstRowID: firstRow?.id)
+            isBrowsing: ClipListShape.isBlank(search.query) && !search.hasActiveFilter,
+            firstRowID: firstRow?.id)
         return visibility.shows(slot.item.id) ? slot : nil
     }
 

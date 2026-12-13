@@ -26,6 +26,8 @@ struct ByteSizeTests {
         "Anything that is not exactly a stored image preview passes through",
         arguments: [
             "Image (717 KB)", "note (12 bytes)", "Image (see 20 bytes) and more text",
+            "Image (100 bytes) vs (200 bytes)", "Image (12,345 bytes)",
+            "Image (download failed after 4096 bytes)", "Image (a b, 20 bytes)",
             "Image ( bytes)", ""
         ])
     func leavesOtherPreviewsAlone(preview: String) {

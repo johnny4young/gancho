@@ -18,8 +18,7 @@ extension GRDBClipboardStore: UploadStateProviding {
                 sql: """
                     SELECT EXISTS(
                         SELECT 1 FROM clip
-                        WHERE id = ? AND isSensitive = 0
-                            AND (syncSystemFields IS NULL OR needsUpload = 1))
+                        WHERE id = ? AND \(Self.pendingUploadPredicate))
                     """,
                 arguments: [id.uuidString]) ?? false
         }
