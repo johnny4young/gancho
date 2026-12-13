@@ -17,14 +17,14 @@ public enum ByteSize {
         return "Image (\(formatted(bytes)))"
     }
 
-    /// The trailing digit run before `" bytes)"` in an `"Image (… bytes)"`
-    /// preview (handles both "Image (N bytes)" and "Image (uti, N bytes)").
+    /// The digit run that closes an `"Image (… bytes)"` preview (handles both
+    /// "Image (N bytes)" and "Image (uti, N bytes)"). The whole preview must be
+    /// that shape: a text clip that merely starts the same way is left alone.
     static func legacyImageByteCount(_ preview: String) -> Int? {
-        guard preview.hasPrefix("Image ("), let tail = preview.range(of: " bytes)") else {
-            return nil
-        }
+        let suffix = " bytes)"
+        guard preview.hasPrefix("Image ("), preview.hasSuffix(suffix) else { return nil }
         let digits = String(
-            preview[..<tail.lowerBound].reversed().prefix { $0.isNumber }.reversed())
+            preview.dropLast(suffix.count).reversed().prefix { $0.isNumber }.reversed())
         return Int(digits)
     }
 }
