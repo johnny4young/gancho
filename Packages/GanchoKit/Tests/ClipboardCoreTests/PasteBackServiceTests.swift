@@ -232,6 +232,18 @@
             #expect(writer.clears == [1])
         }
 
+        @Test("Prior concealed or transient clipboard text is never snapshotted for restore")
+        func vetoedPriorTextNotRestored() {
+            for veto in SensitivePasteboardTypes.captureVeto {
+                #expect(
+                    SystemPasteboardWriter.restorableText(
+                        "s3cr3t", types: ["public.utf8-plain-text", veto]) == nil)
+            }
+            #expect(
+                SystemPasteboardWriter.restorableText(
+                    "ordinary", types: ["public.utf8-plain-text"]) == "ordinary")
+        }
+
         @MainActor
         @Test("The caret moves back with plain left arrows, within the cap, when trusted")
         func caretMove() {
@@ -294,6 +306,9 @@
             let current = writer.write(.text("third"), asPlainText: false, concealed: true)
             writer.clear(ifUnchangedSince: current)
             #expect(NSPasteboard.general.string(forType: .string) == nil)
+            let clearedTypes = Set((NSPasteboard.general.types ?? []).map(\.rawValue))
+            #expect(clearedTypes.contains(MacPasteboardMonitor.selfWriteMarker.rawValue))
+            #expect(clearedTypes.contains(SensitivePasteboardTypes.transient))
         }
     }
 #endif

@@ -1037,7 +1037,9 @@ final class AppModel {
             // unreadable clip closes it too, so it never reads as an eternal paste.
             let interval = Signpost.pasteDispatch.begin()
             let content = try? await store.content(for: item.id)
-            let delivery = await pasteBackWorkflow(concealed: item.isSensitive).deliver(
+            let delivery = await pasteBackWorkflow(
+                concealed: ClipSafePresentation.requiresMasking(item)
+            ).deliver(
                 content,
                 asPlainText: asPlainText,
                 intendedTarget: intendedTarget,
@@ -1237,7 +1239,9 @@ final class AppModel {
                 paste(item, asPlainText: transform == .plainText)
                 return
             }
-            let delivery = await pasteBackWorkflow(concealed: item.isSensitive).deliver(
+            let delivery = await pasteBackWorkflow(
+                concealed: ClipSafePresentation.requiresMasking(item)
+            ).deliver(
                 .text(transform.apply(to: text)),
                 asPlainText: true,
                 intendedTarget: intendedTarget,

@@ -343,18 +343,13 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RUN_ID: ${{ github.run_id }}
           RUN_ATTEMPT: ${{ github.run_attempt }}
-          MACOS_RESULT: ${{ needs.macos-ui.result }}
-          IOS_RESULT: ${{ needs.ios-ui.result }}
         run: |
           jobs=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/attempts/$RUN_ATTEMPT/jobs?per_page=100")
           unacquired=$(jq '[.jobs[] | select(.conclusion == "cancelled" and (.runner_id // 0) == 0)] | length' <<<"$jobs")
+          real_failures=$(jq '[.jobs[] | select(.conclusion == "failure" or .conclusion == "timed_out" or (.conclusion == "cancelled" and (.runner_id // 0) != 0))] | length' <<<"$jobs")
           echo "Jobs that never got a runner: $unacquired"
-          real_failure=false
-          for result in "$MACOS_RESULT" "$IOS_RESULT"; do
-            [ "$result" = "failure" ] && real_failure=true
-          done
-          echo "A test job failed for real: $real_failure"
-          if [ "$RUN_ATTEMPT" = "1" ] && [ "$unacquired" -gt 0 ] && [ "$real_failure" = "false" ]; then
+          echo "Jobs that failed for real: $real_failures"
+          if [ "$RUN_ATTEMPT" = "1" ] && [ "$unacquired" -gt 0 ] && [ "$real_failures" -eq 0 ]; then
             echo "rerun=true" >> "$GITHUB_OUTPUT"
           else
             echo "rerun=false" >> "$GITHUB_OUTPUT"

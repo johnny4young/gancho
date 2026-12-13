@@ -207,13 +207,24 @@
         public func clear(ifUnchangedSince changeCount: Int) {
             let pasteboard = NSPasteboard.general
             guard pasteboard.changeCount == changeCount else { return }
-            pasteboard.clearContents()
-            // The emptied board is still Gancho's own write: never captured.
+            _ = pasteboard.prepareForNewContents(with: .currentHostOnly)
+            // The emptied board stays local-only and self-marked.
             pasteboard.setString("1", forType: MacPasteboardMonitor.selfWriteMarker)
+            pasteboard.setString(
+                "1", forType: NSPasteboard.PasteboardType(SensitivePasteboardTypes.transient))
         }
 
         public func currentText() -> String? {
-            NSPasteboard.general.string(forType: .string)
+            let pasteboard = NSPasteboard.general
+            let types = Set((pasteboard.types ?? []).map(\.rawValue))
+            return Self.restorableText(pasteboard.string(forType: .string), types: types)
+        }
+
+        /// Drops prior pasteboard text carrying capture-veto markers so
+        /// `restorePrevious` never re-writes another app's secret unconcealed.
+        public static func restorableText(_ text: String?, types: Set<String>) -> String? {
+            guard types.isDisjoint(with: SensitivePasteboardTypes.captureVeto) else { return nil }
+            return text
         }
     }
 

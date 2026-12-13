@@ -31,7 +31,8 @@ struct UIWorkflowScopeTests {
     @Test("A failed or timed-out weekly run opens one issue; dispatched runs never do")
     func scheduledFailureOpensAnIssue() throws {
         let parts = try workflow().components(separatedBy: "\n  report-scheduled-failure:\n")
-        let job = try #require(parts.dropFirst().first, "no report job")
+        let afterFailure = try #require(parts.dropFirst().first, "no report job")
+        let job = afterFailure.components(separatedBy: "\n  report-scheduled-flakes:\n")[0]
         #expect(job.contains("needs: [macos-ui, ios-ui]"))
         #expect(job.contains("always() && github.event_name == 'schedule'"))
         for platform in ["macos-ui", "ios-ui"] {
@@ -41,10 +42,13 @@ struct UIWorkflowScopeTests {
         }
         #expect(job.contains("issues: write"))
         #expect(!parts[0].contains("issues: write"), "only the report jobs may write issues")
-        // A real failure is reported in the attempt it happens, even when
-        // another job is waiting on a capacity re-run.
-        #expect(job.contains(#"[ "$result" = "failure" ] && real_failure=true"#))
-        #expect(job.contains(#"[ "$real_failure" = "false" ]"#))
+        // A real failure (including timeout or mid-run cancellation) is reported
+        // in the attempt it happens, even when another job waits on a rerun.
+        let realFailureFilter =
+            #"select(.conclusion == "failure" or .conclusion == "timed_out""#
+            + #" or (.conclusion == "cancelled" and (.runner_id // 0) != 0))"#
+        #expect(job.contains(realFailureFilter))
+        #expect(job.contains(#"[ "$real_failures" -eq 0 ]"#))
     }
 
     @Test("A weekly test that passes only on retry opens its own issue")
