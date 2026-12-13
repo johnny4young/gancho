@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Generate the Sparkle appcast for the direct-download channel. Signs the DMG
-# in dist/ with the maintainer's EdDSA key (read from the login Keychain — never
-# a CI secret) and writes the feed to site/appcast.xml, which GitHub Pages
-# serves at the app's SUFeedURL.
+# in dist/ with the EdDSA key (SPARKLE_EDDSA_PRIVATE_KEY in CI, the login
+# Keychain locally) and writes the feed to site/appcast.xml; release.yml deploys
+# it to GitHub Pages at the app's SUFeedURL.
 #
 # The <enclosure> URL points at the GitHub release asset for the matching tag,
 # so upload the SAME dist/*.dmg to that release: the signature is over the DMG
