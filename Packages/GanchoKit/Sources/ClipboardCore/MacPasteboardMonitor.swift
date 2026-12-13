@@ -32,6 +32,9 @@
         /// would burn CPU for nothing. The user must change the permission
         /// in System Settings (deep-linked from the Privacy Center).
         case deniedByPrivacySettings
+        /// Capture is running, but a pasteboard read under `.ask` is stalled
+        /// waiting for macOS clipboard consent.
+        case waitingForSystemConsent
     }
 
     @MainActor
@@ -108,9 +111,20 @@
         private let reader: any PasteboardReading
         private let activity: any UserActivitySource
         private let accessPolicy: any PasteboardAccessPolicy
+        private let consentWaitThreshold: Duration
         private let frontmostApp: () -> String?
         private var pollTask: Task<Void, Never>?
         private var pendingRead: Task<Void, Never>?
+        private struct PendingReadRequest {
+            let change: PasteboardCapture.ChangeStamp
+            let isFromUniversalClipboard: Bool
+            let sourceApp: String?
+        }
+
+        private var consentWaitTask: Task<Void, Never>?
+        private var activeReadID: UUID?
+        private var isWaitingForSystemConsent = false
+        private var queuedAskChange: PendingReadRequest?
         private var lastChangeCount: Int
         /// True while paused (lock, private mode or a share); the first turn after
         /// resuming discards whatever happened to the pasteboard meanwhile.
@@ -128,6 +142,7 @@
             accessPolicy: any PasteboardAccessPolicy = SystemPasteboardAccessPolicy(),
             policy: AdaptivePollingPolicy = AdaptivePollingPolicy(),
             preferences: CapturePreferences = CapturePreferences(),
+            consentWaitThreshold: Duration = .milliseconds(400),
             frontmostApp: @escaping () -> String? = {
                 NSWorkspace.shared.frontmostApplication?.bundleIdentifier
             }
@@ -137,6 +152,7 @@
             self.accessPolicy = accessPolicy
             self.policy = policy
             self.preferences = preferences
+            self.consentWaitThreshold = consentWaitThreshold
             self.frontmostApp = frontmostApp
             // Start from the current count: history begins at launch, by design.
             lastChangeCount = reader.currentChangeCount()
@@ -180,6 +196,8 @@
             pollTask = nil
             pendingRead?.cancel()
             pendingRead = nil
+            queuedAskChange = nil
+            clearConsentWait()
             status = .stopped
         }
 
@@ -193,6 +211,11 @@
                 status = .deniedByPrivacySettings
             } else if status == .deniedByPrivacySettings {
                 start()
+            } else if verdict == .allowed {
+                clearConsentWait()
+                if status == .waitingForSystemConsent {
+                    status = .running
+                }
             }
         }
 
@@ -204,17 +227,20 @@
                 isScreenLocked: activity.isScreenLocked())
 
             if preferences.isPrivateModePaused {
+                cancelInFlightRead()
                 status = .pausedByUser
                 notePrivateModeCopy()
                 wasPaused = true
                 return policy.interval(for: .paused)
             }
             if pausedForScreenShare {
+                cancelInFlightRead()
                 status = .pausedByScreenShare
                 wasPaused = true
                 return policy.interval(for: .paused)
             }
             if mode == .paused {
+                cancelInFlightRead()
                 status = .pausedByScreenLock
                 wasPaused = true
                 return policy.interval(for: .paused)
@@ -225,7 +251,7 @@
                 // were paused is NOT history. Resync without reading.
                 discardChangesWhilePaused()
             }
-            status = .running
+            status = isWaitingForSystemConsent ? .waitingForSystemConsent : .running
             pollOnce()
             // Only double-copy merging needs a second copy seen on its own.
             guard preferences.mergeDoubleCopies, let lastChangeSeenAt else {
@@ -309,7 +335,16 @@
         /// `drainPendingRead()` waits.
         private func beginPause() {
             pendingRead?.cancel()
+            queuedAskChange = nil
+            clearConsentWait()
             pausesStarted += 1
+        }
+
+        private func cancelInFlightRead() {
+            pendingRead?.cancel()
+            pendingRead = nil
+            queuedAskChange = nil
+            clearConsentWait()
         }
 
         /// Forgets pasteboard changes that happened while capture was paused
@@ -328,22 +363,99 @@
             change: PasteboardCapture.ChangeStamp, isFromUniversalClipboard: Bool,
             sourceAppBundleID: String?
         ) {
+            let verdict = accessPolicy.currentVerdict()
+            if verdict == .denied {
+                recheckAccess()
+                return
+            }
+            let expectsConsentPrompt = verdict == .ask
+            // Under `.ask`, a stalled AppKit read blocks its thread until the
+            // user responds; coalesce newer copies instead of spawning extra
+            // concurrent reads that would queue prompts and starve threads.
+            let request = PendingReadRequest(
+                change: change,
+                isFromUniversalClipboard: isFromUniversalClipboard,
+                sourceApp: sourceAppBundleID)
+            if expectsConsentPrompt, pendingRead != nil {
+                queuedAskChange = request
+                return
+            }
             pendingRead?.cancel()
+            clearConsentWait()
             let reader = self.reader
             let preferences = self.preferences
+            let threshold = consentWaitThreshold
+            let readID = UUID()
             lastContentReadAt = Date()
+            if expectsConsentPrompt {
+                consentWaitTask = Task { [weak self] in
+                    try? await Task.sleep(for: threshold)
+                    guard !Task.isCancelled, let self, self.activeReadID == readID else { return }
+                    self.isWaitingForSystemConsent = true
+                    if self.status == .running {
+                        self.status = .waitingForSystemConsent
+                    }
+                }
+            }
+            activeReadID = readID
             pendingRead = Task { [weak self] in
                 let payload = await Self.readDetached(reader, changeCount: change.count)
-                guard !Task.isCancelled, let payload,
-                    let filtered = Self.apply(preferences, to: payload)
-                else { return }
-                self?.onCapture?(
+                self?.completeRead(
+                    readID: readID,
+                    payload: payload,
+                    preferences: preferences,
+                    request: request,
+                    wasCancelled: Task.isCancelled)
+            }
+        }
+
+        private func completeRead(
+            readID: UUID,
+            payload: PasteboardCapture.Payload?,
+            preferences: CapturePreferences,
+            request: PendingReadRequest,
+            wasCancelled: Bool
+        ) {
+            let isCurrent = activeReadID == readID
+            if isCurrent {
+                pendingRead = nil
+                clearConsentWait()
+                if payload == nil, accessPolicy.currentVerdict() == .denied {
+                    recheckAccess()
+                    return
+                }
+                if status == .waitingForSystemConsent {
+                    status = .running
+                }
+            }
+            let isHalted =
+                status == .pausedByUser || status == .pausedByScreenShare
+                || status == .pausedByScreenLock || status == .deniedByPrivacySettings
+            let activeCapture = !isHalted
+            if !wasCancelled, activeCapture, let payload,
+                let filtered = Self.apply(preferences, to: payload)
+            {
+                onCapture?(
                     PasteboardCapture(
                         payload: filtered,
-                        sourceAppBundleID: sourceAppBundleID,
-                        isFromUniversalClipboard: isFromUniversalClipboard,
-                        change: change))
+                        sourceAppBundleID: request.sourceApp,
+                        isFromUniversalClipboard: request.isFromUniversalClipboard,
+                        change: request.change))
             }
+            if isCurrent, activeCapture, let queued = queuedAskChange {
+                queuedAskChange = nil
+                scheduleRead(
+                    change: queued.change,
+                    isFromUniversalClipboard: queued.isFromUniversalClipboard,
+                    sourceAppBundleID: queued.sourceApp)
+            }
+        }
+
+        private func clearConsentWait() {
+            consentWaitTask?.cancel()
+            consentWaitTask = nil
+            activeReadID = nil
+            isWaitingForSystemConsent = false
         }
 
         /// Post-read safety net for mixed-representation items: drops or

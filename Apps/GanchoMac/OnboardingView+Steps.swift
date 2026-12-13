@@ -85,12 +85,54 @@ extension OnboardingView {
                 )
             }
             permissionStatus
+            if pasteboardAccessVerdict != .allowed {
+                clipboardPermissionCard
+            }
         }
         // Polled only here: the other steps never read it.
-        .onAppear { accessibilityGranted = Self.isAccessibilityTrusted() }
+        .onAppear {
+            accessibilityGranted = Self.isAccessibilityTrusted()
+            pasteboardAccessVerdict = model.pasteboardAccessVerdict
+        }
         .onReceive(accessibilityCheck) { _ in
             accessibilityGranted = Self.isAccessibilityTrusted()
+            let updated = model.pasteboardAccessVerdict
+            if updated != pasteboardAccessVerdict {
+                pasteboardAccessVerdict = updated
+                model.monitor.recheckAccess()
+            }
         }
+    }
+
+    private var clipboardPermissionCard: some View {
+        HStack(spacing: GanchoTokens.Spacing.xs) {
+            Image(systemName: "doc.on.clipboard")
+                .foregroundStyle(GanchoTokens.Palette.warningInk)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Allow automatic clipboard capture")
+                    .font(.system(size: 11.5, weight: .semibold))
+                Text("Set Paste from Other Apps to Allow in System Settings.")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+            ActionButton(
+                "Open System Settings", systemImage: "gear",
+                identifier: "onboarding-pasteboard-settings"
+            ) {
+                NSWorkspace.shared.open(PasteboardPermissionView.systemSettingsURL)
+            }
+        }
+        .padding(10)
+        .background(.background, in: RoundedRectangle(cornerRadius: GanchoTokens.Radius.md))
+        .overlay(
+            RoundedRectangle(cornerRadius: GanchoTokens.Radius.md)
+                .strokeBorder(.separator, lineWidth: GanchoTokens.Stroke.hairline)
+        )
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("onboarding-pasteboard-permission")
     }
 
     private func comparison(title: LocalizedStringKey, detail: LocalizedStringKey) -> some View {

@@ -1,4 +1,5 @@
 import AppKit
+import ClipboardCore
 import Combine
 import GanchoAppCore
 import GanchoDesign
@@ -13,6 +14,7 @@ struct OnboardingView: View {
     @Environment(AppModel.self) var model
     @State var step = Self.initialStep
     @State var accessibilityGranted = Self.isAccessibilityTrusted()
+    @State var pasteboardAccessVerdict: PasteboardAccessVerdict = .allowed
     @State var showMigrationImporter = false
     @State var panelShortcut = KeyboardShortcuts.getShortcut(for: .togglePanel)
 

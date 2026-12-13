@@ -1,0 +1,308 @@
+#if os(macOS)
+    import AppKit
+    import Foundation
+    import Testing
+
+    @testable import ClipboardCore
+
+    @Suite("Pasteboard access policy and consent-wait state")
+    struct PasteboardAccessPolicyTests {
+        @Test("macOS 27.2+ maps .default to .ask while pre-27.2 keeps .default as .allowed")
+        func accessBehaviorMapping() {
+            #expect(
+                SystemPasteboardAccessPolicy.verdict(for: .default, defaultEnforcesAsk: true)
+                    == .ask)
+            #expect(
+                SystemPasteboardAccessPolicy.verdict(for: .default, defaultEnforcesAsk: false)
+                    == .allowed)
+            #expect(
+                SystemPasteboardAccessPolicy.verdict(for: .ask, defaultEnforcesAsk: true) == .ask)
+            #expect(
+                SystemPasteboardAccessPolicy.verdict(for: .ask, defaultEnforcesAsk: false) == .ask)
+            #expect(
+                SystemPasteboardAccessPolicy.verdict(for: .alwaysAllow, defaultEnforcesAsk: true)
+                    == .allowed)
+            #expect(
+                SystemPasteboardAccessPolicy.verdict(for: .alwaysDeny, defaultEnforcesAsk: true)
+                    == .denied)
+        }
+
+        @MainActor
+        @Test("Sustained .ask read publishes waitingForSystemConsent without stopping capture")
+        func sustainedAskReadPublishesConsentWaitAndRecovers() async throws {
+            let gate = AsyncGate()
+            let reader = BlockingFakePasteboard(gate: gate)
+            let policy = MutableAccessPolicy(.ask)
+            let monitor = MacPasteboardMonitor(
+                reader: reader,
+                activity: IdleActivitySource(),
+                accessPolicy: policy,
+                consentWaitThreshold: .milliseconds(25),
+                frontmostApp: { "com.apple.TextEdit" })
+
+            var captured: [PasteboardCapture] = []
+            monitor.onCapture = { captured.append($0) }
+
+            monitor.start()
+            defer { monitor.stop() }
+            #expect(monitor.status == .running)
+
+            // Trigger a pasteboard change whose off-main read blocks on the gate.
+            reader.post(text: "delayed copy")
+            _ = monitor.tick()
+
+            // Wait past the consent threshold; monitor must surface waitingForSystemConsent.
+            try await Task.sleep(for: .milliseconds(80))
+            #expect(monitor.status == .waitingForSystemConsent)
+
+            // Another tick during the stall preserves waitingForSystemConsent and keeps running.
+            _ = monitor.tick()
+            #expect(monitor.status == .waitingForSystemConsent)
+
+            // Release the blocked read; capture delivers the item and status returns to .running.
+            gate.open()
+            try await Task.sleep(for: .milliseconds(80))
+            #expect(monitor.status == .running)
+            #expect(captured.count == 1)
+            #expect(captured.first?.payload == .text("delayed copy"))
+        }
+
+        @MainActor
+        @Test("Slow read under .allowed does not publish waitingForSystemConsent")
+        func slowReadUnderAllowedStaysRunning() async throws {
+            let gate = AsyncGate()
+            let reader = BlockingFakePasteboard(gate: gate)
+            let monitor = MacPasteboardMonitor(
+                reader: reader,
+                activity: IdleActivitySource(),
+                accessPolicy: MutableAccessPolicy(.allowed),
+                consentWaitThreshold: .milliseconds(20),
+                frontmostApp: { "com.apple.TextEdit" })
+
+            monitor.start()
+            defer {
+                gate.open()
+                monitor.stop()
+            }
+            reader.post(text: "allowed copy")
+            _ = monitor.tick()
+
+            try await Task.sleep(for: .milliseconds(60))
+            #expect(monitor.status == .running)
+        }
+
+        @MainActor
+        @Test("recheckAccess clears pre-threshold consent timer and transitions denied reads")
+        func recheckAccessClearsArmedTimerAndHandlesDenial() async throws {
+            let gate = AsyncGate()
+            let reader = BlockingFakePasteboard(gate: gate)
+            let policy = MutableAccessPolicy(.ask)
+            let monitor = MacPasteboardMonitor(
+                reader: reader,
+                activity: IdleActivitySource(),
+                accessPolicy: policy,
+                consentWaitThreshold: .milliseconds(60),
+                frontmostApp: { "com.apple.TextEdit" })
+
+            monitor.start()
+            defer {
+                gate.open()
+                monitor.stop()
+            }
+
+            // Start a slow .ask read, then grant permission BEFORE threshold elapses.
+            reader.post(text: "first")
+            _ = monitor.tick()
+            policy.set(.allowed)
+            monitor.recheckAccess()
+            try await Task.sleep(for: .milliseconds(90))
+            #expect(monitor.status == .running)
+            gate.open()
+            await monitor.drainPendingRead()
+
+            // Now deny during an .ask read that returns nil; status must become denied.
+            let denyGate = AsyncGate()
+            let nilReader = BlockingFakePasteboard(gate: denyGate, returnNil: true)
+            let denyPolicy = MutableAccessPolicy(.ask)
+            let denyMonitor = MacPasteboardMonitor(
+                reader: nilReader,
+                activity: IdleActivitySource(),
+                accessPolicy: denyPolicy,
+                consentWaitThreshold: .milliseconds(20),
+                frontmostApp: { "com.apple.TextEdit" })
+            denyMonitor.start()
+            defer {
+                denyGate.open()
+                denyMonitor.stop()
+            }
+            nilReader.post(text: "blocked")
+            _ = denyMonitor.tick()
+            try await Task.sleep(for: .milliseconds(50))
+            #expect(denyMonitor.status == .waitingForSystemConsent)
+
+            denyPolicy.set(.denied)
+            denyGate.open()
+            try await Task.sleep(for: .milliseconds(50))
+            #expect(denyMonitor.status == .deniedByPrivacySettings)
+
+            // Re-enabling after denial must start cleanly in .running, not stale waiting.
+            denyPolicy.set(.allowed)
+            denyMonitor.recheckAccess()
+            #expect(denyMonitor.status == .running)
+        }
+
+        @MainActor
+        @Test("Pausing during a stalled .ask read cancels capture delivery when unblocked")
+        func pauseDuringStalledAskDropsDelivery() async throws {
+            let gate = AsyncGate()
+            let reader = BlockingFakePasteboard(gate: gate)
+            let monitor = MacPasteboardMonitor(
+                reader: reader,
+                activity: IdleActivitySource(),
+                accessPolicy: MutableAccessPolicy(.ask),
+                consentWaitThreshold: .milliseconds(20),
+                frontmostApp: { "com.apple.TextEdit" })
+            var captured: [PasteboardCapture] = []
+            monitor.onCapture = { captured.append($0) }
+
+            monitor.start()
+            defer {
+                gate.open()
+                monitor.stop()
+            }
+            reader.post(text: "secret while stalling")
+            _ = monitor.tick()
+            try await Task.sleep(for: .milliseconds(50))
+            #expect(monitor.status == .waitingForSystemConsent)
+
+            monitor.preferences.isPrivateModePaused = true
+            _ = monitor.tick()
+            #expect(monitor.status == .pausedByUser)
+
+            gate.open()
+            try await Task.sleep(for: .milliseconds(50))
+            #expect(captured.isEmpty)
+        }
+
+        @MainActor
+        @Test("Burst under .ask does not pile up concurrent reads and delivers the latest change")
+        func burstUnderAskCoalescesWithoutStackingReads() async throws {
+            let gate = AsyncGate()
+            let reader = BlockingFakePasteboard(gate: gate)
+            let monitor = MacPasteboardMonitor(
+                reader: reader,
+                activity: IdleActivitySource(),
+                accessPolicy: MutableAccessPolicy(.ask),
+                consentWaitThreshold: .milliseconds(20),
+                frontmostApp: { "com.apple.TextEdit" })
+            var captured: [PasteboardCapture] = []
+            monitor.onCapture = { captured.append($0) }
+
+            monitor.start()
+            defer {
+                gate.open()
+                monitor.stop()
+            }
+            reader.post(text: "one")
+            _ = monitor.tick()
+            reader.post(text: "two")
+            _ = monitor.tick()
+            reader.post(text: "three")
+            _ = monitor.tick()
+
+            try await Task.sleep(for: .milliseconds(50))
+            #expect(reader.readAttempts == 1, "must not spawn overlapping stalled .ask reads")
+            #expect(monitor.status == .waitingForSystemConsent)
+
+            gate.open()
+            try await Task.sleep(for: .milliseconds(80))
+            #expect(monitor.status == .running)
+            #expect(captured.last?.payload == .text("three"))
+        }
+    }
+
+    private final class AsyncGate: @unchecked Sendable {
+        private let semaphore = DispatchSemaphore(value: 0)
+        private let lock = NSLock()
+        private var opened = false
+
+        func wait() {
+            let alreadyOpen = lock.withLock { opened }
+            if alreadyOpen { return }
+            semaphore.wait()
+        }
+
+        func open() {
+            let shouldSignal = lock.withLock { () -> Bool in
+                guard !opened else { return false }
+                opened = true
+                return true
+            }
+            if shouldSignal {
+                semaphore.signal()
+            }
+        }
+    }
+
+    private final class BlockingFakePasteboard: PasteboardReading, @unchecked Sendable {
+        private let lock = NSLock()
+        private let gate: AsyncGate
+        private let returnNil: Bool
+        private var changeCount = 0
+        private var text: String?
+        private var attempts = 0
+
+        init(gate: AsyncGate, returnNil: Bool = false) {
+            self.gate = gate
+            self.returnNil = returnNil
+        }
+
+        var readAttempts: Int {
+            lock.withLock { attempts }
+        }
+
+        func post(text: String) {
+            lock.withLock {
+                self.text = text
+                changeCount += 1
+            }
+        }
+
+        func currentChangeCount() -> Int {
+            lock.withLock { changeCount }
+        }
+
+        func currentTypes() -> Set<String> {
+            lock.withLock { text == nil ? [] : [NSPasteboard.PasteboardType.string.rawValue] }
+        }
+
+        func readPayload() -> PasteboardCapture.Payload? {
+            lock.withLock { attempts += 1 }
+            gate.wait()
+            if returnNil { return nil }
+            return lock.withLock { text.map(PasteboardCapture.Payload.text) }
+        }
+    }
+
+    private final class MutableAccessPolicy: PasteboardAccessPolicy, @unchecked Sendable {
+        private let lock = NSLock()
+        private var verdict: PasteboardAccessVerdict
+
+        init(_ initial: PasteboardAccessVerdict) {
+            self.verdict = initial
+        }
+
+        func set(_ newVerdict: PasteboardAccessVerdict) {
+            lock.withLock { verdict = newVerdict }
+        }
+
+        func currentVerdict() -> PasteboardAccessVerdict {
+            lock.withLock { verdict }
+        }
+    }
+
+    private struct IdleActivitySource: UserActivitySource {
+        func secondsSinceLastUserInput() -> TimeInterval { 0 }
+        func isScreenLocked() -> Bool { false }
+    }
+#endif
