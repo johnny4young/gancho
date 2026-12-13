@@ -27,10 +27,24 @@ struct SyncOutboundWork: Sendable {
         return clips + deletions + boards + boardDeletions
     }
 
+    struct SkippedOversizedUpload: Sendable, Hashable {
+        let recordID: CKRecord.ID
+        let clipID: UUID
+        let updatedAt: Date
+    }
+
     struct PreparedUploads {
         var records: [CKRecord.ID: CKRecord] = [:]
         /// Saves that could not be prepared; any local row behind one stays dirty.
         var unreadable: Set<CKRecord.ID> = []
+        /// Oversized clips to mark sync-skipped once the adapter confirms engine ownership.
+        var skippedOversized: [SkippedOversizedUpload] = []
+    }
+
+    private enum PreparedRecord {
+        case ready(CKRecord)
+        case skippedOversized(SkippedOversizedUpload)
+        case absent
     }
 
     /// One unreadable row is skipped so it cannot hold back every later batch.
@@ -45,10 +59,14 @@ struct SyncOutboundWork: Sendable {
             for recordID in ids {
                 try Task.checkCancellation()
                 do {
-                    guard let record = try await record(for: recordID, boards: boards) else {
+                    switch try await preparedRecord(for: recordID, boards: boards) {
+                    case .ready(let record):
+                        prepared.records[recordID] = record
+                    case .skippedOversized(let skipped):
+                        prepared.skippedOversized.append(skipped)
+                    case .absent:
                         continue
                     }
-                    prepared.records[recordID] = record
                 } catch is CancellationError {
                     throw CancellationError()
                 } catch {
@@ -66,34 +84,45 @@ struct SyncOutboundWork: Sendable {
         }
     }
 
-    private func record(
+    private func preparedRecord(
         for recordID: CKRecord.ID, boards: [UUID: Pinboard]
-    ) async throws
-        -> CKRecord?
-    {
+    ) async throws -> PreparedRecord {
         // No local row can stand behind a malformed or foreign record ID.
-        guard let id = UUID(uuidString: recordID.recordName) else { return nil }
+        guard let id = UUID(uuidString: recordID.recordName) else { return .absent }
         // Undecodable saved system fields fall back to a fresh record;
         // the server's conflict reply then restores a valid change tag.
         if recordID.zoneID == boardZone {
-            guard let board = boards[id] else { return nil }
+            guard let board = boards[id] else { return .absent }
             let fields = try await store.boardSystemFields(for: id)
-            return BoardRecordMapper.record(for: board, systemFields: fields, zoneID: boardZone)
+            let record =
+                BoardRecordMapper.record(for: board, systemFields: fields, zoneID: boardZone)
                 ?? BoardRecordMapper.record(for: board, systemFields: nil, zoneID: boardZone)
+            return record.map(PreparedRecord.ready) ?? .absent
         }
-        guard recordID.zoneID == clipZone else { return nil }
+        guard recordID.zoneID == clipZone else { return .absent }
         // The store already holds secrets back; a record is never built for one.
         guard let entry = try await store.pendingUpload(id: id), !entry.item.isSensitive else {
-            return nil
+            return .absent
         }
-        let fields = try await store.systemFields(for: id)
+        if ClipRecordMapper.exceedsSyncLimit(entry.content, maxAssetBytes: maxAssetBytes) {
+            return .skippedOversized(
+                SkippedOversizedUpload(
+                    recordID: recordID, clipID: id, updatedAt: entry.item.updatedAt))
+        }
+        let rawFields = try await store.systemFields(for: id)
+        // Separate system-fields decoding fallback from transient asset-staging I/O errors.
+        let validFields = rawFields.flatMap {
+            ClipRecordMapper.decodeSystemFields($0) != nil ? $0 : nil
+        }
         let membership = Array(try await store.boardIDs(forClip: id))
-        return ClipRecordMapper.record(
-            for: entry.item, content: entry.content, systemFields: fields,
-            zoneID: clipZone, maxAssetBytes: maxAssetBytes, boardIDs: membership)
-            ?? ClipRecordMapper.record(
-                for: entry.item, content: entry.content, systemFields: nil,
+        guard
+            let record = ClipRecordMapper.record(
+                for: entry.item, content: entry.content, systemFields: validFields,
                 zoneID: clipZone, maxAssetBytes: maxAssetBytes, boardIDs: membership)
+        else {
+            throw SyncOutboundFailure.localWrite
+        }
+        return .ready(record)
     }
 
     func acknowledge(_ record: CKRecord) async throws {

@@ -869,6 +869,12 @@ final class AppModel {
                 store: store,
                 syncEngine: syncController.engine,
                 didFinishInsert: { Signpost.captureToInsert.end(ingestInterval) })
+        } catch ClipIngestionCoordinator.IngestionError.payloadExceedsSizeLimit {
+            privacyEvents.record(IgnoredCaptureEvent(reason: .oversizedContent))
+            diagnostics.record(
+                String(localized: "Capture"),
+                String(localized: "Skipped a clip larger than the capture size limit."))
+            return nil
         } catch {
             diagnostics.record(
                 String(localized: "Capture"), String(localized: "Couldn’t save a copied clip."))

@@ -1,4 +1,5 @@
 #if os(macOS)
+    import AppKit
     import Foundation
     import Testing
 
@@ -95,6 +96,86 @@
             #expect(
                 NSPasteboardReader.selectPayload(
                     fileURLs: [], png: nil, tiff: nil, rtf: nil, html: nil, plain: nil) == nil)
+        }
+
+        @Test("Lazy read materializes only the winning representation (plus plain text for rich)")
+        func lazyReadOnlyMaterializesWinningRepresentation() {
+            let pngBytes = Data([0x89, 0x50, 0x4E, 0x47])
+            let tiffBytes = Data([0x49, 0x49, 0x2A, 0x00])
+            let rtfBytes = Data(#"{\rtf1 hi}"#.utf8)
+
+            // When PNG + TIFF + RTF + HTML + string are all offered, only PNG is read.
+            let imageSource = CountingPasteboardSource(
+                types: [.png, .tiff, .rtf, .html, .string],
+                dataByType: [.png: pngBytes, .tiff: tiffBytes, .rtf: rtfBytes],
+                stringByType: [.html: "<b>hi</b>", .string: "hi"])
+            let imagePayload = NSPasteboardReader.readPayload(from: imageSource)
+            #expect(imagePayload == .image(data: pngBytes, typeIdentifier: "public.png"))
+            #expect(imageSource.readTypes == [.png])
+
+            // When RTF + HTML + string are offered, only RTF and plain text are read (not HTML).
+            let richSource = CountingPasteboardSource(
+                types: [.rtf, .html, .string],
+                dataByType: [.rtf: rtfBytes],
+                stringByType: [.html: "<b>hi</b>", .string: "hi"])
+            let richPayload = NSPasteboardReader.readPayload(from: richSource)
+            #expect(richPayload == .richText(rtf: rtfBytes, plainText: "hi"))
+            #expect(richSource.readTypes == [.rtf, .string])
+        }
+
+        @Test("Lazy read falls through when a higher-priority type yields nil or empty data")
+        func lazyReadFallsThroughOnEmptyOrNilRepresentation() {
+            let tiffBytes = Data([0x49, 0x49, 0x2A, 0x00])
+            let emptyPNGSource = CountingPasteboardSource(
+                types: [.png, .tiff, .string],
+                dataByType: [.png: Data(), .tiff: tiffBytes],
+                stringByType: [.string: "fallback"])
+            #expect(
+                NSPasteboardReader.readPayload(from: emptyPNGSource)
+                    == .image(data: tiffBytes, typeIdentifier: "public.tiff"))
+
+            let emptyRTFSource = CountingPasteboardSource(
+                types: [.rtf, .html, .string],
+                dataByType: [.rtf: Data()],
+                stringByType: [.html: "<b>ok</b>", .string: "ok"])
+            #expect(
+                NSPasteboardReader.readPayload(from: emptyRTFSource)
+                    == .html(source: "<b>ok</b>", plainText: "ok"))
+        }
+    }
+
+    private final class CountingPasteboardSource: PasteboardRepresentationSource {
+        let availableTypes: Set<NSPasteboard.PasteboardType>
+        let urls: [URL]
+        let dataByType: [NSPasteboard.PasteboardType: Data]
+        let stringByType: [NSPasteboard.PasteboardType: String]
+        private(set) var readTypes: [NSPasteboard.PasteboardType] = []
+
+        init(
+            types: Set<NSPasteboard.PasteboardType>,
+            urls: [URL] = [],
+            dataByType: [NSPasteboard.PasteboardType: Data] = [:],
+            stringByType: [NSPasteboard.PasteboardType: String] = [:]
+        ) {
+            self.availableTypes = types
+            self.urls = urls
+            self.dataByType = dataByType
+            self.stringByType = stringByType
+        }
+
+        func fileURLs() -> [URL] {
+            readTypes.append(.fileURL)
+            return urls
+        }
+
+        func data(forType type: NSPasteboard.PasteboardType) -> Data? {
+            readTypes.append(type)
+            return dataByType[type]
+        }
+
+        func string(forType type: NSPasteboard.PasteboardType) -> String? {
+            readTypes.append(type)
+            return stringByType[type]
         }
     }
 #endif

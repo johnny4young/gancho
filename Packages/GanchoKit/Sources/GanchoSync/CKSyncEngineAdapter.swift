@@ -672,10 +672,12 @@ extension CKSyncEngineAdapter: CKSyncEngineDelegate {
         }
         let built: [CKRecord.ID: CKRecord]
         let unreadable: Set<CKRecord.ID>
+        let skippedOversized: [SyncOutboundWork.SkippedOversizedUpload]
         do {
             let prepared = try await outbound.prepare(saveIDs)
             built = prepared.records
             unreadable = prepared.unreadable
+            skippedOversized = prepared.skippedOversized
             guard engine === syncEngine else {
                 for record in built.values { ClipRecordMapper.removeStagedAsset(for: record) }
                 return nil
@@ -685,10 +687,24 @@ extension CKSyncEngineAdapter: CKSyncEngineDelegate {
             failOutbound(.preparation)
             return nil  // Returning a batch with nil providers would drop real work.
         }
+        let skippedIDs = Set(skippedOversized.map(\.recordID))
+        if !skippedOversized.isEmpty {
+            for skipped in skippedOversized {
+                try? await store.markSyncSkipped(
+                    id: skipped.clipID, expectedUpdatedAt: skipped.updatedAt)
+            }
+            syncEngine.state.remove(
+                pendingRecordZoneChanges: skippedIDs.map { .saveRecord($0) })
+            diagnostics?.record(
+                "Sync",
+                "\(skippedOversized.count) oversized clip(s) skipped locally before upload.")
+        }
         // CKSyncEngine drops a save whose provider returns nil; the durable dirty
         // row re-enqueues it next cycle, so only the count is surfaced here.
         reportUnreadableUploads(unreadable)
-        let missing = saveIDs.count(where: { built[$0] == nil && !unreadable.contains($0) })
+        let missing = saveIDs.count(where: {
+            built[$0] == nil && !unreadable.contains($0) && !skippedIDs.contains($0)
+        })
         if missing > 0 {
             diagnostics?.record(
                 "Sync",
@@ -991,9 +1007,20 @@ extension CKSyncEngineAdapter: CKSyncEngineDelegate {
             diagnostics?.record("Sync", "iCloud storage is full — uploads paused.")
             isPaused = true
             emit(.paused(.iCloudFull))
+        case .dropOversized:
+            guard recordID.zoneID == zoneID else { return }
+            ClipRecordMapper.removeStagedAsset(for: failure.record)
+            syncEngine.state.remove(pendingRecordZoneChanges: [.saveRecord(recordID)])
+            if let clipID = UUID(uuidString: recordID.recordName) {
+                let revision = failure.record["updatedAt"] as? Date
+                try? await store.markSyncSkipped(id: clipID, expectedUpdatedAt: revision)
+            }
+            diagnostics?.record(
+                "Sync",
+                "Skipped an oversized clip iCloud could not accept (CKError \(failure.error.code.rawValue))."
+            )
         case .deferToEngine:
-            // Transient (network, rate limit, server busy): CKSyncEngine retries
-            // on its own — nothing to do.
+            // Unclassified failures stay with CKSyncEngine's built-in handling.
             break
         }
     }

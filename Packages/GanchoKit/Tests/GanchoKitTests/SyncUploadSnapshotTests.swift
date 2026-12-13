@@ -75,7 +75,7 @@ private final class UploadSnapshotGate: @unchecked Sendable {
         lock.lock()
         let shouldPause =
             armed && sql.hasPrefix("SELECT * FROM clip")
-            && sql.contains("syncSystemFields IS NULL OR needsUpload = 1")
+            && sql.contains(GRDBClipboardStore.pendingUploadPredicate)
         if shouldPause { armed = false }
         lock.unlock()
         guard shouldPause else { return }

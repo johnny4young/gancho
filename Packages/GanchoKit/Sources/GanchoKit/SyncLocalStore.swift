@@ -76,6 +76,11 @@ public protocol SyncLocalStore: Sendable {
     func systemFields(for id: UUID) async throws -> Data?
     /// Flags a locally-edited clip for re-upload.
     func markNeedsUpload(id: UUID) async throws
+    /// Marks a clip local-only after sync determines it cannot be uploaded
+    /// (for example oversized payloads rejected with `CKError.limitExceeded`).
+    /// When `expectedUpdatedAt` is given, skips only if the row has not been
+    /// edited since that revision.
+    func markSyncSkipped(id: UUID, expectedUpdatedAt: Date?) async throws
 
     /// Applies a remote change, last-writer-wins by `updatedAt`: a remote
     /// older than the local row is ignored (but its system fields are still
@@ -147,6 +152,7 @@ public protocol SyncLocalStore: Sendable {
 extension SyncLocalStore {
     /// Stores without sealed blobs have nothing to restore.
     public func unrecoverableSyncedClipIDs() async throws -> [UUID] { [] }
+    public func markSyncSkipped(id: UUID, expectedUpdatedAt: Date?) async throws {}
 
     /// Falls back to the per-record path.
     ///
@@ -206,9 +212,11 @@ extension SyncLocalStore {
 
 extension GRDBClipboardStore: SyncLocalStore {
     /// A clip the cloud has not seen, or has seen an older version of.
-    /// Sensitive clips never leave the device, so they are never pending.
+    /// Sensitive clips never leave the device, and clips marked permanently
+    /// oversized (`needsUpload = -1`) stay local unless a later edit flips
+    /// `needsUpload = 1`.
     static let pendingUploadPredicate =
-        "isSensitive = 0 AND (syncSystemFields IS NULL OR needsUpload = 1)"
+        "isSensitive = 0 AND ((syncSystemFields IS NULL AND needsUpload != -1) OR needsUpload = 1)"
 
     public func pendingUploads() async throws -> [(item: ClipItem, content: ClipContent?)] {
         let rows = try await writer.read { db in
@@ -306,6 +314,21 @@ extension GRDBClipboardStore: SyncLocalStore {
         try await writer.write { db in
             try db.execute(
                 sql: "UPDATE clip SET needsUpload = 1 WHERE id = ?",
+                arguments: [id.uuidString])
+        }
+    }
+
+    public func markSyncSkipped(id: UUID, expectedUpdatedAt: Date? = nil) async throws {
+        try await writer.write { db in
+            if let expectedUpdatedAt,
+                let current = try Date.fetchOne(
+                    db, sql: "SELECT updatedAt FROM clip WHERE id = ?", arguments: [id.uuidString]),
+                !Self.isSameRevision(current, expectedUpdatedAt)
+            {
+                return
+            }
+            try db.execute(
+                sql: "UPDATE clip SET needsUpload = -1 WHERE id = ?",
                 arguments: [id.uuidString])
         }
     }

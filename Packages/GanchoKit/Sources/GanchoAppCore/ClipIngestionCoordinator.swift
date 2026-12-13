@@ -11,6 +11,86 @@ import GanchoKit
 /// refresh, transient feedback, Live Activity presentation, and the macOS free
 /// title-taste counter. The coordinator imports no UI, telemetry, or transport.
 public struct ClipIngestionCoordinator: Sendable {
+    /// Per-type byte ceilings enforced before ingestion writes to SQLite.
+    public struct CaptureSizeLimits: Sendable, Equatable {
+        public static let defaultMaxTextBytes = 2 * 1024 * 1024
+        public static let defaultMaxRichTextBytes = 4 * 1024 * 1024
+        public static let defaultMaxImageBytes = 50 * 1024 * 1024
+
+        public var maxTextBytes: Int
+        public var maxRichTextBytes: Int
+        public var maxImageBytes: Int
+
+        public static let defaultLimits = CaptureSizeLimits()
+
+        public init(
+            maxTextBytes: Int = defaultMaxTextBytes,
+            maxRichTextBytes: Int = defaultMaxRichTextBytes,
+            maxImageBytes: Int = defaultMaxImageBytes
+        ) {
+            self.maxTextBytes = maxTextBytes
+            self.maxRichTextBytes = maxRichTextBytes
+            self.maxImageBytes = maxImageBytes
+        }
+
+        /// Returns a payload within the size caps (degrading oversized RTF/HTML
+        /// to its plain-text companion when that companion fits) or the
+        /// `(byteCount, limit)` violation when the payload must be rejected.
+        public func fit(
+            _ payload: PasteboardCapture.Payload
+        ) -> Result<PasteboardCapture.Payload, IngestionError> {
+            switch payload {
+            case .text(let text):
+                let bytes = text.utf8.count
+                return bytes > maxTextBytes
+                    ? .failure(.payloadExceedsSizeLimit(byteCount: bytes, limit: maxTextBytes))
+                    : .success(payload)
+            case .richText(let rtf, let plainText):
+                return fitRichPayload(
+                    richBytes: rtf.count, plainText: plainText, original: payload)
+            case .html(let source, let plainText):
+                return fitRichPayload(
+                    richBytes: source.utf8.count, plainText: plainText, original: payload)
+            case .image(let data, _):
+                let bytes = data.count
+                return bytes > maxImageBytes
+                    ? .failure(.payloadExceedsSizeLimit(byteCount: bytes, limit: maxImageBytes))
+                    : .success(payload)
+            case .fileReferences(let urls):
+                let bytes = urls.map(\.path).joined(separator: "\n").utf8.count
+                return bytes > maxTextBytes
+                    ? .failure(.payloadExceedsSizeLimit(byteCount: bytes, limit: maxTextBytes))
+                    : .success(payload)
+            }
+        }
+
+        private func fitRichPayload(
+            richBytes: Int,
+            plainText: String?,
+            original: PasteboardCapture.Payload
+        ) -> Result<PasteboardCapture.Payload, IngestionError> {
+            let plainBytes = plainText?.utf8.count ?? 0
+            if richBytes <= maxRichTextBytes {
+                if plainBytes > maxTextBytes {
+                    return .failure(
+                        .payloadExceedsSizeLimit(byteCount: plainBytes, limit: maxTextBytes))
+                }
+                return .success(original)
+            }
+            // Degrade oversized RTF/HTML (e.g., inline data-URI images) to its
+            // plain-text companion when that companion is non-empty and fits.
+            if let plainText, !plainText.isEmpty, plainBytes <= maxTextBytes {
+                return .success(.text(plainText))
+            }
+            return .failure(
+                .payloadExceedsSizeLimit(byteCount: richBytes, limit: maxRichTextBytes))
+        }
+    }
+
+    public enum IngestionError: Error, Sendable, Equatable {
+        case payloadExceedsSizeLimit(byteCount: Int, limit: Int)
+    }
+
     public struct Configuration: Sendable {
         public var sensitiveLifetime: TimeInterval
         public var detectSecrets: Bool
@@ -24,6 +104,7 @@ public struct ClipIngestionCoordinator: Sendable {
         /// store's dedupe key `(contentHash, sourceDeviceName)`. Nil leaves the
         /// column NULL, the pre-stamp behavior.
         public var sourceDeviceName: String?
+        public var sizeLimits: CaptureSizeLimits
 
         public init(
             sensitiveLifetime: TimeInterval = 600,
@@ -32,7 +113,8 @@ public struct ClipIngestionCoordinator: Sendable {
             tier: UserTier,
             intelligence: IntelligencePreferences,
             allowsFreeTitle: Bool = false,
-            sourceDeviceName: String? = nil
+            sourceDeviceName: String? = nil,
+            sizeLimits: CaptureSizeLimits = .defaultLimits
         ) {
             self.sensitiveLifetime = sensitiveLifetime
             self.detectSecrets = detectSecrets
@@ -41,6 +123,7 @@ public struct ClipIngestionCoordinator: Sendable {
             self.intelligence = intelligence
             self.allowsFreeTitle = allowsFreeTitle
             self.sourceDeviceName = sourceDeviceName
+            self.sizeLimits = sizeLimits
         }
     }
 
@@ -95,8 +178,21 @@ public struct ClipIngestionCoordinator: Sendable {
         syncEngine: any SyncEngine,
         didFinishInsert: (@Sendable () -> Void)? = nil
     ) async throws -> Outcome {
+        let effectiveCapture: PasteboardCapture
+        switch configuration.sizeLimits.fit(capture.payload) {
+        case .success(let fitted):
+            effectiveCapture = PasteboardCapture(
+                payload: fitted,
+                sourceAppBundleID: capture.sourceAppBundleID,
+                isFromUniversalClipboard: capture.isFromUniversalClipboard,
+                capturedAt: capture.capturedAt,
+                change: capture.change)
+        case .failure(let error):
+            didFinishInsert?()
+            throw error
+        }
         let (proposed, content) = ClipItemFactory.make(
-            from: capture,
+            from: effectiveCapture,
             classifier: classifier,
             detector: detector,
             sensitiveLifetime: configuration.sensitiveLifetime,

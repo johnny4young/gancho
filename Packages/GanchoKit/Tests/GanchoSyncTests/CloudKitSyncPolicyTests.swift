@@ -41,6 +41,8 @@ struct CloudKitSyncPolicyTests {
             (.zoneNotFound, .recreateZone),
             (.userDeletedZone, .recreateZone),
             (.quotaExceeded, .pauseForQuota),
+            (.limitExceeded, .dropOversized),
+            (.invalidArguments, .deferToEngine),
             (.networkFailure, .deferToEngine),
             (.requestRateLimited, .deferToEngine)
         ])

@@ -171,17 +171,72 @@ struct ClipRecordMapperTests {
         #expect(decoded.content == .text("Ana\nB"))
     }
 
-    @Test("Binary over the size limit syncs metadata but skips the asset")
-    func oversizeBinarySkipsAsset() throws {
+    @Test("Binary over the size limit is marked local-only instead of uploading empty")
+    func oversizeBinaryIsLocalOnly() throws {
         let item = ClipItem(kind: .image, preview: "Big", contentHash: "h3")
+        let record = ClipRecordMapper.record(
+            for: item, content: .binary(data: png, typeIdentifier: "public.png"),
+            systemFields: nil, zoneID: zoneID, maxAssetBytes: 1)
+        #expect(record == nil, "oversized binaries must stay local-only, never empty records")
+    }
+
+    @Test("Text above 700 KB spills into a CKAsset instead of encryptedValues and round-trips")
+    func largeTextSpillsToCKAsset() throws {
+        let largeText = String(repeating: "a", count: ClipRecordMapper.maxInlineTextBytes + 4_096)
+        let item = ClipItem(kind: .text, preview: "Large log", contentHash: "h-large")
         let record = try #require(
             ClipRecordMapper.record(
-                for: item, content: .binary(data: png, typeIdentifier: "public.png"),
-                systemFields: nil, zoneID: zoneID, maxAssetBytes: 1))
-        #expect(record["contentAsset"] == nil, "asset skipped over the limit")
+                for: item, content: .text(largeText), systemFields: nil, zoneID: zoneID))
+        defer { ClipRecordMapper.removeStagedAsset(for: record) }
+
+        #expect(
+            record.encryptedValues["contentText"] == nil,
+            "oversized text must not sit in encryptedValues where CloudKit rejects >1 MB records")
+        #expect(record["contentAsset"] is CKAsset)
+        #expect(record.encryptedValues["contentAssetKey"] is Data)
+        #expect(
+            record["contentTypeIdentifier"] as? String == ClipRecordMapper.textAssetTypeIdentifier)
+
+        // Asset bytes on disk are encrypted (not raw plaintext).
+        if let asset = record["contentAsset"] as? CKAsset, let url = asset.fileURL,
+            let rawAsset = try? Data(contentsOf: url)
+        {
+            #expect(rawAsset != Data(largeText.utf8))
+        }
+
         let decoded = try #require(ClipRecordMapper.decode(record))
-        #expect(decoded.item.kind == .image)
-        #expect(decoded.content == nil, "no asset, no content — metadata only")
+        #expect(decoded.content == .text(largeText))
+
+        // Text exceeding maxAssetBytes stays local-only, and exceedsSyncLimit agrees
+        // even when maxAssetBytes < maxInlineTextBytes.
+        let tooLarge = ClipRecordMapper.record(
+            for: item, content: .text(largeText), systemFields: nil, zoneID: zoneID,
+            maxAssetBytes: ClipRecordMapper.maxInlineTextBytes + 100)
+        #expect(tooLarge == nil)
+        #expect(
+            ClipRecordMapper.exceedsSyncLimit(
+                .text(largeText), maxAssetBytes: ClipRecordMapper.maxInlineTextBytes + 100))
+        #expect(!ClipRecordMapper.exceedsSyncLimit(.text("tiny"), maxAssetBytes: 1))
+    }
+
+    @Test("markSyncSkipped clears needsUpload only when updatedAt still matches")
+    func markSyncSkippedRespectsConcurrentEdit() async throws {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("gancho-skip-test-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = try GRDBClipboardStore(directory: dir)
+        let t0 = Date(timeIntervalSince1970: 10_000)
+        let item = ClipItem(createdAt: t0, updatedAt: t0, kind: .text, preview: "big")
+        try await store.insert(item, content: .text("big"))
+        try await store.markNeedsUpload(id: item.id)
+
+        // Stale revision does not clear a newer edit.
+        try await store.markSyncSkipped(id: item.id, expectedUpdatedAt: t0.addingTimeInterval(-5))
+        #expect(try await store.pendingUploadIDs().contains(item.id))
+
+        // Matching revision clears needsUpload cleanly.
+        try await store.markSyncSkipped(id: item.id, expectedUpdatedAt: t0)
+        #expect(try await !store.pendingUploadIDs().contains(item.id))
     }
 
     @Test("System fields archive and restore the record identity")

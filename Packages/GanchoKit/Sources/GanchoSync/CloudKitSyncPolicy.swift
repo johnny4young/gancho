@@ -9,6 +9,7 @@ enum CloudKitSyncPolicy {
         case resolveConflict
         case recreateZone
         case pauseForQuota
+        case dropOversized
         case deferToEngine
     }
 
@@ -51,6 +52,7 @@ enum CloudKitSyncPolicy {
         case .serverRecordChanged: return .resolveConflict
         case .zoneNotFound, .userDeletedZone: return .recreateZone
         case .quotaExceeded: return .pauseForQuota
+        case .limitExceeded: return .dropOversized
         default: return .deferToEngine
         }
     }
