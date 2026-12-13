@@ -753,6 +753,13 @@ branch can be compared. Each scope skips the other platform only for that
 supplemental run; a successful full-platform run on the same SHA is still
 required. Neither stress run retries failed tests until they pass.
 
+The scheduled full run retries a failed test once. A test that passes only on
+its retry keeps the run green, but the evidence collector lists it, emits a
+warning and exports the names, and the workflow opens or updates a
+"Weekly UI tests passed only on retry" issue. A job that never got a runner is
+re-run once, on its own, by `ui-tests-rerun.yml`; a job that failed for real
+keeps its result and gets the failure issue in the same attempt.
+
 The manual `ui-test-focus.yml` workflow runs named classes or methods on one
 platform, up to 50 times, and fails unless each one has a passing result. Use it
 to verify a fix in minutes; it does not replace the full-platform run:
