@@ -221,6 +221,34 @@ struct DeletionCoordinatorTests {
         #expect(!coordinator.hasPending)
     }
 
+    @Test("Undo arriving while the delete is in flight is refused, not half-applied")
+    func undoDuringDeleteIsRefused() async {
+        let id = UUID()
+        let coordinator = DeletionCoordinator(grace: .milliseconds(1))
+        var deleteStarted = false
+        var release: CheckedContinuation<Void, Never>?
+        var finished = false
+        var undone = false
+
+        let transaction = coordinator.beginDeletion(
+            [id],
+            performDelete: { _ in
+                deleteStarted = true
+                await withCheckedContinuation { release = $0 }
+            },
+            didFinish: { _ in finished = true })
+        await waitUntil { deleteStarted }
+
+        coordinator.undo(transaction, then: { _ in undone = true })
+        #expect(coordinator.isPending(id), "the row stays hidden until the delete lands")
+
+        release?.resume()
+        await waitUntil { finished }
+        #expect(finished)
+        #expect(!undone)
+        #expect(!coordinator.hasPending)
+    }
+
     @Test("Folding several overlapping batches keeps a deterministic clip order")
     func foldingOverlappingBatchesIsDeterministic() async {
         // Two pending batches, then a third request that overlaps BOTH. The

@@ -162,11 +162,13 @@ public final class DeletionCoordinator {
             guard !Task.isCancelled else { return }
             guard let self else { return }
             guard transactions[transaction.id] != nil else { return }
+            // Close the undo window BEFORE the delete suspends: an undo accepted
+            // mid-delete would show the clip again and then lose it anyway.
             tasks[transaction.id] = nil
-            await performDelete(transaction.clipIDs)
-            pending.subtract(transaction.clipIDs)
             transactions[transaction.id] = nil
             sequences[transaction.id] = nil
+            await performDelete(transaction.clipIDs)
+            pending.subtract(transaction.clipIDs)
             await didFinish(transaction.clipIDs)
         }
         return transaction
