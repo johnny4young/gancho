@@ -38,6 +38,7 @@ swift build -c release --package-path Packages/GanchoKit --product gancho
 | `gancho status` | Print the store path, clip count, and MCP state. |
 | `gancho enable` / `gancho disable` | Toggle the MCP server globally; enabling it does not authorize a client. |
 | `gancho grant --client <name> --board <id> ...` | Create an expiring client grant with explicit board/time context. |
+| `gancho connect --client <id> --board <id> ...` | Create a minimal grant and write (or `--print`) the client's MCP config with a `.bak` backup. |
 | `gancho revoke <grant-id>` | Revoke a client; its next call fails closed without a restart. |
 
 The store directory defaults to the app's; override it with the
@@ -94,10 +95,30 @@ dot and HUD off in **Settings → Integrations**.
 
 ### Connecting a client
 
-Create the smallest practical grant in Settings, or from the CLI:
+In **Settings → Integrations → MCP Access**, click **Connect client…** to pick a
+client (`Claude Desktop`, `Claude Code`, `Cursor`, or `Windsurf`), a board, and
+the narrowest scope, preview the exact JSON entry, and write it with a `.bak`
+backup. Expired grants can be renewed in place with **Renew** without changing
+the client's configuration.
+
+From the CLI, connect in one step (defaults: `--scope metadata`, `--time last-week`,
+`--expires-hours 168`, read-only):
 
 ```bash
 gancho boards --json
+gancho connect --client claude-desktop --board <board-id>
+# Or preview the JSON snippet without editing the client's config file:
+gancho connect --client cursor --board <board-id> --print
+```
+
+`gancho connect` resolves the running binary's absolute path, creates or renews
+a matching grant, validates any existing JSON file before writing, saves a `.bak`
+backup, and merges only the `gancho` entry under `mcpServers` without touching
+other servers.
+
+To create a grant without editing a client config, use `gancho grant`:
+
+```bash
 gancho grant --client "Claude Code" --board <board-id> \
   --scope metadata --time last-week --expires-hours 24
 # Copy the printed command: gancho mcp --grant <grant-id>
@@ -123,6 +144,15 @@ claude mcp add gancho -- /absolute/path/to/gancho mcp --grant <grant-id>
 
 Use `gancho status` to inspect grant state and `gancho revoke <grant-id>` to
 stop a client. Disabling MCP remains a global emergency stop.
+
+### MCP server metadata (`server.json`)
+
+The repository root ships `server.json` describing Gancho's local stdio MCP
+server metadata, Homebrew cask version (`johnny4young/tap/gancho`), and required
+`--grant` argument. Note: the official MCP Registry currently accepts
+`npm`/`pypi`/`oci`/`nuget`/`mcpb` package registries; `server.json` tracks the
+Homebrew cask distribution locally until an official registry package type is
+published.
 
 ### Selected context
 

@@ -4,7 +4,7 @@ struct CLIOptions {
     /// Switches that never take a value. Without this list `--json hello`
     /// would read `hello` as the value of `json` and lose the positional.
     static let switches: Set<String> = [
-        "allow-secret", "csv", "include-sensitive", "json", "reveal", "write"
+        "allow-secret", "csv", "include-sensitive", "json", "print", "read-write", "reveal", "write"
     ]
 
     private(set) var positionals: [String] = []

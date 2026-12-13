@@ -17,6 +17,7 @@ final class MCPAccessUITests: XCTestCase {
         XCTAssertTrue(waitForLabelOrValue("Expired", of: "mcp-client-state-cursor", in: app))
         XCTAssertTrue(
             waitForLabelOrValue("Revoked", of: "mcp-client-state-local-scripts", in: app))
+        XCTAssertTrue(app.buttons["mcp-renew-client-cursor"].firstMatch.appears(within: 3))
         XCTAssertTrue(waitForLabelOrValue("1 active", of: "mcp-active-client-count", in: app))
 
         try keepMCPRender(in: app, named: "macOS MCP client grants")
@@ -38,9 +39,9 @@ final class MCPAccessUITests: XCTestCase {
             waitForLabelOrValue("0 active", of: "mcp-active-client-count", in: app),
             "the active-client summary did not converge after revocation")
         XCTAssertTrue(
-            app.buttons["mcp-copy-command-claude-desktop"].firstMatch
+            app.buttons["mcp-connect-client-claude-desktop"].firstMatch
                 .waitForNonexistence(timeout: 5),
-            "the active-only copy command remained exposed after revocation")
+            "the active-only connect button remained exposed after revocation")
         try keepMCPRender(in: app, named: "macOS MCP live revoke")
     }
 

@@ -11,7 +11,20 @@ struct MCPAccessView: View {
     @Environment(AppModel.self) private var model
     @State private var log: [MCPAccessEvent] = []
     @State private var presentsNewGrant = false
+    @State private var connectTarget: ConnectTarget?
     @State private var currentTime = Date.now
+
+    private enum ConnectTarget: Identifiable {
+        case newClient
+        case existing(MCPClientGrant)
+
+        var id: String {
+            switch self {
+            case .newClient: "new"
+            case .existing(let grant): grant.id.uuidString
+            }
+        }
+    }
 
     private var enabled: Bool { model.mcpConfig.isEnabled }
 
@@ -49,6 +62,33 @@ struct MCPAccessView: View {
             } onCancel: {
                 presentsNewGrant = false
             }
+        }
+        .sheet(item: $connectTarget) { target in
+            MCPConnectSheet(
+                boards: model.boards,
+                existingGrant: {
+                    if case .existing(let grant) = target { return grant }
+                    return nil
+                }(),
+                onCreateGrant: { name, scope, mode, board, timeScope, expiresAt in
+                    model.createMCPGrant(
+                        clientName: name,
+                        scope: scope,
+                        accessMode: mode,
+                        board: board,
+                        timeScope: timeScope,
+                        expiresAt: expiresAt)
+                },
+                onRollbackGrant: { id in
+                    model.removeMCPGrant(id: id)
+                },
+                onConnected: { message in
+                    connectTarget = nil
+                    model.toasts.show(GanchoToast(message: message))
+                },
+                onCancel: {
+                    connectTarget = nil
+                })
         }
         .task(id: model.mcpLedgerRevision) {
             log = await model.recentMCPAccesses(limit: 30)
@@ -101,11 +141,19 @@ struct MCPAccessView: View {
                 }
             }
 
-            Button("Add client…", systemImage: "plus") {
-                presentsNewGrant = true
+            HStack(spacing: GanchoTokens.Spacing.sm) {
+                Button("Connect client…", systemImage: "cable.connector") {
+                    connectTarget = .newClient
+                }
+                .disabled(model.boards.isEmpty)
+                .accessibilityIdentifier("mcp-connect-new-client-button")
+
+                Button("Add client…", systemImage: "plus") {
+                    presentsNewGrant = true
+                }
+                .disabled(model.boards.isEmpty)
+                .accessibilityIdentifier("mcp-add-client-button")
             }
-            .disabled(model.boards.isEmpty)
-            .accessibilityIdentifier("mcp-add-client-button")
         } header: {
             HStack {
                 Text("Approved clients")
@@ -179,9 +227,15 @@ struct MCPAccessView: View {
                 stateBadge(state, slug: slug)
                 Spacer()
                 if state == .active {
+                    Button("Connect client…") {
+                        connectTarget = .existing(grant)
+                    }
+                    .controlSize(.small)
+                    .accessibilityIdentifier("mcp-connect-client-\(slug)")
                     Button("Copy server command") {
-                        SystemPasteboardWriter().write(
-                            .text(connectionCommand(for: grant)), asPlainText: true)
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(
+                            connectionCommand(for: grant), forType: .string)
                         model.toasts.show(GanchoToast(message: "Copied"))
                     }
                     .controlSize(.small)
@@ -191,6 +245,14 @@ struct MCPAccessView: View {
                     }
                     .controlSize(.small)
                     .accessibilityIdentifier("mcp-revoke-client-\(slug)")
+                } else if state == .expired, grant.contextPack?.isExplicit == true {
+                    Button("Renew") {
+                        if model.renewMCPGrant(id: grant.id) {
+                            model.toasts.show(GanchoToast(message: "Renewed for 7 days"))
+                        }
+                    }
+                    .controlSize(.small)
+                    .accessibilityIdentifier("mcp-renew-client-\(slug)")
                 }
             }
 

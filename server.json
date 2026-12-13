@@ -1,0 +1,35 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "app.gancho/gancho",
+  "title": "Gancho",
+  "description": "Privacy-first local macOS clipboard history MCP server with scoped, expiring per-client grants.",
+  "websiteUrl": "https://gancho.app",
+  "repository": {
+    "url": "https://github.com/johnny4young/gancho",
+    "source": "github"
+  },
+  "version": "0.12.0",
+  "packages": [
+    {
+      "registryType": "homebrew",
+      "identifier": "johnny4young/tap/gancho",
+      "version": "0.12.0",
+      "transport": {
+        "type": "stdio"
+      },
+      "packageArguments": [
+        {
+          "type": "positional",
+          "value": "mcp"
+        },
+        {
+          "type": "named",
+          "name": "--grant",
+          "description": "UUID of an active per-client grant created in Gancho Settings or via `gancho connect`.",
+          "isRequired": true,
+          "format": "string"
+        }
+      ]
+    }
+  ]
+}

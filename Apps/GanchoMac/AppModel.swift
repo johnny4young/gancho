@@ -1797,6 +1797,30 @@ final class AppModel {
         return saved && mcpConfig.grants.first { $0.id == id }?.revokedAt != nil
     }
 
+    /// Extends an expired or active non-revoked grant in place so its client
+    /// config keeps working without re-editing JSON.
+    @discardableResult
+    func renewMCPGrant(
+        id: UUID,
+        duration: TimeInterval = MCPServerConfig.defaultRenewalInterval
+    ) -> Bool {
+        let now = Date()
+        let nextExpiry = now.addingTimeInterval(duration)
+        var renewed = false
+        let saved = updateMCPConfig { config in
+            renewed = config.renewGrant(id: id, expiresAt: nextExpiry, now: now) != nil
+        }
+        return saved && renewed
+    }
+
+    /// Removes a newly created grant if writing the client config fails, so
+    /// aborted one-step connections never leave orphan grants behind.
+    func removeMCPGrant(id: UUID) {
+        _ = updateMCPConfig { config in
+            config.grants.removeAll { $0.id == id }
+        }
+    }
+
     @discardableResult
     private func updateMCPConfig(_ mutate: (inout MCPServerConfig) -> Void) -> Bool {
         do {
