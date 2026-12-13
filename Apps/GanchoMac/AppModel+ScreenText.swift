@@ -6,7 +6,7 @@ extension AppModel {
     /// Whether "Copy text from screen" can do anything right now. The menu
     /// renders from this predicate, the way `canCopyImageText` already gates
     /// the image command: an enabled item that returns silently is worse than
-    /// a disabled one. The shortcut and the helper's menu cannot read it, so
+    /// a disabled one. The global shortcut cannot read it, so
     /// `copyScreenText` still explains the refusal instead of returning mute.
     var canCopyScreenText: Bool { !preferences.isPrivateModePaused }
 

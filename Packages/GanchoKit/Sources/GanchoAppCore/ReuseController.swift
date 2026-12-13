@@ -89,8 +89,8 @@ public final class ReuseController {
         onSearchHistoryClearFailed = observer
     }
 
-    /// Installs the shell effect that mirrors the newest visible clip to the
-    /// menu-bar helper. Kept settable because the AppModel composition root
+    /// Installs the shell effect that mirrors the newest visible clips to the
+    /// menu-bar menu. Kept settable because the AppModel composition root
     /// cannot capture itself until all stored dependencies are initialized.
     public func setRecentItemsObserver(
         _ observer: @escaping @MainActor ([ClipItem]) -> Void

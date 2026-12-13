@@ -804,10 +804,6 @@ final class IOSAppModel {
     /// Append the next page as the list nears its end (infinite scroll).
     func loadMoreIfNeeded(_ item: ClipItem) async { await history.loadMoreIfNeeded(item) }
 
-    /// Rebuild the cached date sections — after a load, or when the kind filter
-    /// changes (so the Calendar math never lands on the scroll path).
-    func rebuildSections() { history.rebuildSections() }
-
     /// Lazy share payload; rich text is re-classified with the capture rules.
     func shareItem(for item: ClipItem) -> ClipShareItem {
         ClipShareItem(id: item.id, kind: item.kind, store: store) { text in

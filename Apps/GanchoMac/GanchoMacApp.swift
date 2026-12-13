@@ -98,7 +98,6 @@ private enum GanchoRuntime {
 /// that is an older build, or silent past its launch grace, is replaced.
 @MainActor
 private enum GanchoSingleInstance {
-    private static let legacyHelperExecutable = "GanchoMenuBarHelper"
     private static let replyTimeout: TimeInterval = 2
     private static let gracefulQuitTimeout: TimeInterval = 3
     private static let forcedQuitTimeout: TimeInterval = 0.5
@@ -128,7 +127,8 @@ private enum GanchoSingleInstance {
                     processID: $0.processIdentifier,
                     isTerminated: $0.isTerminated
                         || SingleInstancePolicy.processHasExited($0.processIdentifier),
-                    isLegacyHelper: $0.executableURL?.lastPathComponent == legacyHelperExecutable,
+                    isLegacyHelper: $0.executableURL?.lastPathComponent
+                        == LegacyMenuBarHelperCleanup.executableName,
                     launchDate: $0.launchDate,
                     isFinishedLaunching: $0.isFinishedLaunching)
             }
@@ -280,7 +280,7 @@ private enum LegacyMenuBarHelperCleanup {
         "com.johnny4young.gancho.menubar-helper.agent.plist",
         "com.johnny4young.gancho.menubar-helper.plist"
     ]
-    private static let legacyExecutableName = "GanchoMenuBarHelper"
+    static let executableName = "GanchoMenuBarHelper"
 
     static func retireIfNeeded() {
         #if !DEBUG
@@ -293,7 +293,7 @@ private enum LegacyMenuBarHelperCleanup {
                     }
                 }
                 for app in NSWorkspace.shared.runningApplications
-                where app.executableURL?.lastPathComponent == legacyExecutableName
+                where app.executableURL?.lastPathComponent == executableName
                     && (app.bundleIdentifier == nil
                         || app.bundleIdentifier == currentBundleID
                         || app.bundleIdentifier?.hasPrefix("com.johnny4young.gancho") == true)
