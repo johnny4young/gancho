@@ -48,7 +48,8 @@ struct SharedSentenceEmbedderTests {
     func unloadsWhenIdle() async throws {
         let probe = ModelProbe()
         let shared = SharedSentenceEmbedder(
-            idleUnload: .milliseconds(50), makeEmbedder: { probe.make() })
+            idleUnload: .milliseconds(50), unloadPriority: .userInitiated,
+            makeEmbedder: { probe.make() })
 
         _ = try shared.vector(for: "first")
         try await waitUntil { probe.unloads.withLock { $0 } == 1 }
@@ -73,8 +74,9 @@ struct SharedSentenceEmbedderTests {
         #expect(probe.vectors.withLock { $0 } == 16)
     }
 
-    /// No wall-clock deadline: the unload runs at background priority, which a
-    /// loaded runner can starve for seconds. The suite's time limit fails a lost unload.
+    /// No wall-clock deadline: the suite's time limit fails a lost unload. The
+    /// test raises the unload's priority, because the shipped background
+    /// priority starved past that limit on a loaded machine.
     private func waitUntil(_ condition: () -> Bool) async throws {
         while !condition() {
             try await Task.sleep(for: .milliseconds(10))

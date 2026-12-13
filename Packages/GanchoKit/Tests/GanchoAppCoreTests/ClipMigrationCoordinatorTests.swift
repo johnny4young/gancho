@@ -73,7 +73,8 @@ struct ClipMigrationCoordinatorTests {
         #expect(secret.kind == .secret)
         #expect(!secret.isPinned)
         #expect(secret.title.isEmpty)
-        #expect(secret.expiresAt != nil)
+        let lifetime = try #require(secret.expiresAt).timeIntervalSince(secret.createdAt)
+        #expect(abs(lifetime - 90) < 5, "an imported secret gets the configured lifetime")
         #expect(!secret.preview.contains("sk-"))
     }
 
