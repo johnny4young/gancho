@@ -34,6 +34,14 @@ struct DevActionsTests {
         #expect(back == #"{"a":[1,2],"b":2}"#)
     }
 
+    @Test("JSON actions keep URLs readable instead of escaping every slash")
+    func jsonKeepsSlashes() throws {
+        let source = #"{"url":"https://gancho.app/docs"}"#
+        #expect(try DevActions.run(.jsonMinify, on: source) == source)
+        #expect(try DevActions.run(.jsonPretty, on: source).contains("https://gancho.app/docs"))
+        #expect(try DevActions.run(.jsonEscape, on: "a/b") == #""a/b""#)
+    }
+
     @Test("Base64 encode/decode round-trip, invalid input throws")
     func base64() throws {
         let encoded = try DevActions.run(.base64Encode, on: "gancho ñ 🪝")

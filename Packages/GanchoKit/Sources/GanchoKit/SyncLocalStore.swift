@@ -205,13 +205,18 @@ extension SyncLocalStore {
 }
 
 extension GRDBClipboardStore: SyncLocalStore {
+    /// A clip the cloud has not seen, or has seen an older version of.
+    /// Sensitive clips never leave the device, so they are never pending.
+    static let pendingUploadPredicate =
+        "isSensitive = 0 AND (syncSystemFields IS NULL OR needsUpload = 1)"
+
     public func pendingUploads() async throws -> [(item: ClipItem, content: ClipContent?)] {
         let rows = try await writer.read { db in
             try ClipRow.fetchAll(
                 db,
                 sql: """
                     SELECT * FROM clip
-                    WHERE isSensitive = 0 AND (syncSystemFields IS NULL OR needsUpload = 1)
+                    WHERE \(Self.pendingUploadPredicate)
                     ORDER BY createdAt ASC
                     """)
         }
@@ -228,7 +233,7 @@ extension GRDBClipboardStore: SyncLocalStore {
                 db,
                 sql: """
                     SELECT COUNT(*) FROM clip
-                    WHERE isSensitive = 0 AND (syncSystemFields IS NULL OR needsUpload = 1)
+                    WHERE \(Self.pendingUploadPredicate)
                     """) ?? 0
         }
     }
@@ -239,7 +244,7 @@ extension GRDBClipboardStore: SyncLocalStore {
                 db,
                 sql: """
                     SELECT id FROM clip
-                    WHERE isSensitive = 0 AND (syncSystemFields IS NULL OR needsUpload = 1)
+                    WHERE \(Self.pendingUploadPredicate)
                     ORDER BY createdAt ASC
                     """)
         }
@@ -252,7 +257,7 @@ extension GRDBClipboardStore: SyncLocalStore {
                 db,
                 sql: """
                     SELECT * FROM clip
-                    WHERE id = ? AND isSensitive = 0 AND (syncSystemFields IS NULL OR needsUpload = 1)
+                    WHERE id = ? AND \(Self.pendingUploadPredicate)
                     """,
                 arguments: [id.uuidString])
         }
@@ -416,6 +421,10 @@ extension GRDBClipboardStore: SyncLocalStore {
             // isArchived, keyword, uses, sortIndex — never travels, so a
             // whole-row upsert would silently reset it (demoting a
             // snippet, which retention would then purge).
+            // `parts` (a merged clip's pieces) takes the remote's value when
+            // it sends one. When it sends none, the local parts survive only
+            // if the text is unchanged: parts describing other text would
+            // split the clip at the wrong places.
             try db.execute(
                 sql: """
                     UPDATE clip SET

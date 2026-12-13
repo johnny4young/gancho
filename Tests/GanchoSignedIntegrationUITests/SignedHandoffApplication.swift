@@ -51,7 +51,7 @@ final class SignedHandoffApplication {
                 domain: "GanchoSignedIntegration", code: 1,
                 userInfo: [
                     NSLocalizedDescriptionKey:
-                        "All isolated fixtures must finish before exercising the helper"
+                        "All isolated fixtures must finish before exercising the menu bar"
                 ])
         }
     }

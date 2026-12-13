@@ -136,7 +136,7 @@ struct PanelResultsView<RowContent: View>: View {
         HStack {
             if isContext {
                 Text("Context")
-            } else if !query.isEmpty {
+            } else if !ClipListShape.isBlank(query) {
                 // The status the field's mode control sets: "Results · Exact".
                 HStack(spacing: 0) {
                     Text("Results")
@@ -247,7 +247,7 @@ private struct PanelResultsEmptyState: View {
     /// state must not masquerade as first run: the first-run copy would claim
     /// the history is empty and, carrying no Clear filters button, would leave
     /// the user without a way back.
-    private var isNarrowed: Bool { !query.isEmpty || hasActiveFilter }
+    private var isNarrowed: Bool { !ClipListShape.isBlank(query) || hasActiveFilter }
 
     var body: some View {
         VStack(spacing: GanchoTokens.Spacing.xs) {

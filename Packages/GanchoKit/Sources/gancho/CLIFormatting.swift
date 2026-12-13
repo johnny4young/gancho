@@ -103,6 +103,17 @@ enum CLIFormatting {
             && !character.unicodeScalars.contains { $0.properties.generalCategory == .control }
     }
 
+    /// First line with visible text, trimmed and capped: the snippet title
+    /// when the caller doesn't pass `--title`.
+    static func defaultTitle(from text: String) -> String {
+        let firstLine =
+            text.split(whereSeparator: \.isNewline).lazy
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .first { !$0.isEmpty }
+        let base = firstLine ?? "Snippet"
+        return base.count > 60 ? String(base.prefix(59)) + "…" : base
+    }
+
     /// The CLI's JSON shape: stable key order and ISO-8601 dates, so output can
     /// be diffed between runs and parsed by anything.
     static func encodePretty(_ value: some Encodable) throws -> Data {

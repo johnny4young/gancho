@@ -1,7 +1,7 @@
 import Foundation
 
-/// The one coloured badge on the menu-bar hook. Content-free state, so it can
-/// cross to the menu-bar helper as `bridgeValue`; the hook alone means capturing.
+/// The one coloured badge on the menu-bar hook. Content-free state, so UI
+/// tests can read it as `bridgeValue`; the hook alone means capturing.
 public enum MenuBarBadge: Equatable, Sendable {
     case denied
     case paused

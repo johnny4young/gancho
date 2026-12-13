@@ -10,9 +10,6 @@
         private let controller = SPUStandardUpdaterController(
             startingUpdater: true, updaterDelegate: nil, userDriverDelegate: nil)
 
-        /// Whether a manual check is currently allowed (false while one runs).
-        var canCheckForUpdates: Bool { controller.updater.canCheckForUpdates }
-
         /// User-initiated "Check for Updates…".
         func checkForUpdates() { controller.checkForUpdates(nil) }
     }

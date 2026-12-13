@@ -107,7 +107,7 @@ public struct PanelDateGroup: Identifiable, Sendable {
             query: query, mode: mode, kind: kindFilter, pinnedOnly: pinnedOnly,
             boardID: selectedBoardID, sourceApp: selectedSourceAppBundleID,
             deviceName: deviceName, createdBefore: createdBefore,
-            meaningOnly: meaningEnabled && !query.isEmpty)
+            meaningOnly: meaningEnabled && !ClipListShape.isBlank(query))
     }
 
     private func invalidateRequests() {
@@ -264,8 +264,8 @@ public struct PanelDateGroup: Identifiable, Sendable {
 
     /// The keyboard cursor and selected identifiers as a read-only snapshot.
     ///
-    /// Mutate selection through `select`, `moveSelection`, `clearSelection`, or
-    /// `reconcileSelection` so row reconciliation remains centralized.
+    /// Mutate selection through `select`, `moveSelection` or `clearSelection`
+    /// so row reconciliation remains centralized.
     public var selection: PanelSelectionState { selectionModel.snapshot }
 
     /// The row under the cursor, if any.
@@ -375,18 +375,12 @@ public struct PanelDateGroup: Identifiable, Sendable {
     /// Opening the panel selects the first row (the first unpinned one without a
     /// query) and keeps it selected through refreshes until the user interacts.
     public func followNewestClip() {
-        selectionModel.followNewest(skippingPinned: query.isEmpty, in: filtered)
+        selectionModel.followNewest(skippingPinned: ClipListShape.isBlank(query), in: filtered)
     }
 
     public func endNewestFollow() {
         cancelPendingPaste()
         selectionModel.endNewestFollow()
-    }
-
-    /// Reconciles selection after deletion/filter changes without selecting a
-    /// hidden id or leaving the cursor beyond the visible rows.
-    public func reconcileSelection() {
-        selectionModel.reconcile(in: filtered)
     }
 
     /// Leaves the cursor row selected and clears every additional row.
@@ -414,16 +408,8 @@ public struct PanelDateGroup: Identifiable, Sendable {
         if requestedContext.meaningOnly {
             // Meaning is its own mode: the related clips arrive from `startMeaning`.
             page = ClipListPage(items: [], reachedEnd: true)
-        } else if kindFilter != .all || pinnedOnly || mode != .fuzzy || hasTokenOnlyFilter {
-            let rule = savedRule(named: "")
-            if source.isDurable {
-                page = await core.searchPage(rule.query, limit: query.isEmpty ? 500 : 100)
-            } else {
-                // `search` is durable-only (it answers [] on the in-memory
-                // fallback), so a type or pin filter must narrow the scan
-                // client-side, the way a typed query already does.
-                page = await core.fallbackPage(matching: rule)
-            }
+        } else if kindFilter != .all || pinnedOnly || modeNarrows || hasTokenOnlyFilter {
+            page = await filteredPage()
         } else {
             page = await browsePage(request: request, requestedContext: requestedContext)
         }
@@ -436,7 +422,7 @@ public struct PanelDateGroup: Identifiable, Sendable {
         // A query that exactly matches a snippet's keyword offers a one-keystroke
         // insert (filling {fields} first if it's a template).
         let snippet =
-            requestedContext.query.isEmpty
+            ClipListShape.isBlank(requestedContext.query)
             ? nil : await source.snippet(matchingKeyword: requestedContext.query)
         guard refreshID == request, context == requestedContext, !Task.isCancelled else { return }
         let resetSelection = displayedContext != requestedContext
@@ -618,6 +604,30 @@ private struct PanelContextModeState {
 }
 
 extension PanelSearchModel {
+    /// Exact and Regex only mean something with text to match. With an empty
+    /// field they would empty the list (or fail an empty pattern), so picking
+    /// a mode before typing keeps showing the recent clips.
+    private var modeNarrows: Bool {
+        mode != .fuzzy && !ClipListShape.isBlank(query)
+    }
+
+    /// The bounded set a type, pin, mode or token filter narrows to.
+    private func filteredPage() async -> ClipListPage {
+        var rule = savedRule(named: "")
+        if !modeNarrows { rule.searchMode = .fuzzy }
+        guard source.isDurable else {
+            // `search` is durable-only (it answers [] on the in-memory
+            // fallback), so a type or pin filter must narrow the scan
+            // client-side, the way a typed query already does.
+            return await core.fallbackPage(matching: rule)
+        }
+        return await core.searchPage(
+            rule.query,
+            limit: ClipListShape.isBlank(query)
+                ? ClipListCore.searchLimitWithoutQuery
+                : core.configuration.searchLimitWithQuery)
+    }
+
     /// Shift-Up/Down grows or contracts a contiguous selection from its anchor.
     public func moveSelection(by delta: Int, extending: Bool) {
         invalidateMeaningIntent()

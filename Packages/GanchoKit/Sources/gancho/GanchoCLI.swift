@@ -66,17 +66,20 @@ struct GanchoCLI {
     // MARK: - Commands
 
     private static func runSearch(_ args: [String]) async throws {
-        let options = Options(args)
+        let options = CLIOptions(args)
         let query = options.positionals.joined(separator: " ")
         guard !query.isEmpty else {
             printErr(
                 "usage: gancho search <query> [--limit N] [--mode exact|fuzzy|regex] [--json]")
             exit(2)
         }
+        guard let limit = options.int("limit", in: 1...200, default: 25) else {
+            printErr("Invalid --limit value. Use a whole number from 1 to 200.")
+            exit(2)
+        }
         let store = try openStore()
-        let limit = options.int("limit") ?? 25
         let q = ClipSearchQuery(text: query, mode: mode(options.value("mode")))
-        let hits = try await store.search(q, limit: min(max(limit, 1), 200))
+        let hits = try await store.search(q, limit: limit)
 
         if options.flag("json") {
             let payload = hits.map(CLIClip.init)
@@ -93,7 +96,7 @@ struct GanchoCLI {
     }
 
     private static func runCopy(_ args: [String]) async throws {
-        let options = Options(args)
+        let options = CLIOptions(args)
         guard let raw = options.positionals.first, let id = UUID(uuidString: raw) else {
             printErr("usage: gancho copy <clip-id> [--reveal]")
             exit(2)
@@ -137,7 +140,7 @@ struct GanchoCLI {
     /// the argv round-trip) or piped on stdin. Writes directly to the local
     /// store: offline, no network, app need not be running.
     private static func runSave(_ args: [String]) async throws {
-        let options = Options(args)
+        let options = CLIOptions(args)
         let language = options.value("language")
 
         let text: String
@@ -166,24 +169,14 @@ struct GanchoCLI {
             printErr(refusal)
             exit(1)
         }
-        let title = options.value("title") ?? defaultTitle(from: text)
+        let title = options.value("title") ?? CLIFormatting.defaultTitle(from: text)
         let store = try openStore()
         let saved = try await store.saveSnippet(title: title, text: text, language: language)
         printRow("Saved snippet \(saved.id.uuidString)\(language.map { " [\($0)]" } ?? "").")
     }
 
-    /// First non-empty line, trimmed and capped — a sensible snippet title
-    /// when the caller doesn't pass `--title`.
-    private static func defaultTitle(from text: String) -> String {
-        let firstLine =
-            text.split(whereSeparator: \.isNewline).first.map(String.init)?
-            .trimmingCharacters(in: .whitespaces) ?? ""
-        let base = firstLine.isEmpty ? "Snippet" : firstLine
-        return base.count > 60 ? String(base.prefix(59)) + "…" : base
-    }
-
     private static func runExport(_ args: [String]) async throws {
-        let options = Options(args)
+        let options = CLIOptions(args)
         let store = try openStore()
         // Sensitive clips are excluded unless explicitly opted in: an export
         // must not defeat the secret detector's short-expiry protection by
@@ -205,7 +198,7 @@ struct GanchoCLI {
     /// `search`, or as JSON with `--json` — enough for shell scripts to pick
     /// a board id without opening the app.
     private static func runBoards(_ args: [String]) async throws {
-        let options = Options(args)
+        let options = CLIOptions(args)
         let store = try openStore()
         let boards = try await store.pinboards()
         if options.flag("json") {
@@ -246,7 +239,7 @@ struct GanchoCLI {
 
     private static func runMCP(_ args: [String]) async {
         let directory = storeDirectory()
-        let options = Options(args)
+        let options = CLIOptions(args)
         let grantID = options.value("grant").flatMap(UUID.init(uuidString:))
         guard let store = try? GRDBClipboardStore.encrypted(directory: directory) else {
             printErr("gancho: could not open the store at \(directory.path).")
@@ -320,7 +313,7 @@ struct GanchoCLI {
     }
 
     private static func runGrant(_ args: [String]) async throws {
-        let options = Options(args)
+        let options = CLIOptions(args)
         guard
             let rawClient = options.value("client")?.trimmingCharacters(
                 in: .whitespacesAndNewlines),
@@ -341,29 +334,24 @@ struct GanchoCLI {
             printErr("No board with id \(rawBoard). Run `gancho boards --json` first.")
             exit(2)
         }
-        let rawScope = options.value("scope") ?? MCPAccessScope.metadata.rawValue
+        let rawScope = options.value("scope", default: MCPAccessScope.metadata.rawValue)
         guard let scope = MCPAccessScope(rawValue: rawScope) else {
             printErr("Invalid --scope value: \(rawScope). Use metadata, boards, or all.")
             exit(2)
         }
-        let rawTimeScope = options.value("time") ?? MCPTimeScope.lastWeek.rawValue
+        let rawTimeScope = options.value("time", default: MCPTimeScope.lastWeek.rawValue)
         guard let timeScope = MCPTimeScope(rawValue: rawTimeScope) else {
             printErr(
                 "Invalid --time value: \(rawTimeScope). Use last-hour, last-day, "
                     + "last-week, last-month, or all-time.")
             exit(2)
         }
-        let requestedExpiryHours: Int
-        if let rawExpiry = options.value("expires-hours") {
-            guard let parsed = Int(rawExpiry), parsed > 0 else {
-                printErr("Invalid --expires-hours value: \(rawExpiry). Use a positive integer.")
-                exit(2)
-            }
-            requestedExpiryHours = parsed
-        } else {
-            requestedExpiryHours = 168
+        guard let hours = options.int("expires-hours", in: 1...Int.max, default: 168) else {
+            let raw = options.value("expires-hours") ?? ""
+            printErr("Invalid --expires-hours value: \(raw). Use a positive integer.")
+            exit(2)
         }
-        let expiryHours = min(requestedExpiryHours, 24 * 365)
+        let expiryHours = min(hours, 24 * 365)
         let grant = MCPClientGrant(
             clientName: String(rawClient.prefix(MCPClientGrant.maximumClientNameLength)),
             scope: scope,
@@ -539,36 +527,4 @@ private struct CLIBoard: Encodable {
         name = board.name
         sfSymbol = board.sfSymbol
     }
-}
-
-/// Dead-simple flag parser: `--key value`, `--flag`, and positionals. No
-/// dependency on swift-argument-parser — the surface is four verbs.
-private struct Options {
-    private(set) var positionals: [String] = []
-    private var values: [String: String] = [:]
-    private var flags: Set<String> = []
-
-    init(_ args: [String]) {
-        var index = 0
-        while index < args.count {
-            let token = args[index]
-            if token.hasPrefix("--") {
-                let key = String(token.dropFirst(2))
-                if index + 1 < args.count, !args[index + 1].hasPrefix("--") {
-                    values[key] = args[index + 1]
-                    index += 2
-                } else {
-                    flags.insert(key)
-                    index += 1
-                }
-            } else {
-                positionals.append(token)
-                index += 1
-            }
-        }
-    }
-
-    func value(_ key: String) -> String? { values[key] }
-    func int(_ key: String) -> Int? { values[key].flatMap(Int.init) }
-    func flag(_ key: String) -> Bool { flags.contains(key) }
 }

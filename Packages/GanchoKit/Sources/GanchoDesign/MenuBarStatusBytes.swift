@@ -1,6 +1,6 @@
 /// sRGB bytes of the status hues and neutral inks, shared by the palette and the menu-bar
-/// glyph. The menu-bar helper compiles this file without the rest of the
-/// module, so its name keeps it inside the helper's CI path filter.
+/// glyph. The macOS UI tests compile this file without the rest of the
+/// module, to render the same glyph they assert against.
 enum StatusBytes {
     static let ink = (0x12, 0x14, 0x13)
     static let ink3 = (0x62, 0x66, 0x64)

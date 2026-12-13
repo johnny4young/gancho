@@ -30,12 +30,6 @@ public struct ClipIntelligenceFacade: Sendable {
 
     public init() {}
 
-    /// Apple Intelligence is present and usable for model-backed rewrites and
-    /// translations. The user's Smart Paste opt-in is a SEPARATE gate the shell
-    /// applies — deterministic actions such as PII redaction need no model, so
-    /// availability must not hide the whole menu.
-    public static var modelAvailable: Bool { SmartPasteService.isAvailable }
-
     /// Whether ask-your-clipboard can answer at all. Read from ``ClipboardQA``,
     /// the type that actually answers, so the two can never disagree.
     public static var askAvailable: Bool { ClipboardQA.isAvailable }

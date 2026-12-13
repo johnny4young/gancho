@@ -15,7 +15,7 @@ extension ClipThumbnailStore {
     /// 480 px decode ceiling (the peek shows the image up to ~220 pt @2x; the
     /// 30 pt row tile just downsamples further), `.utility` decode priority,
     /// and sensitive clips ARE decoded — the peek masks them at display time
-    /// (`!item.isSensitive` in `peekBody`), unlike iOS which never decodes
+    /// (`!item.isSensitive` in `heroBody`), unlike iOS which never decodes
     /// them.
     convenience init(imageData: @escaping @MainActor (UUID) async -> Data?) {
         self.init(

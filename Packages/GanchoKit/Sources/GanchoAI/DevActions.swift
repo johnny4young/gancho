@@ -184,10 +184,15 @@ public enum DevActions {
         return output
     }
 
+    /// Slashes stay literal: `\/` is legal JSON but mangles every URL on screen.
+    private static let prettyJSON: JSONSerialization.WritingOptions = [
+        .prettyPrinted, .sortedKeys, .withoutEscapingSlashes
+    ]
+
     static func jsonPretty(_ text: String) throws -> String {
         guard let object = jsonObject(text),
             let data = try? JSONSerialization.data(
-                withJSONObject: object, options: [.prettyPrinted, .sortedKeys]),
+                withJSONObject: object, options: Self.prettyJSON),
             let pretty = String(data: data, encoding: .utf8)
         else { throw ActionError.notApplicable("not valid JSON") }
         return pretty
@@ -196,7 +201,7 @@ public enum DevActions {
     static func jsonMinify(_ text: String) throws -> String {
         guard let object = jsonObject(text),
             let data = try? JSONSerialization.data(
-                withJSONObject: object, options: [.sortedKeys]),
+                withJSONObject: object, options: [.sortedKeys, .withoutEscapingSlashes]),
             let minified = String(data: data, encoding: .utf8)
         else { throw ActionError.notApplicable("not valid JSON") }
         return minified
@@ -451,7 +456,9 @@ public enum DevActions {
     static func jsonEscape(_ text: String) throws -> String {
         // Serialize as a one-element array, then strip the brackets — gives
         // the bare string literal without hand-rolled escaping rules.
-        guard let data = try? JSONSerialization.data(withJSONObject: [text]),
+        guard
+            let data = try? JSONSerialization.data(
+                withJSONObject: [text], options: [.withoutEscapingSlashes]),
             let wrapped = String(data: data, encoding: .utf8),
             wrapped.count >= 2
         else { throw ActionError.notApplicable("could not JSON-escape") }
@@ -542,7 +549,7 @@ public enum DevActions {
         guard let data = Data(base64Encoded: base64),
             let object = try? JSONSerialization.jsonObject(with: data),
             let pretty = try? JSONSerialization.data(
-                withJSONObject: object, options: [.prettyPrinted, .sortedKeys])
+                withJSONObject: object, options: Self.prettyJSON)
         else { return nil }
         return String(data: pretty, encoding: .utf8)
     }

@@ -27,14 +27,39 @@ public struct MCPStdioTransport: Sendable {
         }
     }
 
-    /// Decodes one line and dispatches it. A malformed line yields a parse
-    /// error with a null id (we have no id to echo).
+    /// Decodes one line and dispatches it. Text that is not JSON yields a parse
+    /// error with a null id; JSON that is not a request yields an invalid-request
+    /// error that echoes its id, so the client can match the reply.
     func response(forLine line: String) async -> JSONRPCResponse? {
-        guard let request = try? JSONDecoder().decode(JSONRPCRequest.self, from: Data(line.utf8))
-        else {
+        let data = Data(line.utf8)
+        if let request = try? JSONDecoder().decode(JSONRPCRequest.self, from: data),
+            Self.hasValidID(request.id)
+        {
+            return await server.handle(request)
+        }
+        guard let value = try? JSONDecoder().decode(JSONValue.self, from: data) else {
             return JSONRPCResponse(id: .null, error: .parseFailure)
         }
-        return await server.handle(request)
+        return JSONRPCResponse(id: Self.echoableID(from: value), error: .invalidRequest)
+    }
+
+    /// JSON-RPC 2.0 allows omitted `id` (notification) or string, number, or null.
+    private static func hasValidID(_ id: JSONValue?) -> Bool {
+        switch id {
+        case nil, .null, .string, .int, .double: true
+        case .bool, .array, .object: false
+        }
+    }
+
+    /// JSON-RPC 2.0 restricts `id` to string, number, or null; non-scalar or
+    /// boolean ids on an invalid request must reply with `null`.
+    private static func echoableID(from value: JSONValue) -> JSONValue {
+        switch value["id"] {
+        case .string(let id): .string(id)
+        case .int(let id): .int(id)
+        case .double(let id): .double(id)
+        default: .null
+        }
     }
 
     private func write(_ response: JSONRPCResponse, to output: FileHandle) {

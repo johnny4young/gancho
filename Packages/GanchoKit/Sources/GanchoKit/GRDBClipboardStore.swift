@@ -324,8 +324,9 @@ public final class GRDBClipboardStore: ClipboardStore, ClipImporting {
         }
     }
 
-    /// Reclaims space after large deletes. Runs on GRDB's writer queue —
-    /// never the main thread; the retention engine calls it after purges.
+    /// Reclaims space after large deletes. Runs on GRDB's writer queue, never
+    /// the main thread. Nothing schedules it: only the performance harness
+    /// calls it, to measure what a vacuum would cost.
     public func vacuum() async throws {
         try await writer.writeWithoutTransaction { db in
             try db.execute(sql: "VACUUM")
@@ -429,9 +430,20 @@ public final class GRDBClipboardStore: ClipboardStore, ClipImporting {
             .filter(Column("sourceDeviceName") == row.sourceDeviceName)
             .fetchOne(db)
         {
-            existing.lastUsedAt = Date()
-            existing.updatedAt = Date()
+            let now = Date()
+            existing.lastUsedAt = now
+            existing.updatedAt = now
             existing.isArchived = false
+            // A recopy after the row's own expiry is a new capture. Left with
+            // its old dates the row would stay hidden until retention purged
+            // it, and the copy would never show. A sensitive row never trades
+            // its expiry for none.
+            if let expiry = existing.expiresAt, expiry <= now,
+                row.expiresAt != nil || !existing.isSensitive
+            {
+                existing.createdAt = row.createdAt
+                existing.expiresAt = row.expiresAt
+            }
             try existing.update(db)
             return existing
         }

@@ -70,6 +70,30 @@
             #expect(monitor.status == .stopped)
         }
 
+        @Test("A copy made while capture is stopped is not captured on restart")
+        func stoppedCopiesNeverBackfill() async {
+            let pasteboard = FakePasteboard()
+            let monitor = makeMonitor(pasteboard: pasteboard)
+            var captures: [PasteboardCapture] = []
+            monitor.onCapture = { captures.append($0) }
+            monitor.start()
+            monitor.stop()
+
+            pasteboard.write(.text("copied while stopped"), types: ["public.utf8-plain-text"])
+            monitor.start()
+            defer { monitor.stop() }
+
+            _ = monitor.tick()
+            await monitor.drainPendingRead()
+            #expect(captures.isEmpty)
+            #expect(pasteboard.readCalls == 0)
+
+            pasteboard.write(.text("after restart"), types: ["public.utf8-plain-text"])
+            _ = monitor.tick()
+            await monitor.drainPendingRead()
+            #expect(captures.map(\.textRepresentation) == ["after restart"])
+        }
+
         @Test("An access recheck restarts a monitor the denial stopped once access returns")
         func recheckRestartsAfterDenialEnds() {
             let policy = SwitchableAccessPolicy(.denied)

@@ -193,16 +193,19 @@ final class KeyboardModel: ObservableObject {
                 flashNote("This clip is no longer available")
                 return
             }
-            if let text = KeyboardInsertedMarks.fieldText(for: payload.content) {
+            // A rich clip types as its words: a keyboard cannot insert RTF.
+            if let text = KeyboardInsertedMarks.fieldText(for: payload.content)
+                ?? payload.content.plainText
+            {
                 if let document = onInsert(text) {
                     inserted.markInserted(entry.id, into: document)
                     await logInsert(entry.id)
                 }
-            } else if case .binary(let data, let type) = payload.content {
+            } else if case .binary(_, let type) = payload.content, type != RichText.typeIdentifier {
                 // A keyboard can only type text into another app — iOS has no
                 // API to insert an image — so hand it off via the pasteboard and
                 // tell the user how to drop it in (long-press the field → Paste).
-                UIPasteboard.general.setData(data, forPasteboardType: type)
+                UIPasteboard.general.setClip(payload.content)
                 flashNote("Image copied — long-press the field to paste")
             }
         }
@@ -280,14 +283,7 @@ final class KeyboardModel: ObservableObject {
                 flashNote("This clip is no longer available")
                 return
             }
-            switch payload.content {
-            case .text(let text):
-                UIPasteboard.general.string = text
-            case .fileReferences(let paths):
-                UIPasteboard.general.string = paths.joined(separator: "\n")
-            case .binary(let data, let type):
-                UIPasteboard.general.setData(data, forPasteboardType: type)
-            }
+            UIPasteboard.general.setClip(payload.content)
             flashNote("Copied")
         }
     }

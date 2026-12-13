@@ -81,6 +81,18 @@ public struct CapturePreferences: Sendable, Equatable, Codable {
         notchShelf = try container.decodeIfPresent(Bool.self, forKey: .notchShelf) ?? false
     }
 
+    /// Imported settings with this value's Private Mode session kept. A
+    /// session belongs to the running app: a settings file must neither end
+    /// one that is on nor start one that was on when the file was written.
+    public func adoptingSettings(from imported: CapturePreferences) -> CapturePreferences {
+        var adopted = imported
+        adopted.isPrivateModePaused = isPrivateModePaused
+        adopted.privateModeStartedAt = privateModeStartedAt
+        adopted.privateModeEndsAt = privateModeEndsAt
+        adopted.privateModeSkippedCopies = privateModeSkippedCopies
+        return adopted
+    }
+
     private static let defaultsKey = "capture-preferences"
 
     /// Missing or corrupt data falls back to defaults — preferences are not

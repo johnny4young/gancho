@@ -52,7 +52,7 @@ struct MenuBarBadgeTests {
         #expect(MenuBarClick(option: true, shift: true) == .ignoreNextCopy)
     }
 
-    @Test("Every badge survives the helper bridge; anything else reads as no badge")
+    @Test("Every badge round-trips through its bridge value; anything else reads as no badge")
     func bridgeRoundTrip() {
         for badge in [
             MenuBarBadge.denied, .paused, .privateMode, .ignoreNext, .agentRead, .stack(3)

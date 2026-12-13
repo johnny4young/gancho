@@ -37,9 +37,6 @@ final class StatusItemController: NSObject {
     /// Called when either input of `hasVisibleAffordance` may have changed.
     var onAffordanceChange: (() -> Void)?
 
-    /// Whether the status item is currently installed.
-    var isAttached: Bool { statusItem != nil }
-
     /// Whether Control Center is hosting this item in a real menu bar.
     var hasVisibleAffordance: Bool {
         guard let statusItem else { return false }

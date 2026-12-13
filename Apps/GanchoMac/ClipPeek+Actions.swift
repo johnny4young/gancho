@@ -92,6 +92,8 @@ extension ClipPeek {
             id: "preview-convert", title: "Convert", symbol: "arrow.triangle.2.circlepath",
             shortcut: "⇧↩"
         ) {
+            smartPasteFailed = false
+            translationFailed = false
             actionResult = try? DevActions.run(.convertColor, on: presentedText)
         }
     }

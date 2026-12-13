@@ -137,7 +137,12 @@ extension ClipPeek {
 
     func closeTransform() {
         transformPipeline = TransformPipeline()
+        translationTask?.cancel()
+        translationTask = nil
+        translationRequestID = UUID()
         actionResult = nil
+        smartPasteFailed = false
+        translationFailed = false
         describeMode = false
         describedChange = nil
         describeRequest = UUID()
@@ -311,6 +316,8 @@ extension ClipPeek {
             recipeRequest = TextRecipeReviewRequest(clipID: item.id)
         case .step(let step):
             actionResult = nil
+            smartPasteFailed = false
+            translationFailed = false
             transformPipeline = TransformPipeline(steps: [step])
             if case .dev = step {
                 model.defaults.set(

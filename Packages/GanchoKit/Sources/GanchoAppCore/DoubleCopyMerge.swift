@@ -3,12 +3,6 @@ import Foundation
 import GanchoAI
 import GanchoKit
 
-#if canImport(AppKit)
-    import AppKit
-#elseif canImport(UIKit)
-    import UIKit
-#endif
-
 /// One text copy as the monitor saw it.
 public struct CopyObservation: Equatable, Sendable {
     public let text: String
@@ -209,7 +203,7 @@ public struct ClipMergeWorkflow: Sendable {
         case .text(let current):
             return (item, current, .text(current))
         case .binary(let data, "public.rtf"):
-            guard let current = Self.plainText(ofRTF: data) else { return nil }
+            guard let current = RichText.plainText(ofRTF: data) else { return nil }
             return (item, current, .richText(contentHash: item.contentHash))
         case .binary, .fileReferences:
             return nil
@@ -221,15 +215,6 @@ public struct ClipMergeWorkflow: Sendable {
             !ClipSafePresentation.requiresMasking(item), item.kind.allowsTextEditing
         else { return nil }
         return item
-    }
-
-    /// A paragraph break closing the RTF would read as an empty line in the merge.
-    private static func plainText(ofRTF data: Data) -> String? {
-        let text = try? NSAttributedString(
-            data: data, options: [.documentType: NSAttributedString.DocumentType.rtf],
-            documentAttributes: nil
-        ).string.trimmingCharacters(in: .newlines)
-        return text?.isEmpty == false ? text : nil
     }
 
     private func write(

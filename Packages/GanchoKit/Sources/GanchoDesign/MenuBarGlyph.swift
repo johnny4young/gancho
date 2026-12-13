@@ -6,7 +6,7 @@
 
     /// The status item's mark: gancho's hook as a template image, which the
     /// system tints for every menu bar, with the coloured badge on a view above
-    /// it. Also compiled into the menu-bar helper, so it uses AppKit only.
+    /// it. Also compiled into the macOS UI tests, so it uses AppKit only.
     public enum MenuBarGlyph {
         public static let hookSide: CGFloat = 18
         public static let badgeSide: CGFloat = 11

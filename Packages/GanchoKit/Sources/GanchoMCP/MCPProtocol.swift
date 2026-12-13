@@ -50,9 +50,6 @@ public struct JSONRPCError: Codable, Equatable, Sendable, Error {
     public static func invalidParams(_ detail: String) -> JSONRPCError {
         JSONRPCError(code: -32602, message: "Invalid params: \(detail)")
     }
-    public static func internalError(_ detail: String) -> JSONRPCError {
-        JSONRPCError(code: -32603, message: "Internal error: \(detail)")
-    }
 }
 
 /// JSON-RPC 2.0 response. Encodes `jsonrpc` plus exactly one of `result` /

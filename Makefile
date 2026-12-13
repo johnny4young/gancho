@@ -41,10 +41,10 @@ export DEVELOPER_DIR := /Applications/Xcode.app/Contents/Developer
 endif
 endif
 
-.PHONY: help catalog-noise project fetch-sparkle resolve-dependencies dependency-check build build-signed build-ios install-ios test test-storekit coverage coverage-check test-ui capture-snapshots test-snapshots record-snapshots bench-ui test-ui-ios test-shortcuts-menu test-shortcuts-recorder ui-evidence bench format lint swiftlint warnings-check release-check package-macos package-dmg appcast qa-release site-check hooks clean open
+.PHONY: help catalog-noise project fetch-sparkle resolve-dependencies dependency-check build build-signed build-ios install-ios test test-storekit coverage coverage-check test-ui capture-snapshots test-snapshots record-snapshots bench-ui test-ui-ios test-sync-e2e test-shortcuts-menu test-shortcuts-recorder ui-evidence bench format lint swiftlint warnings-check release-check package-macos package-dmg appcast qa-release site-check hooks clean open
 
 help: ## List available targets
-	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  make %-12s %s\n", $$1, $$2}'
+	@grep -E '^[a-zA-Z0-9_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  make %-24s %s\n", $$1, $$2}'
 
 fetch-sparkle: ## Fetch the pinned Sparkle.framework into Vendor/ (auto-updater)
 	./scripts/fetch-sparkle.sh
@@ -218,7 +218,7 @@ appcast: ## Sign the dist/*.dmg and refresh site/appcast.xml (maintainer Keychai
 qa-release: ## QA the newest DMG/ZIP or a provided ARTIFACT=/path/to/Gancho.app
 	./scripts/qa-release.sh $${ARTIFACT:-}
 
-site-check: ## Verify the static GitHub Pages site structure
+site-check: ## Verify the static site structure (landing and appcast)
 	./scripts/check-site.sh
 
 hooks: ## Install the versioned git hooks (pre-commit lint; pre-push lint+tests, skipped without a Swift toolchain)

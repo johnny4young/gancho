@@ -255,17 +255,6 @@ struct ClipRecordMapperTests {
         #expect(FileManager.default.fileExists(atPath: foreign.path))
     }
 
-    @Test("Last-writer-wins by updatedAt")
-    func conflictRule() {
-        let now = Date(timeIntervalSince1970: 1_000)
-        let older = now.addingTimeInterval(-10)
-        let newer = now.addingTimeInterval(10)
-        #expect(ClipRecordMapper.remoteWins(localUpdatedAt: nil, remoteUpdatedAt: now))
-        #expect(ClipRecordMapper.remoteWins(localUpdatedAt: older, remoteUpdatedAt: newer))
-        #expect(!ClipRecordMapper.remoteWins(localUpdatedAt: newer, remoteUpdatedAt: older))
-        #expect(ClipRecordMapper.remoteWins(localUpdatedAt: now, remoteUpdatedAt: now))
-    }
-
     @Test("A merged clip's parts ride encrypted and round-trip")
     func partsRideEncrypted() throws {
         let parts = ClipParts(separator: .comma, lengths: [3, 4])

@@ -171,9 +171,9 @@
             case .text(let text):
                 pasteboard.setString(text, forType: .string)
             case .binary(let data, let typeIdentifier):
-                // Rich → plain on request: RTF/HTML degrade via their
-                // string; raw images have no plain form and paste as-is.
-                if asPlainText, let string = String(data: data, encoding: .utf8) {
+                // Rich → plain on request. Reading the RTF bytes as UTF-8 would
+                // paste its markup; images have no plain form and paste as-is.
+                if asPlainText, let string = content.plainText {
                     pasteboard.setString(string, forType: .string)
                 } else {
                     pasteboard.setData(

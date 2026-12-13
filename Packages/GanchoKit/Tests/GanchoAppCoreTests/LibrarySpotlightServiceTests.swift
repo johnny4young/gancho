@@ -23,17 +23,29 @@ private struct BrokenIndex: SpotlightIndexing {
 
 /// Minimal curated-store fake: `snippets()` plus a scripted browse order.
 private actor FakeCuratedStore: ClipReading, SnippetStoring {
+    struct ReadFailure: Error {}
     var snippetItems: [ClipItem] = []
     var browse: [ClipItem] = []
+    private let failsSnippets: Bool
+    private let failsBrowse: Bool
 
-    init(snippets: [ClipItem], browse: [ClipItem]) {
+    init(
+        snippets: [ClipItem], browse: [ClipItem], failsSnippets: Bool = false,
+        failsBrowse: Bool = false
+    ) {
         snippetItems = snippets
         self.browse = browse
+        self.failsSnippets = failsSnippets
+        self.failsBrowse = failsBrowse
     }
 
-    func snippets() async throws -> [ClipItem] { snippetItems }
+    func snippets() async throws -> [ClipItem] {
+        if failsSnippets { throw ReadFailure() }
+        return snippetItems
+    }
     func recentForBrowse(offset: Int, limit: Int) async throws -> [ClipItem] {
-        Array(browse.dropFirst(offset).prefix(limit))
+        if failsBrowse { throw ReadFailure() }
+        return Array(browse.dropFirst(offset).prefix(limit))
     }
 
     // ClipReading surface the service never touches.
@@ -124,6 +136,23 @@ struct LibrarySpotlightServiceTests {
         #expect(
             !donated[0].contains { $0.id == rawHistory.id },
             "raw history must never be donated")
+    }
+
+    @Test(
+        "A library that cannot be read leaves the index untouched",
+        arguments: [true, false])
+    func failedReadKeepsTheIndex(snippetsFail: Bool) async {
+        let index = FakeIndex()
+        let store = FakeCuratedStore(
+            snippets: [clip("kept")], browse: [clip("pinned", pinned: true)],
+            failsSnippets: snippetsFail, failsBrowse: !snippetsFail)
+
+        let reconciled = await LibrarySpotlightService(index: index)
+            .reconcile(store: store, enabled: true)
+
+        #expect(!reconciled)
+        #expect(await index.replaced.isEmpty, "an unreadable library is not an empty one")
+        #expect(await index.removeAllCalls == 0)
     }
 
     @Test("A sensitive pinned clip is dropped at the mapping layer")

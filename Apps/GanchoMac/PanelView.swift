@@ -278,7 +278,7 @@ struct PanelView: View {
                 focus = .search
                 search.followNewestClip()
                 // Only a meaning search needs restarting; recents refresh on their own.
-                if !refreshesStore, search.meaningEnabled, !search.query.isEmpty {
+                if !refreshesStore, search.meaningEnabled, !ClipListShape.isBlank(search.query) {
                     Task { await search.refresh() }
                 }
             }
@@ -390,7 +390,11 @@ struct PanelView: View {
                 if isEmpty { showsStack = false }
             }
             .onChange(of: model.previewsHidden) { _, hidden in
-                if hidden { model.panel.closeLargePreview() }
+                guard hidden else { return }
+                model.panel.closeLargePreview()
+                askTask?.cancel()
+                isAsking = false
+                answer = nil
             }
             .onChange(of: model.preferences.isPrivateModePaused) { _, paused in
                 search.meaningAvailabilityChanged(!paused && model.intelligence.semanticSearch)
@@ -513,7 +517,7 @@ struct PanelView: View {
     /// the lesson over a non-empty history.
     private var historyIsEmpty: Bool { scopeCounts.total == 0 && search.filtered.isEmpty }
 
-    private var isNarrowed: Bool { !search.query.isEmpty || search.hasActiveFilter }
+    private var isNarrowed: Bool { !ClipListShape.isBlank(search.query) || search.hasActiveFilter }
 
     /// The colour the ambient wash takes: an image's average, otherwise the
     /// kind's tint; nil when the wash is off, legibility settings veto it, or
@@ -851,7 +855,10 @@ struct PanelView: View {
                 snippetBanner(snippetMatch)
             }
 
-            if model.askAvailable, !search.query.isEmpty, !search.isShowingContext {
+            // An answer quotes clips, so it hides with the previews.
+            if model.askAvailable, !model.previewsHidden, !ClipListShape.isBlank(search.query),
+                !search.isShowingContext
+            {
                 askRow
             }
 
@@ -1410,10 +1417,6 @@ struct PanelView: View {
             .contextMenu { contextMenu(for: item) }
     }
 
-    // MARK: - Board picker
-
-    /// The picker's field takes the keyboard; closing it returns focus to
-    /// whichever pane opened it.
     private func reviewSheet(_ sheet: PanelSheetPresentations.Sheet) -> AnyView {
         switch sheet {
         case .combinedText(let selection):
@@ -1432,6 +1435,10 @@ struct PanelView: View {
         }
     }
 
+    // MARK: - Board picker
+
+    /// The picker's field takes the keyboard; closing it returns focus to
+    /// whichever pane opened it.
     private func presentBoardPicker() {
         search.endNewestFollow()
         boardPickerReturnFocus = focus ?? .search
@@ -1517,7 +1524,7 @@ struct PanelView: View {
         let key = alternativesKey
         alternatives = []
         guard !search.isSearching, search.searchFailure == nil, search.filtered.isEmpty,
-            !search.query.isEmpty,
+            !ClipListShape.isBlank(search.query),
             search.meaning.status != .loading
         else { return }
         try? await Task.sleep(for: .milliseconds(150))
@@ -1621,8 +1628,7 @@ struct PanelView: View {
             marksReturn: !stackIsShown)
     }
 
-    /// Pin/board assignment — the context-menu path; drag & drop arrives
-    /// with the panel's Quick Look evolution.
+    /// A row's context menu: context, pin and board assignment, and the rest.
     @ViewBuilder
     private func contextMenu(for item: ClipItem) -> some View {
         if !search.isShowingContext {
@@ -1782,7 +1788,8 @@ struct PanelView: View {
         guard !search.isShowingContext else { return nil }
         let visibility = UpNextVisibility(
             isEnabled: model.intelligence.upNext, previewsHidden: model.previewsHidden,
-            isBrowsing: search.query.isEmpty && !search.hasActiveFilter, firstRowID: firstRow?.id)
+            isBrowsing: ClipListShape.isBlank(search.query) && !search.hasActiveFilter,
+            firstRowID: firstRow?.id)
         return visibility.shows(slot.item.id) ? slot : nil
     }
 

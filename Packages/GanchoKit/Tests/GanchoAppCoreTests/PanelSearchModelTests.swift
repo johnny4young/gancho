@@ -8,7 +8,7 @@ import Testing
 /// run without a real store. It slices `recent` into pages exactly like the
 /// GRDB `recentForBrowse`, so pagination boundaries (reachedEnd, mid-scroll
 /// guard) are exercised honestly.
-@MainActor private final class FakeSource: PanelSearchSource, MeaningSearchSource {
+@MainActor final class PanelSearchFakeSource: PanelSearchSource, MeaningSearchSource {
     var related: [ClipItem] = []
     var lastRelatedQuery: ClipSearchQuery?
     func relatedItems(for query: ClipSearchQuery) async throws -> MeaningSearchResponse {
@@ -74,7 +74,7 @@ struct PanelSearchModelTests {
     }
 
     @Test func visibleIndicesFollowFilteringReorderingAndDeletionWithoutRepeatedScans() {
-        let source = FakeSource()
+        let source = PanelSearchFakeSource()
         let model = PanelSearchModel(source: source)
         let text = ClipItem(kind: .text, preview: "text")
         let first = ClipItem(kind: .image, preview: "first")
@@ -97,7 +97,7 @@ struct PanelSearchModelTests {
     }
 
     @Test func meaningListsOnlyTheRelatedClips() async {
-        let source = FakeSource()
+        let source = PanelSearchFakeSource()
         source.searchResults = items(2)
         let related = ClipItem(preview: "Related synthetic clip")
         source.related = [source.searchResults[0], related]
@@ -116,7 +116,7 @@ struct PanelSearchModelTests {
     }
 
     @Test func modesMapOntoTheStoreModeAndMeaning() {
-        let model = PanelSearchModel(source: FakeSource())
+        let model = PanelSearchModel(source: PanelSearchFakeSource())
         #expect(model.searchMode == .fuzzy)
         model.searchMode = .regex
         #expect(model.mode == .regex && !model.meaningEnabled)
@@ -127,7 +127,7 @@ struct PanelSearchModelTests {
     }
 
     @Test func relatedArrivalDoesNotInventASelectionWhenLiteralResultsAreEmpty() async {
-        let source = FakeSource()
+        let source = PanelSearchFakeSource()
         let item = ClipItem(preview: "Synthetic related result")
         source.related = [item]
         let model = PanelSearchModel(source: source)
@@ -150,7 +150,7 @@ struct PanelSearchModelTests {
     // MARK: - Recent load + pagination
 
     @Test func emptyQueryLoadsTheFirstRecentPageAndFlagsAShortList() async {
-        let source = FakeSource()
+        let source = PanelSearchFakeSource()
         source.recent = items(30)
         let model = PanelSearchModel(source: source)
         await model.refresh()
@@ -160,7 +160,7 @@ struct PanelSearchModelTests {
     }
 
     @Test func loadMoreAppendsTheNextPageUntilExhausted() async {
-        let source = FakeSource()
+        let source = PanelSearchFakeSource()
         source.recent = items(150)
         let model = PanelSearchModel(source: source)
         await model.refresh()
@@ -176,7 +176,7 @@ struct PanelSearchModelTests {
     }
 
     @Test func loadMoreDoesNothingWhileSearching() async {
-        let source = FakeSource()
+        let source = PanelSearchFakeSource()
         source.recent = items(150)
         source.searchResults = items(10)
         let model = PanelSearchModel(source: source)
@@ -193,7 +193,7 @@ struct PanelSearchModelTests {
 
     @Test func filteredDropsDuplicateIdsSoSelectionNeverSplits() async {
         let dup = ClipItem(preview: "dup")
-        let source = FakeSource()
+        let source = PanelSearchFakeSource()
         source.recent = [dup, dup, ClipItem(preview: "other")]
         let model = PanelSearchModel(source: source)
         await model.refresh()
@@ -203,7 +203,7 @@ struct PanelSearchModelTests {
 
     @Test func filteredHidesClipsWhoseDeleteIsPending() async {
         let doomed = ClipItem(preview: "bye")
-        let source = FakeSource()
+        let source = PanelSearchFakeSource()
         source.recent = [doomed, ClipItem(preview: "stay")]
         source.pending = [doomed.id]
         let model = PanelSearchModel(source: source)
@@ -218,7 +218,7 @@ struct PanelSearchModelTests {
         // this model does not own, so nothing tells a cached list it went
         // stale — the shell says so, synchronously, before its refresh.
         let doomed = ClipItem(preview: "bye")
-        let source = FakeSource()
+        let source = PanelSearchFakeSource()
         source.recent = [doomed, ClipItem(preview: "stay")]
         let model = PanelSearchModel(source: source)
         await model.refresh()
@@ -240,7 +240,7 @@ struct PanelSearchModelTests {
 
     @Test func anUndoneDeleteBringsTheRowBack() async {
         let restored = ClipItem(preview: "back")
-        let source = FakeSource()
+        let source = PanelSearchFakeSource()
         source.recent = [restored, ClipItem(preview: "stay")]
         source.pending = [restored.id]
         let model = PanelSearchModel(source: source)
@@ -257,7 +257,7 @@ struct PanelSearchModelTests {
     }
 
     @Test func theVisibleListIsBuiltOncePerChangeNotOncePerRead() async {
-        let source = FakeSource()
+        let source = PanelSearchFakeSource()
         source.recent = (0..<50).map { ClipItem(preview: "clip \($0)") }
         let model = PanelSearchModel(source: source)
         await model.refresh()
@@ -280,7 +280,7 @@ struct PanelSearchModelTests {
     }
 
     @Test func kindFilterNarrowsToTheMatchingKind() async {
-        let source = FakeSource()
+        let source = PanelSearchFakeSource()
         source.recent = [
             ClipItem(kind: .url, preview: "https://x"),
             ClipItem(kind: .text, preview: "plain"),
@@ -294,7 +294,7 @@ struct PanelSearchModelTests {
     }
 
     @Test func selectionKeepsVisibleOrderAcrossRangeAndCommandToggle() async {
-        let source = FakeSource()
+        let source = PanelSearchFakeSource()
         source.recent = items(5)
         let model = PanelSearchModel(source: source)
         await model.refresh()
@@ -312,7 +312,7 @@ struct PanelSearchModelTests {
     }
 
     @Test func selectionSnapshotRemainsAvailableToPublicConsumers() async {
-        let source = FakeSource()
+        let source = PanelSearchFakeSource()
         source.recent = items(4)
         let model = PanelSearchModel(source: source)
         await model.refresh()
@@ -328,7 +328,7 @@ struct PanelSearchModelTests {
     }
 
     @Test func rebuildingAfterAFilterDropsHiddenSelections() async {
-        let source = FakeSource()
+        let source = PanelSearchFakeSource()
         source.recent = [
             ClipItem(kind: .text, preview: "one"),
             ClipItem(kind: .url, preview: "https://example.com"),
@@ -347,7 +347,7 @@ struct PanelSearchModelTests {
     }
 
     @Test func clearSelectionKeepsOnlyTheCursorRow() async {
-        let source = FakeSource()
+        let source = PanelSearchFakeSource()
         source.recent = items(4)
         let model = PanelSearchModel(source: source)
         await model.refresh()
@@ -361,7 +361,7 @@ struct PanelSearchModelTests {
     }
 
     @Test func sourceAppFilterComposesWithBoardAndEmptyText() async {
-        let source = FakeSource()
+        let source = PanelSearchFakeSource()
         let boardID = UUID()
         source.searchResults = [
             ClipItem(
@@ -382,7 +382,7 @@ struct PanelSearchModelTests {
     }
 
     @Test func sourceAppOptionsAreLoadedAsContentFreeMetadata() async {
-        let source = FakeSource()
+        let source = PanelSearchFakeSource()
         source.sourceApps = [ClipSourceApp(bundleID: "com.apple.Safari", clipCount: 7)]
         let model = PanelSearchModel(source: source)
 
@@ -394,7 +394,7 @@ struct PanelSearchModelTests {
     // MARK: - Search vs recent modes
 
     @Test func aQueryTakesTheRankedSearchPathAndIsNotGrouped() async {
-        let source = FakeSource()
+        let source = PanelSearchFakeSource()
         source.searchResults = items(5)
         let model = PanelSearchModel(source: source)
         model.query = "hello"
@@ -406,7 +406,7 @@ struct PanelSearchModelTests {
     }
 
     @Test func aSmallBoardLoadsInOnePageAndFlagsTheEnd() async {
-        let source = FakeSource()
+        let source = PanelSearchFakeSource()
         source.board = items(4)
         let model = PanelSearchModel(source: source)
         model.selectedBoardID = UUID()
@@ -417,7 +417,7 @@ struct PanelSearchModelTests {
     }
 
     @Test func aLargeBoardPagesLikeTheRecentList() async {
-        let source = FakeSource()
+        let source = PanelSearchFakeSource()
         source.board = items(150)
         let model = PanelSearchModel(source: source)
         model.selectedBoardID = UUID()
@@ -434,7 +434,7 @@ struct PanelSearchModelTests {
     }
 
     @Test func aBoardPageArrivingAfterABoardSwitchIsDropped() async {
-        let source = FakeSource()
+        let source = PanelSearchFakeSource()
         source.board = items(150)
         let model = PanelSearchModel(source: source)
         model.selectedBoardID = UUID()
@@ -450,7 +450,7 @@ struct PanelSearchModelTests {
 
     @Test func snippetMatchIsSetOnlyForANonEmptyKeywordHit() async {
         let snippet = ClipItem(title: "sig", preview: "signature")
-        let source = FakeSource()
+        let source = PanelSearchFakeSource()
         source.snippets = ["sig": snippet]
         let model = PanelSearchModel(source: source)
         model.query = "sig"
@@ -465,7 +465,7 @@ struct PanelSearchModelTests {
     // MARK: - Grouping
 
     @Test func rebuildGroupsPutsPinnedRowsInTheirOwnLeadingSection() async {
-        let source = FakeSource()
+        let source = PanelSearchFakeSource()
         source.recent = [
             ClipItem(kind: .text, preview: "pinned", isPinned: true),
             ClipItem(kind: .text, preview: "recent 1"),
@@ -484,7 +484,7 @@ struct PanelSearchModelTests {
     // MARK: - In-memory fallback
 
     @Test func withoutADurableStoreEmptyQueryStillPaginatesViaTheProtocolOrdering() async {
-        let source = FakeSource()
+        let source = PanelSearchFakeSource()
         source.isDurable = false
         source.recent = items(30)
         let model = PanelSearchModel(source: source)
@@ -494,7 +494,7 @@ struct PanelSearchModelTests {
     }
 
     @Test func withoutADurableStoreAQueryFiltersClientSide() async {
-        let source = FakeSource()
+        let source = PanelSearchFakeSource()
         source.isDurable = false
         source.recent = [
             ClipItem(preview: "alpha"), ClipItem(preview: "beta"), ClipItem(preview: "ALPHAbet")
@@ -507,7 +507,7 @@ struct PanelSearchModelTests {
 
     @Test("Without a durable store a type filter narrows the in-memory list instead of emptying it")
     func withoutADurableStoreAKindFilterFiltersClientSide() async {
-        let source = FakeSource()
+        let source = PanelSearchFakeSource()
         source.isDurable = false
         source.recent = [
             ClipItem(kind: .url, preview: "https://example.test/one"),
@@ -526,7 +526,7 @@ struct PanelSearchModelTests {
 
     @Test("Without a durable store pinned-only and exact mode also apply locally")
     func withoutADurableStorePinnedAndModeFilterClientSide() async {
-        let source = FakeSource()
+        let source = PanelSearchFakeSource()
         source.isDurable = false
         source.recent = [
             ClipItem(preview: "alpha beta", isPinned: true), ClipItem(preview: "alpha"),
@@ -546,7 +546,7 @@ struct PanelSearchModelTests {
 extension PanelSearchModelTests {
     @Test(arguments: [false, true])
     func cancelledMeaningIntentDuringConventionalReadDoesNotStartLater(navigate: Bool) async {
-        let source = FakeSource()
+        let source = PanelSearchFakeSource()
         let literal = ClipItem(preview: "Synthetic literal")
         source.searchResults = [literal]
         source.related = [ClipItem(preview: "Synthetic related")]
@@ -565,7 +565,7 @@ extension PanelSearchModelTests {
     }
 
     @Test func sameQueryRefreshRestoresSelectedRelatedUUIDAfterRankingChanges() async {
-        let source = FakeSource()
+        let source = PanelSearchFakeSource()
         let first = ClipItem(preview: "First synthetic related")
         let second = ClipItem(preview: "Second synthetic related")
         source.related = [first, second]
@@ -598,7 +598,7 @@ extension PanelSearchModelTests {
 
 extension PanelSearchModelTests {
     @Test func immediatePasteResolvesTheNewQueryInsteadOfThePreviousSelection() async {
-        let source = FakeSource()
+        let source = PanelSearchFakeSource()
         source.recent = [ClipItem(preview: "Previous synthetic clip")]
         let current = ClipItem(preview: "Current synthetic result")
         source.searchResults = [current]
@@ -612,7 +612,7 @@ extension PanelSearchModelTests {
     }
 
     @Test func immediatePasteDoesNotFallBackToOldRowsForAnEmptyResult() async {
-        let source = FakeSource()
+        let source = PanelSearchFakeSource()
         source.recent = [ClipItem(preview: "Previous synthetic clip")]
         let model = PanelSearchModel(source: source)
         await model.refresh()
@@ -623,7 +623,7 @@ extension PanelSearchModelTests {
 
     @Test(arguments: [false, true])
     func immediatePastePreservesSnippetVersusPlainSelectionSemantics(includeSnippet: Bool) async {
-        let source = FakeSource()
+        let source = PanelSearchFakeSource()
         let result = ClipItem(preview: "Search result")
         let snippet = ClipItem(preview: "Snippet body")
         source.searchResults = [result]
@@ -637,7 +637,7 @@ extension PanelSearchModelTests {
 
     @Test(arguments: [false, true])
     func queryChangeOrDismissalCancelsAPasteWaitingForResults(changeQuery: Bool) async {
-        let source = FakeSource()
+        let source = PanelSearchFakeSource()
         source.searchResults = [ClipItem(preview: "Synthetic result")]
         let model = PanelSearchModel(source: source)
         model.query = "first"
@@ -649,7 +649,7 @@ extension PanelSearchModelTests {
     }
 
     @Test func currentSelectionDoesNotRefreshOrJumpBeforePasting() async {
-        let source = FakeSource()
+        let source = PanelSearchFakeSource()
         source.searchResults = items(3)
         let model = PanelSearchModel(source: source)
         model.query = "item"
@@ -663,7 +663,7 @@ extension PanelSearchModelTests {
 
 extension PanelSearchModelTests {
     @Test func clearingTheQueryBeforePasteReturnsToRecents() async {
-        let source = FakeSource()
+        let source = PanelSearchFakeSource()
         let recent = ClipItem(preview: "Recent synthetic clip")
         source.recent = [recent]
         source.searchResults = [ClipItem(preview: "Old search result")]
@@ -676,7 +676,7 @@ extension PanelSearchModelTests {
     }
 
     @Test func newerPasteRequestSupersedesAnInFlightRequest() async {
-        let source = FakeSource()
+        let source = PanelSearchFakeSource()
         let result = ClipItem(preview: "Synthetic result")
         source.searchResults = [result]
         let model = PanelSearchModel(source: source)
@@ -708,7 +708,7 @@ extension PanelSearchModelTests {
 
 extension PanelSearchModelTests {
     @Test func newInputBeforeThePasteTaskStartsCancelsTheCapturedKeyAction() async {
-        let source = FakeSource()
+        let source = PanelSearchFakeSource()
         source.searchResults = [ClipItem(preview: "Synthetic result")]
         let model = PanelSearchModel(source: source)
         model.query = "first"
@@ -719,7 +719,7 @@ extension PanelSearchModelTests {
     }
 
     @Test func enteringThePeekCancelsAPasteWaitingForResults() async {
-        let source = FakeSource()
+        let source = PanelSearchFakeSource()
         source.searchResults = [ClipItem(preview: "Synthetic result")]
         let model = PanelSearchModel(source: source)
         model.query = "result"
@@ -732,7 +732,7 @@ extension PanelSearchModelTests {
 extension PanelSearchModelTests {
     @Test(arguments: [false, true])
     func changedPasteModeSupersedesPendingEnterWithoutChangingTheQuery(plain: Bool) async {
-        let source = FakeSource()
+        let source = PanelSearchFakeSource()
         let result = ClipItem(preview: "Synthetic selected result")
         let snippet = ClipItem(preview: "Synthetic snippet")
         source.searchResults = [result]
@@ -769,7 +769,7 @@ extension PanelSearchModelTests {
 
     @Test(arguments: [false, true])
     func enteringTheFilterRailCancelsPendingPasteWithoutChangingSelection(navigate: Bool) async {
-        let source = FakeSource()
+        let source = PanelSearchFakeSource()
         source.searchResults = [ClipItem(preview: "Synthetic result")]
         let model = PanelSearchModel(source: source)
         model.query = "result"
@@ -791,7 +791,7 @@ extension PanelSearchModelTests {
 extension PanelSearchModelTests {
     @Test(arguments: [false, true])
     func openingShortcutsCancelsPendingPasteButClosingDoesNot(opening: Bool) async {
-        let source = FakeSource()
+        let source = PanelSearchFakeSource()
         source.searchResults = [ClipItem(preview: "Synthetic result")]
         let model = PanelSearchModel(source: source)
         model.query = "result"

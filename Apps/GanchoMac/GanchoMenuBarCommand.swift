@@ -17,10 +17,8 @@ enum GanchoMenuBarCommand: String, CaseIterable {
     case fixClipboardAccess
     case quit
 
-    static let appTitle = String(localized: "Gancho")
     /// Hug the template hook (~18 pt) plus system padding instead of a fixed slot.
     static let statusItemLength = NSStatusItem.variableLength
-    static let statusAccessibilityLabel = String(localized: "Gancho")
 
     #if DEBUG
         /// Nonce-validated command channel used by UI tests to invoke menu

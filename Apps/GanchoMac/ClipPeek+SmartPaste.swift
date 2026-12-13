@@ -32,18 +32,30 @@ extension ClipPeek {
         .accessibilityIdentifier("translation-unavailable-message")
     }
 
+    /// Why the last Smart Paste or translation left no result.
+    @ViewBuilder var smartFailureNotes: some View {
+        if translationFailed { translationUnavailableMessage }
+        if smartPasteFailed {
+            Text("Couldn’t run that — try again.")
+                .foregroundStyle(.secondary)
+                .accessibilityIdentifier("smart-paste-failed-message")
+        }
+    }
+
     func runSmartPaste(_ action: SmartPasteAction) {
         translationTask?.cancel()
         let request = UUID()
         translationRequestID = request
         actionResult = nil
         translationFailed = false
+        smartPasteFailed = false
         isThinking = true
         translationTask = Task {
             let result = await model.smartPaste(presentedText, action: action)
             guard !Task.isCancelled, translationRequestID == request else { return }
             isThinking = false
-            actionResult = result ?? String(localized: "Couldn’t run that — try again.")
+            smartPasteFailed = result == nil
+            actionResult = result
         }
     }
 
@@ -53,6 +65,7 @@ extension ClipPeek {
         translationRequestID = request
         actionResult = nil
         translationFailed = false
+        smartPasteFailed = false
         isThinking = true
         translationTask = Task {
             let result = await model.smartTranslate(presentedText, to: target)

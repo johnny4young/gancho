@@ -59,7 +59,7 @@ final class OnboardingUITests: XCTestCase {
         skip.click()
         XCTAssertTrue(dots.waitForNonexistence(timeout: 5))
 
-        // The helper's "Welcome to Gancho" command, as the menu sends it.
+        // The menu's "Welcome to Gancho" command, sent over the test channel.
         DistributedNotificationCenter.default().postNotificationName(
             Notification.Name("com.johnny4young.gancho.menu-bar-command.welcome"),
             object: Self.nonce, userInfo: nil, options: [.deliverImmediately])
