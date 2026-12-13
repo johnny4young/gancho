@@ -317,8 +317,6 @@ final class AppModel {
     /// Paste-log writes and erases run in the order they were asked for.
     @ObservationIgnored let upNextWrites = OrderedWrites()
 
-    /// Curated-Library Spotlight donation (snippets + pins only — never raw
-    /// history). Turning it off wipes Gancho's Spotlight domain immediately.
     /// How long a new Private Mode lasts before capture resumes by itself.
     var privateModeAutoOff: PrivateModeAutoOff {
         didSet {
@@ -327,6 +325,8 @@ final class AppModel {
         }
     }
 
+    /// Curated-Library Spotlight donation (snippets + pins only — never raw
+    /// history). Turning it off wipes Gancho's Spotlight domain immediately.
     var spotlightIndexing: Bool {
         didSet {
             defaults.set(spotlightIndexing, forKey: "spotlightIndexing")
@@ -2388,7 +2388,7 @@ final class AppModel {
     }
 
     /// Preferences only — never clips (reinstall portability).
-    func settingsSnapshot() throws -> SettingsSnapshot {
+    func settingsSnapshot() -> SettingsSnapshot {
         SettingsSnapshot(
             retention: retentionPolicy,
             capturePreferencesJSON: (try? JSONEncoder().encode(preferences)) ?? Data(),
@@ -2406,7 +2406,7 @@ final class AppModel {
         if let prefs = try? JSONDecoder().decode(
             CapturePreferences.self, from: snapshot.capturePreferencesJSON)
         {
-            preferences = prefs
+            preferences = preferences.adoptingSettings(from: prefs)
         }
         if let raw = snapshot.appSettings["panel-position"],
             let position = PanelPosition(rawValue: raw)

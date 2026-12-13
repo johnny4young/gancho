@@ -170,9 +170,7 @@ extension PrivacySettingsTab {
                 appVersion: Bundle.main.infoDictionary?["CFBundleShortVersionString"]
                     as? String ?? "dev",
                 osVersion: ProcessInfo.processInfo.operatingSystemVersionString,
-                settings: (try? model.settingsSnapshot())
-                    ?? SettingsSnapshot(
-                        retention: RetentionPolicy(), capturePreferencesJSON: Data()),
+                settings: model.settingsSnapshot(),
                 statistics: stats,
                 telemetryCounts: [:])
             // This is the path a user reaches BECAUSE something already went
