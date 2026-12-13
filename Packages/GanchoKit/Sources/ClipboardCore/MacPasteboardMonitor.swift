@@ -493,6 +493,14 @@
         /// cancelled read; the next poll re-vetoes the new change anyway. The
         /// change count is compared before and after the read for the same
         /// reason: a newer copy must not be stored under this change's source.
+        /// Dedicated concurrent queue for blocking AppKit pasteboard reads so
+        /// `.ask` consent prompts never pin Swift's cooperative thread pool or
+        /// get starved behind higher-QoS work.
+        nonisolated private static let readQueue = DispatchQueue(
+            label: "com.gancho.pasteboard.read",
+            qos: .userInitiated,
+            attributes: .concurrent)
+
         nonisolated private static func readDetached(
             _ reader: any PasteboardReading, changeCount: Int
         ) async -> PasteboardCapture.Payload? {
@@ -500,10 +508,7 @@
             if Task.isCancelled { cancelled.cancel() }
             return await withTaskCancellationHandler {
                 await withCheckedContinuation { continuation in
-                    // Run on a GCD queue rather than Swift's cooperative pool: under
-                    // macOS 27.2+ `.ask` consent prompts, `readPayload()` can block its
-                    // OS thread indefinitely waiting for user interaction.
-                    DispatchQueue.global(qos: .utility).async {
+                    readQueue.async {
                         guard !cancelled.isCancelled,
                             reader.currentChangeCount() == changeCount
                         else {

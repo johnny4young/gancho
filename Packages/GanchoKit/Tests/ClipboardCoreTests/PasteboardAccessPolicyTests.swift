@@ -5,7 +5,7 @@
 
     @testable import ClipboardCore
 
-    @Suite("Pasteboard access policy and consent-wait state")
+    @Suite("Pasteboard access policy and consent-wait state", .serialized)
     struct PasteboardAccessPolicyTests {
         @Test("macOS 27.2+ maps .default to .ask while pre-27.2 keeps .default as .allowed")
         func accessBehaviorMapping() {
@@ -190,7 +190,7 @@
 
             gate.open()
             try await waitUntil { reader.completedReads == 1 }
-            await Task.yield()
+            await monitor.drainPendingRead()
             #expect(captured.isEmpty)
         }
 
@@ -236,18 +236,20 @@
             #expect(captured.last?.payload == .text("three"))
         }
 
+        /// Polls by turn budget rather than wall-clock deadline: under heavy
+        /// parallel coverage runs on CI, a single main-actor sleep can exceed
+        /// a wall-clock timeout before the detached read even gets scheduled.
         @MainActor
         private func waitUntil(
-            timeout: Duration = .seconds(10),
+            attempts: Int = 500,
             condition: @MainActor () -> Bool
         ) async throws {
-            let deadline = ContinuousClock.now + timeout
-            while !condition() {
-                if ContinuousClock.now >= deadline {
-                    Issue.record("Timed out waiting for monitor state transition")
-                    return
-                }
+            for _ in 0..<attempts {
+                if condition() { return }
                 try await Task.sleep(for: .milliseconds(10))
+            }
+            if !condition() {
+                Issue.record("Timed out waiting for monitor state transition")
             }
         }
     }
