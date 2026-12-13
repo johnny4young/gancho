@@ -1,13 +1,37 @@
 import Foundation
+import Security
+
+/// Generates a non-identifying instance label (`"Gancho Mac · <4-base32>"`)
+/// for external license activation so the user's computer name never leaves the
+/// device while still letting them recognize this Mac in the customer portal.
+public enum LicenseInstanceName: Sendable {
+    public static let prefix = "Gancho Mac · "
+    private static let alphabet = Array("ABCDEFGHJKLMNPQRSTUVWXYZ23456789")
+    public static let suffixLength = 4
+
+    public static func generate() -> String {
+        var bytes = [UInt8](repeating: 0, count: suffixLength)
+        let status = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
+        if status != errSecSuccess {
+            var rng = SystemRandomNumberGenerator()
+            for index in bytes.indices {
+                bytes[index] = UInt8.random(in: 0...UInt8.max, using: &rng)
+            }
+        }
+        let suffix = String(bytes.map { alphabet[Int($0) % alphabet.count] })
+        return prefix + suffix
+    }
+
+    public static func isAnonymousLabel(_ value: String) -> Bool {
+        guard value.hasPrefix(prefix) else { return false }
+        let suffix = value.dropFirst(prefix.count)
+        guard suffix.count == suffixLength else { return false }
+        return suffix.allSatisfy { alphabet.contains($0) }
+    }
+}
 
 /// What Lemon Squeezy returned when this install activated a license, plus when
 /// Gancho last re-confirmed it.
-///
-/// Lemon Squeezy is the authority. Gancho never mints an entitlement — it
-/// records the one Lemon Squeezy issued and re-confirms it, so no signing key
-/// has to exist inside a distributed build. `instanceID` is what Lemon Squeezy
-/// counts against the license's activation limit and what a deactivation
-/// releases, so it identifies this install for the license's whole lifetime.
 public struct LicenseActivationRecord: Codable, Equatable, Sendable {
     public let licenseKey: String
     public let instanceID: String
@@ -15,14 +39,23 @@ public struct LicenseActivationRecord: Codable, Equatable, Sendable {
     /// The last time Lemon Squeezy confirmed the license was still valid.
     /// Offline grace is measured from here, not from `activatedAt`.
     public var lastValidatedAt: Date
+    /// Anonymous instance label sent on activation (`"Gancho Mac · XXXX"`),
+    /// stored so Settings → Pro can display it when releasing a seat. Nil on
+    /// legacy records created before this field existed.
+    public let instanceName: String?
 
     public init(
-        licenseKey: String, instanceID: String, activatedAt: Date, lastValidatedAt: Date
+        licenseKey: String,
+        instanceID: String,
+        activatedAt: Date,
+        lastValidatedAt: Date,
+        instanceName: String? = nil
     ) {
         self.licenseKey = licenseKey
         self.instanceID = instanceID
         self.activatedAt = activatedAt
         self.lastValidatedAt = lastValidatedAt
+        self.instanceName = instanceName
     }
 }
 

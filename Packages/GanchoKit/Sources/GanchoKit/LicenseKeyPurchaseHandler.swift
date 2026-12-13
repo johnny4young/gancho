@@ -11,7 +11,8 @@ import Foundation
 public final class LicenseKeyPurchaseHandler: PurchaseHandling {
     private let store: any LicenseTokenStore
     private let activation: LicenseActivationService
-    private let instanceName: String
+    private let makeInstanceName: @Sendable () -> String
+    private var cachedInstanceName: String?
     private let now: @Sendable () -> Date
     /// Set when Lemon Squeezy revoked this license during this run. The record
     /// is cleared too, but a Keychain write can fail — and a revocation that
@@ -26,13 +27,30 @@ public final class LicenseKeyPurchaseHandler: PurchaseHandling {
     public init(
         store: any LicenseTokenStore,
         activation: LicenseActivationService,
-        instanceName: String,
+        makeInstanceName: @escaping @Sendable () -> String = { LicenseInstanceName.generate() },
         now: @escaping @Sendable () -> Date = { Date() }
     ) {
         self.store = store
         self.activation = activation
-        self.instanceName = instanceName
+        self.makeInstanceName = makeInstanceName
         self.now = now
+    }
+
+    convenience init(
+        store: any LicenseTokenStore,
+        activation: LicenseActivationService,
+        instanceName: String,
+        now: @escaping @Sendable () -> Date = { Date() }
+    ) {
+        self.init(
+            store: store, activation: activation, makeInstanceName: { instanceName }, now: now)
+    }
+
+    /// Anonymous instance label persisted for this Mac's active license, if
+    /// present on the stored record (nil on pre-existing, revoked, or empty records).
+    public var activatedInstanceName: String? {
+        guard let name = storedRecord()?.instanceName, !name.isEmpty else { return nil }
+        return name
     }
 
     nonisolated public var isPurchaseAvailable: Bool { true }
@@ -100,6 +118,7 @@ public final class LicenseKeyPurchaseHandler: PurchaseHandling {
             try? persist(refreshed)
         case .revoked:
             revokedThisSession = true
+            cachedInstanceName = nil
             try? store.clear()
         case .unreachable:
             break
@@ -115,6 +134,7 @@ public final class LicenseKeyPurchaseHandler: PurchaseHandling {
         let record = storedRecord()
         _ = beginOperation()
         revokedThisSession = true
+        cachedInstanceName = nil
         // Local sign-out takes effect before the network suspension. An older
         // deactivation response never clears a later verified activation.
         var storageFailure: String?
@@ -137,7 +157,8 @@ public final class LicenseKeyPurchaseHandler: PurchaseHandling {
         let trimmed = licenseKey.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return .invalidKey(reason: "Empty key") }
         let operation = beginOperation()
-        switch await activation.activate(licenseKey: trimmed, instanceName: instanceName) {
+        let label = resolvedInstanceName()
+        switch await activation.activate(licenseKey: trimmed, instanceName: label) {
         case .activated(let record):
             guard operationID == operation else {
                 return await releaseSuperseded(record)
@@ -195,6 +216,19 @@ public final class LicenseKeyPurchaseHandler: PurchaseHandling {
     private func persistedRecord() -> LicenseActivationRecord? {
         guard let raw = store.load(), let data = raw.data(using: .utf8) else { return nil }
         return try? JSONDecoder.license.decode(LicenseActivationRecord.self, from: data)
+    }
+
+    private func resolvedInstanceName() -> String {
+        if let existing = storedRecord()?.instanceName, !existing.isEmpty {
+            cachedInstanceName = existing
+            return existing
+        }
+        if let cachedInstanceName, !cachedInstanceName.isEmpty {
+            return cachedInstanceName
+        }
+        let generated = makeInstanceName()
+        cachedInstanceName = generated
+        return generated
     }
 
     private func beginOperation() -> UUID {

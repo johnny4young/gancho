@@ -43,6 +43,10 @@ struct ProSettingsTab: View {
                 // activations with no way to reclaim them from the app.
                 if model.tier == .pro {
                     SettingsSection("License") {
+                        if let instanceName = model.licenseInstanceName {
+                            LabeledContent("This Mac", value: instanceName)
+                                .accessibilityIdentifier("license-instance-name")
+                        }
                         Button("Deactivate this Mac") {
                             Task { await deactivate() }
                         }

@@ -349,6 +349,136 @@ struct LicensePurchaseHandlerTests {
     }
 }
 
+@MainActor
+@Suite("Anonymous Pro instance label")
+struct AnonymousInstanceNameTests {
+    @Test("Activation sends a stable anonymous instance label and revalidation preserves it")
+    func activationSendsStableAnonymousInstanceName() async throws {
+        let recordedBodies = Box<String>([])
+        let transport: LemonSqueezyValidator.Transport = { request in
+            let body = request.httpBody.flatMap { String(data: $0, encoding: .utf8) } ?? ""
+            recordedBodies.append(body)
+            let path = request.url?.path ?? ""
+            let json: String
+            if path.hasSuffix("/validate") {
+                json = """
+                    {"valid":true,"instance":{"id":"inst-anon"},\
+                    "meta":{"store_id":408765,"product_id":1178223}}
+                    """
+            } else if path.hasSuffix("/deactivate") {
+                json = #"{"deactivated":true}"#
+            } else {
+                json = """
+                    {"activated":true,"instance":{"id":"inst-anon"},\
+                    "license_key":{"test_mode":false},\
+                    "meta":{"store_id":408765,"product_id":1178223}}
+                    """
+            }
+            return (
+                Data(json.utf8),
+                HTTPURLResponse(
+                    url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            )
+        }
+        let store = InMemoryLicenseTokenStore()
+        let handler = LicenseKeyPurchaseHandler(
+            store: store,
+            activation: LicenseActivationService(
+                validator: LemonSqueezyValidator(transport: transport)))
+
+        #expect(await handler.activateResult(licenseKey: "KEY-1") == .activated)
+        let firstLabel = try #require(handler.activatedInstanceName)
+        #expect(LicenseInstanceName.isAnonymousLabel(firstLabel))
+
+        // Revalidation keeps the stored anonymous label intact.
+        #expect(await handler.recheckNow() == .pro)
+        #expect(handler.activatedInstanceName == firstLabel)
+
+        // Re-activating while active reuses the same stored anonymous suffix.
+        #expect(await handler.activateResult(licenseKey: "KEY-2") == .activated)
+        #expect(handler.activatedInstanceName == firstLabel)
+
+        let activationBodies = recordedBodies.values.filter { $0.contains("instance_name=") }
+        #expect(activationBodies.count == 2)
+        for body in activationBodies {
+            let sent = URLComponents(string: "?\(body)")?
+                .queryItems?
+                .first(where: { $0.name == "instance_name" })?
+                .value?
+                .replacingOccurrences(of: "+", with: " ")
+            #expect(sent == firstLabel)
+        }
+
+        // Deactivation clears the label and prevents cross-license correlation in the same session.
+        #expect(await handler.deactivate() == .activated)
+        #expect(handler.activatedInstanceName == nil)
+    }
+
+    @Test("Legacy activation records without instanceName still decode as Pro")
+    func legacyRecordWithoutInstanceNameStillGrantsPro() async throws {
+        let legacyJSON = """
+            {"activatedAt":"2026-10-01T00:00:00Z","instanceID":"i-legacy",\
+            "lastValidatedAt":"2026-10-01T00:00:00Z","licenseKey":"OLD-KEY"}
+            """
+        let store = InMemoryLicenseTokenStore(token: legacyJSON)
+        let now = Date(timeIntervalSince1970: 1_790_812_860)  // 2026-10-01 + 60s
+        let handler = LicenseKeyPurchaseHandler(
+            store: store,
+            activation: LicenseActivationService(
+                validator: LemonSqueezyValidator(transport: { _ in
+                    throw URLError(.notConnectedToInternet)
+                }),
+                now: { now }),
+            now: { now })
+        #expect(await handler.currentTier() == .pro)
+        #expect(handler.activatedInstanceName == nil)
+    }
+
+    @Test("Production app and package code never reads host name outside local provenance")
+    func licensingNeverReadsHostName() throws {
+        let repoRoot = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+        let pattern = try Regex(
+            #"Host\.current|ProcessInfo\.processInfo\.hostName|SCDynamicStoreCopyComputerName|gethostname"#
+        )
+        let roots = [
+            repoRoot.appendingPathComponent("Apps", isDirectory: true),
+            repoRoot.appendingPathComponent("Packages/GanchoKit/Sources", isDirectory: true)
+        ]
+        var offenders: [String] = []
+        for root in roots {
+            let enumerator = try #require(FileManager.default.enumerator(atPath: root.path))
+            while let rel = enumerator.nextObject() as? String {
+                guard rel.hasSuffix(".swift"), !rel.hasSuffix("PlatformDeviceProvenance.swift")
+                else { continue }
+                let text = try String(contentsOf: root.appendingPathComponent(rel), encoding: .utf8)
+                for (index, line) in text.split(
+                    separator: "\n", omittingEmptySubsequences: false
+                ).enumerated() {
+                    let trimmed = line.trimmingCharacters(in: .whitespaces)
+                    guard !trimmed.hasPrefix("//") else { continue }
+                    if line.contains(pattern) {
+                        offenders.append("\(rel):\(index + 1)")
+                    }
+                }
+            }
+        }
+        #expect(offenders.isEmpty, "do not read machine host name: \(offenders)")
+    }
+}
+
+private final class Box<Element: Sendable>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var storage: [Element] = []
+    init(_ initial: [Element]) { storage = initial }
+    func append(_ element: Element) { lock.withLock { storage.append(element) } }
+    var values: [Element] { lock.withLock { storage } }
+}
+
 /// A store that holds a record but refuses to forget it — the Keychain clear
 /// fails. Revocation must still take Pro away.
 private final class UnclearableLicenseTokenStore: LicenseTokenStore, @unchecked Sendable {

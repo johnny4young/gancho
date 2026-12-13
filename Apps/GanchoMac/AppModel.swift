@@ -1644,6 +1644,11 @@ final class AppModel {
     private func applyTier(_ newTier: UserTier) {
         tierGeneration += 1
         tier = newTier
+        #if GANCHO_DIRECT_DOWNLOAD
+            licenseInstanceName =
+                newTier == .pro
+                ? (purchases as? LicenseKeyPurchaseHandler)?.activatedInstanceName : nil
+        #endif
         syncController.configure(tier: tier)
         guard let grdbForEngines else { return }
         Task {
@@ -1875,6 +1880,10 @@ final class AppModel {
             (purchases as? LicenseKeyPurchaseHandler)?.entitlement ?? .none
         }
 
+        /// Anonymous activation label stored for this Mac (`"Gancho Mac · XXXX"`).
+        /// Stored so SwiftUI observes updates without hitting Keychain on every render.
+        private(set) var licenseInstanceName: String?
+
         /// Asks Lemon Squeezy again right now, regardless of the schedule — the
         /// "check again" the paywall offers a lapsed license.
         func recheckLicense() async {
@@ -1912,8 +1921,7 @@ final class AppModel {
                 store: KeychainLicenseTokenStore(),
                 activation: LicenseActivationService(
                     validator: LemonSqueezyValidator(
-                        transport: { try await licenseURLSession.data(for: $0) })),
-                instanceName: Host.current().localizedName ?? "Mac")
+                        transport: { try await licenseURLSession.data(for: $0) })))
         #else
             return StoreKitPurchaseHandler()
         #endif
