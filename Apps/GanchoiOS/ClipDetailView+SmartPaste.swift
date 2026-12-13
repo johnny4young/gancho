@@ -35,12 +35,14 @@ extension ClipDetailView {
         translationRequestID = request
         smartResult = nil
         translationFailed = false
+        smartPasteFailed = false
         isThinking = true
         translationTask = Task {
             let result = await model.smartPaste(fullText, action: action)
             guard !Task.isCancelled, translationRequestID == request else { return }
             isThinking = false
-            smartResult = result ?? String(localized: "Couldn’t run that — try again.")
+            smartPasteFailed = result == nil
+            smartResult = result
         }
     }
 
@@ -50,6 +52,7 @@ extension ClipDetailView {
         translationRequestID = request
         smartResult = nil
         translationFailed = false
+        smartPasteFailed = false
         isThinking = true
         translationTask = Task {
             let result = await model.smartTranslate(fullText, to: target)

@@ -96,6 +96,8 @@ struct ClipDetailView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State var translationTargets: [TranslationDestination] = []
     @State var translationFailed = false
+    /// A failed Smart Paste shows a note; it is never a result to copy.
+    @State var smartPasteFailed = false
     @State var translationRefresh = 0
     @State var translationTask: Task<Void, Never>?
     @State var translationRequestID = UUID()
@@ -221,6 +223,7 @@ struct ClipDetailView: View {
             translationRequestID = UUID()
             isThinking = false
             translationFailed = false
+            smartPasteFailed = false
         }
         // Call sites also reset identity with `.id(item.id)`; this keeps a
         // revealed secret or a draft from carrying over if one ever doesn't.
@@ -229,6 +232,7 @@ struct ClipDetailView: View {
             editableText = nil
             actionResult = nil
             smartResult = nil
+            smartPasteFailed = false
         }
         .task(id: ContentRequest(clipID: item.id, revealed: revealed)) {
             let store = model.store

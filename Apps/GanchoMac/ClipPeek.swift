@@ -62,6 +62,8 @@ struct ClipPeek: View {
     /// Smart Paste can run the on-device model — show a spinner while it thinks.
     @State var translationTargets: [TranslationDestination] = []
     @State var translationFailed = false
+    /// A failed Smart Paste shows a note; it is never a result to paste.
+    @State var smartPasteFailed = false
     @State var translationRefresh = 0
     @State var translationTask: Task<Void, Never>?
     @State var translationRequestID = UUID()
@@ -196,6 +198,7 @@ struct ClipPeek: View {
                 translationRequestID = UUID()
                 isThinking = false
                 translationFailed = false
+                smartPasteFailed = false
             }
             .task(id: ClipContentVersion(item)) { await model.thumbnails.ensureLoaded(item) }
             .task(id: item) {
@@ -346,7 +349,7 @@ extension ClipPeek {
                                 pipelineSection.id(PeekResultSection.pipeline)
                             }
                             if describeMode { describeSection.id(PeekResultSection.describe) }
-                            if translationFailed { translationUnavailableMessage }
+                            smartFailureNotes
                             if isThinking {
                                 Label("Thinking…", systemImage: "sparkles")
                                     .panelFont(.caption)

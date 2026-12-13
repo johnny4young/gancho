@@ -111,6 +111,11 @@ extension ClipDetailView {
                 .font(.caption).foregroundStyle(.secondary)
         }
         if translationFailed { translationUnavailableMessage }
+        if smartPasteFailed {
+            Text("Couldn’t run that — try again.")
+                .foregroundStyle(.secondary)
+                .accessibilityIdentifier("smart-paste-failed-message")
+        }
         if let actionResult, !actionResult.isEmpty {
             Text(actionResult).font(.body.monospaced()).textSelection(.enabled)
             Button("Copy result", systemImage: "doc.on.doc") {

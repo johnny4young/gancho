@@ -138,6 +138,7 @@ extension ClipPeek {
     func closeTransform() {
         transformPipeline = TransformPipeline()
         actionResult = nil
+        smartPasteFailed = false
         describeMode = false
         describedChange = nil
         describeRequest = UUID()
