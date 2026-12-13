@@ -111,7 +111,7 @@ final class DesignV4SnapshotUITests: XCTestCase {
     ) throws {
         let app = GanchoUITestApplication()
         app.launchArguments = [
-            "-open-panel-on-launch", "-use-in-process-status-item", "-use-temp-durable-store",
+            "-open-panel-on-launch", "-use-temp-durable-store",
             "-seed-visual-library", "-seed-peek-link", "-force-free-tier",
             // Capturing from an empty reader, with Figma named as the paste target.
             "-force-capture-active", "-force-pasteboard-access-allowed",
@@ -219,7 +219,7 @@ final class DesignV4SnapshotUITests: XCTestCase {
     @MainActor private func panelState(_ state: PanelState, appearance: String) throws {
         let app = GanchoUITestApplication()
         var arguments = [
-            "-open-panel-on-launch", "-use-in-process-status-item", "-use-temp-durable-store",
+            "-open-panel-on-launch", "-use-temp-durable-store",
             "-seed-source-apps", "-force-free-tier", "-opaque-panel-for-ui-test",
             "-place-panel-for-ui-test", "-suppress-storage-notice-for-ui-test",
             "-suppress-paused-notice-for-ui-test", "-AppleLanguages", "(en)",
@@ -297,7 +297,7 @@ final class DesignV4SnapshotUITests: XCTestCase {
     @MainActor private func firstRunPanel(appearance: String) throws {
         let app = GanchoUITestApplication()
         app.launchArguments = [
-            "-open-panel-on-launch", "-use-in-process-status-item", "-use-temp-durable-store",
+            "-open-panel-on-launch", "-use-temp-durable-store",
             "-force-free-tier", "-start-capture-paused", "-suppress-paused-notice-for-ui-test",
             "-opaque-panel-for-ui-test", "-place-panel-for-ui-test",
             "-suppress-storage-notice-for-ui-test", "-AppleLanguages", "(en)",
@@ -378,7 +378,7 @@ final class DesignV4SnapshotUITests: XCTestCase {
         let token = UUID().uuidString
         let app = GanchoUITestApplication()
         app.launchArguments = [
-            "-regular-activation-for-ui-tests", "-use-in-process-status-item",
+            "-regular-activation-for-ui-tests",
             "-force-ephemeral-store", "-start-capture-paused", "-has-seen-welcome", "YES",
             "-AppleLanguages", "(en)", "-appearance", "light",
             "-command-nonce", token, "-ui-test-wrapped-output", output.path,

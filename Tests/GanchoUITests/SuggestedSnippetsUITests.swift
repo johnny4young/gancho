@@ -12,7 +12,7 @@ final class SuggestedSnippetsUITests: XCTestCase {
         let app = GanchoUITestApplication()
         app.launchArguments =
             extra + [
-                "-open-panel-on-launch", "-use-in-process-status-item", "-use-temp-durable-store",
+                "-open-panel-on-launch", "-use-temp-durable-store",
                 "-seed-snippet-suggestions", "-force-free-tier", "-start-capture-paused",
                 "-suppress-storage-notice-for-ui-test", "-place-panel-for-ui-test",
                 "-opaque-panel-for-ui-test", "-place-library-for-ui-test", "-AppleLanguages",

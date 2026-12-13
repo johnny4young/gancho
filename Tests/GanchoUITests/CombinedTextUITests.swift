@@ -16,7 +16,7 @@ final class CombinedTextUITests: XCTestCase {
     private func review(extraArguments: [String], customSeparator: Bool) throws {
         let app = GanchoUITestApplication()
         app.launchArguments = [
-            "-open-panel-on-launch", "-use-in-process-status-item", "-use-temp-durable-store",
+            "-open-panel-on-launch", "-use-temp-durable-store",
             "-seed-source-apps", "-force-free-tier", "-start-capture-paused",
             "-place-panel-for-ui-test", "-opaque-panel-for-ui-test",
             "-suppress-storage-notice-for-ui-test",

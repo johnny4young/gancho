@@ -30,7 +30,7 @@ final class MenuBarCommandChannelUITests: XCTestCase {
     private func launch(commandNonce: String) -> XCUIApplication {
         let app = GanchoUITestApplication()
         app.launchArguments = [
-            "-open-panel-on-launch", "-use-in-process-status-item",
+            "-open-panel-on-launch",
             "-command-nonce", commandNonce
         ]
         app.launch()

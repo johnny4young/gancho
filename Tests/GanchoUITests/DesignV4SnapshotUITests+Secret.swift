@@ -14,7 +14,7 @@ extension DesignV4SnapshotUITests {
         let app = GanchoUITestApplication()
         app.launchArguments =
             stableArguments(appearance) + [
-                "-open-panel-on-launch", "-use-in-process-status-item", "-seed-peek-secret",
+                "-open-panel-on-launch", "-seed-peek-secret",
                 "-force-free-tier", "-suppress-paused-notice-for-ui-test",
                 "-opaque-panel-for-ui-test", "-place-panel-for-ui-test",
                 "-suppress-storage-notice-for-ui-test", "-ui-test-paste-target", "Terminal",

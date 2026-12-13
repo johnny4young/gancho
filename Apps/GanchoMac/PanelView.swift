@@ -884,7 +884,6 @@ struct PanelView: View {
                 isPrivateMode: model.preferences.isPrivateModePaused,
                 isContext: search.isShowingContext,
                 selectedID: search.selectedItem?.id,
-                upwardMoveTarget: search.upwardMoveTarget,
                 layout: layout,
                 columns: galleryColumns,
                 onColumnsChange: { galleryColumns = $0 },

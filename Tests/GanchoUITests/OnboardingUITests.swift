@@ -71,7 +71,7 @@ final class OnboardingUITests: XCTestCase {
         let app = GanchoUITestApplication()
         app.launchArguments =
             [
-                "-regular-activation-for-ui-tests", "-use-in-process-status-item",
+                "-regular-activation-for-ui-tests",
                 "-force-ephemeral-store", "-start-capture-paused", "-open-welcome-on-launch",
                 "-ui-test-accessibility-trusted", "NO", "-command-nonce", Self.nonce,
                 "-ui-test-defaults-suite", "com.johnny4young.gancho.uitests.\(UUID().uuidString)",

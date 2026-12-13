@@ -16,10 +16,13 @@ DEVELOPMENT_TEAM ?= JGWX5ZT2N2
 # Left empty, install-ios auto-detects the connected iPhone/iPad (in the recipe,
 # where DEVELOPER_DIR is exported — macOS's make 3.81 doesn't pass it to $(shell)).
 IOS_DEVICE ?=
-# macOS 26+ requires the XCUITest runner to be signed. Keep automatic signing
-# explicit by default, and let CI override this when it provides custom signing
-# settings (for example: make test-ui TEST_UI_SIGNING_FLAGS="DEVELOPMENT_TEAM=...").
-TEST_UI_SIGNING_FLAGS ?= CODE_SIGNING_ALLOWED=YES
+# macOS 26+ requires the XCUITest runner to be signed. UI tests run with
+# isolated disposable stores and never need CloudKit/Push profiles, so ad-hoc
+# signing matches CI and works with the isolated Debug bundle identifier.
+TEST_UI_SIGNING_FLAGS ?= CODE_SIGNING_ALLOWED=YES CODE_SIGNING_REQUIRED=YES \
+	CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= \
+	GANCHO_MAC_ENTITLEMENTS_PATH= GANCHO_PROVISIONING_PROFILE_SPECIFIER= \
+	ENABLE_HARDENED_RUNTIME=NO
 MAC_UI_RESULT_BUNDLE ?= build/macos-ui-tests.xcresult
 IOS_UI_RESULT_BUNDLE ?= build/ios-ui-tests.xcresult
 SNAPSHOT_RESULT_BUNDLE ?= build/macos-snapshot-tests.xcresult
@@ -61,7 +64,7 @@ build: project ## Build the macOS app (Debug, unsigned)
 
 build-signed: project ## Build the macOS app (Debug, team-signed) — stable identity so the Accessibility grant persists across rebuilds (paste-back testing)
 	xcodebuild $(XCODE_PACKAGE_FLAGS) -project Gancho.xcodeproj -scheme $(SCHEME_MAC) -configuration Debug \
-		CODE_SIGN_STYLE=Automatic DEVELOPMENT_TEAM=$(DEVELOPMENT_TEAM) build
+		CODE_SIGN_STYLE=Automatic DEVELOPMENT_TEAM=$(DEVELOPMENT_TEAM) -allowProvisioningUpdates build
 
 build-ios: project ## Build the iOS app (Debug, generic device, unsigned)
 	xcodebuild $(XCODE_PACKAGE_FLAGS) -project Gancho.xcodeproj -scheme $(SCHEME_IOS) -configuration Debug \
@@ -169,7 +172,7 @@ test-sync-e2e: project ## Live two-engine sync harness vs the REAL dev container
 	# nothing and SILENTLY SKIPS while still reporting success.
 	TEST_RUNNER_GANCHO_SYNC_E2E=1 xcodebuild $(XCODE_PACKAGE_FLAGS) test -project Gancho.xcodeproj -scheme $(SCHEME_MAC) \
 		-only-testing:GanchoSyncE2ETests \
-		CODE_SIGN_STYLE=Automatic DEVELOPMENT_TEAM=$(DEVELOPMENT_TEAM)
+		CODE_SIGN_STYLE=Automatic DEVELOPMENT_TEAM=$(DEVELOPMENT_TEAM) -allowProvisioningUpdates
 
 # Override the simulator with: make test-ui-ios IOS_SIM_DEST='platform=iOS Simulator,name=iPhone 17'
 IOS_SIM_DEST ?= platform=iOS Simulator,name=iPhone 17

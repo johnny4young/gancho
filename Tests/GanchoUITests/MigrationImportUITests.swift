@@ -9,7 +9,7 @@ final class MigrationImportUITests: XCTestCase {
     func testOnboardingOffersGuidedMigration() throws {
         let app = GanchoUITestApplication()
         app.launchArguments = [
-            "-regular-activation-for-ui-tests", "-use-in-process-status-item",
+            "-regular-activation-for-ui-tests",
             "-force-ephemeral-store",
             "-force-capture-active",
             "-disable-screen-share-auto-pause",
@@ -83,7 +83,7 @@ final class MigrationImportUITests: XCTestCase {
     private func launchImporter(seedArgument: String) throws -> XCUIApplication {
         let app = GanchoUITestApplication()
         app.launchArguments = [
-            "-regular-activation-for-ui-tests", "-use-in-process-status-item",
+            "-regular-activation-for-ui-tests",
             "-open-deep-link-on-launch", "gancho://settings",
             "-force-ephemeral-store",
             "-force-capture-active",

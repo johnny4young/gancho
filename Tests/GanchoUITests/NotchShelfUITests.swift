@@ -9,7 +9,7 @@ final class NotchShelfUITests: XCTestCase {
         let app = GanchoUITestApplication()
         app.launchArguments =
             extra + [
-                "-open-panel-on-launch", "-use-in-process-status-item", "-use-temp-durable-store",
+                "-open-panel-on-launch", "-use-temp-durable-store",
                 "-seed-manual-ocr", "-seed-sample-boards", "-ui-test-open-notch-shelf",
                 "-ui-test-keep-copy-hud", "-force-free-tier", "-start-capture-paused",
                 "-suppress-paused-notice-for-ui-test", "-suppress-storage-notice-for-ui-test",

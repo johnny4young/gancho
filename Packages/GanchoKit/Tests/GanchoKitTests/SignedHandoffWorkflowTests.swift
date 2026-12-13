@@ -43,27 +43,25 @@ struct SignedHandoffWorkflowTests {
                 || Self.push.contains { $0.hasSuffix("/**") && pattern.hasPrefix($0.dropLast(2)) }
             #expect(covered, "\(pattern) runs on pull requests but not on main")
         }
-        for root in ["Apps/GanchoMac/**", "Apps/GanchoMenuBarHelper/**", "Packages/GanchoKit/**"] {
+        for root in ["Apps/GanchoMac/**", "Packages/GanchoKit/**"] {
             #expect(Self.push.contains(root), "\(root) no longer runs on main")
         }
     }
 
-    @Test("Every source compiled into the menu-bar helper runs on the pull request")
-    func helperSourcesRunOnPullRequests() throws {
-        let project = Self.read("project.yml")
-        let target = try #require(
-            project.components(separatedBy: "\n  GanchoMenuBarHelper:\n").dropFirst().first)
-        let sources = target.split(separator: "\n")
-            .drop { $0 != "    sources:" }.dropFirst()
-            .prefix { $0.hasPrefix("      ") }
-            .compactMap { line -> String? in
-                guard line.hasPrefix("      - path: ") else { return nil }
-                return String(line.dropFirst("      - path: ".count))
-            }
-        #expect(!sources.isEmpty)
-        for source in sources {
-            let probe = source.hasSuffix(".swift") ? source : source + "/Probe.swift"
-            #expect(Self.matches(probe, Self.pullRequest), "\(source) skips the pull request")
+    @Test("Menu-bar status item and lifecycle guard changes run on pull requests")
+    func menuBarSourcesRunOnPullRequests() {
+        for source in [
+            "Apps/GanchoMac/GanchoMacApp.swift",
+            "Apps/GanchoMac/StatusItemController.swift",
+            "Apps/GanchoMac/GanchoMenuBarLifecycleGuard.swift",
+            "Apps/GanchoMac/GanchoMenuBarCommand.swift",
+            "Apps/GanchoMac/MenuBarMenu.swift"
+        ] {
+            #expect(
+                FileManager.default.fileExists(
+                    atPath: LocalizationTests.repoRoot.appendingPathComponent(source).path),
+                "\(source) no longer exists on disk")
+            #expect(Self.matches(source, Self.pullRequest), "\(source) skips the pull request")
         }
     }
 
@@ -90,12 +88,13 @@ struct SignedHandoffWorkflowTests {
     }
 
     @Test(
-        "Helper, signing and paste-back changes run on the pull request; other app code on main",
+        "Menu-bar, signing and paste-back changes run on the pull request; other app code on main",
         arguments: [
-            ("Apps/GanchoMac/GanchoMenuBarHelperLauncher.swift", true),
+            ("Apps/GanchoMac/StatusItemController.swift", true),
             ("Apps/GanchoMac/Gancho.entitlements", true),
             ("Packages/GanchoKit/Sources/ClipboardCore/PasteBackService.swift", true),
             ("Packages/GanchoKit/Sources/GanchoAppCore/MenuBarAffordanceWatchdog.swift", true),
+            ("Packages/GanchoKit/Sources/GanchoAppCore/MenuBarPresencePolicy.swift", true),
             ("Apps/GanchoMac/PanelController.swift", false),
             ("Packages/GanchoKit/Sources/GanchoKit/GanchoArchive.swift", false)
         ])

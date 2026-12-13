@@ -84,6 +84,14 @@ targets:
         GANCHO_PROVISIONING_PROFILE_SPECIFIER: ""
         CODE_SIGN_ENTITLEMENTS: $(GANCHO_MAC_ENTITLEMENTS_PATH)
         PROVISIONING_PROFILE_SPECIFIER: $(GANCHO_PROVISIONING_PROFILE_SPECIFIER)
+      configs:
+        # Isolate Debug and UI-test launches from an installed /Applications/Gancho.app
+        # so XCUITest and local runs never terminate the user's running copy or
+        # pollute LaunchServices / Control Center registrations.
+        Debug:
+          PRODUCT_BUNDLE_IDENTIFIER: com.johnny4young.gancho.debug
+        Release:
+          PRODUCT_BUNDLE_IDENTIFIER: com.johnny4young.gancho
     sources:
       - path: Apps/GanchoMac
       - path: Apps/GanchoShared/PlatformDeviceProvenance.swift
@@ -104,13 +112,6 @@ targets:
       - framework: Vendor/Sparkle.framework
         embed: true
         codeSign: true
-      # A separate helper process owns the visible menu-bar paperclip. macOS can
-      # keep status items hidden for the main bundle identifier even when they
-      # remain Accessibility-visible; the helper gives the user a fresh,
-      # paintable status-item owner while the main app keeps all private
-      # clipboard state.
-      - target: GanchoMenuBarHelper
-        embed: false
       # The `gancho` CLI + local MCP server ships inside the app bundle so a
       # Homebrew cask / DMG install gets the command-line tool too; the cask
       # symlinks it onto PATH as `gancho`. Build-ordering dependency only — the
@@ -119,34 +120,6 @@ targets:
       - target: GanchoCLI
         embed: false
     postBuildScripts:
-      - name: Embed the menu-bar helper and its LaunchAgent in the app bundle
-        # A signing-setting-only rebuild can update the standalone helper after
-        # dependency analysis has already considered this phase up to date.
-        # Always refresh this tiny executable so the app never seals a stale
-        # helper signature into its bundle.
-        basedOnDependencyAnalysis: false
-        inputFiles:
-          - "$(BUILT_PRODUCTS_DIR)/GanchoMenuBarHelper"
-          - "$(SRCROOT)/Apps/GanchoMenuBarHelper/com.johnny4young.gancho.menubar-helper.plist"
-          - "$(SRCROOT)/Apps/GanchoMenuBarHelper/com.johnny4young.gancho.menubar-helper.agent.plist"
-        outputFiles:
-          - "$(TARGET_BUILD_DIR)/$(EXECUTABLE_FOLDER_PATH)/GanchoMenuBarHelper"
-          - "$(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Library/LaunchAgents/com.johnny4young.gancho.menubar-helper.plist"
-          - "$(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Library/LaunchAgents/com.johnny4young.gancho.menubar-helper.agent.plist"
-        script: |
-          set -euo pipefail
-          # Plain cp (not ditto): the sandboxed user script may only write the
-          # declared output paths. Runs before code signing so Xcode seals the
-          # bundle with the helper and its LaunchAgent in place.
-          cp -f "${BUILT_PRODUCTS_DIR}/GanchoMenuBarHelper" \
-            "${TARGET_BUILD_DIR}/${EXECUTABLE_FOLDER_PATH}/GanchoMenuBarHelper"
-          chmod 755 "${TARGET_BUILD_DIR}/${EXECUTABLE_FOLDER_PATH}/GanchoMenuBarHelper"
-          launch_agents="${TARGET_BUILD_DIR}/${CONTENTS_FOLDER_PATH}/Library/LaunchAgents"
-          mkdir -p "${launch_agents}"
-          cp -f "${SRCROOT}/Apps/GanchoMenuBarHelper/com.johnny4young.gancho.menubar-helper.plist" \
-            "${launch_agents}/com.johnny4young.gancho.menubar-helper.plist"
-          cp -f "${SRCROOT}/Apps/GanchoMenuBarHelper/com.johnny4young.gancho.menubar-helper.agent.plist" \
-            "${launch_agents}/com.johnny4young.gancho.menubar-helper.agent.plist"
       - name: Embed the gancho CLI in the app bundle
         basedOnDependencyAnalysis: true
         inputFiles:
@@ -213,36 +186,6 @@ targets:
           - GanchoMCP
           - GanchoAI
           - ClipboardCore
-
-  GanchoMenuBarHelper:
-    type: tool
-    platform: macOS
-    deploymentTarget: "26.0"
-    settings:
-      base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.johnny4young.gancho.menubar-helper
-        # This raw helper has no embedded provisioning profile and needs no
-        # entitlements. Xcode's automatic application-identifier entitlement
-        # makes taskgated reject the launchd spawn as unprovisioned.
-        CODE_SIGN_INJECT_BASE_ENTITLEMENTS: NO
-        ENTITLEMENTS_REQUIRED: NO
-        # The helper compiles the shared glyph and badge files instead of
-        # linking GanchoKit; this keeps their `import GanchoKit` out.
-        SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) STANDALONE_MENU_BAR"
-    # No entitlements in the baked build: the bridge uses a shared preferences
-    # domain in Debug / Developer ID. Add the App Group entitlement to the helper
-    # at App Store archive time (mirrors the app, see the Gancho target note).
-    sources:
-      - path: Apps/GanchoMenuBarHelper
-        excludes:
-          - "com.johnny4young.gancho.menubar-helper.plist"
-          - "com.johnny4young.gancho.menubar-helper.agent.plist"
-      - path: Apps/GanchoMac/GanchoMenuBarCommand.swift
-      - path: Apps/GanchoMac/GanchoMenuBarBridge.swift
-      - path: Apps/GanchoMac/MenuBarKeyEquivalent.swift
-      - path: Packages/GanchoKit/Sources/GanchoKit/MenuBarBadge.swift
-      - path: Packages/GanchoKit/Sources/GanchoDesign/MenuBarGlyph.swift
-      - path: Packages/GanchoKit/Sources/GanchoDesign/MenuBarStatusBytes.swift
 
   GanchoiOS:
     type: application
@@ -351,8 +294,6 @@ targets:
         SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) STANDALONE_MENU_BAR"
     sources:
       - path: Tests/GanchoUITests
-      # A pure value type, unit-tested here without launching the app.
-      - path: Apps/GanchoMac/MenuBarKeyEquivalent.swift
       - path: Packages/GanchoKit/Sources/GanchoKit/MenuBarBadge.swift
       - path: Packages/GanchoKit/Sources/GanchoDesign/MenuBarGlyph.swift
       - path: Packages/GanchoKit/Sources/GanchoDesign/MenuBarStatusBytes.swift

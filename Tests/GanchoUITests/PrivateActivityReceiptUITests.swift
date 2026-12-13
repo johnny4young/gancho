@@ -7,7 +7,7 @@ final class PrivateActivityReceiptUITests: XCTestCase {
     func testReceiptRendersAndClearsIndependently() throws {
         let app = GanchoUITestApplication()
         app.launchArguments = [
-            "-regular-activation-for-ui-tests", "-use-in-process-status-item",
+            "-regular-activation-for-ui-tests",
             "-use-temp-durable-store", "-seed-private-activity-receipt",
             "-open-privacy-center-on-launch", "-force-capture-active",
             "-disable-screen-share-auto-pause", "-force-pasteboard-access-allowed",

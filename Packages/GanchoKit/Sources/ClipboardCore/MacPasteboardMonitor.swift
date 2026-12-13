@@ -180,14 +180,14 @@
         }
 
         /// Re-evaluates the OS pasteboard permission (e.g. after the user
-        /// visits System Settings from the Privacy Center) and starts or
-        /// stops accordingly.
+        /// visits System Settings from the Privacy Center). Restarts only a
+        /// monitor the denial stopped, never one stopped on purpose.
         public func recheckAccess() {
             let verdict = accessPolicy.currentVerdict()
             if verdict == .denied {
                 stop()
                 status = .deniedByPrivacySettings
-            } else if pollTask == nil {
+            } else if status == .deniedByPrivacySettings {
                 start()
             }
         }

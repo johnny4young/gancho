@@ -138,7 +138,7 @@ final class PasteStackRunUITests: XCTestCase {
         continueAfterFailure = false
         let app = GanchoUITestApplication()
         app.launchArguments = [
-            "-open-panel-on-launch", "-use-in-process-status-item", "-use-temp-durable-store",
+            "-open-panel-on-launch", "-use-temp-durable-store",
             "-seed-visual-library", "-seed-paste-stack", "-force-free-tier",
             "-start-capture-paused", "-opaque-panel-for-ui-test", "-place-panel-for-ui-test",
             "-ui-test-paste-sink", "pasted", "-command-nonce", nonce,

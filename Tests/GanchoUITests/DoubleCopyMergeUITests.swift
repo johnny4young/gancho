@@ -8,7 +8,7 @@ final class DoubleCopyMergeUITests: XCTestCase {
         let app = GanchoUITestApplication()
         app.launchArguments =
             [
-                "-open-panel-on-launch", "-use-in-process-status-item", "-use-temp-durable-store",
+                "-open-panel-on-launch", "-use-temp-durable-store",
                 "-seed-double-copy", "-force-free-tier", "-start-capture-paused",
                 "-ui-test-paste-sink", "copy-only",
                 "-opaque-panel-for-ui-test", "-place-panel-for-ui-test", "-AppleLanguages",

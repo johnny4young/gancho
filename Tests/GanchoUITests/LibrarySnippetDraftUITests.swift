@@ -156,7 +156,7 @@ final class LibrarySnippetDraftUITests: XCTestCase {
     ) throws -> XCUIElement {
         let nonce = UUID().uuidString
         app.launchArguments = [
-            "-open-panel-on-launch", "-use-in-process-status-item", "-use-temp-durable-store",
+            "-open-panel-on-launch", "-use-temp-durable-store",
             "-seed-snippets", "-force-free-tier", "-start-capture-paused",
             "-AppleLanguages", "(\(language))",
             "-ui-test-defaults-suite",

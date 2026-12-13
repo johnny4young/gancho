@@ -10,7 +10,7 @@ final class PanelUITests: XCTestCase {
     func testPanelShortcutRestoresAndRegistersOnLaunch() throws {
         let app = GanchoUITestApplication()
         app.launchArguments = [
-            "-regular-activation-for-ui-tests", "-use-in-process-status-item",
+            "-regular-activation-for-ui-tests",
             "-diagnose-global-shortcut-for-ui-test",
             "-has-seen-welcome", "YES",
             "-force-ephemeral-store", "-force-pasteboard-access-allowed",
@@ -47,18 +47,20 @@ final class PanelUITests: XCTestCase {
 
     @MainActor
     func testMenuBarAgentStaysResidentOnPlainLaunch() throws {
-        if ProcessInfo.processInfo.environment["GANCHO_UI_ADHOC_SIGNING"] == "1" {
-            throw XCTSkip(
-                "menu-bar helper launch requires Apple Development signing; CI uses entitlements-free ad-hoc signing"
-            )
+        #if DEBUG
+            let bundleID = "com.johnny4young.gancho.debug"
+        #else
+            let bundleID = "com.johnny4young.gancho"
+        #endif
+        let existing = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID)
+            .filter { $0.executableURL?.lastPathComponent == "Gancho" }
+        guard existing.isEmpty else {
+            throw XCTSkip("another \(bundleID) instance is already running locally")
         }
-        terminateMenuBarHelpers()
+
         let app = GanchoUITestApplication()
         app.launch()
-        defer {
-            app.terminate()
-            _ = waitForMenuBarHelpersToExit(timeout: 5)
-        }
+        defer { app.terminate() }
 
         let deadline = Date().addingTimeInterval(5)
         while app.state == .notRunning && Date() < deadline {
@@ -67,14 +69,17 @@ final class PanelUITests: XCTestCase {
 
         XCTAssertNotEqual(
             app.state, .notRunning, "plain Xcode Run launch must keep Gancho resident")
-        XCTAssertTrue(
-            waitForMenuBarHelper(timeout: 5),
-            "plain launch must start the visible menu-bar helper")
+        let running = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID)
+            .first { $0.executableURL?.lastPathComponent == "Gancho" }
+        XCTAssertEqual(
+            running?.activationPolicy, .accessory,
+            "plain launch must stay an accessory menu-bar agent rather than falling back to the Dock"
+        )
     }
 
     @MainActor
     func testMenuBarStatusItemResolvesToARealFrame() throws {
-        let app = launchWithInProcessStatusItem()
+        let app = launchWithStatusItem()
         defer { app.terminate() }
 
         // Existence in the accessibility tree is not enough — assert the status
@@ -93,7 +98,7 @@ final class PanelUITests: XCTestCase {
 
     @MainActor
     func testMenuBarStatusItemOpensSettingsWindow() throws {
-        let app = launchWithInProcessStatusItem()
+        let app = launchWithStatusItem()
         defer { app.terminate() }
 
         let statusItem = app.statusItems.firstMatch
@@ -126,7 +131,7 @@ final class PanelUITests: XCTestCase {
 
     @MainActor
     func testMenuBarStatusItemCanQuitGancho() throws {
-        let app = launchWithInProcessStatusItem()
+        let app = launchWithStatusItem()
         defer {
             if app.state != .notRunning { app.terminate() }
         }
@@ -162,12 +167,11 @@ final class PanelUITests: XCTestCase {
     }
 
     @MainActor
-    private func launchWithInProcessStatusItem() -> XCUIApplication {
+    private func launchWithStatusItem() -> XCUIApplication {
         let app = GanchoUITestApplication()
-        // Regular activation is a UI-test-only host requirement. On macOS 26 a
-        // hidden accessory status item correctly triggers Gancho's production
-        // terminationOnRemoval contract before XCUITest can attach.
-        app.launchArguments = ["-open-panel-on-launch", "-use-in-process-status-item"]
+        // Regular activation is a UI-test-only host requirement so XCUITest can
+        // attach to the app and interact with its status item.
+        app.launchArguments = ["-open-panel-on-launch"]
         app.launch()
         waitForAppToStart(app)
         _ = app.wait(for: .runningForeground, timeout: 5)
@@ -177,7 +181,7 @@ final class PanelUITests: XCTestCase {
     @MainActor
     private func launchWithPanel(extraArguments: [String] = []) -> XCUIApplication {
         let app = GanchoUITestApplication()
-        app.launchArguments = ["-open-panel-on-launch", "-use-in-process-status-item"]
+        app.launchArguments = ["-open-panel-on-launch"]
         app.launchArguments += extraArguments
         app.launch()
         waitForAppToStart(app)
@@ -195,42 +199,6 @@ final class PanelUITests: XCTestCase {
         let deadline = Date().addingTimeInterval(5)
         while app.state == .notRunning && Date() < deadline {
             RunLoop.current.run(until: Date().addingTimeInterval(0.1))
-        }
-    }
-
-    @MainActor
-    private func waitForMenuBarHelper(timeout: TimeInterval) -> Bool {
-        let deadline = Date().addingTimeInterval(timeout)
-        while Date() < deadline {
-            if !menuBarHelpers().isEmpty { return true }
-            RunLoop.current.run(until: Date().addingTimeInterval(0.1))
-        }
-        return !menuBarHelpers().isEmpty
-    }
-
-    @MainActor
-    private func waitForMenuBarHelpersToExit(timeout: TimeInterval) -> Bool {
-        let deadline = Date().addingTimeInterval(timeout)
-        while Date() < deadline {
-            if menuBarHelpers().isEmpty { return true }
-            RunLoop.current.run(until: Date().addingTimeInterval(0.1))
-        }
-        return menuBarHelpers().isEmpty
-    }
-
-    @MainActor
-    private func terminateMenuBarHelpers() {
-        for app in menuBarHelpers() {
-            _ = app.terminate()
-        }
-        _ = waitForMenuBarHelpersToExit(timeout: 2)
-    }
-
-    @MainActor
-    private func menuBarHelpers() -> [NSRunningApplication] {
-        NSWorkspace.shared.runningApplications.filter { app in
-            app.localizedName == "GanchoMenuBarHelper"
-                || app.executableURL?.lastPathComponent == "GanchoMenuBarHelper"
         }
     }
 
@@ -382,7 +350,7 @@ final class PanelUITests: XCTestCase {
     func testEphemeralStorageShowsWarningBanner() {
         let app = GanchoUITestApplication()
         app.launchArguments = [
-            "-open-panel-on-launch", "-use-in-process-status-item", "-force-ephemeral-store",
+            "-open-panel-on-launch", "-force-ephemeral-store",
             "-force-capture-active", "-force-pasteboard-access-allowed",
             "-disable-screen-share-auto-pause"
         ]
@@ -418,7 +386,7 @@ final class PanelUITests: XCTestCase {
         // "Storage" issue at launch, then open the Privacy Center directly.
         let app = GanchoUITestApplication()
         app.launchArguments = [
-            "-open-panel-on-launch", "-use-in-process-status-item", "-force-ephemeral-store",
+            "-open-panel-on-launch", "-force-ephemeral-store",
             "-open-privacy-center-on-launch"
         ]
         app.launch()

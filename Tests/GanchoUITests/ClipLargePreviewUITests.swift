@@ -5,7 +5,7 @@ final class ClipLargePreviewUITests: XCTestCase {
     func testCommandYOpensExactReadOnlyContentAndCapturesEvidence() throws {
         let app = GanchoUITestApplication()
         app.launchArguments = [
-            "-open-panel-on-launch", "-use-in-process-status-item",
+            "-open-panel-on-launch",
             "-use-temp-durable-store", "-seed-clip-editing",
             "-force-free-tier", "-start-capture-paused", "-AppleLanguages", "(en)"
         ]

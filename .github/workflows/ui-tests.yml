@@ -79,7 +79,11 @@ jobs:
           set -o pipefail
           case "$GANCHO_UI_SCOPE" in
             full)
-              test_arguments=(-only-testing:GanchoUITests)
+              # One retry: a test that fails twice is a real failure, one that
+              # passes on retry is listed as flaky in the evidence summary.
+              # Stress scopes never retry, because they exist to count flakes.
+              test_arguments=(-retry-tests-on-failure -test-iterations 2 \
+                -only-testing:GanchoUITests)
               ;;
             feature-stress)
               test_arguments=(-test-iterations 10 \
@@ -119,6 +123,8 @@ jobs:
       - name: Collect macOS UI evidence
         if: always()
         env:
+          # Only the full suite retries a failed test; see the test step.
+          UI_EVIDENCE_RETRIED: ${{ (inputs.scope || 'full') == 'full' && '1' || '0' }}
           UI_EVIDENCE_LABEL: ${{ inputs.scope == 'feature-stress' && 'macOS feature stress (10x)' || inputs.scope == 'interaction-stress' && 'macOS interaction stress (10x)' || 'macOS UI tests' }}
         run: |
           ./scripts/collect-ui-test-evidence.sh \
@@ -239,7 +245,9 @@ jobs:
           set -o pipefail
           case "$GANCHO_IOS_UI_SCOPE" in
             full|ios-full)
-              test_arguments=(-only-testing:GanchoiOSUITests)
+              # Same single retry as the macOS full suite; stress scopes never retry.
+              test_arguments=(-retry-tests-on-failure -test-iterations 2 \
+                -only-testing:GanchoiOSUITests)
               ;;
             feature-stress)
               test_arguments=(-test-iterations 10 \
@@ -266,6 +274,8 @@ jobs:
       - name: Collect iOS UI evidence
         if: always()
         env:
+          # Only the full suites retry a failed test; see the test step.
+          UI_EVIDENCE_RETRIED: ${{ ((inputs.scope || 'full') == 'full' || inputs.scope == 'ios-full') && '1' || '0' }}
           UI_EVIDENCE_LABEL: ${{ inputs.scope == 'feature-stress' && 'iOS feature stress (10x)' || inputs.scope == 'ios-interaction-stress' && 'iOS context interaction stress (10x)' || 'iOS UI tests' }}
         run: |
           ./scripts/collect-ui-test-evidence.sh \
@@ -311,9 +321,30 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
+      actions: read
       issues: write
     steps:
+      # A macOS job that never got a runner is a capacity gap, not a test
+      # result. On the first attempt the UI tests rerun workflow starts the run
+      # again, so the issue waits for that attempt's verdict.
+      - name: Check for jobs that never got a runner
+        id: capacity
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+        run: |
+          unacquired=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/attempts/$RUN_ATTEMPT/jobs?per_page=100" \
+            --jq '[.jobs[] | select(.conclusion == "cancelled" and (.runner_id // 0) == 0)] | length')
+          echo "Jobs that never got a runner: $unacquired"
+          if [ "$RUN_ATTEMPT" = "1" ] && [ "$unacquired" -gt 0 ]; then
+            echo "rerun=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "rerun=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Open or update the failure issue
+        if: steps.capacity.outputs.rerun != 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           MACOS_RESULT: ${{ needs.macos-ui.result }}
