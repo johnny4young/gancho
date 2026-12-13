@@ -99,7 +99,7 @@ struct ClipRecordMapperTests {
         #expect(decoded.emoji == nil)
     }
 
-    @Test("Device provenance rides a plain field and survives the round trip")
+    @Test("Device provenance rides encrypted and legacy plain records still decode")
     func deviceProvenanceRoundTrips() throws {
         let item = ClipItem(
             preview: "stamped", contentHash: "h7", sourceDeviceName: "Johnny's Mac")
@@ -107,13 +107,22 @@ struct ClipRecordMapperTests {
             ClipRecordMapper.record(
                 for: item, content: .text("stamped"), systemFields: nil, zoneID: zoneID))
 
-        // Plain on purpose (docs/SECURITY-MODEL.md): dedupe and the detail
-        // view need it without decryption. Production already has it plain.
-        #expect(record["sourceDeviceName"] as? String == "Johnny's Mac")
-        #expect(record.encryptedValues["sourceDeviceName"] == nil)
+        #expect(record["sourceDeviceName"] == nil)
+        #expect(record.encryptedValues["encryptedSourceDeviceName"] as? String == "Johnny's Mac")
 
         let decoded = try #require(ClipRecordMapper.decode(record))
         #expect(decoded.item.sourceDeviceName == "Johnny's Mac")
+
+        // A legacy record carrying plain sourceDeviceName still decodes cleanly.
+        let legacy = CKRecord(
+            recordType: ClipRecordMapper.recordType,
+            recordID: CKRecord.ID(recordName: UUID().uuidString, zoneID: zoneID))
+        legacy["kind"] = ClipContentKind.text.rawValue
+        legacy["contentHash"] = "legacy-hash"
+        legacy["sourceDeviceName"] = "Old Mac"
+        let legacyDecoded = try #require(ClipRecordMapper.decode(legacy))
+        #expect(legacyDecoded.item.sourceDeviceName == "Old Mac")
+        #expect(legacyDecoded.item.contentHash == "legacy-hash")
 
         // A record from a pre-stamp device decodes to nil, not "".
         let bare = try #require(
@@ -271,5 +280,128 @@ struct ClipRecordMapperTests {
                 for: ClipItem(contentHash: "q"), content: .text("x"), systemFields: nil,
                 zoneID: zoneID))
         #expect(ClipRecordMapper.decode(plain)?.item.parts == nil)
+    }
+
+    @Test("No plain record field leaks the unkeyed contentHash; contentTag uses keyed HMAC")
+    func contentHashNeverLeaksInPlainFields() throws {
+        let pin = "482913"
+        let rawHash = ClipItem.hash(of: pin, kind: .text)
+        let keyA = SyncDedupeKey.derive(fromPassphrase: String(repeating: "a1", count: 32))
+        let keyB = SyncDedupeKey.derive(fromPassphrase: String(repeating: "b2", count: 32))
+        let item = ClipItem(kind: .text, preview: pin, contentHash: rawHash)
+
+        let recordA = try #require(
+            ClipRecordMapper.record(
+                for: item, content: .text(pin), systemFields: nil, zoneID: zoneID,
+                dedupeKey: keyA))
+        let recordB = try #require(
+            ClipRecordMapper.record(
+                for: item, content: .text(pin), systemFields: nil, zoneID: zoneID,
+                dedupeKey: keyB))
+
+        // Plain fields must never contain the unkeyed SHA-256 hash.
+        #expect(recordA["contentHash"] == nil)
+        for key in recordA.allKeys() {
+            if let value = recordA[key] as? String {
+                #expect(value != rawHash, "plain field \(key) must not carry unkeyed contentHash")
+            }
+        }
+        let tagA = try #require(recordA["contentTag"] as? String)
+        let tagB = try #require(recordB["contentTag"] as? String)
+        #expect(tagA == SyncDedupeKey.contentTag(for: rawHash, keyData: keyA))
+        #expect(tagA != rawHash)
+        #expect(tagA != tagB, "different account keys must produce distinct tags")
+
+        // Round-trip preserves the local contentHash.
+        let decoded = try #require(ClipRecordMapper.decode(recordA))
+        #expect(decoded.item.contentHash == rawHash)
+
+        // Without a synchronizable key, omit contentTag rather than falling back to plain hash.
+        let keyless = try #require(
+            ClipRecordMapper.record(
+                for: item, content: .text(pin), systemFields: nil, zoneID: zoneID,
+                dedupeKey: nil))
+        #expect(keyless["contentHash"] == nil)
+        #expect(keyless["contentTag"] == nil)
+        #expect(ClipRecordMapper.decode(keyless)?.item.contentHash == rawHash)
+    }
+
+    @Test("Re-encoding a record with systemFields scrubs legacy plain contentHash and device name")
+    func reencodeScrubsLegacyPlainFields() throws {
+        let item = ClipItem(
+            kind: .text, preview: "p", contentHash: ClipItem.hash(of: "hello", kind: .text),
+            sourceDeviceName: "MacBook")
+        let legacy = CKRecord(
+            recordType: ClipRecordMapper.recordType,
+            recordID: CKRecord.ID(recordName: item.id.uuidString, zoneID: zoneID))
+        legacy["contentHash"] = item.contentHash
+        legacy["sourceDeviceName"] = "MacBook"
+        let systemFields = ClipRecordMapper.encodeSystemFields(legacy)
+
+        let updated = try #require(
+            ClipRecordMapper.record(
+                for: item, content: .text("hello"), systemFields: systemFields, zoneID: zoneID,
+                dedupeKey: SyncDedupeKey.derive(
+                    fromPassphrase: String(repeating: "c3", count: 32))))
+        #expect(updated.changedKeys().contains("contentHash"))
+        #expect(updated.changedKeys().contains("sourceDeviceName"))
+        #expect(updated["contentHash"] == nil)
+        #expect(updated["sourceDeviceName"] == nil)
+        #expect(updated.encryptedValues["encryptedSourceDeviceName"] as? String == "MacBook")
+        #expect(updated["contentTag"] is String)
+    }
+
+    @Test("Legacy rich-text/asset record preserves legacy contentHash over recomputed hash")
+    func legacyContentHashPreferredOverRecomputed() throws {
+        let legacy = CKRecord(
+            recordType: ClipRecordMapper.recordType,
+            recordID: CKRecord.ID(recordName: UUID().uuidString, zoneID: zoneID))
+        legacy["kind"] = ClipContentKind.richText.rawValue
+        legacy["contentHash"] = "legacy-plain-text-hash"
+        legacy["contentTypeIdentifier"] = "public.rtf"
+        let rtfURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("gancho-legacy-\(UUID().uuidString).rtf")
+        try Data("{\\rtf1 hi}".utf8).write(to: rtfURL)
+        defer { try? FileManager.default.removeItem(at: rtfURL) }
+        legacy["contentAsset"] = CKAsset(fileURL: rtfURL)
+
+        let decoded = try #require(ClipRecordMapper.decode(legacy))
+        #expect(decoded.item.contentHash == "legacy-plain-text-hash")
+    }
+
+    @Test("Decode never substitutes HMAC contentTag into ClipItem.contentHash")
+    func decodeNeverUsesContentTagAsContentHash() throws {
+        let record = CKRecord(
+            recordType: ClipRecordMapper.recordType,
+            recordID: CKRecord.ID(recordName: UUID().uuidString, zoneID: zoneID))
+        record["kind"] = ClipContentKind.text.rawValue
+        record["contentTag"] = "deadbeef-hmac-tag"
+
+        let decoded = try #require(ClipRecordMapper.decode(record))
+        #expect(decoded.item.contentHash.isEmpty)
+    }
+
+    @Test("Missing or short dedupeKey preserves existing contentTag and rejects empty keys")
+    func dedupeKeyValidationAndTransientNil() throws {
+        let rawHash = ClipItem.hash(of: "keep-tag", kind: .text)
+        let item = ClipItem(kind: .text, preview: "keep-tag", contentHash: rawHash)
+        let key = SyncDedupeKey.derive(fromPassphrase: String(repeating: "d4", count: 32))
+
+        #expect(SyncDedupeKey.contentTag(for: rawHash, keyData: Data()) == nil)
+        #expect(SyncDedupeKey.contentTag(for: rawHash, keyData: Data([1, 2, 3])) == nil)
+        #expect(SyncDedupeKey.contentTag(for: "", keyData: key) == nil)
+
+        let existing = try #require(
+            ClipRecordMapper.record(
+                for: item, content: .text("keep-tag"), systemFields: nil, zoneID: zoneID,
+                dedupeKey: key))
+        let systemFields = ClipRecordMapper.encodeSystemFields(existing)
+
+        // When the keychain is temporarily unavailable, re-encoding must not explicitly nil contentTag.
+        let updated = try #require(
+            ClipRecordMapper.record(
+                for: item, content: .text("keep-tag"), systemFields: systemFields, zoneID: zoneID,
+                dedupeKey: nil))
+        #expect(!updated.changedKeys().contains("contentTag"))
     }
 }

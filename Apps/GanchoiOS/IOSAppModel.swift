@@ -186,7 +186,11 @@ final class IOSAppModel {
             stateStore: state,
             onStatus: onStatus,
             diagnostics: diagnostics,
-            pollStateStore: pollState)
+            pollStateStore: pollState,
+            dedupeKeyProvider: {
+                SyncDedupeKey.load(
+                    keychainAccessGroup: KeychainPassphraseStore.iosSharedAccessGroup)
+            })
     }
 
     // swiftlint:disable:next function_body_length

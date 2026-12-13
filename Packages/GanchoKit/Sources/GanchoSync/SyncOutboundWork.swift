@@ -10,6 +10,21 @@ struct SyncOutboundWork: Sendable {
     let clipZone: CKRecordZone.ID
     let boardZone: CKRecordZone.ID
     let maxAssetBytes: Int
+    let dedupeKeyProvider: @Sendable () -> Data?
+
+    init(
+        store: any SyncLocalStore,
+        clipZone: CKRecordZone.ID,
+        boardZone: CKRecordZone.ID,
+        maxAssetBytes: Int,
+        dedupeKeyProvider: @escaping @Sendable () -> Data? = { nil }
+    ) {
+        self.store = store
+        self.clipZone = clipZone
+        self.boardZone = boardZone
+        self.maxAssetBytes = maxAssetBytes
+        self.dedupeKeyProvider = dedupeKeyProvider
+    }
 
     func pending() async throws -> SyncPendingWork {
         try await SyncPendingWork(
@@ -40,12 +55,17 @@ struct SyncOutboundWork: Sendable {
         if ids.contains(where: { $0.zoneID == boardZone }) {
             for board in try await store.pendingBoardUploads() { boards[board.id] = board }
         }
+        let dedupeKey: Data? =
+            ids.contains(where: { $0.zoneID == clipZone }) ? dedupeKeyProvider() : nil
         var prepared = PreparedUploads()
         do {
             for recordID in ids {
                 try Task.checkCancellation()
                 do {
-                    guard let record = try await record(for: recordID, boards: boards) else {
+                    guard
+                        let record = try await record(
+                            for: recordID, boards: boards, dedupeKey: dedupeKey)
+                    else {
                         continue
                     }
                     prepared.records[recordID] = record
@@ -67,7 +87,7 @@ struct SyncOutboundWork: Sendable {
     }
 
     private func record(
-        for recordID: CKRecord.ID, boards: [UUID: Pinboard]
+        for recordID: CKRecord.ID, boards: [UUID: Pinboard], dedupeKey: Data?
     ) async throws
         -> CKRecord?
     {
@@ -90,10 +110,12 @@ struct SyncOutboundWork: Sendable {
         let membership = Array(try await store.boardIDs(forClip: id))
         return ClipRecordMapper.record(
             for: entry.item, content: entry.content, systemFields: fields,
-            zoneID: clipZone, maxAssetBytes: maxAssetBytes, boardIDs: membership)
+            zoneID: clipZone, maxAssetBytes: maxAssetBytes, boardIDs: membership,
+            dedupeKey: dedupeKey)
             ?? ClipRecordMapper.record(
                 for: entry.item, content: entry.content, systemFields: nil,
-                zoneID: clipZone, maxAssetBytes: maxAssetBytes, boardIDs: membership)
+                zoneID: clipZone, maxAssetBytes: maxAssetBytes, boardIDs: membership,
+                dedupeKey: dedupeKey)
     }
 
     func acknowledge(_ record: CKRecord) async throws {

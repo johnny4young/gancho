@@ -68,7 +68,8 @@ public enum SyncEngineFactory {
         stateStore: SyncStateStore,
         onStatus: (@Sendable (SyncStatus) -> Void)? = nil,
         diagnostics: DiagnosticLog? = nil,
-        pollStateStore: SyncStateStore? = nil
+        pollStateStore: SyncStateStore? = nil,
+        dedupeKeyProvider: @escaping @Sendable () -> Data? = { nil }
     ) -> any SyncEngine {
         guard
             SyncEnablement.shouldEnable(
@@ -79,6 +80,7 @@ public enum SyncEngineFactory {
         }
         return CKSyncEngineAdapter(
             store: store, containerIdentifier: containerIdentifier, stateStore: stateStore,
-            onStatus: onStatus, diagnostics: diagnostics, pollStateStore: pollStateStore)
+            onStatus: onStatus, diagnostics: diagnostics, pollStateStore: pollStateStore,
+            dedupeKeyProvider: dedupeKeyProvider)
     }
 }

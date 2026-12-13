@@ -124,4 +124,21 @@ struct PassphraseKeychainFailureTests {
         let validString = try #require(String(bytes: valid, encoding: .utf8))
         #expect(!KeychainPassphraseStore.isStoredKey(validString + "\n"))
     }
+
+    @Test("loadSynchronizableKey ignores local-only keys and derives a distinct HKDF dedupe key")
+    func loadSynchronizableKeyAndDedupeDerivation() throws {
+        let localOnly = FakePassphraseKeychain(local: valid, synchronized: nil)
+        #expect(try KeychainPassphraseStore(operations: localOnly).loadSynchronizableKey() == nil)
+        #expect(localOnly.reads == [true])
+        #expect(localOnly.adds == 0)
+
+        let synced = FakePassphraseKeychain(synchronized: valid)
+        let passphrase = try #require(
+            try KeychainPassphraseStore(operations: synced).loadSynchronizableKey())
+        let blobKey = BlobStore.encryptionKeyData(for: passphrase)
+        let dedupeKey = SyncDedupeKey.derive(fromPassphrase: passphrase)
+        #expect(dedupeKey.count == 32)
+        #expect(dedupeKey != blobKey, "HKDF dedupe key must be domain-separated from blob key")
+        #expect(dedupeKey == SyncDedupeKey.derive(fromPassphrase: passphrase))
+    }
 }

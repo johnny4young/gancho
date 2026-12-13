@@ -243,6 +243,13 @@ public struct KeychainPassphraseStore: Sendable {
         }
     }
 
+    /// Reads only the synchronizable (iCloud Keychain) key without falling back
+    /// to a device-local key or creating one. Returns `nil` when absent or when
+    /// this build cannot query the synchronizable scope.
+    public func loadSynchronizableKey() throws -> String? {
+        try readKey(synchronizable: true)
+    }
+
     /// Deletes the stored key. Test cleanup and the "reset encrypted store"
     /// recovery path (after which the next launch starts a fresh encrypted DB).
     public func deleteKey() throws {

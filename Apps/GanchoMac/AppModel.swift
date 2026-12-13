@@ -359,7 +359,8 @@ final class AppModel {
             stateStore: state,
             onStatus: onStatus,
             diagnostics: diagnostics,
-            pollStateStore: pollState)
+            pollStateStore: pollState,
+            dedupeKeyProvider: { SyncDedupeKey.load(keychainAccessGroup: nil) })
     }
 
     // Startup wires storage, capture policy, sync, licensing, and UI test hooks
