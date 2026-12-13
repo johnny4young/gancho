@@ -35,6 +35,27 @@ public final class LicenseKeyPurchaseHandler: PurchaseHandling {
         self.now = now
     }
 
+    public convenience init(
+        store: any LicenseTokenStore,
+        authority: any LicenseAuthority,
+        instanceName: String,
+        now: @escaping @Sendable () -> Date = { Date() }
+    ) {
+        self.init(
+            store: store,
+            activation: LicenseActivationService(authority: authority, now: now),
+            instanceName: instanceName,
+            now: now)
+    }
+
+    public var activeProvider: LicenseProvider { activation.provider }
+
+    /// True when the stored Pro activation belongs to a previous/legacy
+    /// provider and should be migrated in Settings → Pro.
+    public var needsMigration: Bool {
+        LicenseEntitlementPolicy.needsMigration(storedRecord(), activeProvider: activation.provider)
+    }
+
     nonisolated public var isPurchaseAvailable: Bool { true }
 
     public func availableProducts() async -> [ProProduct] { ProCatalog.all }
@@ -50,34 +71,38 @@ public final class LicenseKeyPurchaseHandler: PurchaseHandling {
     /// network. Surfaced so the paywall can tell "never bought" apart from
     /// "bought, but we haven't been able to confirm it lately".
     public var entitlement: LicenseEntitlement {
-        LicenseEntitlementPolicy.entitlement(for: storedRecord(), now: now())
+        LicenseEntitlementPolicy.entitlement(
+            for: storedRecord(), now: now(), activeProvider: activation.provider)
     }
 
-    /// Launch is never gated on Lemon Squeezy being reachable.
+    /// Launch is never gated on the licensing service being reachable.
     /// `refreshIfNeeded()` is what eventually re-confirms or revokes.
     public func currentTier() async -> UserTier {
         entitlement == .pro ? .pro : .free
     }
 
-    /// Asks Lemon Squeezy again when the stored record is due, and applies the
-    /// answer: a confirmation refreshes the grace clock, a rejection clears the
-    /// record so Pro drops, and an unreachable network changes nothing.
+    /// Asks the active authority again when the stored record is due, and
+    /// applies the answer: a confirmation refreshes the grace clock, a
+    /// rejection clears the record so Pro drops, and an unreachable network or
+    /// legacy-provider mismatch changes nothing.
     ///
     /// Safe to call on every launch — it no-ops until the record is due.
     @discardableResult
     public func refreshIfNeeded() async -> UserTier {
         guard let record = storedRecord(),
-            LicenseEntitlementPolicy.needsRevalidation(record, now: now())
+            LicenseEntitlementPolicy.needsRevalidation(
+                record, now: now(), activeProvider: activation.provider)
         else { return await currentTier() }
         return await refresh(record)
     }
 
-    /// Re-checks immediately, ignoring the schedule. This is what a lapsed
-    /// license needs: the user reconnected and is asking now, and waiting for
-    /// the next scheduled window would strand a valid purchase.
+    /// Re-checks immediately, ignoring the schedule. Legacy-provider records
+    /// skip remote validation so a provider switch never revokes Pro.
     @discardableResult
     public func recheckNow() async -> UserTier {
-        guard let record = storedRecord() else { return await currentTier() }
+        guard let record = storedRecord(), record.provider == activation.provider else {
+            return await currentTier()
+        }
         return await refresh(record)
     }
 
@@ -136,6 +161,7 @@ public final class LicenseKeyPurchaseHandler: PurchaseHandling {
     public func activateResult(licenseKey: String) async -> LicenseActivationResult {
         let trimmed = licenseKey.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return .invalidKey(reason: "Empty key") }
+        let priorRecord = storedRecord()
         let operation = beginOperation()
         switch await activation.activate(licenseKey: trimmed, instanceName: instanceName) {
         case .activated(let record):
@@ -162,6 +188,12 @@ public final class LicenseKeyPurchaseHandler: PurchaseHandling {
             }
             revokedThisSession = false
             _ = beginOperation()  // Fence refreshes started during this activation.
+            if let priorRecord,
+                priorRecord.provider == activation.provider,
+                priorRecord.instanceID != record.instanceID
+            {
+                _ = await activation.deactivate(priorRecord)
+            }
             return .activated
         case .rejected(let reason):
             return .invalidKey(reason: reason)

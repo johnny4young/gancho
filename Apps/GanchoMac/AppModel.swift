@@ -1644,6 +1644,9 @@ final class AppModel {
     private func applyTier(_ newTier: UserTier) {
         tierGeneration += 1
         tier = newTier
+        #if GANCHO_DIRECT_DOWNLOAD
+            syncLicenseMigrationState()
+        #endif
         syncController.configure(tier: tier)
         guard let grdbForEngines else { return }
         Task {
@@ -1873,6 +1876,17 @@ final class AppModel {
         /// lately" and offer the right way forward.
         var licenseEntitlement: LicenseEntitlement {
             (purchases as? LicenseKeyPurchaseHandler)?.entitlement ?? .none
+        }
+
+        /// True when the stored activation was issued by a previous provider
+        /// and can be migrated to a new key without losing Pro in the meantime.
+        /// Stored so SwiftUI observes transitions without hitting Keychain on
+        /// every view evaluation.
+        private(set) var needsLicenseMigration = false
+
+        private func syncLicenseMigrationState() {
+            needsLicenseMigration =
+                (purchases as? LicenseKeyPurchaseHandler)?.needsMigration ?? false
         }
 
         /// Asks Lemon Squeezy again right now, regardless of the schedule — the

@@ -9,6 +9,10 @@ struct ProSettingsTab: View {
         /// Result of the last deactivation, so a Lemon Squeezy outage is
         /// reported rather than swallowed — the slot may still be held.
         @State private var deactivationNote: String?
+        @State private var isMigratingLicense = false
+        @State private var isSubmittingMigration = false
+        @State private var migrationKey = ""
+        @State private var migrationNote: String?
         /// Localized where it is STORED, because the note renders verbatim: it
         /// can also carry an arbitrary system error string, and feeding that to
         /// LocalizedStringKey would both fail to localize and let stray format
@@ -17,6 +21,14 @@ struct ProSettingsTab: View {
             localized:
                 "Removed from this Mac, but the Lemon Squeezy slot couldn’t be released. Free it in your account."
         )
+        private static let migrationSucceededNote = String(
+            localized: "License migrated to this Mac.")
+        private static let migrationOfflineNote = String(
+            localized:
+                "Could not reach the licensing service. Your current Pro license stays active.")
+        private static let migrationRejectedNote = String(
+            localized:
+                "That license key was rejected. Your current Pro license stays active.")
     #endif
 
     var body: some View {
@@ -43,6 +55,14 @@ struct ProSettingsTab: View {
                 // activations with no way to reclaim them from the app.
                 if model.tier == .pro {
                     SettingsSection("License") {
+                        if model.needsLicenseMigration {
+                            migrationControls
+                        }
+                        if let migrationNote {
+                            Text(verbatim: migrationNote)
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                        }
                         Button("Deactivate this Mac") {
                             Task { await deactivate() }
                         }
@@ -97,10 +117,57 @@ struct ProSettingsTab: View {
     }
 
     #if GANCHO_DIRECT_DOWNLOAD
+        @ViewBuilder
+        private var migrationControls: some View {
+            if isMigratingLicense {
+                HStack(spacing: GanchoTokens.Spacing.xs) {
+                    TextField("New license key", text: $migrationKey)
+                        .textFieldStyle(.roundedBorder)
+                        .disabled(isSubmittingMigration)
+                        .accessibilityIdentifier("migrate-license-key-field")
+                    Button("Activate new key") {
+                        Task { await submitMigration() }
+                    }
+                    .disabled(
+                        isSubmittingMigration
+                            || migrationKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    )
+                    .accessibilityIdentifier("migrate-license-submit")
+                }
+            } else {
+                Button("Migrate license") {
+                    isMigratingLicense = true
+                    migrationNote = nil
+                }
+                .accessibilityIdentifier("migrate-license")
+            }
+        }
+
+        private func submitMigration() async {
+            guard !isSubmittingMigration else { return }
+            let trimmed = migrationKey.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else { return }
+            isSubmittingMigration = true
+            defer { isSubmittingMigration = false }
+            switch await model.activateLicense(trimmed) {
+            case .activated:
+                migrationKey = ""
+                isMigratingLicense = false
+                migrationNote = Self.migrationSucceededNote
+            case .invalidKey, .notLicensable:
+                migrationNote = Self.migrationRejectedNote
+            case .networkUnavailable:
+                migrationNote = Self.migrationOfflineNote
+            case .storageUnavailable(let reason):
+                migrationNote = reason
+            }
+        }
+
         /// Releases the Lemon Squeezy slot. The local license is dropped either
         /// way — the user asked to sign out here — so an outage is reported as
         /// a note, not as a failure that leaves them stuck.
         private func deactivate() async {
+            migrationNote = nil
             switch await model.deactivateLicense() {
             case .networkUnavailable:
                 deactivationNote = Self.slotNotReleasedNote
