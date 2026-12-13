@@ -1,3 +1,4 @@
+import AppKit
 import GanchoDesign
 import GanchoKit
 import SwiftUI
@@ -28,6 +29,12 @@ struct PeekProvenanceHeader: View {
     /// Off when the peek's own countdown already shows the expiry.
     var showsExpiry = true
 
+    /// Tracks active AppKit menus (including nested submenus) so time-driven
+    /// provenance labels freeze while a menu is open and cannot trigger a
+    /// hosting-view re-layout that collapses the submenu.
+    @State private var menuTrackingDepth = 0
+    @State private var frozenMenuDate: Date?
+
     private struct Fact: Identifiable {
         let id: String
         let text: Text
@@ -45,10 +52,33 @@ struct PeekProvenanceHeader: View {
                         .accessibilityIdentifier(fact.id)
                 }
             }
+            if showsExpiry, let expiresAt = item.expiresAt {
+                HStack(spacing: 6) {
+                    Text(verbatim: "·").accessibilityHidden(true)
+                    PeekExpiryText(expiresAt: expiresAt, frozenDate: frozenMenuDate)
+                        .foregroundStyle(GanchoTokens.Palette.warningInk)
+                        .lineLimit(1)
+                        .accessibilityIdentifier("peek-expiry")
+                }
+            }
         }
         .peekCaps()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("peek-provenance")
+        .onReceive(NotificationCenter.default.publisher(for: NSMenu.didBeginTrackingNotification)) {
+            _ in
+            if menuTrackingDepth == 0 {
+                frozenMenuDate = Date()
+            }
+            menuTrackingDepth += 1
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSMenu.didEndTrackingNotification)) {
+            _ in
+            menuTrackingDepth = max(0, menuTrackingDepth - 1)
+            if menuTrackingDepth == 0 {
+                frozenMenuDate = nil
+            }
+        }
     }
 
     private var facts: [Fact] {
@@ -63,11 +93,7 @@ struct PeekProvenanceHeader: View {
                         id: "peek-source-app",
                         text: Text(verbatim: SourceApp.displayName(forBundleID: bundleID))))
             }
-            let age =
-                item.createdAt > .now
-                ? Text(item.createdAt, format: .dateTime.day().month().year())
-                : Text("\(Text(item.createdAt, style: .relative)) ago")
-            facts.append(Fact(id: "peek-age", text: age))
+            facts.append(Fact(id: "peek-age", text: ageText))
             if !boards.isEmpty {
                 facts.append(
                     Fact(
@@ -83,14 +109,50 @@ struct PeekProvenanceHeader: View {
             case nil: break
             }
         }
-        if showsExpiry, let expiresAt = item.expiresAt {
-            facts.append(
-                Fact(
-                    id: "peek-expiry",
-                    text: Text("Expires in \(Text(expiresAt, style: .relative))"),
-                    ink: AnyShapeStyle(GanchoTokens.Palette.warningInk)))
-        }
         return facts
+    }
+
+    private var ageText: Text {
+        if let frozen = frozenMenuDate {
+            if item.createdAt > frozen {
+                return Text(item.createdAt, format: .dateTime.day().month().year())
+            }
+            return Text(frozen.formatted(.reference(to: item.createdAt, maxFieldCount: 1)))
+        }
+        // Match ClipCard's reference style so fresh clips render "now" instead
+        // of ticking every second while remaining frozen during menu tracking.
+        return item.createdAt > .now
+            ? Text(item.createdAt, format: .dateTime.day().month().year())
+            : Text(.currentDate, format: .reference(to: item.createdAt, maxFieldCount: 1))
+    }
+}
+
+/// Renders a clip's expiry without per-second ticks and swaps to "Expired" as
+/// soon as `expiresAt` passes so it never flips into past-tense phrasing.
+private struct PeekExpiryText: View {
+    let expiresAt: Date
+    let frozenDate: Date?
+
+    var body: some View {
+        if let frozen = frozenDate {
+            if expiresAt <= frozen {
+                Text("Expired")
+            } else {
+                Text(
+                    "Expires \(Text(frozen.formatted(.reference(to: expiresAt, maxFieldCount: 1))))"
+                )
+            }
+        } else {
+            TimelineView(.explicit([expiresAt])) { context in
+                if expiresAt <= context.date {
+                    Text("Expired")
+                } else {
+                    Text(
+                        "Expires \(Text(.currentDate, format: .reference(to: expiresAt, maxFieldCount: 1)))"
+                    )
+                }
+            }
+        }
     }
 }
 
