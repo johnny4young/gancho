@@ -319,6 +319,112 @@ import Testing
                 !afterThumbnail.contains(pngHeader),
                 "migrated thumbnail must not remain a plaintext PNG")
         }
+
+        @Test("Auxiliary role fails closed on -34018 without creating a key or archiving history")
+        func auxiliaryRoleMissingEntitlementLeavesHistoryIntact() async throws {
+            let dir = tempDir()
+            defer { try? FileManager.default.removeItem(at: dir) }
+
+            let syncKey = try testKey()
+            var seeded: GRDBClipboardStore? = try GRDBClipboardStore(
+                directory: dir, passphrase: syncKey)
+            let item = ClipItem(
+                kind: .text, preview: "keep",
+                contentHash: ClipItem.hash(of: Self.needle, kind: .text))
+            try await seeded?.insert(item, content: .text(Self.needle))
+            seeded = nil
+
+            let fake = FakePassphraseKeychain(
+                synchronized: Data(syncKey.utf8),
+                synchronizedReadStatus: errSecMissingEntitlement)
+            let keychain = KeychainPassphraseStore(operations: fake)
+
+            #expect(throws: KeychainPassphraseStore.Failure.keyUnreachable) {
+                _ = try GRDBClipboardStore.encrypted(
+                    directory: dir, keychain: keychain, role: .auxiliary, rawKeyAdoption: false)
+            }
+            #expect(fake.adds == 0, "auxiliary open must never add a local key")
+            let names = try FileManager.default.contentsOfDirectory(atPath: dir.path)
+            #expect(
+                !names.contains { $0.hasPrefix(".unreadable-") },
+                "auxiliary open must never archive the store")
+
+            let reopened = try GRDBClipboardStore(directory: dir, passphrase: syncKey)
+            #expect(try await reopened.content(for: item.id) == .text(Self.needle))
+        }
+
+        @Test("Auxiliary role fails closed on wrong key or missing database without mutating disk")
+        func auxiliaryRoleWrongKeyAndMissingStoreFailClosed() async throws {
+            let emptyDir = tempDir()
+            defer { try? FileManager.default.removeItem(at: emptyDir) }
+
+            let existingKey = try testKey()
+            let keychain = KeychainPassphraseStore(
+                operations: FakePassphraseKeychain(local: Data(existingKey.utf8)))
+            #expect(throws: KeychainPassphraseStore.Failure.keyUnreachable) {
+                _ = try GRDBClipboardStore.encrypted(
+                    directory: emptyDir, keychain: keychain, role: .auxiliary,
+                    rawKeyAdoption: false)
+            }
+            #expect(
+                !FileManager.default.fileExists(
+                    atPath: emptyDir.appendingPathComponent("gancho.sqlite").path),
+                "auxiliary role must not create a missing database")
+
+            let dir = tempDir()
+            defer { try? FileManager.default.removeItem(at: dir) }
+            var store: GRDBClipboardStore? = try GRDBClipboardStore(
+                directory: dir, passphrase: try testKey())
+            try await store?.insert(
+                ClipItem(kind: .text, preview: "x", contentHash: "h"), content: .text("x"))
+            store = nil
+
+            #expect(throws: KeychainPassphraseStore.Failure.keyUnreachable) {
+                _ = try GRDBClipboardStore.openEncrypted(
+                    directory: dir, key: existingKey, keyIsFresh: false, role: .auxiliary)
+            }
+            let names = try FileManager.default.contentsOfDirectory(atPath: dir.path)
+            #expect(!names.contains { $0.hasPrefix(".unreadable-") })
+        }
+
+        @Test("Owner heals stale local key and auxiliary falls back to readable synchronizable key")
+        func ownerRoleFallsBackFromStaleLocalKeyToSynchronizableKey() async throws {
+            let dir = tempDir()
+            defer { try? FileManager.default.removeItem(at: dir) }
+
+            let syncKey = try testKey()
+            let staleLocalKey = try testKey()
+            var seeded: GRDBClipboardStore? = try GRDBClipboardStore(
+                directory: dir, passphrase: syncKey)
+            let item = ClipItem(
+                kind: .text, preview: "recovered",
+                contentHash: ClipItem.hash(of: Self.needle, kind: .text))
+            try await seeded?.insert(item, content: .text(Self.needle))
+            seeded = nil
+
+            // Auxiliary caller with both keys still opens via synchronizable fallback without deleting.
+            let auxFake = FakePassphraseKeychain(
+                local: Data(staleLocalKey.utf8), synchronized: Data(syncKey.utf8))
+            let auxStore = try GRDBClipboardStore.encrypted(
+                directory: dir, keychain: KeychainPassphraseStore(operations: auxFake),
+                role: .auxiliary, rawKeyAdoption: false)
+            #expect(try await auxStore.content(for: item.id) == .text(Self.needle))
+            #expect(auxFake.adds == 0 && auxFake.deletes == 0)
+
+            // Owner caller opens via synchronizable fallback and removes only the stale local key.
+            let ownerFake = FakePassphraseKeychain(
+                local: Data(staleLocalKey.utf8), synchronized: Data(syncKey.utf8))
+            let ownerKeychain = KeychainPassphraseStore(operations: ownerFake)
+            let reopened = try GRDBClipboardStore.encrypted(
+                directory: dir, keychain: ownerKeychain, role: .owner, rawKeyAdoption: false)
+            #expect(try await reopened.content(for: item.id) == .text(Self.needle))
+            #expect(ownerFake.adds == 0)
+            #expect(
+                ownerFake.local == nil, "stale local key should be healed after fallback succeeds")
+            #expect(ownerFake.synchronized == Data(syncKey.utf8))
+            let names = try FileManager.default.contentsOfDirectory(atPath: dir.path)
+            #expect(!names.contains { $0.hasPrefix(".unreadable-") })
+        }
     }
 
 #endif
