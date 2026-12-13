@@ -282,6 +282,28 @@
             #expect(ignores == [.userIgnoredNext])
         }
 
+        @Test("Gancho's own paste-back never spends the ignore-next-copy skip")
+        func ownWriteKeepsTheSkipArmed() async {
+            let pasteboard = FakePasteboard()
+            let monitor = makeMonitor(pasteboard: pasteboard)
+            var captures: [PasteboardCapture] = []
+            monitor.onCapture = { captures.append($0) }
+
+            monitor.ignoreNextCopy()
+            pasteboard.write(
+                .text("pasted back"),
+                types: ["public.utf8-plain-text", MacPasteboardMonitor.selfWriteMarker.rawValue])
+            monitor.pollOnce()
+            #expect(monitor.isIgnoringNextCopy, "the user's next copy is still to come")
+
+            pasteboard.write(.text("the secret"), types: ["public.utf8-plain-text"])
+            monitor.pollOnce()
+            await monitor.drainPendingRead()
+            #expect(captures.isEmpty)
+            #expect(pasteboard.readCalls == 0)
+            #expect(!monitor.isIgnoringNextCopy)
+        }
+
         @Test("Ignored events carry reason and time — never content")
         func recorderCountsWithoutContent() {
             let recorder = InMemoryPrivacyEventRecorder()

@@ -160,6 +160,10 @@
                 status = .deniedByPrivacySettings
                 return
             }
+            // A copy made while capture was stopped is not history: resync
+            // without reading, exactly like a pause.
+            lastChangeCount = reader.currentChangeCount()
+            lastChangeSeenAt = nil
             status = .running
             pollTask = Task { [weak self] in
                 while !Task.isCancelled {
@@ -240,6 +244,11 @@
             lastChangeCount = count
             lastChangeSeenAt = .now
 
+            let types = reader.currentTypes()
+            // Never re-capture our own writes. Checked before the one-shot skip
+            // so a paste from Gancho cannot spend it on the user's behalf.
+            guard !types.contains(Self.selfWriteMarker.rawValue) else { return }
+
             // One-shot user skip ("ignore next copy").
             if ignoreNextChange {
                 ignoreNextChange = false
@@ -247,10 +256,8 @@
                 return
             }
 
-            let types = reader.currentTypes()
-            // Never store password-manager/transient/auto-generated content,
-            // and never re-capture our own writes. Runs BEFORE any read.
-            guard !types.contains(Self.selfWriteMarker.rawValue) else { return }
+            // Never store password-manager/transient/auto-generated content.
+            // Metadata only: runs BEFORE any read.
             guard SensitivePasteboardTypes.captureVeto.isDisjoint(with: types) else {
                 onIgnore?(.sensitiveType)
                 return
