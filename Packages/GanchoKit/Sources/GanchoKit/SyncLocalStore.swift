@@ -421,6 +421,10 @@ extension GRDBClipboardStore: SyncLocalStore {
             // isArchived, keyword, uses, sortIndex — never travels, so a
             // whole-row upsert would silently reset it (demoting a
             // snippet, which retention would then purge).
+            // `parts` (a merged clip's pieces) takes the remote's value when
+            // it sends one. When it sends none, the local parts survive only
+            // if the text is unchanged: parts describing other text would
+            // split the clip at the wrong places.
             try db.execute(
                 sql: """
                     UPDATE clip SET
