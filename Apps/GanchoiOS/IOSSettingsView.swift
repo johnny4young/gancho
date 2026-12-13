@@ -129,6 +129,8 @@ struct IOSSettingsView: View {
                 if case .failure = result {
                     transferNote = String(localized: "Couldn’t save the backup.")
                 }
+                // The archive is plaintext: it must not outlive the export.
+                exportDocument?.removeStagedArchive()
                 exportDocument = nil
             }
             .fileImporter(isPresented: $showImporter, allowedContentTypes: [.folder]) { result in
@@ -186,6 +188,11 @@ struct GanchoArchiveDocument: FileDocument {
     }
 
     func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
-        try FileWrapper(url: directory)
+        // Read now: the staged copy is removed as soon as the export ends.
+        try FileWrapper(url: directory, options: .immediate)
+    }
+
+    func removeStagedArchive() {
+        try? FileManager.default.removeItem(at: directory)
     }
 }

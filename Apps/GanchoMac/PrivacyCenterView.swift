@@ -151,8 +151,8 @@ struct PrivacyCenterView: View {
                                 issues
                                 .map { "\($0.at): [\($0.category)] \($0.message)" }
                                 .joined(separator: "\n")
-                            NSPasteboard.general.clearContents()
-                            NSPasteboard.general.setString(dump, forType: .string)
+                            // Marked as Gancho's own write, so it is not captured.
+                            model.writeManualText(dump)
                         }
                         .accessibilityIdentifier("copy-diagnostics")
                     }

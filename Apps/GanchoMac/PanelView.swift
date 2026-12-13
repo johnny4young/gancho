@@ -390,7 +390,11 @@ struct PanelView: View {
                 if isEmpty { showsStack = false }
             }
             .onChange(of: model.previewsHidden) { _, hidden in
-                if hidden { model.panel.closeLargePreview() }
+                guard hidden else { return }
+                model.panel.closeLargePreview()
+                askTask?.cancel()
+                isAsking = false
+                answer = nil
             }
             .onChange(of: model.preferences.isPrivateModePaused) { _, paused in
                 search.meaningAvailabilityChanged(!paused && model.intelligence.semanticSearch)
@@ -851,7 +855,10 @@ struct PanelView: View {
                 snippetBanner(snippetMatch)
             }
 
-            if model.askAvailable, !search.query.isEmpty, !search.isShowingContext {
+            // An answer quotes clips, so it hides with the previews.
+            if model.askAvailable, !model.previewsHidden, !search.query.isEmpty,
+                !search.isShowingContext
+            {
                 askRow
             }
 
@@ -1410,10 +1417,6 @@ struct PanelView: View {
             .contextMenu { contextMenu(for: item) }
     }
 
-    // MARK: - Board picker
-
-    /// The picker's field takes the keyboard; closing it returns focus to
-    /// whichever pane opened it.
     private func reviewSheet(_ sheet: PanelSheetPresentations.Sheet) -> AnyView {
         switch sheet {
         case .combinedText(let selection):
@@ -1432,6 +1435,10 @@ struct PanelView: View {
         }
     }
 
+    // MARK: - Board picker
+
+    /// The picker's field takes the keyboard; closing it returns focus to
+    /// whichever pane opened it.
     private func presentBoardPicker() {
         search.endNewestFollow()
         boardPickerReturnFocus = focus ?? .search
@@ -1621,8 +1628,7 @@ struct PanelView: View {
             marksReturn: !stackIsShown)
     }
 
-    /// Pin/board assignment — the context-menu path; drag & drop arrives
-    /// with the panel's Quick Look evolution.
+    /// A row's context menu: context, pin and board assignment, and the rest.
     @ViewBuilder
     private func contextMenu(for item: ClipItem) -> some View {
         if !search.isShowingContext {
