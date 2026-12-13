@@ -36,8 +36,10 @@ PRs and commits describe the functionality they deliver.
   apps, runs the package test suite with coverage (≥ 80% floor), and enforces
   swift-format + SwiftLint and the metadata/site/product-truth gates. Run the
   same checks locally first with `make lint` and `make test`.
-- PRs merge by **squash**, and **the branch is deleted automatically on merge**
-  — start each new change from a fresh branch off the updated `main` rather than
-  reusing a merged one.
+- PRs merge with a **merge commit**. `main` requires the branch to be up to
+  date, both required checks to pass (`Lint, package tests & coverage` and
+  `Build macOS + iOS apps`) and every review thread to be resolved. **The branch
+  is deleted automatically on merge** — start each new change from a fresh
+  branch off the updated `main` rather than reusing a merged one.
 - Don't put internal planning identifiers in code comments, commit messages, or
   PR text; the product-truth gate rejects them.

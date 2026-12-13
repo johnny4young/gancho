@@ -43,7 +43,7 @@ and iOS sharing do not provide a reveal step, so they exclude that content.
 Lazy payload reads recheck metadata, revision, expiry and cancellation before
 delivery; the keyboard also filters before its result limit. iOS sharing loads
 the full permitted content, not a cached text preview. Private Mode hides the
-macOS fallback menu's previews as well as the panel's.
+macOS menu-bar menu's previews as well as the panel's.
 
 JSON, CSV and archive export apply this intrinsic rule when excluding sensitive
 content. An explicit full export and the app's intentional copy/reveal paths

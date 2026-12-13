@@ -22,7 +22,7 @@ The reviewed copy is stored encrypted with the rest of the store, under a name d
 
 Whether a client actually shows the image to its model is up to that client.
 
-Sharing recognized text and reviewed images is not in a published release yet. The output preserves excerpt text in dynamically sized fences; quotation is not a guarantee that an external model will ignore hostile instructions.
+The output preserves excerpt text in dynamically sized fences; quotation is not a guarantee that an external model will ignore hostile instructions.
 
 Each review owns an ordered manifest. MCP authorization uses a separate set of exactly those IDs, never the manifest's presentation order or all clipboard history. Gancho revalidates the reviewed content immediately before copying or creating a grant. A changed clipboard is preserved.
 

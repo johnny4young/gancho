@@ -181,7 +181,7 @@ successful use and excludes sensitive, archived, and existing-snippet rows;
 exact equality makes dismissal one-shot without another persistence flag. The
 platform shells keep presentation and give a confident board suggestion
 priority so curation prompts never compete. The macOS `AppModel` also keeps
-AppKit paste-back, toasts, telemetry, helper publishing, and the concrete
+AppKit paste-back, toasts, telemetry, the menu-bar item, and the concrete
 sync-aware deletion mutation, while exposing facade properties so views do not
 couple themselves to controller composition.
 
@@ -376,12 +376,11 @@ Database internals are split by stable responsibility rather than hidden behind 
    but full content must be encrypted before it is synced.
 6. **External processing is opt-in.** Any Private Cloud Compute or third-party
    model action is explicit per action and displays the outbound payload.
-7. **The menu-bar helper sees no clips.** The helper process that owns the
-   status item reads only content-free state from a plain App Group plist
-   (status label and badge, command titles, nonce, panel shortcut, icon
-   frame). A pointer click asks the main app to open its own menu, so recent
-   clips and their previews never leave the encrypted store's process; an
-   accessibility or keyboard press opens the helper's own command menu.
+7. **Clips never leave the app's process for the menu bar.** The status item
+   and its menu live in the main app, so recent clips and their previews stay
+   in the encrypted store's process; no helper or shared file carries them.
+   Debug builds also accept content-free, nonce-validated command
+   notifications, which is how UI tests drive the menu.
 
 ## Storage and search
 
