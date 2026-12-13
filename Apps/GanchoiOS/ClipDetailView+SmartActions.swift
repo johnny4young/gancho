@@ -24,13 +24,13 @@ extension ClipDetailView {
                     // The full URL, never the row's shortened preview.
                     if let linkParts, hasLoadedFullText {
                         chip("Markdown link") {
-                            actionResult = linkParts.markdownLink(title: item.title)
+                            showActionResult(linkParts.markdownLink(title: item.title))
                         }
                         .accessibilityIdentifier("detail-markdown-link")
                     }
                     ForEach(actions) { action in
                         chip(LocalizedStringKey(action.title)) {
-                            actionResult = (try? action.transform(fullText)) ?? ""
+                            showActionResult((try? action.transform(fullText)) ?? "")
                         }
                     }
                     if canTransform { transformMenu }
@@ -57,7 +57,7 @@ extension ClipDetailView {
         Menu {
             ForEach(PasteTransform.allCases.filter { $0 != .plainText }, id: \.self) { transform in
                 Button(LocalizedStringKey(transform.title)) {
-                    actionResult = transform.apply(to: fullText)
+                    showActionResult(transform.apply(to: fullText))
                 }
             }
         } label: {
@@ -66,6 +66,12 @@ extension ClipDetailView {
         // A menu tints its label; this chip is a neutral one.
         .tint(.primary)
         .accessibilityIdentifier("transform-menu")
+    }
+
+    private func showActionResult(_ text: String) {
+        smartPasteFailed = false
+        translationFailed = false
+        actionResult = text
     }
 
     @ViewBuilder private var smartPasteChips: some View {

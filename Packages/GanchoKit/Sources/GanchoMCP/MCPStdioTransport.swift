@@ -32,13 +32,23 @@ public struct MCPStdioTransport: Sendable {
     /// error that echoes its id, so the client can match the reply.
     func response(forLine line: String) async -> JSONRPCResponse? {
         let data = Data(line.utf8)
-        if let request = try? JSONDecoder().decode(JSONRPCRequest.self, from: data) {
+        if let request = try? JSONDecoder().decode(JSONRPCRequest.self, from: data),
+            Self.hasValidID(request.id)
+        {
             return await server.handle(request)
         }
         guard let value = try? JSONDecoder().decode(JSONValue.self, from: data) else {
             return JSONRPCResponse(id: .null, error: .parseFailure)
         }
         return JSONRPCResponse(id: Self.echoableID(from: value), error: .invalidRequest)
+    }
+
+    /// JSON-RPC 2.0 allows omitted `id` (notification) or string, number, or null.
+    private static func hasValidID(_ id: JSONValue?) -> Bool {
+        switch id {
+        case nil, .null, .string, .int, .double: true
+        case .bool, .array, .object: false
+        }
     }
 
     /// JSON-RPC 2.0 restricts `id` to string, number, or null; non-scalar or

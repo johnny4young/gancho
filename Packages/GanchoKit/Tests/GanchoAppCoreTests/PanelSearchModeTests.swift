@@ -55,4 +55,10 @@ struct PanelSearchModeTests {
         #expect(model.selectedItem?.id == unpinned.id)
         #expect(!snippetLookedUp)
     }
+
+    @Test("No-matches caption treats a whitespace-only query as a filter")
+    func blankQueryNoMatchesCaptionIsFilter() {
+        #expect(PanelNoMatches.caption(query: "   ", scopeName: nil) == .filter)
+        #expect(PanelNoMatches.caption(query: "   ", scopeName: "Work") == .filter)
+    }
 }

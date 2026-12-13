@@ -278,7 +278,7 @@ struct PanelView: View {
                 focus = .search
                 search.followNewestClip()
                 // Only a meaning search needs restarting; recents refresh on their own.
-                if !refreshesStore, search.meaningEnabled, !search.query.isEmpty {
+                if !refreshesStore, search.meaningEnabled, !ClipListShape.isBlank(search.query) {
                     Task { await search.refresh() }
                 }
             }
@@ -1524,7 +1524,7 @@ struct PanelView: View {
         let key = alternativesKey
         alternatives = []
         guard !search.isSearching, search.searchFailure == nil, search.filtered.isEmpty,
-            !search.query.isEmpty,
+            !ClipListShape.isBlank(search.query),
             search.meaning.status != .loading
         else { return }
         try? await Task.sleep(for: .milliseconds(150))

@@ -70,6 +70,17 @@ struct CLIOptionsTests {
         #expect(CLIOptions(["--write"]).value("scope", default: "metadata") == "metadata")
     }
 
+    @Test("Repeating a value option lets the last occurrence win cleanly")
+    func repeatedValueOptionUsesLastOccurrence() {
+        #expect(
+            CLIOptions(["--limit", "5", "--limit"]).int("limit", in: 1...200, default: 25) == nil)
+        #expect(CLIOptions(["--limit", "--limit", "5"]).int("limit", in: 1...200, default: 25) == 5)
+        #expect(
+            CLIOptions(["--scope", "--scope", "all"]).value("scope", default: "metadata") == "all")
+        #expect(
+            CLIOptions(["--scope", "all", "--scope"]).value("scope", default: "metadata").isEmpty)
+    }
+
     @Test("The default snippet title is the first line with visible text")
     func defaultTitle() {
         #expect(CLIFormatting.defaultTitle(from: "  \nreal title\nbody") == "real title")

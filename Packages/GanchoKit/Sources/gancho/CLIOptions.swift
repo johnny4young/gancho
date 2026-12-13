@@ -21,9 +21,11 @@ struct CLIOptions {
                     !args[index + 1].hasPrefix("--")
                 {
                     values[key] = args[index + 1]
+                    flags.remove(key)
                     index += 2
                 } else {
                     flags.insert(key)
+                    values.removeValue(forKey: key)
                     index += 1
                 }
             } else {

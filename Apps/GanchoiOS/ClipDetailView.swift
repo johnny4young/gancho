@@ -232,6 +232,10 @@ struct ClipDetailView: View {
             editableText = nil
             actionResult = nil
             smartResult = nil
+            translationTask?.cancel()
+            translationRequestID = UUID()
+            isThinking = false
+            translationFailed = false
             smartPasteFailed = false
         }
         .task(id: ContentRequest(clipID: item.id, revealed: revealed)) {

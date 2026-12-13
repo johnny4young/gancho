@@ -201,11 +201,11 @@ final class KeyboardModel: ObservableObject {
                     inserted.markInserted(entry.id, into: document)
                     await logInsert(entry.id)
                 }
-            } else if case .binary(let data, let type) = payload.content {
+            } else if case .binary(_, let type) = payload.content, type != RichText.typeIdentifier {
                 // A keyboard can only type text into another app — iOS has no
                 // API to insert an image — so hand it off via the pasteboard and
                 // tell the user how to drop it in (long-press the field → Paste).
-                UIPasteboard.general.setData(data, forPasteboardType: type)
+                UIPasteboard.general.setClip(payload.content)
                 flashNote("Image copied — long-press the field to paste")
             }
         }

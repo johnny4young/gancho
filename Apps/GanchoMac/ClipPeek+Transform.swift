@@ -137,6 +137,9 @@ extension ClipPeek {
 
     func closeTransform() {
         transformPipeline = TransformPipeline()
+        translationTask?.cancel()
+        translationTask = nil
+        translationRequestID = UUID()
         actionResult = nil
         smartPasteFailed = false
         translationFailed = false

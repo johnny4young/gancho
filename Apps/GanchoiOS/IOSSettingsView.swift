@@ -175,11 +175,11 @@ struct IOSSettingsView: View {
                 return
             }
             guard !Task.isCancelled else {
-                try? FileManager.default.removeItem(at: url)
+                GanchoArchiveDocument.removeStagedDirectory(for: url)
                 return
             }
             guard let document = try? GanchoArchiveDocument(directory: url) else {
-                try? FileManager.default.removeItem(at: url)
+                GanchoArchiveDocument.removeStagedDirectory(for: url)
                 transferNote = String(localized: "Couldn’t prepare the backup.")
                 return
             }
@@ -216,6 +216,12 @@ struct GanchoArchiveDocument: FileDocument {
     }
 
     func removeStagedArchive() {
-        try? FileManager.default.removeItem(at: directory)
+        Self.removeStagedDirectory(for: directory)
+    }
+
+    static func removeStagedDirectory(for archiveURL: URL) {
+        let parent = archiveURL.deletingLastPathComponent()
+        let target = parent.lastPathComponent.hasPrefix("gancho-backup-") ? parent : archiveURL
+        try? FileManager.default.removeItem(at: target)
     }
 }

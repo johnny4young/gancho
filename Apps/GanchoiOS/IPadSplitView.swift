@@ -1,3 +1,4 @@
+import GanchoAppCore
 import GanchoDesign
 import GanchoKit
 import SwiftUI
@@ -115,7 +116,8 @@ struct IPadSplitView: View {
                 ForEach(model.visibleClips) { clipRow($0) }
             } header: {
                 SectionCountHeader(
-                    title: model.query.isEmpty ? "History" : "Results", count: model.listCount)
+                    title: ClipListShape.isBlank(model.query) ? "History" : "Results",
+                    count: model.listCount)
             }
         }
     }
@@ -124,7 +126,8 @@ struct IPadSplitView: View {
     /// itself can vouch for.
     private var historySubtitle: Text {
         let narrowed =
-            !model.query.isEmpty || model.kindFilter != nil || model.kindGroup != .all
+            !ClipListShape.isBlank(model.query) || model.kindFilter != nil
+            || model.kindGroup != .all
             || model.selectedSourceAppBundleID != nil
         if !narrowed, let total = model.activeScopeCount { return Text("\(total) clips") }
         guard narrowed, let count = model.listCount else { return Text(verbatim: "") }
