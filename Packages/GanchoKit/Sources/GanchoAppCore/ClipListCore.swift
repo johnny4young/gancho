@@ -88,13 +88,19 @@ public enum ClipListShape {
     public static func isGrouped(
         query: String, boardID: UUID?, sourceAppBundleID: String?
     ) -> Bool {
-        query.isEmpty && boardID == nil && sourceAppBundleID == nil
+        isBlank(query) && boardID == nil && sourceAppBundleID == nil
+    }
+
+    /// Nothing to search for: empty, or only spaces and line breaks. A blank
+    /// query browses; sent to the store it would match nothing.
+    public static func isBlank(_ query: String) -> Bool {
+        query.allSatisfy(\.isWhitespace)
     }
 
     /// The list appends pages on scroll: the recent browse or a board view.
     /// A query or source-app filter is a bounded top-N and never appends.
     public static func isPaginated(query: String, sourceAppBundleID: String?) -> Bool {
-        query.isEmpty && sourceAppBundleID == nil
+        isBlank(query) && sourceAppBundleID == nil
     }
 }
 
@@ -142,6 +148,7 @@ public enum ClipListShape {
         kinds: Set<ClipContentKind>? = nil
     ) async -> ClipListPage {
         let filtersByKind = kinds?.isEmpty == false
+        let query = ClipListShape.isBlank(query) ? "" : query
         if query.isEmpty, sourceAppBundleID == nil, !filtersByKind {
             if let boardID, source.isDurable {
                 // A board pages like the recent list — a curated set is still
@@ -290,7 +297,7 @@ public enum ClipSourceAppDigest {
             if counts[bundleID] == nil { order.append(bundleID) }
             counts[bundleID, default: 0] += 1
         }
-        return order.prefix(limit).map {
+        return order.prefix(max(0, limit)).map {
             ClipSourceApp(bundleID: $0, clipCount: counts[$0, default: 0])
         }
     }

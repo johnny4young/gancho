@@ -252,7 +252,7 @@ public typealias HistoryListSource = ClipListSource
     /// reports its end, though more may match.
     private var reachedSearchCeiling: Bool {
         let ceiling: Int
-        if !query.isEmpty {
+        if !ClipListShape.isBlank(query) {
             ceiling = ClipListConfiguration.iOSHistory.searchLimitWithQuery
         } else if activeKinds != nil || selectedSourceAppBundleID != nil {
             ceiling = ClipListCore.searchLimitWithoutQuery
