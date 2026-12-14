@@ -267,18 +267,6 @@ public struct KeychainPassphraseStore: Sendable {
         try readKey(synchronizable: true, failOnUnavailable: failOnUnavailable)
     }
 
-    /// Removes only the device-local (`kSecAttrSynchronizable = false`) item,
-    /// leaving any synchronizable key intact. Used after `.owner` proves a
-    /// synchronizable key decrypts the store while a stale local key did not.
-    func deleteLocalKey() throws {
-        var query = baseQuery()
-        query[kSecAttrSynchronizable as String] = kCFBooleanFalse!
-        let status = operations.delete(query)
-        guard status == errSecSuccess || status == errSecItemNotFound else {
-            throw Failure.keychain(status)
-        }
-    }
-
     /// Deletes the stored key. Test cleanup and the "reset encrypted store"
     /// recovery path (after which the next launch starts a fresh encrypted DB).
     public func deleteKey() throws {

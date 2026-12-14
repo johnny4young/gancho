@@ -477,8 +477,8 @@ inside the decrypted database.
   (`.owner` for apps, `.auxiliary` fail-closed for CLI/MCP) and opens the pool
   with `Configuration.prepareDatabase { try db.usePassphrase(key) }`. When an
   `.owner` launch hits a decryption failure with a stale device-local key, it
-  falls back to the synchronizable key and deletes the stale local item once
-  the store opens. In-memory test stores and the perf harness stay plaintext.
+  falls back to the synchronizable key. It keeps the local key, which may be the
+  only one that opens an archived database. In-memory test stores and the perf harness stay plaintext.
 - **Migration.** On the first encrypting launch, a pre-encryption plaintext store
   (detected by its SQLite magic header) is re-encrypted in place with
   `sqlcipher_export`; no clip is lost.

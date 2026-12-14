@@ -76,21 +76,16 @@ extension GRDBClipboardStore {
                 else { return nil }
                 return candidate
             }
-            let onFallbackSucceeded: () -> Void = {
-                try? keychain.deleteLocalKey()
-            }
             #if SQLITE_HAS_CODEC
                 if rawKeyAdoption {
                     return try openEncryptedRawKeyAdopting(
                         directory: directory, key: resolved.key, keyIsFresh: resolved.isFresh,
-                        role: .owner, fallbackKey: fallback,
-                        onFallbackSucceeded: onFallbackSucceeded)
+                        role: .owner, fallbackKey: fallback)
                 }
             #endif
             return try openEncrypted(
                 directory: directory, key: resolved.key, keyIsFresh: resolved.isFresh,
-                role: .owner, fallbackKey: fallback,
-                onFallbackSucceeded: onFallbackSucceeded)
+                role: .owner, fallbackKey: fallback)
         }
     }
 
@@ -98,23 +93,24 @@ extension GRDBClipboardStore {
     /// unreachable key only when the caller is `.owner`, the key is fresh, and
     /// SQLCipher reports a decryption failure. Auxiliary callers fail closed
     /// with ``KeychainPassphraseStore/Failure/keyUnreachable``.
+    ///
+    /// A device-local key that does not fit is never deleted: it may be the only
+    /// key for an archived or set-aside database.
     static func openEncrypted(
         directory: URL,
         key: String,
         keyIsFresh: Bool,
         role: KeyAccessRole = .owner,
-        fallbackKey: () throws -> String? = { nil },
-        onFallbackSucceeded: () -> Void = {}
+        fallbackKey: () throws -> String? = { nil }
     ) throws -> GRDBClipboardStore {
         do {
             return try GRDBClipboardStore(directory: directory, passphrase: key)
         } catch {
-            if isDecryptionFailure(error), !keyIsFresh {
-                if let candidate = try fallbackKey(),
-                    let store = try? GRDBClipboardStore(directory: directory, passphrase: candidate)
-                {
-                    onFallbackSucceeded()
-                    return store
+            if isDecryptionFailure(error), !keyIsFresh, let candidate = try fallbackKey() {
+                do {
+                    return try GRDBClipboardStore(directory: directory, passphrase: candidate)
+                } catch let fallbackError where isDecryptionFailure(fallbackError) {
+                    // Neither key fits; report the original failure below.
                 }
             }
             if role == .auxiliary {
@@ -135,8 +131,7 @@ extension GRDBClipboardStore {
             key: String,
             keyIsFresh: Bool,
             role: KeyAccessRole = .owner,
-            fallbackKey: () throws -> String? = { nil },
-            onFallbackSucceeded: () -> Void = {}
+            fallbackKey: () throws -> String? = { nil }
         ) throws -> GRDBClipboardStore {
             let allowMigration = role == .owner
             do {
@@ -144,14 +139,13 @@ extension GRDBClipboardStore {
                     directory: directory, passphrase: key,
                     allowingRawKeyMigration: allowMigration)
             } catch {
-                if isDecryptionFailure(error), !keyIsFresh {
-                    if let candidate = try fallbackKey(),
-                        let store = try? encryptedRawKeyAdopting(
+                if isDecryptionFailure(error), !keyIsFresh, let candidate = try fallbackKey() {
+                    do {
+                        return try encryptedRawKeyAdopting(
                             directory: directory, passphrase: candidate,
                             allowingRawKeyMigration: allowMigration)
-                    {
-                        onFallbackSucceeded()
-                        return store
+                    } catch let fallbackError where isDecryptionFailure(fallbackError) {
+                        // Neither key fits; report the original failure below.
                     }
                 }
                 if role == .auxiliary {

@@ -387,7 +387,7 @@ import Testing
             #expect(!names.contains { $0.hasPrefix(".unreadable-") })
         }
 
-        @Test("Owner heals stale local key and auxiliary falls back to readable synchronizable key")
+        @Test("A local key that does not fit falls back to the synchronizable key and is kept")
         func ownerRoleFallsBackFromStaleLocalKeyToSynchronizableKey() async throws {
             let dir = tempDir()
             defer { try? FileManager.default.removeItem(at: dir) }
@@ -411,19 +411,47 @@ import Testing
             #expect(try await auxStore.content(for: item.id) == .text(Self.needle))
             #expect(auxFake.adds == 0 && auxFake.deletes == 0)
 
-            // Owner caller opens via synchronizable fallback and removes only the stale local key.
+            // The local key is still the only one for a store that was set aside.
+            let setAside = tempDir()
+            defer { try? FileManager.default.removeItem(at: setAside) }
+            _ = try GRDBClipboardStore(directory: setAside, passphrase: staleLocalKey)
+
             let ownerFake = FakePassphraseKeychain(
                 local: Data(staleLocalKey.utf8), synchronized: Data(syncKey.utf8))
             let ownerKeychain = KeychainPassphraseStore(operations: ownerFake)
             let reopened = try GRDBClipboardStore.encrypted(
                 directory: dir, keychain: ownerKeychain, role: .owner, rawKeyAdoption: false)
             #expect(try await reopened.content(for: item.id) == .text(Self.needle))
-            #expect(ownerFake.adds == 0)
-            #expect(
-                ownerFake.local == nil, "stale local key should be healed after fallback succeeds")
-            #expect(ownerFake.synchronized == Data(syncKey.utf8))
+            #expect(ownerFake.adds == 0 && ownerFake.deletes == 0)
+            _ = try GRDBClipboardStore.encrypted(
+                directory: setAside, keychain: ownerKeychain, role: .owner, rawKeyAdoption: false)
             let names = try FileManager.default.contentsOfDirectory(atPath: dir.path)
             #expect(!names.contains { $0.hasPrefix(".unreadable-") })
+        }
+
+        @Test("A fallback open that fails for a non-key reason reports that reason")
+        func fallbackOpenSurfacesNonDecryptionFailure() throws {
+            let dir = tempDir()
+            defer { try? FileManager.default.removeItem(at: dir) }
+            let syncKey = try testKey()
+            let staleKey = try testKey()
+            _ = try GRDBClipboardStore(directory: dir, passphrase: syncKey)
+            let database = dir.appendingPathComponent("gancho.sqlite")
+
+            // The file disappears into a directory between the two opens.
+            let error = #expect(throws: (any Error).self) {
+                _ = try GRDBClipboardStore.openEncrypted(
+                    directory: dir, key: staleKey, keyIsFresh: false, role: .auxiliary,
+                    fallbackKey: {
+                        for suffix in ["", "-wal", "-shm"] {
+                            try? FileManager.default.removeItem(atPath: database.path + suffix)
+                        }
+                        try FileManager.default.createDirectory(
+                            at: database, withIntermediateDirectories: false)
+                        return syncKey
+                    })
+            }
+            #expect((error as? KeychainPassphraseStore.Failure) != .keyUnreachable)
         }
     }
 
