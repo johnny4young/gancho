@@ -50,6 +50,9 @@ final class PeekSecretUITests: XCTestCase {
         XCTAssertEqual(
             text(of: kindOnly).lowercased(), "kind only",
             "the caption says the kind is all it shows")
+        XCTAssertFalse(
+            app.descendants(matching: .any)["peek-expiry"].firstMatch.exists,
+            "with previews hidden the caption adds no expiry")
         GanchoUITestCommands.post("togglePrivateMode", token: nonce)
         XCTAssertTrue(app.staticTexts["peek-masked"].firstMatch.appears(within: 5))
         XCTAssertFalse(revealed.exists)
@@ -70,7 +73,7 @@ final class PeekSecretUITests: XCTestCase {
         continueAfterFailure = false
         let app = GanchoUITestApplication()
         app.launchArguments = [
-            "-open-panel-on-launch", "-use-in-process-status-item", "-use-temp-durable-store",
+            "-open-panel-on-launch", "-use-temp-durable-store",
             "-seed-peek-secret", "-force-free-tier", "-start-capture-paused",
             "-command-nonce", nonce,
             "-opaque-panel-for-ui-test", "-place-panel-for-ui-test",

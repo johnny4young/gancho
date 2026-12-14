@@ -291,3 +291,25 @@ struct ClipListCoreTests {
         #expect(source.boardCalls.last?.offset == ClipListCore.pageSize)
     }
 }
+
+@Suite("Clip source-app digest")
+struct ClipSourceAppDigestTests {
+    private func clip(from bundleID: String?) -> ClipItem {
+        ClipItem(preview: "clip", sourceAppBundleID: bundleID)
+    }
+
+    @Test("Apps keep first-seen order with their counts; clips without an app are skipped")
+    func countsInFirstSeenOrder() {
+        let items = ["a", "b", "a", nil, "", "c"].map(clip(from:))
+
+        let digest = ClipSourceAppDigest.from(items, limit: 2)
+
+        #expect(digest.map(\.bundleID) == ["a", "b"])
+        #expect(digest.map(\.clipCount) == [2, 1])
+    }
+
+    @Test("A zero or negative limit yields nothing instead of trapping", arguments: [0, -3])
+    func nonPositiveLimit(limit: Int) {
+        #expect(ClipSourceAppDigest.from([clip(from: "a")], limit: limit).isEmpty)
+    }
+}

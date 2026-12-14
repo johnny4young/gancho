@@ -804,10 +804,6 @@ final class IOSAppModel {
     /// Append the next page as the list nears its end (infinite scroll).
     func loadMoreIfNeeded(_ item: ClipItem) async { await history.loadMoreIfNeeded(item) }
 
-    /// Rebuild the cached date sections — after a load, or when the kind filter
-    /// changes (so the Calendar math never lands on the scroll path).
-    func rebuildSections() { history.rebuildSections() }
-
     /// Lazy share payload; rich text is re-classified with the capture rules.
     func shareItem(for item: ClipItem) -> ClipShareItem {
         ClipShareItem(id: item.id, kind: item.kind, store: store) { text in
@@ -827,14 +823,7 @@ final class IOSAppModel {
                 String(localized: "A clip’s content couldn’t be loaded."))
             return
         }
-        switch content {
-        case .text(let text):
-            UIPasteboard.general.string = text
-        case .binary(let data, _):
-            UIPasteboard.general.image = UIImage(data: data)
-        case .fileReferences(let paths):
-            UIPasteboard.general.string = paths.joined(separator: "\n")
-        }
+        UIPasteboard.general.setClip(content)
         UINotificationFeedbackGenerator().notificationOccurred(.success)
         // Frecency signal: iOS's "use" is the Copy tap (there's no paste-back).
         // The atomic return contains metadata only and never flags a re-upload.
@@ -1138,12 +1127,12 @@ final class IOSAppModel {
     /// lock-in, never auto-uploaded.
     func makeBackupArchive() async -> URL? {
         guard let grdb = grdbForEngines else { return nil }
-        let dir = FileManager.default.temporaryDirectory
-            .appendingPathComponent("gancho-backup.ganchoarchive", isDirectory: true)
-        // This temporary path is app-owned: clear whatever an earlier export
-        // (or an interrupted in-place export from an older build) left there,
-        // so a failed export never leaves a stale plaintext archive behind.
-        try? FileManager.default.removeItem(at: dir)
+        // Stage in a per-export directory so a cancelled export can never
+        // delete a newer export's archive while keeping the user-visible name.
+        let staging = FileManager.default.temporaryDirectory
+            .appendingPathComponent("gancho-backup-\(UUID().uuidString)", isDirectory: true)
+        try? FileManager.default.createDirectory(at: staging, withIntermediateDirectories: true)
+        let dir = staging.appendingPathComponent("gancho-backup.ganchoarchive", isDirectory: true)
         // Detector-flagged secrets never leave the encrypted store via backup:
         // they carry a short expiry precisely so they don't persist, and an
         // archive in Files is permanent plaintext.
@@ -1151,7 +1140,10 @@ final class IOSAppModel {
             (try? await GanchoArchive.export(
                 from: grdb, to: dir, options: .init(excludeSensitive: true),
                 replacement: .replaceExisting)) != nil
-        else { return nil }
+        else {
+            try? FileManager.default.removeItem(at: staging)
+            return nil
+        }
         return dir
     }
 

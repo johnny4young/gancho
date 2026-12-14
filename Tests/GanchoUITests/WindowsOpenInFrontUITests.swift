@@ -15,7 +15,7 @@ final class WindowsOpenInFrontUITests: XCTestCase {
         continueAfterFailure = false
         let app = GanchoUITestApplication()
         app.launchArguments = [
-            "-use-in-process-status-item", "-command-nonce", Self.nonce,
+            "-command-nonce", Self.nonce,
             "-has-seen-welcome", "YES", "-start-capture-paused", "-AppleLanguages", "(en)"
         ]
         app.launch()
@@ -38,7 +38,7 @@ final class WindowsOpenInFrontUITests: XCTestCase {
         continueAfterFailure = false
         let app = GanchoUITestApplication()
         app.launchArguments = [
-            "-use-in-process-status-item", "-use-temp-durable-store", "-start-capture-paused",
+            "-use-temp-durable-store", "-start-capture-paused",
             "-force-free-tier", "-screen-ocr-purpose-for-ui-test", "-has-seen-welcome", "YES",
             "-telemetry-consent", "disabled",
             "-ui-test-defaults-suite", "com.johnny4young.gancho.uitests.front.\(UUID())",

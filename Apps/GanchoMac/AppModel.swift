@@ -26,8 +26,9 @@ import SwiftUI
     /// developer's desktop without replacing their clipboard. Opted in by launch
     /// argument only (see `AppModel.makePasteBackService`).
     private struct UITestDiscardingPasteboardWriter: PasteboardWriting {
-        func write(_ content: ClipContent, asPlainText: Bool) {}
+        func write(_ content: ClipContent, asPlainText: Bool, concealed: Bool) -> Int { 0 }
         func currentText() -> String? { nil }
+        func clear(ifUnchangedSince changeCount: Int) {}
     }
 
     /// UI-test paste sink: posts no ⌘V, so a test can never type into another app.
@@ -109,6 +110,7 @@ final class AppModel {
 
     let monitor: MacPasteboardMonitor
     private let captureLifecycle: CaptureLifecycleController
+    private var pausedForMenuBarUnavailable = false
     var monitorStatus: MonitorStatus { captureLifecycle.status }
     var ignoresNextCopy: Bool { captureLifecycle.ignoresNextCopy }
     /// The app sharing the screen while capture is paused for it.
@@ -316,8 +318,6 @@ final class AppModel {
     /// Paste-log writes and erases run in the order they were asked for.
     @ObservationIgnored let upNextWrites = OrderedWrites()
 
-    /// Curated-Library Spotlight donation (snippets + pins only — never raw
-    /// history). Turning it off wipes Gancho's Spotlight domain immediately.
     /// How long a new Private Mode lasts before capture resumes by itself.
     var privateModeAutoOff: PrivateModeAutoOff {
         didSet {
@@ -326,6 +326,8 @@ final class AppModel {
         }
     }
 
+    /// Curated-Library Spotlight donation (snippets + pins only — never raw
+    /// history). Turning it off wipes Gancho's Spotlight domain immediately.
     var spotlightIndexing: Bool {
         didSet {
             defaults.set(spotlightIndexing, forKey: "spotlightIndexing")
@@ -687,6 +689,8 @@ final class AppModel {
                     if DebugFlags.forcePro, tier != .pro { applyTier(.pro) }
                 #endif
                 #if GANCHO_DIRECT_DOWNLOAD
+                    // A cached Pro tier never reaches `applyTier` above.
+                    syncLicenseState()
                     // Re-confirm the Polar license when it is due. This
                     // runs AFTER the offline tier is applied, so a slow or
                     // unreachable network never delays launch — and a revoked
@@ -1007,20 +1011,21 @@ final class AppModel {
     }
 
     /// The paste sequence every entry point below shares; see `PasteBackWorkflow`.
-    private var pasteBackWorkflow: PasteBackWorkflow {
+    private var pasteBackWorkflow: PasteBackWorkflow { pasteBackWorkflow(concealed: false) }
+
+    /// The shared paste sequence. `concealed` is set for a clip stored as a
+    /// secret: the pasteboard write then carries the concealed/transient
+    /// markers, stays on this Mac and is cleared after a short while.
+    private func pasteBackWorkflow(concealed: Bool) -> PasteBackWorkflow {
         PasteBackWorkflow(
             effects: .init(
                 hidePanel: { [panel] in panel.hide() },
-                // One beat for focus to return to the app the user was in, once
-                // no menu of ours would take the ⌘V.
-                waitForFocusToReturn: { [pasteBack] in
-                    if pasteBack.canPostPaste {
-                        await GanchoMenuBarHelperLauncher.menuClearance.clear()
-                    }
+                // One beat for focus to return to the app the user was in.
+                waitForFocusToReturn: {
                     try? await Task.sleep(for: .milliseconds(80))
                 },
                 paste: { [pasteBack] content, asPlainText in
-                    pasteBack.paste(content, asPlainText: asPlainText)
+                    pasteBack.paste(content, asPlainText: asPlainText, concealed: concealed)
                 },
                 noticeCopyOnly: { [weak self] in self?.showCopyOnlyToast() }))
     }
@@ -1034,7 +1039,9 @@ final class AppModel {
             // unreadable clip closes it too, so it never reads as an eternal paste.
             let interval = Signpost.pasteDispatch.begin()
             let content = try? await store.content(for: item.id)
-            let delivery = await pasteBackWorkflow.deliver(
+            let delivery = await pasteBackWorkflow(
+                concealed: ClipSafePresentation.requiresMasking(item)
+            ).deliver(
                 content,
                 asPlainText: asPlainText,
                 intendedTarget: intendedTarget,
@@ -1230,11 +1237,14 @@ final class AppModel {
     func paste(_ item: ClipItem, transform: PasteTransform) {
         let intendedTarget = currentReuseTargetBundleID()
         Task {
-            guard case .text(let text)? = try? await store.content(for: item.id) else {
+            // Rich text transforms through its words; images and files cannot.
+            guard let text = (try? await store.content(for: item.id))?.plainText else {
                 paste(item, asPlainText: transform == .plainText)
                 return
             }
-            let delivery = await pasteBackWorkflow.deliver(
+            let delivery = await pasteBackWorkflow(
+                concealed: ClipSafePresentation.requiresMasking(item)
+            ).deliver(
                 .text(transform.apply(to: text)),
                 asPlainText: true,
                 intendedTarget: intendedTarget,
@@ -1590,7 +1600,25 @@ final class AppModel {
     }
 
     func togglePause() {
+        pausedForMenuBarUnavailable = false
         captureLifecycle.toggleCapture()
+    }
+
+    /// Stops even under Private Mode: its deadline can end it while the icon is still gone.
+    func pauseCaptureForMenuBarUnavailable() {
+        // A denied monitor is stopped too, because it resumes by itself.
+        guard monitorStatus != .stopped else { return }
+        pausedForMenuBarUnavailable = true
+        captureLifecycle.stopCapture()
+    }
+
+    func resumeCaptureIfPausedForMenuBarUnavailable() {
+        let shouldRestart = MenuBarCapturePolicy.shouldRestartMonitorAfterRestore(
+            pausedForMenuBarUnavailable: pausedForMenuBarUnavailable,
+            isDeniedByPrivacySettings: monitorStatus == .deniedByPrivacySettings)
+        pausedForMenuBarUnavailable = false
+        guard shouldRestart else { return }
+        captureLifecycle.startCapture()
     }
 
     func togglePrivateMode() {
@@ -1617,6 +1645,9 @@ final class AppModel {
     private func applyTier(_ newTier: UserTier) {
         tierGeneration += 1
         tier = newTier
+        #if GANCHO_DIRECT_DOWNLOAD
+            syncLicenseState()
+        #endif
         syncController.configure(tier: tier)
         guard let grdbForEngines else { return }
         Task {
@@ -1724,6 +1755,28 @@ final class AppModel {
         return grant
     }
 
+    /// Approves a client and adds Gancho to its configuration file, when it has one.
+    func connectMCPClient(
+        _ connection: MCPClientConnection
+    ) throws -> MCPClientConnection.Result {
+        let result = try connection.connect(
+            configURL: connection.client.configURL(), command: Self.bundledCLI.path,
+            storeDirectory: mcpConfigDirectory)
+        mcpConfig = result.config
+        removeUnservedReviewedImages()
+        return result
+    }
+
+    /// What ``connectMCPClient(_:)`` would add, with a placeholder for the grant.
+    func previewMCPEntry() -> MCPClientEntry {
+        MCPClientEntry(
+            command: Self.bundledCLI.path, grant: "…", storeDirectory: mcpConfigDirectory)
+    }
+
+    private static var bundledCLI: URL {
+        Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/gancho-cli")
+    }
+
     func createSelectedContextGrant(
         _ context: PreparedSelectedContext, clientName: String
     ) throws -> MCPClientGrant {
@@ -1768,6 +1821,15 @@ final class AppModel {
         }
         removeUnservedReviewedImages()
         return saved && mcpConfig.grants.first { $0.id == id }?.revokedAt != nil
+    }
+
+    /// Keeps the grant's id, so the client's configuration still works.
+    func renewMCPGrant(id: UUID, for lifetime: TimeInterval) {
+        updateMCPConfig { config in
+            guard let index = config.grants.firstIndex(where: { $0.id == id && $0.canRenew })
+            else { return }
+            config.grants[index].expiresAt = .now.addingTimeInterval(lifetime)
+        }
     }
 
     @discardableResult
@@ -1848,6 +1910,22 @@ final class AppModel {
             (purchases as? LicenseKeyPurchaseHandler)?.entitlement ?? .none
         }
 
+        /// Anonymous activation label stored for this Mac (`"Gancho Mac · XXXX"`).
+        /// Stored so SwiftUI observes updates without hitting Keychain on every render.
+        private(set) var licenseInstanceName: String?
+
+        /// True when the stored activation was issued by a previous provider
+        /// and can be migrated to a new key without losing Pro in the meantime.
+        /// Stored so SwiftUI observes transitions without hitting Keychain on
+        /// every view evaluation.
+        private(set) var needsLicenseMigration = false
+
+        private func syncLicenseState() {
+            let license = purchases as? LicenseKeyPurchaseHandler
+            needsLicenseMigration = license?.needsMigration ?? false
+            licenseInstanceName = license?.activatedInstanceName
+        }
+
         /// Asks Polar again right now, regardless of the schedule — the
         /// "check again" the paywall offers a lapsed license.
         func recheckLicense() async {
@@ -1885,8 +1963,7 @@ final class AppModel {
                 store: KeychainLicenseTokenStore(),
                 activation: LicenseActivationService(
                     validator: PolarValidator(
-                        transport: { try await licenseURLSession.data(for: $0) })),
-                instanceName: Host.current().localizedName ?? "Mac")
+                        transport: { try await licenseURLSession.data(for: $0) })))
         #else
             return StoreKitPurchaseHandler()
         #endif
@@ -2215,13 +2292,10 @@ final class AppModel {
     }
 
     /// The peek's sync chip: nil while sync is off, for a secret (it stays on
-    /// this device) or when the store can't answer; otherwise whether the clip
-    /// still has to reach iCloud.
-    func uploadState(for item: ClipItem) async -> PeekSyncState? {
-        guard syncController.isEnabled, !item.isSensitive, let fullStore,
-            let awaiting = try? await fullStore.isAwaitingUpload(id: item.id)
-        else { return nil }
-        return awaiting ? .waiting : .synced
+    /// this device) or when the store can't answer.
+    func uploadState(for item: ClipItem) async -> ClipUploadState? {
+        guard syncController.isEnabled, let fullStore else { return nil }
+        return try? await fullStore.uploadState(id: item.id)
     }
 
     /// Boards shared by every selected clip. The picker uses this intersection
@@ -2371,7 +2445,7 @@ final class AppModel {
     }
 
     /// Preferences only — never clips (reinstall portability).
-    func settingsSnapshot() throws -> SettingsSnapshot {
+    func settingsSnapshot() -> SettingsSnapshot {
         SettingsSnapshot(
             retention: retentionPolicy,
             capturePreferencesJSON: (try? JSONEncoder().encode(preferences)) ?? Data(),
@@ -2389,7 +2463,7 @@ final class AppModel {
         if let prefs = try? JSONDecoder().decode(
             CapturePreferences.self, from: snapshot.capturePreferencesJSON)
         {
-            preferences = prefs
+            preferences = preferences.adoptingSettings(from: prefs)
         }
         if let raw = snapshot.appSettings["panel-position"],
             let position = PanelPosition(rawValue: raw)

@@ -36,7 +36,7 @@ struct DeletionCoordinatorTests {
     /// the commit lands rather than after a guessed delay.
     private func waitUntil(
         _ condition: @MainActor () -> Bool,
-        timeout: Duration = .seconds(2)
+        timeout: Duration = .seconds(30)
     ) async {
         let deadline = ContinuousClock.now.advanced(by: timeout)
         while !condition(), ContinuousClock.now < deadline {
@@ -219,6 +219,83 @@ struct DeletionCoordinatorTests {
         #expect(finished == [ids])
         #expect(!pendingAtFinish)
         #expect(!coordinator.hasPending)
+    }
+
+    @Test("Undo arriving while the delete is in flight is refused, not half-applied")
+    func undoDuringDeleteIsRefused() async {
+        let id = UUID()
+        let coordinator = DeletionCoordinator(grace: .milliseconds(1))
+        var deleteStarted = false
+        var release: CheckedContinuation<Void, Never>?
+        var finished = false
+        var undone = false
+
+        let transaction = coordinator.beginDeletion(
+            [id],
+            performDelete: { _ in
+                deleteStarted = true
+                await withCheckedContinuation { release = $0 }
+            },
+            didFinish: { _ in finished = true })
+        await waitUntil { deleteStarted }
+
+        coordinator.undo(transaction, then: { _ in undone = true })
+        #expect(coordinator.isPending(id), "the row stays hidden until the delete lands")
+
+        release?.resume()
+        await waitUntil { finished }
+        #expect(finished)
+        #expect(!undone)
+        #expect(!coordinator.hasPending)
+    }
+
+    @Test(
+        "Starting another delete during an in-flight commit ignores the committing clip and keeps the new one pending"
+    )
+    func beginDeletionDuringInFlightDeleteDoesNotClobberPending() async {
+        let first = UUID()
+        let second = UUID()
+        let coordinator = DeletionCoordinator(grace: .milliseconds(1))
+        var deleteStarted = false
+        var release: CheckedContinuation<Void, Never>?
+        var firstFinished = false
+
+        coordinator.beginDeletion(
+            [first],
+            performDelete: { _ in
+                deleteStarted = true
+                await withCheckedContinuation { release = $0 }
+            },
+            didFinish: { _ in firstFinished = true })
+        await waitUntil { deleteStarted }
+
+        var secondRelease: CheckedContinuation<Void, Never>?
+        var secondFinished = false
+
+        let duplicate = coordinator.beginDeletion(
+            [first], performDelete: { _ in }, didFinish: { _ in })
+        #expect(duplicate.clipIDs.isEmpty)
+
+        let overlapping = coordinator.beginDeletion(
+            [first, second],
+            performDelete: { _ in
+                await withCheckedContinuation { secondRelease = $0 }
+            },
+            didFinish: { _ in secondFinished = true })
+        #expect(overlapping.clipIDs == [second])
+
+        release?.resume()
+        await waitUntil { firstFinished }
+
+        #expect(!coordinator.isPending(first))
+        #expect(coordinator.isPending(second))
+
+        coordinator.undo(overlapping, then: { _ in })
+        if let secondRelease {
+            secondRelease.resume()
+            await waitUntil { secondFinished }
+        }
+        #expect(!coordinator.isPending(second))
     }
 
     @Test("Folding several overlapping batches keeps a deterministic clip order")

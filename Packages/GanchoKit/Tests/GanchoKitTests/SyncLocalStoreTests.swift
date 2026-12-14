@@ -50,14 +50,14 @@ struct SyncLocalStoreTests {
         let store = try makeStore()
         let item = ClipItem(preview: "v1", contentHash: "h")
         try await store.insert(item, content: .text("v1"))
-        #expect(try await store.isAwaitingUpload(id: item.id))
+        #expect(try await store.uploadState(id: item.id) == .waiting)
 
         try await store.markUploaded(id: item.id, systemFields: Data([4]))
-        #expect(try await store.isAwaitingUpload(id: item.id) == false)
+        #expect(try await store.uploadState(id: item.id) == .synced)
 
         try await store.markNeedsUpload(id: item.id)
-        #expect(try await store.isAwaitingUpload(id: item.id))
-        #expect(try await store.isAwaitingUpload(id: UUID()) == false)
+        #expect(try await store.uploadState(id: item.id) == .waiting)
+        #expect(try await store.uploadState(id: UUID()) == nil)
     }
 
     @Test("Remote upsert applies a newer remote, ignores an older one")

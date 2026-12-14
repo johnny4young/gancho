@@ -62,6 +62,22 @@ public final class GRDBClipboardStore: ClipboardStore, ClipImporting {
     ///   When nil (or on a non-SQLCipher build) the store is plaintext — the
     ///   path used by tests and the perf harness.
     public convenience init(directory: URL, passphrase: String? = nil) throws {
+        try self.init(
+            directory: directory,
+            passphrase: passphrase,
+            expectedCipherMajor: SQLCipherKeying.expectedMajorVersion)
+    }
+
+    convenience init(
+        directory: URL,
+        passphrase: String?,
+        expectedCipherMajor: Int
+    ) throws {
+        #if SQLITE_HAS_CODEC
+            if passphrase != nil {
+                try SQLCipherKeying.verifyLinkedCipherVersion(expectedMajor: expectedCipherMajor)
+            }
+        #endif
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let generationLease = try StoreGenerationRecovery.openLease(
             in: directory, checkingPlaintextConversion: passphrase != nil)
@@ -96,9 +112,12 @@ public final class GRDBClipboardStore: ClipboardStore, ClipImporting {
         let blobEncryptionKeyData: Data?
         #if SQLITE_HAS_CODEC
             if let passphrase {
-                try Self.encryptPlaintextStoreIfNeeded(at: dbPath, passphrase: passphrase)
+                try Self.encryptPlaintextStoreIfNeeded(
+                    at: dbPath, passphrase: passphrase,
+                    expectedCipherMajor: expectedCipherMajor)
                 configuration.prepareDatabase { db in
-                    try db.usePassphrase(passphrase)
+                    try SQLCipherKeying.configure(
+                        db, key: passphrase, expectedMajor: expectedCipherMajor)
                 }
                 blobEncryptionKeyData = BlobStore.encryptionKeyData(for: passphrase)
             } else {
@@ -127,71 +146,6 @@ public final class GRDBClipboardStore: ClipboardStore, ClipImporting {
         // `backfillLegacyPreviews()` after first render instead.
     }
 
-    /// Opens the production store encrypted with the Keychain-managed key.
-    ///
-    /// The path the apps and the CLI use: it loads (or, on first launch,
-    /// generates) the random 256-bit key from ``KeychainPassphraseStore`` and
-    /// hands it to ``init(directory:passphrase:)``, which encrypts the database
-    /// and migrates any pre-encryption plaintext store. Distinct from the
-    /// plaintext `init`s that tests and the perf harness use.
-    ///
-    /// - Parameter keychainAccessGroup: shared keychain group for iOS
-    ///   database-reading extensions; `nil` for the macOS app, the CLI, and the
-    ///   iOS main app (which use their default keychain).
-    ///
-    /// - Note: Setting `GANCHO_RAWKEY_ADOPT=1` in the launch environment routes
-    ///   this open through the raw-key variant in RawKeyAdoption.swift
-    ///   (`encryptedRawKeyAdopting(directory:passphrase:allowingRawKeyMigration:)`),
-    ///   which skips SQLCipher's per-connection PBKDF2 for our random 256-bit
-    ///   keys and migrates the file to the raw key form in place. OFF by
-    ///   default; enable it only for a staged release after derived-key open,
-    ///   in-place rekey, relaunch, rollback, and cross-process device checks.
-    public static func encrypted(
-        directory: URL,
-        keychainAccessGroup: String? = nil
-    ) throws -> GRDBClipboardStore {
-        let resolved = try KeychainPassphraseStore(accessGroup: keychainAccessGroup)
-            .loadOrCreateKeyReportingFreshness()
-        #if SQLITE_HAS_CODEC
-            if rawKeyAdoptionEnabled() {
-                return try openEncryptedRawKeyAdopting(
-                    directory: directory, key: resolved.key, keyIsFresh: resolved.isFresh)
-            }
-        #endif
-        return try openEncrypted(
-            directory: directory, key: resolved.key, keyIsFresh: resolved.isFresh)
-    }
-
-    /// Opens the encrypted store, recovering from a store that was keyed by an
-    /// unreachable key. This happens when a build can't reach the key that
-    /// encrypted an existing database — e.g. the direct-download build, whose
-    /// slim entitlements can't read a synchronizable (iCloud Keychain) key that
-    /// a differently-signed build created. A brand-new key can never decrypt
-    /// such a file, so — and ONLY when the key is freshly generated AND the open
-    /// fails specifically because the file won't decrypt — the unreadable
-    /// database is moved aside (never deleted: an entitled build could still
-    /// recover it) and a fresh one is created. A reachable-key corruption or a
-    /// transient error is re-thrown untouched, never silently reset.
-    static func openEncrypted(
-        directory: URL, key: String, keyIsFresh: Bool
-    ) throws -> GRDBClipboardStore {
-        do {
-            return try GRDBClipboardStore(directory: directory, passphrase: key)
-        } catch {
-            guard keyIsFresh, isDecryptionFailure(error) else { throw error }
-            try archiveUnreadableStore(in: directory)
-            return try GRDBClipboardStore(directory: directory, passphrase: key)
-        }
-    }
-
-    /// Whether an open failure is SQLCipher rejecting the key (the first read of
-    /// a wrong-keyed database returns `SQLITE_NOTADB`), as opposed to a transient
-    /// I/O or busy error that a reset would wrongly destroy data over.
-    static func isDecryptionFailure(_ error: Error) -> Bool {
-        guard let dbError = error as? DatabaseError else { return false }
-        return dbError.resultCode == .SQLITE_NOTADB
-    }
-
     /// Preserve database/WAL/SHM and sealed blobs (including thumbnails) as
     /// one resumable generation, outside the live content-addressed namespace.
     static func archiveUnreadableStore(in directory: URL) throws {
@@ -203,20 +157,6 @@ public final class GRDBClipboardStore: ClipboardStore, ClipImporting {
     ) -> String {
         "\(Int(now.timeIntervalSince1970))-\(uuid.uuidString)"
     }
-
-    #if SQLITE_HAS_CODEC
-        static func openEncryptedRawKeyAdopting(
-            directory: URL, key: String, keyIsFresh: Bool
-        ) throws -> GRDBClipboardStore {
-            do {
-                return try encryptedRawKeyAdopting(directory: directory, passphrase: key)
-            } catch {
-                guard keyIsFresh, isDecryptionFailure(error) else { throw error }
-                try archiveUnreadableStore(in: directory)
-                return try encryptedRawKeyAdopting(directory: directory, passphrase: key)
-            }
-        }
-    #endif
 
     /// True when the launch environment opts this process into the raw-key
     /// open path (`GANCHO_RAWKEY_ADOPT=1`; every other value — or absence —
@@ -237,7 +177,12 @@ public final class GRDBClipboardStore: ClipboardStore, ClipImporting {
         /// `sqlcipher_export` (copying every table, index, and FTS row), and swap
         /// it in. No clip is lost. A no-op on a fresh install (no file) or an
         /// already-encrypted store (random header bytes).
-        static func encryptPlaintextStoreIfNeeded(at path: String, passphrase: String) throws {
+        static func encryptPlaintextStoreIfNeeded(
+            at path: String,
+            passphrase: String,
+            expectedCipherMajor: Int = SQLCipherKeying.expectedMajorVersion
+        ) throws {
+            try SQLCipherKeying.verifyLinkedCipherVersion(expectedMajor: expectedCipherMajor)
             let fileManager = FileManager.default
             let encryptedPath = path + ".encrypting"
             // An earlier swap that stopped after dropping the plaintext file
@@ -269,6 +214,8 @@ public final class GRDBClipboardStore: ClipboardStore, ClipImporting {
                     let quotedKey = passphrase.replacingOccurrences(of: "'", with: "''")
                     try db.execute(
                         sql: "ATTACH DATABASE '\(quotedPath)' AS encrypted KEY '\(quotedKey)'")
+                    try SQLCipherKeying.configureAttachedExport(
+                        db, alias: "encrypted", expectedMajor: expectedCipherMajor)
                     try db.execute(sql: "SELECT sqlcipher_export('encrypted')")
                     try db.execute(sql: "DETACH DATABASE encrypted")
                 }
@@ -324,8 +271,9 @@ public final class GRDBClipboardStore: ClipboardStore, ClipImporting {
         }
     }
 
-    /// Reclaims space after large deletes. Runs on GRDB's writer queue —
-    /// never the main thread; the retention engine calls it after purges.
+    /// Reclaims space after large deletes. Runs on GRDB's writer queue, never
+    /// the main thread. Nothing schedules it: only the performance harness
+    /// calls it, to measure what a vacuum would cost.
     public func vacuum() async throws {
         try await writer.writeWithoutTransaction { db in
             try db.execute(sql: "VACUUM")
@@ -429,9 +377,20 @@ public final class GRDBClipboardStore: ClipboardStore, ClipImporting {
             .filter(Column("sourceDeviceName") == row.sourceDeviceName)
             .fetchOne(db)
         {
-            existing.lastUsedAt = Date()
-            existing.updatedAt = Date()
+            let now = Date()
+            existing.lastUsedAt = now
+            existing.updatedAt = now
             existing.isArchived = false
+            // A recopy after the row's own expiry is a new capture. Left with
+            // its old dates the row would stay hidden until retention purged
+            // it, and the copy would never show. A sensitive row never trades
+            // its expiry for none.
+            if let expiry = existing.expiresAt, expiry <= now,
+                row.expiresAt != nil || !existing.isSensitive
+            {
+                existing.createdAt = row.createdAt
+                existing.expiresAt = row.expiresAt
+            }
             try existing.update(db)
             return existing
         }

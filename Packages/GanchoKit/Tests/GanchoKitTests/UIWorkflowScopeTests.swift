@@ -31,7 +31,8 @@ struct UIWorkflowScopeTests {
     @Test("A failed or timed-out weekly run opens one issue; dispatched runs never do")
     func scheduledFailureOpensAnIssue() throws {
         let parts = try workflow().components(separatedBy: "\n  report-scheduled-failure:\n")
-        let job = try #require(parts.dropFirst().first, "no report job")
+        let afterFailure = try #require(parts.dropFirst().first, "no report job")
+        let job = afterFailure.components(separatedBy: "\n  report-scheduled-flakes:\n")[0]
         #expect(job.contains("needs: [macos-ui, ios-ui]"))
         #expect(job.contains("always() && github.event_name == 'schedule'"))
         for platform in ["macos-ui", "ios-ui"] {
@@ -40,7 +41,48 @@ struct UIWorkflowScopeTests {
                     #"contains(fromJSON('["failure","cancelled"]'), needs.\#(platform).result)"#))
         }
         #expect(job.contains("issues: write"))
-        #expect(!parts[0].contains("issues: write"), "only the report job may write issues")
+        #expect(!parts[0].contains("issues: write"), "only the report jobs may write issues")
+        // A real failure (including timeout or mid-run cancellation) is reported
+        // in the attempt it happens, even when another job waits on a rerun.
+        let realFailureFilter =
+            #"select(.conclusion == "failure" or .conclusion == "timed_out""#
+            + #" or (.conclusion == "cancelled" and (.runner_id // 0) != 0))"#
+        #expect(job.contains(realFailureFilter))
+        #expect(job.contains(#"[ "$real_failures" -eq 0 ]"#))
+    }
+
+    @Test("A weekly test that passes only on retry opens its own issue")
+    func scheduledFlakesOpenAnIssue() throws {
+        let source = try workflow()
+        let parts = source.components(separatedBy: "\n  report-scheduled-flakes:\n")
+        let job = try #require(parts.dropFirst().first, "no flaky report job")
+        #expect(job.contains("needs: [macos-ui, ios-ui]"))
+        #expect(job.contains("always() && github.event_name == 'schedule'"))
+        for platform in ["macos-ui", "ios-ui"] {
+            #expect(job.contains("needs.\(platform).outputs.flaky > 0"))
+            #expect(job.contains("needs.\(platform).outputs.flaky_tests"))
+        }
+        #expect(job.contains("issues: write"))
+        // Both platform jobs export the collector's flaky count and names.
+        #expect(
+            source.components(separatedBy: "flaky: ${{ steps.evidence.outputs.flaky }}").count
+                == 3)
+        #expect(source.components(separatedBy: "        id: evidence\n").count == 3)
+    }
+
+    @Test("The capacity re-run starts only the jobs that never got a runner")
+    func capacityRerunIsScoped() throws {
+        let root = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent()
+        let rerun = try String(
+            contentsOf: root.appendingPathComponent(".github/workflows/ui-tests-rerun.yml"),
+            encoding: .utf8)
+        #expect(rerun.contains(#"actions/jobs/$job_id/rerun"#))
+        #expect(rerun.contains(#"elif [ "$real_failures" -eq 0 ]; then"#))
+        #expect(rerun.contains("github.event.workflow_run.event == 'schedule'"))
+        #expect(!rerun.contains("actions/checkout"), "the re-run never checks out code")
     }
 
     private func workflow() throws -> String {
@@ -94,22 +136,25 @@ struct UIWorkflowScopeTests {
             !FileManager.default.fileExists(
                 atPath: directory.appendingPathComponent("INJECTED").path))
     }
+    private static let retryOnce = ["-retry-tests-on-failure", "-test-iterations", "2"]
+
     private func assertRoute(
         arguments: [String], exitStatus: Int32, platform: String, scope: String
     ) {
         switch (platform, scope) {
         case (_, "full"):
+            // Full platform gates retry a failed test once; stress scopes never do.
             #expect(exitStatus == 0)
             let target = platform == "macos" ? "GanchoUITests" : "GanchoiOSUITests"
-            #expect(arguments == ["-only-testing:\(target)"])
+            #expect(arguments == Self.retryOnce + ["-only-testing:\(target)"])
         case ("ios", "ios-full"):
             #expect(exitStatus == 0)
-            #expect(arguments == ["-only-testing:GanchoiOSUITests"])
+            #expect(arguments == Self.retryOnce + ["-only-testing:GanchoiOSUITests"])
         case ("macos", "interaction-stress"):
             let suites = [
                 "PasteBackUITests", "ReuseSuggestionUITests", "ClipLargePreviewUITests",
-                "ClipTitleEditingUITests", "PanelBoardUITests", "PanelReproUITests",
-                "SourceAppFilterUITests", "VisualLibraryUITests"
+                "ClipTitleEditingUITests", "PanelBoardUITests", "PanelKeyboardScrollUITests",
+                "PanelReproUITests", "SourceAppFilterUITests", "VisualLibraryUITests"
             ]
             #expect(exitStatus == 0)
             #expect(

@@ -68,19 +68,21 @@ extension AppModel {
     }
 
     /// UI-test hook: more rows than fit, under Pinned and date headers.
+    /// `-seed-panel-short-section` fixes the date sections instead of letting
+    /// the calendar choose them (see `panelSectionDates`).
     private func seedPanelSectionsIfRequested() -> Task<Void, Never>? {
         #if DEBUG
             guard CommandLine.arguments.contains("-seed-panel-sections"),
                 CommandLine.arguments.contains("-use-temp-durable-store"), let fullStore
             else { return nil }
+            let shortSection = CommandLine.arguments.contains("-seed-panel-short-section")
             return Task {
-                let now = Date()
-                for index in 0..<16 {
+                let dates = Self.panelSectionDates(now: Date(), shortSection: shortSection)
+                for (index, createdAt) in dates.enumerated() {
                     let text = String(format: "Panel clip %02d", index)
-                    let age = TimeInterval(index) * (index < 8 ? 60 : 86_400)
                     _ = try? await fullStore.insert(
                         ClipItem(
-                            createdAt: now.addingTimeInterval(-age), preview: text,
+                            createdAt: createdAt, preview: text,
                             contentHash: "panel-section-\(index)", isPinned: index < 2),
                         content: .text(text))
                 }
@@ -89,6 +91,31 @@ extension AppModel {
         #else
             return nil
         #endif
+    }
+
+    /// Capture times for the 16 section rows, newest first. Rows 0–7 are
+    /// minutes old (0–1 pinned, 2–7 Today). By default rows 8–15 are 8 to 15
+    /// days old, so the calendar decides how they split between This month and
+    /// Last month. With `shortSection`, rows 8–10 are always Last month and rows
+    /// 11–15 always Older: the three-and-five split that froze the panel on the
+    /// 11th of the month, when the default dates fall that way.
+    nonisolated static func panelSectionDates(
+        now: Date, shortSection: Bool, calendar: Calendar = .current
+    ) -> [Date] {
+        func noon(monthsBack months: Int) -> Date {
+            let day = calendar.date(byAdding: .month, value: -months, to: now) ?? now
+            return calendar.date(byAdding: .hour, value: 12, to: calendar.startOfDay(for: day))
+                ?? day
+        }
+        return (0..<16).map { index -> Date in
+            let minutes = TimeInterval(index) * 60
+            switch index {
+            case ..<8: return now.addingTimeInterval(-minutes)
+            case ..<11 where shortSection: return noon(monthsBack: 1).addingTimeInterval(-minutes)
+            case _ where shortSection: return noon(monthsBack: 36).addingTimeInterval(-minutes)
+            default: return now.addingTimeInterval(-TimeInterval(index) * 86_400)
+            }
+        }
     }
 
     /// UI-test hook: two clips that earned a suggestion, one that hasn't, and a

@@ -5,7 +5,7 @@ final class SourceAppFilterUITests: XCTestCase {
     /// throwaway store seeded with source-app fixtures, and a deterministic
     /// panel placement so the runner can reach the controls.
     private static let launchArguments = [
-        "-open-panel-on-launch", "-use-in-process-status-item",
+        "-open-panel-on-launch",
         "-use-temp-durable-store", "-seed-source-apps",
         "-place-panel-for-ui-test",
         "-AppleLanguages", "(en)"

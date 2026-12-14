@@ -30,19 +30,66 @@
             Self.payload(from: .general)
         }
 
-        /// The same read over any pasteboard, such as a drop's.
+        /// The same read over any pasteboard, such as a drop's. Checks
+        /// `pasteboard.types` first and materializes only the winning
+        /// representation (plus plain text for RTF/HTML) to avoid allocating
+        /// every offered format up front.
         public static func payload(from pasteboard: NSPasteboard) -> PasteboardCapture.Payload? {
-            let fileURLs = (pasteboard.pasteboardItems ?? []).compactMap { item -> URL? in
-                guard let raw = item.string(forType: .fileURL) else { return nil }
-                return URL(string: raw)
+            readPayload(from: NSPasteboardSource(pasteboard: pasteboard))
+        }
+
+        /// Reads only the winning representation (plus plain text for rich
+        /// payloads) from `source`, preserving the exact fidelity order pinned
+        /// by `selectPayload`. If a higher-priority type returns nil or empty
+        /// data, falls through to the next available representation.
+        static func readPayload(
+            from source: some PasteboardRepresentationSource
+        ) -> PasteboardCapture.Payload? {
+            let types = source.availableTypes
+            if types.contains(.fileURL) {
+                let fileURLs = source.fileURLs()
+                if !fileURLs.isEmpty,
+                    let payload = selectPayload(
+                        fileURLs: fileURLs, png: nil, tiff: nil, rtf: nil, html: nil, plain: nil)
+                {
+                    return payload
+                }
             }
-            return selectPayload(
-                fileURLs: fileURLs,
-                png: pasteboard.data(forType: .png),
-                tiff: pasteboard.data(forType: .tiff),
-                rtf: pasteboard.data(forType: .rtf),
-                html: pasteboard.string(forType: .html),
-                plain: pasteboard.string(forType: .string))
+            if types.contains(.png), let png = source.data(forType: .png), !png.isEmpty,
+                let payload = selectPayload(
+                    fileURLs: [], png: png, tiff: nil, rtf: nil, html: nil, plain: nil)
+            {
+                return payload
+            }
+            if types.contains(.tiff), let tiff = source.data(forType: .tiff), !tiff.isEmpty,
+                let payload = selectPayload(
+                    fileURLs: [], png: nil, tiff: tiff, rtf: nil, html: nil, plain: nil)
+            {
+                return payload
+            }
+            if types.contains(.rtf), let rtf = source.data(forType: .rtf), !rtf.isEmpty {
+                let plain = types.contains(.string) ? source.string(forType: .string) : nil
+                if let payload = selectPayload(
+                    fileURLs: [], png: nil, tiff: nil, rtf: rtf, html: nil, plain: plain)
+                {
+                    return payload
+                }
+            }
+            if types.contains(.html), let html = source.string(forType: .html), !html.isEmpty {
+                let plain = types.contains(.string) ? source.string(forType: .string) : nil
+                if let payload = selectPayload(
+                    fileURLs: [], png: nil, tiff: nil, rtf: nil, html: html, plain: plain)
+                {
+                    return payload
+                }
+            }
+            if types.contains(.string), let plain = source.string(forType: .string), !plain.isEmpty,
+                let payload = selectPayload(
+                    fileURLs: [], png: nil, tiff: nil, rtf: nil, html: nil, plain: plain)
+            {
+                return payload
+            }
+            return nil
         }
 
         /// The fidelity-negotiation decision, pure so the ordering is unit-tested
@@ -107,6 +154,40 @@
                 return nil
             }
             return .image(data: data, typeIdentifier: type.identifier)
+        }
+    }
+
+    protocol PasteboardRepresentationSource {
+        var availableTypes: Set<NSPasteboard.PasteboardType> { get }
+        func fileURLs() -> [URL]
+        func data(forType type: NSPasteboard.PasteboardType) -> Data?
+        func string(forType type: NSPasteboard.PasteboardType) -> String?
+    }
+
+    private struct NSPasteboardSource: PasteboardRepresentationSource {
+        let pasteboard: NSPasteboard
+
+        var availableTypes: Set<NSPasteboard.PasteboardType> {
+            var types = Set(pasteboard.types ?? [])
+            for item in pasteboard.pasteboardItems ?? [] {
+                types.formUnion(item.types)
+            }
+            return types
+        }
+
+        func fileURLs() -> [URL] {
+            (pasteboard.pasteboardItems ?? []).compactMap { item -> URL? in
+                guard let raw = item.string(forType: .fileURL) else { return nil }
+                return URL(string: raw)
+            }
+        }
+
+        func data(forType type: NSPasteboard.PasteboardType) -> Data? {
+            pasteboard.data(forType: type)
+        }
+
+        func string(forType type: NSPasteboard.PasteboardType) -> String? {
+            pasteboard.string(forType: type)
         }
     }
 #endif

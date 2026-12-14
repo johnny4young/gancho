@@ -221,7 +221,7 @@ struct LicenseActivationTests {
                 == .activated(
                     LicenseActivationRecord(
                         licenseKey: "K", instanceID: "inst-42",
-                        activatedAt: stamp, lastValidatedAt: stamp)))
+                        activatedAt: stamp, lastValidatedAt: stamp, instanceName: "Mac")))
     }
 
     @Test("A rejected key never produces a record")

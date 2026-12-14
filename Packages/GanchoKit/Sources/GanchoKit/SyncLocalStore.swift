@@ -76,6 +76,9 @@ public protocol SyncLocalStore: Sendable {
     func systemFields(for id: UUID) async throws -> Data?
     /// Flags a locally-edited clip for re-upload.
     func markNeedsUpload(id: UUID) async throws
+    /// Keeps a clip that is too large to sync on this device. Does nothing when
+    /// the clip was edited after `editedAt`; a later edit makes it pending again.
+    func markSyncSkipped(id: UUID, editedAt: Date) async throws
 
     /// Applies a remote change, last-writer-wins by `updatedAt`: a remote
     /// older than the local row is ignored (but its system fields are still
@@ -127,6 +130,11 @@ public protocol SyncLocalStore: Sendable {
     /// Synced clips whose payload this store's key cannot open. Re-applying the
     /// server copy rewrites the blob under the current key.
     func unrecoverableSyncedClipIDs() async throws -> [UUID]
+    /// Synced clips whose `contentHash` an older app version blanked, because it
+    /// could not read the encrypted field. The server copy still has it.
+    func syncedClipIDsMissingHash() async throws -> [UUID]
+    /// Fills in a blanked hash and device name and leaves everything else alone.
+    func restoreBlankedHash(id: UUID, contentHash: String, sourceDeviceName: String?) async throws
 
     // Board metadata sync — the board table's mirror of the clip methods above,
     // so a board's name/glyph propagate. Membership rides the clip record.
@@ -147,6 +155,11 @@ public protocol SyncLocalStore: Sendable {
 extension SyncLocalStore {
     /// Stores without sealed blobs have nothing to restore.
     public func unrecoverableSyncedClipIDs() async throws -> [UUID] { [] }
+    public func markSyncSkipped(id: UUID, editedAt: Date) async throws {}
+    public func syncedClipIDsMissingHash() async throws -> [UUID] { [] }
+    public func restoreBlankedHash(
+        id: UUID, contentHash: String, sourceDeviceName: String?
+    ) async throws {}
 
     /// Falls back to the per-record path.
     ///
@@ -205,13 +218,19 @@ extension SyncLocalStore {
 }
 
 extension GRDBClipboardStore: SyncLocalStore {
+    /// A clip the cloud has not seen, or has seen an older version of.
+    /// Sensitive clips never leave the device, and a clip too large to sync
+    /// (`needsUpload = -1`) waits for its next edit.
+    static let pendingUploadPredicate =
+        "isSensitive = 0 AND ((syncSystemFields IS NULL AND needsUpload != -1) OR needsUpload = 1)"
+
     public func pendingUploads() async throws -> [(item: ClipItem, content: ClipContent?)] {
         let rows = try await writer.read { db in
             try ClipRow.fetchAll(
                 db,
                 sql: """
                     SELECT * FROM clip
-                    WHERE isSensitive = 0 AND (syncSystemFields IS NULL OR needsUpload = 1)
+                    WHERE \(Self.pendingUploadPredicate)
                     ORDER BY createdAt ASC
                     """)
         }
@@ -228,7 +247,7 @@ extension GRDBClipboardStore: SyncLocalStore {
                 db,
                 sql: """
                     SELECT COUNT(*) FROM clip
-                    WHERE isSensitive = 0 AND (syncSystemFields IS NULL OR needsUpload = 1)
+                    WHERE \(Self.pendingUploadPredicate)
                     """) ?? 0
         }
     }
@@ -239,7 +258,7 @@ extension GRDBClipboardStore: SyncLocalStore {
                 db,
                 sql: """
                     SELECT id FROM clip
-                    WHERE isSensitive = 0 AND (syncSystemFields IS NULL OR needsUpload = 1)
+                    WHERE \(Self.pendingUploadPredicate)
                     ORDER BY createdAt ASC
                     """)
         }
@@ -252,7 +271,7 @@ extension GRDBClipboardStore: SyncLocalStore {
                 db,
                 sql: """
                     SELECT * FROM clip
-                    WHERE id = ? AND isSensitive = 0 AND (syncSystemFields IS NULL OR needsUpload = 1)
+                    WHERE id = ? AND \(Self.pendingUploadPredicate)
                     """,
                 arguments: [id.uuidString])
         }
@@ -301,6 +320,19 @@ extension GRDBClipboardStore: SyncLocalStore {
         try await writer.write { db in
             try db.execute(
                 sql: "UPDATE clip SET needsUpload = 1 WHERE id = ?",
+                arguments: [id.uuidString])
+        }
+    }
+
+    public func markSyncSkipped(id: UUID, editedAt: Date) async throws {
+        try await writer.write { db in
+            guard
+                let current = try Date.fetchOne(
+                    db, sql: "SELECT updatedAt FROM clip WHERE id = ?", arguments: [id.uuidString]),
+                Self.isSameRevision(current, editedAt)
+            else { return }
+            try db.execute(
+                sql: "UPDATE clip SET needsUpload = -1 WHERE id = ?",
                 arguments: [id.uuidString])
         }
     }
@@ -416,6 +448,10 @@ extension GRDBClipboardStore: SyncLocalStore {
             // isArchived, keyword, uses, sortIndex — never travels, so a
             // whole-row upsert would silently reset it (demoting a
             // snippet, which retention would then purge).
+            // `parts` (a merged clip's pieces) takes the remote's value when
+            // it sends one. When it sends none, the local parts survive only
+            // if the text is unchanged: parts describing other text would
+            // split the clip at the wrong places.
             try db.execute(
                 sql: """
                     UPDATE clip SET

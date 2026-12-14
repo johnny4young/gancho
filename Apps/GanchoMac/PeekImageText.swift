@@ -271,7 +271,9 @@ struct PeekImageTextSection: View {
     }
 
     private var lines: some View {
-        VStack(alignment: .leading, spacing: 2) {
+        // Classified once per render, not once per recognized line.
+        let isCode = isCode
+        return VStack(alignment: .leading, spacing: 2) {
             ForEach(Array(session.lines.enumerated()), id: \.offset) { index, line in
                 let shown = masked ? SensitiveMasking.maskedPreview(for: line.text) : line.text
                 HStack(spacing: GanchoTokens.Spacing.xs) {

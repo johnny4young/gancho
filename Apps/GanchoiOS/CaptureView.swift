@@ -124,7 +124,7 @@ struct CaptureView: View {
     }
 
     @ViewBuilder private var askSection: some View {
-        if !model.query.isEmpty, model.askAvailable {
+        if !ClipListShape.isBlank(model.query), model.askAvailable {
             Section {
                 askRow
                     .listRowBackground(
@@ -286,7 +286,9 @@ struct CaptureView: View {
         EdgeInsets(top: vertical, leading: rowInset, bottom: vertical, trailing: rowInset)
     }
 
-    private var listTitle: LocalizedStringKey { model.query.isEmpty ? "History" : "Results" }
+    private var listTitle: LocalizedStringKey {
+        ClipListShape.isBlank(model.query) ? "History" : "Results"
+    }
 
     /// Boards axis (above the type filter), as a horizontal rail of chips: All
     /// clips · Favorites · user boards · New board, each with its count. The
@@ -398,7 +400,7 @@ struct CaptureView: View {
                 .accessibilityIdentifier("search-progress-indicator")
         } else if let failure = model.searchFailure {
             SearchFailureNotice(failure: failure) { Task { await model.search() } }
-        } else if !model.query.isEmpty {
+        } else if !ClipListShape.isBlank(model.query) {
             VStack(alignment: .leading, spacing: GanchoTokens.Spacing.xs) {
                 Text("No clips match “\(model.query)”.")
                     .foregroundStyle(.secondary)

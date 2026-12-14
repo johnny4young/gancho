@@ -5,7 +5,7 @@ final class ClipTextEditingUITests: XCTestCase {
     func testTextClipUsesExplicitSaveAndCapturesEvidence() throws {
         let app = GanchoUITestApplication()
         app.launchArguments = [
-            "-open-panel-on-launch", "-use-in-process-status-item",
+            "-open-panel-on-launch",
             "-use-temp-durable-store", "-seed-clip-editing",
             "-force-free-tier", "-start-capture-paused", "-AppleLanguages", "(en)",
             "-opaque-panel-for-ui-test", "-place-panel-for-ui-test",

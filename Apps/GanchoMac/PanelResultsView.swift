@@ -33,7 +33,6 @@ struct PanelResultsView<RowContent: View>: View {
     /// The session around one result (Jump to context).
     var isContext = false
     let selectedID: UUID?
-    var upwardMoveTarget: UUID?
     /// List rows, or a grid of cards `columns` wide; the grid reports the
     /// column count it fits so keyboard moves match what is on screen.
     let layout: PanelLayout
@@ -120,19 +119,16 @@ struct PanelResultsView<RowContent: View>: View {
 
     private var showsSections: Bool { isGroupedView && !isPrivateMode }
 
-    /// A row scrolled to the top edge lands behind the sticky header, so moving
-    /// up reveals the row above it, or the top of the list for the first row.
+    /// The list keeps the selected row near its middle. Scrolling a row to an
+    /// edge, with the minimal-scroll nil anchor or an explicit top or bottom,
+    /// froze the main thread in layout once a section boundary met that edge
+    /// (three rows in one section and five in the next). A centred row also
+    /// never sits behind a sticky header. The ends of the list clamp as usual.
     private func reveal(_ id: UUID, with proxy: ScrollViewProxy) {
-        guard showsSections, layout == .list, id == upwardMoveTarget,
-            let index = items.firstIndex(where: { $0.id == id })
-        else {
-            proxy.scrollTo(id)
-            return
-        }
-        if index == 0 {
-            proxy.scrollTo(id, anchor: .bottom)
+        if layout == .list {
+            proxy.scrollTo(id, anchor: .center)
         } else {
-            proxy.scrollTo(items[index - 1].id)
+            proxy.scrollTo(id)
         }
     }
 
@@ -140,7 +136,7 @@ struct PanelResultsView<RowContent: View>: View {
         HStack {
             if isContext {
                 Text("Context")
-            } else if !query.isEmpty {
+            } else if !ClipListShape.isBlank(query) {
                 // The status the field's mode control sets: "Results · Exact".
                 HStack(spacing: 0) {
                     Text("Results")
@@ -251,7 +247,7 @@ private struct PanelResultsEmptyState: View {
     /// state must not masquerade as first run: the first-run copy would claim
     /// the history is empty and, carrying no Clear filters button, would leave
     /// the user without a way back.
-    private var isNarrowed: Bool { !query.isEmpty || hasActiveFilter }
+    private var isNarrowed: Bool { !ClipListShape.isBlank(query) || hasActiveFilter }
 
     var body: some View {
         VStack(spacing: GanchoTokens.Spacing.xs) {

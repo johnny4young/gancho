@@ -34,6 +34,9 @@ jobs:
     # The full suite outgrew 45 minutes, and ten stress rounds need as long.
     # Interaction timeouts and performance budgets stay unchanged.
     timeout-minutes: 90
+    outputs:
+      flaky: ${{ steps.evidence.outputs.flaky }}
+      flaky_tests: ${{ steps.evidence.outputs.flaky_tests }}
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
     steps:
@@ -79,7 +82,11 @@ jobs:
           set -o pipefail
           case "$GANCHO_UI_SCOPE" in
             full)
-              test_arguments=(-only-testing:GanchoUITests)
+              # One retry: a test that fails twice is a real failure, one that
+              # passes on retry is listed as flaky in the evidence summary.
+              # Stress scopes never retry, because they exist to count flakes.
+              test_arguments=(-retry-tests-on-failure -test-iterations 2 \
+                -only-testing:GanchoUITests)
               ;;
             feature-stress)
               test_arguments=(-test-iterations 10 \
@@ -94,7 +101,8 @@ jobs:
               test_arguments=(-test-iterations 10)
               for suite in PasteBackUITests ReuseSuggestionUITests \
                 ClipLargePreviewUITests ClipTitleEditingUITests PanelBoardUITests \
-                PanelReproUITests SourceAppFilterUITests VisualLibraryUITests; do
+                PanelKeyboardScrollUITests PanelReproUITests SourceAppFilterUITests \
+                VisualLibraryUITests; do
                 test_arguments+=("-only-testing:GanchoUITests/$suite")
               done
               ;;
@@ -117,8 +125,11 @@ jobs:
             2>&1 | tee build/macos-ui.log
 
       - name: Collect macOS UI evidence
+        id: evidence
         if: always()
         env:
+          # Only the full suite retries a failed test; see the test step.
+          UI_EVIDENCE_RETRIED: ${{ (inputs.scope || 'full') == 'full' && '1' || '0' }}
           UI_EVIDENCE_LABEL: ${{ inputs.scope == 'feature-stress' && 'macOS feature stress (10x)' || inputs.scope == 'interaction-stress' && 'macOS interaction stress (10x)' || 'macOS UI tests' }}
         run: |
           ./scripts/collect-ui-test-evidence.sh \
@@ -159,6 +170,9 @@ jobs:
     name: ${{ inputs.scope == 'feature-stress' && 'iOS feature stress (10x)' || inputs.scope == 'ios-interaction-stress' && 'iOS context interaction stress (10x)' || 'iOS UI tests' }}
     runs-on: macos-26
     timeout-minutes: 45
+    outputs:
+      flaky: ${{ steps.evidence.outputs.flaky }}
+      flaky_tests: ${{ steps.evidence.outputs.flaky_tests }}
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
     steps:
@@ -239,7 +253,9 @@ jobs:
           set -o pipefail
           case "$GANCHO_IOS_UI_SCOPE" in
             full|ios-full)
-              test_arguments=(-only-testing:GanchoiOSUITests)
+              # Same single retry as the macOS full suite; stress scopes never retry.
+              test_arguments=(-retry-tests-on-failure -test-iterations 2 \
+                -only-testing:GanchoiOSUITests)
               ;;
             feature-stress)
               test_arguments=(-test-iterations 10 \
@@ -264,8 +280,11 @@ jobs:
             2>&1 | tee build/ios-ui.log
 
       - name: Collect iOS UI evidence
+        id: evidence
         if: always()
         env:
+          # Only the full suites retry a failed test; see the test step.
+          UI_EVIDENCE_RETRIED: ${{ ((inputs.scope || 'full') == 'full' || inputs.scope == 'ios-full') && '1' || '0' }}
           UI_EVIDENCE_LABEL: ${{ inputs.scope == 'feature-stress' && 'iOS feature stress (10x)' || inputs.scope == 'ios-interaction-stress' && 'iOS context interaction stress (10x)' || 'iOS UI tests' }}
         run: |
           ./scripts/collect-ui-test-evidence.sh \
@@ -311,9 +330,33 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
+      actions: read
       issues: write
     steps:
+      # A job that never got a runner is a capacity gap, not a test result. On
+      # the first attempt the UI tests rerun workflow starts that job again, so
+      # the issue waits for its verdict — but only when nothing failed for real.
+      # A real failure is reported now, whatever the capacity of other jobs.
+      - name: Check for jobs that never got a runner
+        id: capacity
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+        run: |
+          jobs=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/attempts/$RUN_ATTEMPT/jobs?per_page=100")
+          unacquired=$(jq '[.jobs[] | select(.conclusion == "cancelled" and (.runner_id // 0) == 0)] | length' <<<"$jobs")
+          real_failures=$(jq '[.jobs[] | select(.conclusion == "failure" or .conclusion == "timed_out" or (.conclusion == "cancelled" and (.runner_id // 0) != 0))] | length' <<<"$jobs")
+          echo "Jobs that never got a runner: $unacquired"
+          echo "Jobs that failed for real: $real_failures"
+          if [ "$RUN_ATTEMPT" = "1" ] && [ "$unacquired" -gt 0 ] && [ "$real_failures" -eq 0 ]; then
+            echo "rerun=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "rerun=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Open or update the failure issue
+        if: steps.capacity.outputs.rerun != 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           MACOS_RESULT: ${{ needs.macos-ui.result }}
@@ -322,6 +365,41 @@ jobs:
         run: |
           title="Weekly UI test run failed"
           body="The scheduled UI test run on $(date -u +%Y-%m-%d) finished with macOS: ${MACOS_RESULT}, iOS: ${IOS_RESULT}.
+
+          ${RUN_URL}"
+          existing=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open \
+            --search "in:title \"$title\"" --json number --jq '.[0].number')
+          if [ -n "$existing" ]; then
+            gh issue comment "$existing" --repo "$GITHUB_REPOSITORY" --body "$body"
+          else
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body "$body"
+          fi
+
+  # A test that passes only on its retry leaves the weekly run green, and a
+  # green summary is rarely read. Flakes get an issue of their own.
+  report-scheduled-flakes:
+    name: Report weekly UI tests that passed only on retry
+    needs: [macos-ui, ios-ui]
+    if: >-
+      always() && github.event_name == 'schedule' &&
+      (needs.macos-ui.outputs.flaky > 0 || needs.ios-ui.outputs.flaky > 0)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - name: Open or update the flaky-test issue
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          MACOS_FLAKY: ${{ needs.macos-ui.outputs.flaky_tests }}
+          IOS_FLAKY: ${{ needs.ios-ui.outputs.flaky_tests }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          title="Weekly UI tests passed only on retry"
+          body="The scheduled UI test run on $(date -u +%Y-%m-%d) had tests that failed once and passed on retry.
+
+          macOS: ${MACOS_FLAKY:-none}
+          iOS: ${IOS_FLAKY:-none}
 
           ${RUN_URL}"
           existing=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open \

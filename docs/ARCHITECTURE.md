@@ -181,7 +181,7 @@ successful use and excludes sensitive, archived, and existing-snippet rows;
 exact equality makes dismissal one-shot without another persistence flag. The
 platform shells keep presentation and give a confident board suggestion
 priority so curation prompts never compete. The macOS `AppModel` also keeps
-AppKit paste-back, toasts, telemetry, helper publishing, and the concrete
+AppKit paste-back, toasts, telemetry, the menu-bar item, and the concrete
 sync-aware deletion mutation, while exposing facade properties so views do not
 couple themselves to controller composition.
 
@@ -355,7 +355,8 @@ No direct-download build mints or verifies a local token, embeds a private
 payments key, or sends clipboard content across this boundary. Only an explicit
 Polar denial revokes an entitlement. Transport errors and unrecognized
 responses retain the last confirmed record, subject to the bounded offline grace
-policy. Keychain replacement updates the existing record in place so a failed
+policy. A record issued by a previous provider is the exception: nobody can
+confirm or revoke it, so it keeps Pro until the user migrates. Keychain replacement updates the existing record in place so a failed
 write cannot delete the last confirmed entitlement before its replacement is
 durable.
 
@@ -376,12 +377,11 @@ Database internals are split by stable responsibility rather than hidden behind 
    but full content must be encrypted before it is synced.
 6. **External processing is opt-in.** Any Private Cloud Compute or third-party
    model action is explicit per action and displays the outbound payload.
-7. **The menu-bar helper sees no clips.** The helper process that owns the
-   status item reads only content-free state from a plain App Group plist
-   (status label and badge, command titles, nonce, panel shortcut, icon
-   frame). A pointer click asks the main app to open its own menu, so recent
-   clips and their previews never leave the encrypted store's process; an
-   accessibility or keyboard press opens the helper's own command menu.
+7. **Clips never leave the app's process for the menu bar.** The status item
+   and its menu live in the main app, so recent clips and their previews stay
+   in the encrypted store's process; no helper or shared file carries them.
+   Debug builds also accept content-free, nonce-validated command
+   notifications, which is how UI tests drive the menu.
 
 ## Storage and search
 
@@ -469,11 +469,19 @@ inside the decrypted database.
   database, but it seals each queued capture (`StoreContentKey` →
   `SealedEnvelope`) so nothing waits in the App Group container as plaintext,
   and it refuses to deposit at all when it cannot reach the key. The macOS
-  app uses its default keychain; the Homebrew CLI needs signing to reach the key
-  (a known gap, tracked separately).
-- **Wiring.** `GRDBClipboardStore.encrypted(directory:)` loads the key and opens
-  the pool with `Configuration.prepareDatabase { try db.usePassphrase(key) }`.
-  In-memory test stores and the perf harness stay plaintext.
+  app uses its default keychain (`role: .owner`). The CLI and MCP server open
+  the store with `role: .auxiliary` (`loadExistingKey()`), so they fail closed
+  with `keyUnreachable` instead of creating a competing local key or archiving
+  history when they cannot read a synchronizable key (signing the Homebrew CLI
+  to share the keychain access group remains tracked separately).
+- **Wiring.** `GRDBClipboardStore.encrypted(directory:role:)` loads the key
+  (`.owner` for apps, `.auxiliary` fail-closed for CLI/MCP) and opens the pool
+  with `SQLCipherKeying.configure(db, key: key)`, which checks the expected
+  SQLCipher major version, applies `usePassphrase` and pins
+  `PRAGMA cipher_compatibility = 4`. When an `.owner` launch hits a decryption
+  failure with a stale device-local key, it falls back to the synchronizable key.
+  It keeps the local key, which may be the only one that opens an archived
+  database. In-memory test stores and the perf harness stay plaintext.
 - **Migration.** On the first encrypting launch, a pre-encryption plaintext store
   (detected by its SQLite magic header) is re-encrypted in place with
   `sqlcipher_export`; no clip is lost.
@@ -752,6 +760,13 @@ commit and scope has a separate concurrency group, so runs on two commits of a
 branch can be compared. Each scope skips the other platform only for that
 supplemental run; a successful full-platform run on the same SHA is still
 required. Neither stress run retries failed tests until they pass.
+
+The scheduled full run retries a failed test once. A test that passes only on
+its retry keeps the run green, but the evidence collector lists it, emits a
+warning and exports the names, and the workflow opens or updates a
+"Weekly UI tests passed only on retry" issue. A job that never got a runner is
+re-run once, on its own, by `ui-tests-rerun.yml`; a job that failed for real
+keeps its result and gets the failure issue in the same attempt.
 
 The manual `ui-test-focus.yml` workflow runs named classes or methods on one
 platform, up to 50 times, and fails unless each one has a passing result. Use it

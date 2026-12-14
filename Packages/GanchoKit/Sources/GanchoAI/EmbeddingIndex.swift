@@ -88,15 +88,18 @@ public final class SharedSentenceEmbedder: TextEmbedding, Sendable {
 
     private let state = Mutex(State())
     private let idleUnload: Duration
+    private let unloadPriority: TaskPriority
     private let makeEmbedder: @Sendable () -> (any ReloadableTextEmbedding)?
 
     init(
         idleUnload: Duration = .seconds(180),
+        unloadPriority: TaskPriority = .background,
         makeEmbedder: @escaping @Sendable () -> (any ReloadableTextEmbedding)? = {
             ContextualSentenceEmbedder()
         }
     ) {
         self.idleUnload = idleUnload
+        self.unloadPriority = unloadPriority
         self.makeEmbedder = makeEmbedder
     }
 
@@ -136,7 +139,7 @@ public final class SharedSentenceEmbedder: TextEmbedding, Sendable {
             return true
         }
         guard shouldArm else { return }
-        Task.detached(priority: .background) { [self] in await unloadWhenIdle() }
+        Task.detached(priority: unloadPriority) { [self] in await unloadWhenIdle() }
     }
 
     private func unloadWhenIdle() async {

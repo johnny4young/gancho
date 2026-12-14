@@ -10,14 +10,17 @@ import GanchoKit
 /// `preview`, `title` — goes in `encryptedValues` (end-to-end encrypted in
 /// the private database). Binary payloads ride a `CKAsset` (encrypted at
 /// rest by CloudKit) with a configurable size ceiling. Metadata needed for
-/// ordering/conflict (kind, hashes, timestamps, flags) stays in plain
+/// ordering/conflict (kind, timestamps, flags) stays in plain
 /// fields — it is not content. The field-by-field rationale lives in
 /// docs/SECURITY-MODEL.md ("Sync record: encrypted vs plain").
 public enum ClipRecordMapper {
     public static let recordType = "Clip"
     public static let zoneName = "ClipsZone"
-    /// Skip syncing binary payloads larger than this (metadata still syncs).
+    /// Content larger than this stays on the device that captured it.
     public static let defaultMaxAssetBytes = 50 * 1024 * 1024
+    /// Longer text travels as an asset: CloudKit rejects a record over 1 MB.
+    public static let maxInlineTextBytes = 700 * 1024
+    static let textAssetTypeIdentifier = "public.utf8-plain-text"
 
     /// Builds (or updates) the CKRecord for a clip. Pass the archived system
     /// fields to preserve the record's change tag on update; nil mints a new
@@ -41,13 +44,14 @@ public enum ClipRecordMapper {
 
         // Plain metadata (ordering, conflict, structure — not content).
         record["kind"] = item.kind.rawValue
-        record["contentHash"] = item.contentHash
+        // Older versions wrote these two in plain; a re-send clears them.
+        record["contentHash"] = nil
+        record["sourceDeviceName"] = nil
         record["createdAt"] = item.createdAt
         record["updatedAt"] = item.updatedAt
         record["lastUsedAt"] = item.lastUsedAt
         record["expiresAt"] = item.expiresAt
         record["sourceAppBundleID"] = item.sourceAppBundleID
-        record["sourceDeviceName"] = item.sourceDeviceName
         record["isPinned"] = item.isPinned ? 1 : 0
         record["isSensitive"] = item.isSensitive ? 1 : 0
         record["tags"] =
@@ -60,10 +64,45 @@ public enum ClipRecordMapper {
         // Content + anything derived from it → encrypted.
         record.encryptedValues["title"] = item.title
         record.encryptedValues["preview"] = item.preview
+        // Only set, never cleared: an older version blanks both locally, and its
+        // rows must not erase the good server values after an update.
+        if !item.contentHash.isEmpty {
+            record.encryptedValues["encryptedContentHash"] = item.contentHash
+        }
+        if let sourceDeviceName = item.sourceDeviceName {
+            record.encryptedValues["encryptedSourceDeviceName"] = sourceDeviceName
+        }
         // Lengths of a merged clip's parts reveal its shape, so they ride encrypted.
         record.encryptedValues["parts"] = item.parts?.encoded
 
+        guard fitsSync(content, maxAssetBytes: maxAssetBytes) else {
+            // The server copy keeps its content; only its metadata is updated.
+            return systemFields == nil ? nil : record
+        }
+        return encodeContent(content, into: record) ? record : nil
+    }
+
+    static func fitsSync(
+        _ content: ClipContent?, maxAssetBytes: Int = defaultMaxAssetBytes
+    ) -> Bool {
         switch content {
+        case .text(let text): text.utf8.count <= max(maxInlineTextBytes, maxAssetBytes)
+        case .fileReferences(let paths):
+            paths.joined(separator: "\n").utf8.count <= maxInlineTextBytes
+        case .binary(let data, _): data.count <= maxAssetBytes
+        case nil: true
+        }
+    }
+
+    /// False when an asset could not be staged on disk.
+    private static func encodeContent(_ content: ClipContent?, into record: CKRecord) -> Bool {
+        switch content {
+        case .text(let text) where text.utf8.count > maxInlineTextBytes:
+            // Plain UTF-8, so versions that only know assets still paste the text.
+            guard let asset = makeAsset(Data(text.utf8)) else { return false }
+            record.encryptedValues["contentText"] = nil
+            record["contentTypeIdentifier"] = textAssetTypeIdentifier
+            record["contentAsset"] = asset
         case .text(let text):
             record.encryptedValues["contentText"] = text
             record["contentTypeIdentifier"] = nil
@@ -73,45 +112,33 @@ public enum ClipRecordMapper {
             record.encryptedValues["contentText"] = paths.joined(separator: "\n")
             record["contentTypeIdentifier"] = "public.file-url"
         case .binary(let data, let typeIdentifier):
+            guard let asset = makeAsset(data) else { return false }
             record["contentTypeIdentifier"] = typeIdentifier
-            if data.count <= maxAssetBytes, let asset = makeAsset(data) {
-                record["contentAsset"] = asset
-            }
+            record["contentAsset"] = asset
         case nil:
             break
         }
-        return record
+        return true
     }
 
     /// Decodes a fetched record into a clip + its content. Returns nil for a
     /// record whose name is not a clip UUID.
     public static func decode(_ record: CKRecord) -> (item: ClipItem, content: ClipContent?)? {
         guard let id = UUID(uuidString: record.recordID.recordName) else { return nil }
-
-        let item = ClipItem(
-            id: id,
-            createdAt: record["createdAt"] as? Date ?? .now,
-            updatedAt: record["updatedAt"] as? Date ?? .now,
-            lastUsedAt: record["lastUsedAt"] as? Date,
-            kind: ClipContentKind(rawValue: record["kind"] as? String ?? "") ?? .text,
-            title: record.encryptedValues["title"] as? String ?? "",
-            preview: record.encryptedValues["preview"] as? String ?? "",
-            contentHash: record["contentHash"] as? String ?? "",
-            sourceAppBundleID: record["sourceAppBundleID"] as? String,
-            sourceDeviceName: record["sourceDeviceName"] as? String,
-            isPinned: (record["isPinned"] as? Int ?? 0) == 1,
-            isSensitive: (record["isSensitive"] as? Int ?? 0) == 1,
-            expiresAt: record["expiresAt"] as? Date,
-            tags: decodeTags(record["tags"] as? String),
-            parts: ClipParts(encoded: record.encryptedValues["parts"] as? String))
+        let kind = ClipContentKind(rawValue: record["kind"] as? String ?? "") ?? .text
 
         let content: ClipContent?
         if let asset = record["contentAsset"] as? CKAsset, let url = asset.fileURL,
             let data = try? Data(contentsOf: url)
         {
-            content = .binary(
-                data: data,
-                typeIdentifier: record["contentTypeIdentifier"] as? String ?? "public.data")
+            let typeIdentifier = record["contentTypeIdentifier"] as? String ?? "public.data"
+            if typeIdentifier == textAssetTypeIdentifier,
+                let text = String(data: data, encoding: .utf8)
+            {
+                content = .text(text)
+            } else {
+                content = .binary(data: data, typeIdentifier: typeIdentifier)
+            }
         } else if record["contentTypeIdentifier"] as? String == "public.file-url",
             let joined = record.encryptedValues["contentText"] as? String
         {
@@ -121,7 +148,59 @@ public enum ClipRecordMapper {
         } else {
             content = nil
         }
+
+        // This version always clears the plain fields, so a plain value was
+        // written by an older version after the encrypted one. An empty one
+        // means it sent text it had no hash for, so the encrypted hash may
+        // belong to other text.
+        let blankedByOlderVersion = (record["contentHash"] as? String)?.isEmpty == true
+        let encryptedHash: String? = nonEmpty(record.encryptedValues["encryptedContentHash"])
+        let recomputed = recomputedContentHash(from: content, kind: kind)
+        let contentHash: String
+        if case .text = content, blankedByOlderVersion {
+            contentHash = recomputed ?? ""
+        } else {
+            contentHash = nonEmpty(record["contentHash"]) ?? encryptedHash ?? recomputed ?? ""
+        }
+        let sourceDeviceName =
+            nonEmpty(record["sourceDeviceName"])
+            ?? nonEmpty(record.encryptedValues["encryptedSourceDeviceName"])
+
+        let item = ClipItem(
+            id: id,
+            createdAt: record["createdAt"] as? Date ?? .now,
+            updatedAt: record["updatedAt"] as? Date ?? .now,
+            lastUsedAt: record["lastUsedAt"] as? Date,
+            kind: kind,
+            title: record.encryptedValues["title"] as? String ?? "",
+            preview: record.encryptedValues["preview"] as? String ?? "",
+            contentHash: contentHash,
+            sourceAppBundleID: record["sourceAppBundleID"] as? String,
+            sourceDeviceName: sourceDeviceName,
+            isPinned: (record["isPinned"] as? Int ?? 0) == 1,
+            isSensitive: (record["isSensitive"] as? Int ?? 0) == 1,
+            expiresAt: record["expiresAt"] as? Date,
+            tags: decodeTags(record["tags"] as? String),
+            parts: ClipParts(encoded: record.encryptedValues["parts"] as? String))
+
         return (item, content)
+    }
+
+    private static func nonEmpty(_ value: (any CKRecordValueProtocol)?) -> String? {
+        (value as? String).flatMap { $0.isEmpty ? nil : $0 }
+    }
+
+    private static func recomputedContentHash(
+        from content: ClipContent?,
+        kind: ClipContentKind
+    ) -> String? {
+        switch content {
+        case .text(let text): ClipItem.hash(of: text, kind: kind)
+        case .fileReferences(let paths):
+            ClipItem.hash(of: paths.joined(separator: "\n"), kind: kind)
+        case .binary(let data, _): ClipItem.hash(of: data, kind: kind)
+        case nil: nil
+        }
     }
 
     /// The board ids a synced clip belongs to. Membership rides the clip
@@ -132,13 +211,6 @@ public enum ClipRecordMapper {
         (record["boardIDs"] as? [String])?.compactMap { UUID(uuidString: $0) } ?? []
     }
 
-    /// Last-writer-wins by `updatedAt`: apply the remote only if it is at
-    /// least as new as the local copy. Pure, so it is unit-tested directly.
-    public static func remoteWins(localUpdatedAt: Date?, remoteUpdatedAt: Date) -> Bool {
-        guard let localUpdatedAt else { return true }
-        return remoteUpdatedAt >= localUpdatedAt
-    }
-
     /// Archives a record's system fields (change tag etc.) for persistence.
     public static func encodeSystemFields(_ record: CKRecord) -> Data {
         let coder = NSKeyedArchiver(requiringSecureCoding: true)
@@ -146,7 +218,7 @@ public enum ClipRecordMapper {
         return coder.encodedData
     }
 
-    private static func decodeSystemFields(_ data: Data) -> CKRecord? {
+    static func decodeSystemFields(_ data: Data) -> CKRecord? {
         guard let coder = try? NSKeyedUnarchiver(forReadingFrom: data) else { return nil }
         coder.requiresSecureCoding = true
         let record = CKRecord(coder: coder)

@@ -16,12 +16,13 @@ struct ClipItemFactoryTests {
     private let detector = SensitiveDataDetector()
 
     @Test("A card after an order number receives sensitive capture policy")
-    func cardAfterOrderNumberIsSensitive() {
+    func cardAfterOrderNumberIsSensitive() throws {
         let raw = "order 1234 5678 9012 3456; card 4111 1111 1111 1111"
         let (item, _) = make(PasteboardCapture(text: raw))
 
         #expect(item.isSensitive)
-        #expect(item.expiresAt != nil)
+        let lifetime = try #require(item.expiresAt).timeIntervalSince(item.createdAt)
+        #expect(abs(lifetime - 600) < 1, "a secret lives for the configured lifetime")
         #expect(!item.preview.contains("4111 1111 1111 1111"))
         #expect(item.preview.hasPrefix("●●●●"))
     }

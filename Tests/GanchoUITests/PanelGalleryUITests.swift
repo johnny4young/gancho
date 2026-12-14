@@ -8,7 +8,7 @@ final class PanelGalleryUITests: XCTestCase {
     func testCommandGShowsCardsKeepsSelectionAndIsRemembered() throws {
         let suite = "com.johnny4young.gancho.uitests.panel-gallery-\(UUID().uuidString)"
         let arguments = [
-            "-open-panel-on-launch", "-use-in-process-status-item", "-use-temp-durable-store",
+            "-open-panel-on-launch", "-use-temp-durable-store",
             "-seed-visual-library", "-seed-source-apps", "-force-free-tier",
             "-opaque-panel-for-ui-test", "-place-panel-for-ui-test",
             "-suppress-storage-notice-for-ui-test", "-AppleLanguages", "(en)",

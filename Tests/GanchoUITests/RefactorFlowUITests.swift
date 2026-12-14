@@ -18,7 +18,7 @@ final class RefactorFlowUITests: XCTestCase {
         let app = GanchoUITestApplication()
         app.launchArguments =
             [
-                "-open-panel-on-launch", "-use-in-process-status-item",
+                "-open-panel-on-launch",
                 "-force-ephemeral-store", "-seed-sample-clips"
             ] + extraArguments
         app.launch()
@@ -148,7 +148,7 @@ final class RefactorFlowUITests: XCTestCase {
     func testCreatingBoardBeyondFreeLimitShowsPaywall() throws {
         let app = GanchoUITestApplication()
         app.launchArguments = [
-            "-open-panel-on-launch", "-use-in-process-status-item",
+            "-open-panel-on-launch",
             "-use-temp-durable-store", "-seed-sample-boards",
             "-force-free-tier", "-first-pasteback-at", "1"
         ]
@@ -204,7 +204,7 @@ final class RefactorFlowUITests: XCTestCase {
     func testBoardAppearanceEditorPersistsPaletteSelection() async throws {
         let app = GanchoUITestApplication()
         app.launchArguments = [
-            "-open-panel-on-launch", "-use-in-process-status-item",
+            "-open-panel-on-launch",
             "-use-temp-durable-store", "-seed-sample-boards",
             "-force-free-tier",
             "-AppleLanguages", "(en)"

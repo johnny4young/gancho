@@ -17,6 +17,8 @@ final class MCPAccessUITests: XCTestCase {
         XCTAssertTrue(waitForLabelOrValue("Expired", of: "mcp-client-state-cursor", in: app))
         XCTAssertTrue(
             waitForLabelOrValue("Revoked", of: "mcp-client-state-local-scripts", in: app))
+        let renew = app.descendants(matching: .any)["mcp-renew-client-cursor"].firstMatch
+        XCTAssertTrue(renew.appears(within: 3), "an expired board grant offers no renewal")
         XCTAssertTrue(waitForLabelOrValue("1 active", of: "mcp-active-client-count", in: app))
 
         try keepMCPRender(in: app, named: "macOS MCP client grants")
@@ -56,6 +58,11 @@ final class MCPAccessUITests: XCTestCase {
 
         XCTAssertTrue(
             app.staticTexts["mcp-new-client-header"].firstMatch.appears(within: 3))
+        let preview = app.staticTexts["mcp-connect-preview"].firstMatch
+        XCTAssertTrue(preview.appears(within: 3), "the entry to be written is not shown")
+        try keepRender(of: "@sheet", in: app, named: "macOS MCP connect client")
+        app.popUpButtons["mcp-new-client-picker"].firstMatch.click()
+        app.menuItems["Other"].firstMatch.click()
         let name = app.textFields["mcp-new-client-name-field"].firstMatch
         XCTAssertTrue(name.appears(within: 3))
         name.click()
@@ -76,7 +83,7 @@ final class MCPAccessUITests: XCTestCase {
     private func launchMCPAccess() throws -> XCUIApplication {
         let app = GanchoUITestApplication()
         app.launchArguments = [
-            "-regular-activation-for-ui-tests", "-use-in-process-status-item",
+            "-regular-activation-for-ui-tests",
             "-use-temp-durable-store",
             "-force-capture-active",
             "-disable-screen-share-auto-pause",

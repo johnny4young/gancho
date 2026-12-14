@@ -12,7 +12,7 @@ final class UpNextUITests: XCTestCase {
         let nonce = UUID().uuidString
         let app = GanchoUITestApplication()
         app.launchArguments = [
-            "-open-panel-on-launch", "-use-in-process-status-item", "-use-temp-durable-store",
+            "-open-panel-on-launch", "-use-temp-durable-store",
             "-seed-up-next", "-ui-test-up-next-target", "com.example.editor",
             "-ui-test-paste-target", "Editor", "-ui-test-paste-sink", "pasted",
             "-force-free-tier", "-start-capture-paused", "-command-nonce", nonce,

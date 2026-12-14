@@ -23,8 +23,8 @@ import Testing
     /// (either the bare hex — the legacy KDF form — or the x'…' raw literal).
     /// Uses the engine's own probe so the test asserts the exact primitive the
     /// adoption path trusts.
-    private func opens(_ dir: URL, key: String) -> Bool {
-        GRDBClipboardStore.opensWithKey(path: dbPath(dir), key: key)
+    private func opens(_ dir: URL, key: String) throws -> Bool {
+        try GRDBClipboardStore.opensWithKey(path: dbPath(dir), key: key)
     }
 
     /// Builds a store keyed the LEGACY way — PBKDF2 over the bare hex string —
@@ -90,8 +90,8 @@ import Testing
             let key = try testKey()
             let items = Self.fixtureItems()
             try await makeDerivedKeyStore(at: dir, key: key, items: items)
-            #expect(opens(dir, key: key), "fixture must start in the legacy derived form")
-            #expect(!opens(dir, key: "x'\(key)'"), "fixture must not already be raw-keyed")
+            #expect(try opens(dir, key: key), "fixture must start in the legacy derived form")
+            #expect(try !opens(dir, key: "x'\(key)'"), "fixture must not already be raw-keyed")
 
             // First open with the adopting path: migrates, then reads every row.
             var migrated: GRDBClipboardStore? = try GRDBClipboardStore.encryptedRawKeyAdopting(
@@ -103,8 +103,8 @@ import Testing
             migrated = nil
 
             // The rekey really happened: raw opens, the derived form no longer does.
-            #expect(opens(dir, key: "x'\(key)'"), "store should now open with the raw key")
-            #expect(!opens(dir, key: key), "the derived form must no longer open the store")
+            #expect(try opens(dir, key: "x'\(key)'"), "store should now open with the raw key")
+            #expect(try !opens(dir, key: key), "the derived form must no longer open the store")
         }
 
         @Test("After adoption the raw form opens directly (no fallback machinery)")
@@ -155,8 +155,8 @@ import Testing
                 _ = try GRDBClipboardStore.encryptedRawKeyAdopting(
                     directory: dir, passphrase: wrongKey)
             }
-            #expect(opens(dir, key: key), "a failed wrong-key open must leave the store as-was")
-            #expect(!opens(dir, key: "x'\(wrongKey)'"), "the wrong key must not have rekeyed")
+            #expect(try opens(dir, key: key), "a failed wrong-key open must leave the store as-was")
+            #expect(try !opens(dir, key: "x'\(wrongKey)'"), "the wrong key must not have rekeyed")
 
             // The right key still opens (and migrates) with everything intact.
             let store = try GRDBClipboardStore.encryptedRawKeyAdopting(
@@ -196,8 +196,9 @@ import Testing
             #expect(try await store?.content(for: item.id) == .text(Self.needle))
             store = nil  // release → pool closes and checkpoints
 
-            #expect(opens(dir, key: "x'\(key)'"), "fresh store should open with the raw key")
-            #expect(!opens(dir, key: key), "the legacy derived form must NOT open a raw store")
+            #expect(try opens(dir, key: "x'\(key)'"), "fresh store should open with the raw key")
+            #expect(
+                try !opens(dir, key: key), "the legacy derived form must NOT open a raw store")
         }
 
         @Test("Binary blobs round-trip across the migration (blob key is form-independent)")
@@ -238,8 +239,8 @@ import Testing
             #expect(try await noMigration?.count() == items.count)
             noMigration = nil
 
-            #expect(opens(dir, key: key), "a no-migration open must leave the derived key")
-            #expect(!opens(dir, key: "x'\(key)'"))
+            #expect(try opens(dir, key: key), "a no-migration open must leave the derived key")
+            #expect(try !opens(dir, key: "x'\(key)'"))
         }
 
         @Test("A pre-encryption plaintext store converges to the raw key in one open")
@@ -263,8 +264,9 @@ import Testing
             #expect(try await encrypted?.content(for: item.id) == .text(Self.needle))
             encrypted = nil
 
-            #expect(opens(dir, key: "x'\(key)'"), "plaintext should converge on the raw key")
-            #expect(!opens(dir, key: key), "no derived-key state should remain after the open")
+            #expect(try opens(dir, key: "x'\(key)'"), "plaintext should converge on the raw key")
+            #expect(
+                try !opens(dir, key: key), "no derived-key state should remain after the open")
         }
     }
 

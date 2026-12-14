@@ -14,9 +14,12 @@ package struct BoundedTopK<Element: Sendable>: Sendable {
     package var count: Int { heap.count }
     package var sorted: [Element] { heap.sorted(by: precedes) }
 
+    /// The heap keeps the WORST retained value at its root (a parent never
+    /// precedes its children), so one comparison rejects most candidates.
     package mutating func insert(_ candidate: Element) {
         guard limit > 0 else { return }
         if heap.count < limit {
+            // Room left: append, then sift the newcomer up past better parents.
             heap.append(candidate)
             var child = heap.count - 1
             while child > 0 {
@@ -30,6 +33,7 @@ package struct BoundedTopK<Element: Sendable>: Sendable {
         // The root is the worst retained candidate. An equal or worse value
         // cannot change the result and does not allocate or sort anything.
         guard precedes(candidate, heap[0]) else { return }
+        // Replace the worst and sift it down toward the worse child.
         heap[0] = candidate
         var parent = 0
         while parent < heap.count / 2 {

@@ -1,9 +1,9 @@
 import Foundation
 import XCTest
 
-/// Black-box coverage for the content-free helper-to-app command channel.
-/// The helper carries only a command name and the current launch nonce; private
-/// clipboard state remains exclusively in the Gancho process.
+/// Black-box coverage for the content-free command channel UI tests drive the
+/// menu through. A message carries only a command name and the current launch
+/// nonce; private clipboard state remains exclusively in the Gancho process.
 final class MenuBarCommandChannelUITests: XCTestCase {
     @MainActor
     func testValidNonceOpensSettingsWindow() {
@@ -30,7 +30,7 @@ final class MenuBarCommandChannelUITests: XCTestCase {
     private func launch(commandNonce: String) -> XCUIApplication {
         let app = GanchoUITestApplication()
         app.launchArguments = [
-            "-open-panel-on-launch", "-use-in-process-status-item",
+            "-open-panel-on-launch",
             "-command-nonce", commandNonce
         ]
         app.launch()

@@ -38,6 +38,60 @@ struct ExpiredClipVisibilityTests {
         #expect(try await store.content(for: live.id) == .text("shared live"))
     }
 
+    @Test("Recopying content whose row already expired shows it again with a fresh window")
+    func recopyAfterExpiryIsVisible() async throws {
+        let store = try makeStore()
+        let stale = ClipItem(
+            createdAt: Date.now.addingTimeInterval(-3_600), kind: .secret, preview: "••••",
+            contentHash: "same", isSensitive: true, expiresAt: Date.now.addingTimeInterval(-60))
+        try await store.insert(stale, content: .text("s3cret"))
+        #expect(try await store.items(offset: 0, limit: 10).isEmpty)
+
+        let window = Date.now.addingTimeInterval(600)
+        let recopy = ClipItem(
+            kind: .secret, preview: "••••", contentHash: "same", isSensitive: true,
+            expiresAt: window)
+        let stored = try await store.insert(recopy, content: .text("s3cret"))
+
+        #expect(stored.id == stale.id, "still one row: the recopy dedupes onto it")
+        let visible = try await store.items(offset: 0, limit: 10)
+        #expect(visible.map(\.id) == [stale.id])
+        #expect(abs(try #require(visible.first?.expiresAt).timeIntervalSince(window)) < 1)
+        #expect(try #require(visible.first).createdAt > stale.createdAt)
+    }
+
+    @Test("Recopying an expired secret without a new expiry keeps its expiry")
+    func recopyExpiredSecretWithoutExpiryKeepsExpiry() async throws {
+        let store = try makeStore()
+        let stale = ClipItem(
+            createdAt: Date.now.addingTimeInterval(-3_600), kind: .secret, preview: "••••",
+            contentHash: "secret-no-expiry", isSensitive: true,
+            expiresAt: Date.now.addingTimeInterval(-60))
+        try await store.insert(stale, content: .text("s3cret"))
+
+        let stored = try await store.insert(
+            ClipItem(kind: .secret, preview: "••••", contentHash: "secret-no-expiry"),
+            content: .text("s3cret"))
+
+        #expect(stored.expiresAt != nil)
+        #expect(try await store.items(offset: 0, limit: 10).isEmpty)
+    }
+
+    @Test("Recopying a live clip keeps its original dates")
+    func recopyBeforeExpiryKeepsDates() async throws {
+        let store = try makeStore()
+        let original = ClipItem(
+            createdAt: Date.now.addingTimeInterval(-3_600), preview: "note", contentHash: "live",
+            expiresAt: Date.now.addingTimeInterval(120))
+        try await store.insert(original, content: .text("note"))
+
+        let stored = try await store.insert(
+            ClipItem(preview: "note", contentHash: "live"), content: .text("note"))
+
+        #expect(abs(stored.createdAt.timeIntervalSince(original.createdAt)) < 1)
+        #expect(stored.expiresAt != nil)
+    }
+
     @Test("A pinned non-sensitive row retention keeps stays visible past its date")
     func retainedRowStaysVisible() async throws {
         let store = try makeStore()

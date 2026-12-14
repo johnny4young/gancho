@@ -18,6 +18,27 @@ struct CapturePreferencesTests {
         #expect(prefs.privateModeSkippedCopies == 0)
     }
 
+    @Test("Importing settings changes the choices but never the live Private Mode session")
+    func importKeepsTheLiveSession() {
+        let start = Date(timeIntervalSince1970: 1_000)
+        let live = CapturePreferences(
+            captureImages: true, isPrivateModePaused: true, privateModeStartedAt: start,
+            privateModeEndsAt: start.addingTimeInterval(3_600), privateModeSkippedCopies: 4)
+        let imported = CapturePreferences(captureImages: false)
+
+        let adopted = live.adoptingSettings(from: imported)
+
+        #expect(!adopted.captureImages)
+        #expect(adopted.isPrivateModePaused)
+        #expect(adopted.privateModeStartedAt == start)
+        #expect(adopted.privateModeEndsAt == start.addingTimeInterval(3_600))
+        #expect(adopted.privateModeSkippedCopies == 4)
+
+        let resumed = CapturePreferences().adoptingSettings(from: live)
+        #expect(!resumed.isPrivateModePaused, "a file exported mid-session starts no session")
+        #expect(resumed.privateModeEndsAt == nil)
+    }
+
     @Test("Auto-off defaults to one hour, and Until I turn it off has no deadline")
     func autoOffChoices() throws {
         let defaults = try #require(UserDefaults(suiteName: "auto-off-\(UUID().uuidString)"))

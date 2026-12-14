@@ -33,7 +33,8 @@ struct ImageTextEntitiesTests {
             return
         }
         #expect(url.host == "www.example.com")
-        #expect(url.scheme == "http")
+        // macOS 27 defaults a bare domain to https; earlier releases chose http.
+        #expect(["http", "https"].contains(url.scheme), "got: \(url)")
     }
 
     @Test("Only http, https and mailto ever become a chip")

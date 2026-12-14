@@ -101,6 +101,22 @@ struct SnippetPlaceholderTests {
         #expect(render(template, clipboard: [0: "now", 1: "before"]) == "now/before/")
     }
 
+    @Test("The default date is the day the offset names, not just some date")
+    func defaultDateMovesByWholeDays() {
+        var utc = Calendar(identifier: .gregorian)
+        utc.timeZone = TimeZone(secondsFromGMT: 0) ?? .gmt
+        let day: (Int) -> DateComponents = { offset in
+            utc.dateComponents(
+                [.year, .month, .day],
+                from: SnippetTemplate.defaultDate(dayOffset: offset, now: now, calendar: utc))
+        }
+
+        // 1 800 000 000 is 2027-01-15 08:00 UTC.
+        #expect(day(0) == DateComponents(year: 2027, month: 1, day: 15))
+        #expect(day(2) == DateComponents(year: 2027, month: 1, day: 17))
+        #expect(day(-15) == DateComponents(year: 2026, month: 12, day: 31))
+    }
+
     @Test("Dates default to today plus the offset; a picked date wins")
     func dates() {
         #expect(render("{date}") == dateText(dayOffset: 0))

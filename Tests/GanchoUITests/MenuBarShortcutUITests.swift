@@ -8,7 +8,7 @@ final class MenuBarShortcutUITests: XCTestCase {
     func testStatusMenuShowsTheRecordedPanelShortcut() throws {
         let app = GanchoUITestApplication()
         app.launchArguments = [
-            "-open-panel-on-launch", "-use-in-process-status-item",
+            "-open-panel-on-launch",
             "-diagnose-menu-shortcut-for-ui-test",
             // ⌥⌘V in KeyboardShortcuts' stored form, as a plist string so the
             // argument domain keeps it.
@@ -36,7 +36,7 @@ final class MenuBarShortcutUITests: XCTestCase {
     func testGlobalPanelShortcutPausesWhileTheMenuIsOpen() throws {
         let app = GanchoUITestApplication()
         app.launchArguments = [
-            "-open-panel-on-launch", "-use-in-process-status-item",
+            "-open-panel-on-launch",
             "-diagnose-global-shortcut-for-ui-test"
         ]
         app.launch()

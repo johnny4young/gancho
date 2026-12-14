@@ -232,6 +232,11 @@
             controller.toggleCapture()
             #expect(monitor.stopCount == 1)
             #expect(controller.status == .stopped)
+
+            monitor.status = .waitingForSystemConsent
+            controller.toggleCapture()
+            #expect(monitor.stopCount == 2)
+            #expect(controller.status == .stopped)
         }
 
         @Test("Preference changes update the monitor and persistence callback")

@@ -75,13 +75,7 @@ struct CopyClipAgainIntent: LiveActivityIntent {
                     id: id, metadata: { try await store.item(id: $0) },
                     content: { try await store.content(for: $0) })
             else { return .result() }
-            switch payload.content {
-            case .text(let text): UIPasteboard.general.string = text
-            case .fileReferences(let paths):
-                UIPasteboard.general.string = paths.joined(separator: "\n")
-            case .binary(let data, let type):
-                UIPasteboard.general.setData(data, forPasteboardType: type)
-            }
+            UIPasteboard.general.setClip(payload.content)
             WidgetState.readyChangeCount = UIPasteboard.general.changeCount
         #endif
         return .result()

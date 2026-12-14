@@ -10,6 +10,18 @@
         func currentVerdict() -> PasteboardAccessVerdict { verdict }
     }
 
+    /// An access verdict a test can flip, as System Settings would.
+    private final class SwitchableAccessPolicy: PasteboardAccessPolicy, @unchecked Sendable {
+        private let lock = NSLock()
+        private var stored: PasteboardAccessVerdict
+        init(_ verdict: PasteboardAccessVerdict) { stored = verdict }
+        var verdict: PasteboardAccessVerdict {
+            get { lock.withLock { stored } }
+            set { lock.withLock { stored = newValue } }
+        }
+        func currentVerdict() -> PasteboardAccessVerdict { verdict }
+    }
+
     @MainActor
     private func makeMonitor(
         pasteboard: FakePasteboard,
@@ -45,6 +57,56 @@
             }
 
             #expect(captures.map(\.textRepresentation) == (0..<10).map { "burst \($0)" })
+        }
+
+        @Test("An access recheck never restarts a monitor that was stopped on purpose")
+        func recheckKeepsStoppedMonitorStopped() {
+            let monitor = makeMonitor(pasteboard: FakePasteboard())
+            monitor.start()
+            monitor.stop()
+
+            monitor.recheckAccess()
+
+            #expect(monitor.status == .stopped)
+        }
+
+        @Test("A copy made while capture is stopped is not captured on restart")
+        func stoppedCopiesNeverBackfill() async {
+            let pasteboard = FakePasteboard()
+            let monitor = makeMonitor(pasteboard: pasteboard)
+            var captures: [PasteboardCapture] = []
+            monitor.onCapture = { captures.append($0) }
+            monitor.start()
+            monitor.stop()
+
+            pasteboard.write(.text("copied while stopped"), types: ["public.utf8-plain-text"])
+            monitor.start()
+            defer { monitor.stop() }
+
+            _ = monitor.tick()
+            await monitor.drainPendingRead()
+            #expect(captures.isEmpty)
+            #expect(pasteboard.readCalls == 0)
+
+            pasteboard.write(.text("after restart"), types: ["public.utf8-plain-text"])
+            _ = monitor.tick()
+            await monitor.drainPendingRead()
+            #expect(captures.map(\.textRepresentation) == ["after restart"])
+        }
+
+        @Test("An access recheck restarts a monitor the denial stopped once access returns")
+        func recheckRestartsAfterDenialEnds() {
+            let policy = SwitchableAccessPolicy(.denied)
+            let monitor = MacPasteboardMonitor(
+                reader: FakePasteboard(), activity: FakeActivity(), accessPolicy: policy)
+            monitor.start()
+            #expect(monitor.status == .deniedByPrivacySettings)
+
+            policy.verdict = .allowed
+            monitor.recheckAccess()
+
+            #expect(monitor.status == .running)
+            monitor.stop()
         }
 
         @Test("Private mode pauses capture and never backfills on resume")

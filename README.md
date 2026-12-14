@@ -382,11 +382,12 @@ platform strategy.
 
 ## More docs
 
-- [Selected context for AI](docs/SELECTED-CONTEXT.md) — not in a published release yet
-- [Text recipes](docs/TEXT-RECIPES.md) — not in a published release yet
-- [Scoped hybrid retrieval](docs/HYBRID-RETRIEVAL.md) — not in a published release yet
+- [Selected context for AI](docs/SELECTED-CONTEXT.md)
+- [Text recipes](docs/TEXT-RECIPES.md)
+- [Scoped hybrid retrieval](docs/HYBRID-RETRIEVAL.md)
 - [On-device translation](docs/TRANSLATION.md)
 - [Snippet draft recovery](docs/SNIPPETS.md)
+- [Everything else, by topic](docs/README.md)
 
 ## Contributing
 
@@ -394,7 +395,8 @@ Contributions are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md) for the ful
 guide. In short: branch off `main`, keep the change coherent, open a PR against
 `main`, and get CI green (macOS + iOS builds, package tests with an 80% coverage
 floor, swift-format + SwiftLint, and the metadata/site/product-truth gates).
-PRs squash-merge and their branch is deleted automatically on merge. Please read
+PRs merge with a merge commit once the branch is up to date with `main` and
+every review thread is resolved; the branch is deleted automatically on merge. Please read
 the [Code of Conduct](CODE_OF_CONDUCT.md); report security issues per the
 [Security Policy](SECURITY.md).
 

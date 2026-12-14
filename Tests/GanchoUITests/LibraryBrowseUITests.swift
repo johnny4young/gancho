@@ -19,7 +19,7 @@ final class LibraryBrowseUITests: XCTestCase {
         let app = GanchoUITestApplication()
         app.launchArguments =
             [
-                "-open-panel-on-launch", "-use-in-process-status-item", "-use-temp-durable-store",
+                "-open-panel-on-launch", "-use-temp-durable-store",
                 "-seed-visual-library", "-seed-visual-library-extras", "-force-free-tier",
                 "-start-capture-paused", "-place-library-for-ui-test",
                 "-library-board-size-for-ui-test", "-place-panel-for-ui-test",

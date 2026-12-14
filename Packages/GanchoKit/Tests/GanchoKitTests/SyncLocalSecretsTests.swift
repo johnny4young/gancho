@@ -29,7 +29,7 @@ struct SyncLocalSecretsTests {
         #expect(try await store.pendingUploadCount() == 0)
         #expect(try await store.pendingUploadIDs().isEmpty)
         #expect(try await store.pendingUpload(id: secret.id) == nil)
-        #expect(try await store.isAwaitingUpload(id: secret.id) == false)
+        #expect(try await store.uploadState(id: secret.id) == nil)
     }
 
     @Test("A remote secret never lands, and a remote change never touches a local secret")

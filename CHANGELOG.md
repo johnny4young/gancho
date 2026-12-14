@@ -9,10 +9,42 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Pasting a secret from the history panel or the menu bar now marks it as
+  concealed and transient, keeps it off Universal Clipboard, and clears it
+  from the clipboard after a minute unless you have copied something else
+  since, so other clipboard managers and devices do not keep a copy.
+- Moving through the history panel with the arrow keys no longer freezes
+  Gancho when a date section ends at the edge of the list; the selected row
+  now stays near the middle of the list as you move.
+- A new launch no longer gives way to a stale or frozen copy of Gancho: it
+  replaces a copy that is an older build (left running by a DMG or Homebrew
+  upgrade) or that stops responding, and defers only to a healthy, current one.
+- When macOS hides the menu-bar icon, the Dock menu offers **Show Menu-Bar
+  Icon** to bring it back and resume capture without relaunching.
 - Align post-release documentation, the bilingual website, the Sparkle feed
   mirror and Homebrew cask metadata with the published v0.12.0 DMG.
   Physical-device acceptance remains pending; the published app, tag and
   checksum are unchanged.
+- A copy made while capture was stopped is no longer saved when capture
+  starts again, and Gancho's own paste no longer uses up **Ignore next copy**.
+- Rich-text clips paste as plain text, go through **Paste as** transforms and
+  copy on iPhone, iPad and the keyboard as their words; before, plain paste
+  delivered the formatting markup and iOS copied nothing.
+- Choosing Exact or Regex before typing, or typing only spaces, keeps the
+  recent clips on screen instead of emptying the panel.
+- An undo that arrives while a deletion is already being written is refused
+  instead of showing the clip and then losing it.
+- Copying a secret again after its earlier copy expired shows it in history.
+- A failed Smart Paste shows a note instead of a result that could be pasted.
+- Importing settings no longer starts or ends Private Mode.
+- An **Ask gancho** answer hides with the previews in Private Mode and while
+  the screen is shared; **Copy for support** is no longer captured as a clip;
+  the temporary copy of an iOS backup is removed after the export.
+- Spotlight keeps its entries when the library cannot be read.
+- JSON actions keep slashes in URLs readable; `gancho search --json <query>`
+  works with the switch before the query and refuses an invalid `--limit`; the
+  MCP server answers a malformed request with its id.
+- A text clip that starts like a stored image preview shows in full.
 
 ## [0.12.0] - 2026-11-21
 

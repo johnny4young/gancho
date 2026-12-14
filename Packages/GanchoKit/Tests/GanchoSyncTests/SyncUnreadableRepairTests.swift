@@ -127,4 +127,78 @@ struct SyncUnreadableRepairTests {
         #expect(messages.contains { $0.contains("Restored 1 unreadable clip") })
         #expect(!messages.contains { $0.contains(hash) || $0.contains(item.id.uuidString) })
     }
+
+    @Test("The adapter refetches a synced clip whose hash an older version blanked")
+    func adapterRestoresBlankedHash() async throws {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("gancho-rehash-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = try GRDBClipboardStore(directory: dir)
+        let hash = ClipItem.hash(of: "hello", kind: .text)
+        let stamp = Date(timeIntervalSince1970: 1_000)
+        let id = UUID()
+        func item(_ hash: String, _ device: String?) -> ClipItem {
+            ClipItem(
+                id: id, createdAt: stamp, updatedAt: stamp, kind: .text, preview: "hello",
+                contentHash: hash, sourceDeviceName: device)
+        }
+        _ = try await store.applyRemoteUpsert(
+            item("", nil), content: .text("hello"), systemFields: Data([1]))
+        #expect(try await store.syncedClipIDsMissingHash() == [id])
+        let usedAt = Date(timeIntervalSince1970: 2_000)
+        try await store.recordUse(id: id, now: usedAt)
+        let record = try #require(
+            ClipRecordMapper.record(
+                for: item(hash, "Test Mac"), content: .text("hello"), systemFields: nil,
+                zoneID: zone))
+        let adapter = CKSyncEngineAdapter(
+            store: store, containerIdentifier: "iCloud.test.gancho",
+            stateStore: SyncStateStore(load: { nil }, save: { _ in }),
+            fetchRecords: { ids in
+                Dictionary(uniqueKeysWithValues: ids.map { ($0, .success(record)) })
+            })
+
+        await adapter.restoreUnreadableSyncedClips()
+
+        #expect(try await store.syncedClipIDsMissingHash().isEmpty)
+        let healed = try #require(try await store.items(ids: [id]).first)
+        #expect(healed.contentHash == hash)
+        #expect(healed.sourceDeviceName == "Test Mac")
+        #expect(healed.lastUsedAt == usedAt)
+    }
+
+    @Test("Long text an older version stored as a file comes back as text")
+    func adapterRestoresLongText() async throws {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("gancho-long-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = try GRDBClipboardStore(directory: dir)
+        let text = String(repeating: "a", count: ClipRecordMapper.maxInlineTextBytes + 1)
+        let item = ClipItem(
+            updatedAt: Date(timeIntervalSince1970: 1_000), kind: .text, preview: "a",
+            contentHash: ClipItem.hash(of: text, kind: .text))
+        let record = try #require(
+            ClipRecordMapper.record(
+                for: item, content: .text(text), systemFields: nil, zoneID: zone))
+        defer { ClipRecordMapper.removeStagedAsset(for: record) }
+        var blanked = item
+        blanked.contentHash = ""
+        _ = try await store.applyRemoteUpsert(
+            blanked,
+            content: .binary(
+                data: Data(text.utf8),
+                typeIdentifier: try #require(record["contentTypeIdentifier"] as? String)),
+            systemFields: Data([1]))
+        let adapter = CKSyncEngineAdapter(
+            store: store, containerIdentifier: "iCloud.test.gancho",
+            stateStore: SyncStateStore(load: { nil }, save: { _ in }),
+            fetchRecords: { ids in
+                Dictionary(uniqueKeysWithValues: ids.map { ($0, .success(record)) })
+            })
+
+        await adapter.restoreUnreadableSyncedClips()
+
+        #expect(try await store.content(for: item.id) == .text(text))
+        #expect(try await store.syncedClipIDsMissingHash().isEmpty)
+    }
 }

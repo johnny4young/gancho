@@ -9,7 +9,7 @@ final class PanelBehaviourUITests: XCTestCase {
         let app = GanchoUITestApplication()
         app.launchArguments =
             [
-                "-open-panel-on-launch", "-use-in-process-status-item", "-use-temp-durable-store",
+                "-open-panel-on-launch", "-use-temp-durable-store",
                 "-seed-visual-library", "-force-free-tier", "-opaque-panel-for-ui-test",
                 "-place-panel-for-ui-test", "-suppress-storage-notice-for-ui-test",
                 "-force-pasteboard-access-allowed", "-disable-screen-share-auto-pause",

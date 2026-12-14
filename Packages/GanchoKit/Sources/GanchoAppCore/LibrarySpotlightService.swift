@@ -88,8 +88,14 @@ public struct LibrarySpotlightService: Sendable {
                 return false
             }
         }
-        var items = (try? await store.snippets()) ?? []
-        items += await pinnedItems(store: store)
+        let items: [ClipItem]
+        do {
+            items = try await store.snippets() + pinnedItems(store: store)
+        } catch {
+            // A failed read is not an empty library: leave the index alone
+            // instead of replacing it with nothing.
+            return false
+        }
         var seen = Set<UUID>()
         let entries = items.compactMap { item -> SpotlightEntry? in
             guard seen.insert(item.id).inserted else { return nil }
@@ -105,15 +111,12 @@ public struct LibrarySpotlightService: Sendable {
 
     /// The pinned prefix of the browse order, page by page: pins float first,
     /// so collection stops at the first unpinned row.
-    private func pinnedItems(store: any ClipReading) async -> [ClipItem] {
+    private func pinnedItems(store: any ClipReading) async throws -> [ClipItem] {
         var pinned: [ClipItem] = []
         var offset = 0
         while pinned.count < Self.maxPinned {
-            guard
-                let page = try? await store.recentForBrowse(
-                    offset: offset, limit: Self.pageSize),
-                !page.isEmpty
-            else { break }
+            let page = try await store.recentForBrowse(offset: offset, limit: Self.pageSize)
+            guard !page.isEmpty else { break }
             let prefix = page.prefix(while: \.isPinned)
             pinned.append(contentsOf: prefix)
             if prefix.count < page.count { break }

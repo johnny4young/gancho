@@ -53,7 +53,7 @@ public enum PanelNoMatches {
     }
 
     public static func caption(query: String, scopeName: String?) -> Caption {
-        if query.isEmpty { return .filter }
+        if ClipListShape.isBlank(query) { return .filter }
         if let scopeName { return .scoped(query: query, scope: scopeName) }
         return .query(query)
     }
