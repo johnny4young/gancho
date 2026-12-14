@@ -462,7 +462,7 @@ public enum ArchivedStoreRecovery {
     ) -> Int? {
         var candidates = [key]
         #if SQLITE_HAS_CODEC
-            if let raw = try? GRDBClipboardStore.rawKeyLiteral(for: key) {
+            if let raw = GRDBClipboardStore.rawKeyLiteral(for: key) {
                 candidates.append(raw)
             }
         #endif
