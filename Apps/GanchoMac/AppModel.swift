@@ -201,7 +201,13 @@ final class AppModel {
     /// Local MCP server opt-in + per-client grants, persisted beside the store
     /// so the `gancho` CLI and app resolve the same live authorization state.
     private(set) var mcpConfig: MCPServerConfig = .init()
-    private let mcpConfigDirectory: URL
+    let mcpConfigDirectory: URL
+    let isProductionStoreLaunch: Bool
+    @ObservationIgnored var storeKeyBroker: StoreKeyBrokerServer?
+    /// Archived `.unreadable-*` stores readable with a current Keychain key.
+    var recoverableArchives: [RecoverableStoreArchive] = []
+    /// Set once the user schedules an archive restore for the next launch.
+    var pendingArchiveRestore = false
 
     /// Entitlement — StoreKit is the source of truth; the persisted value is
     /// only the cached default used until StoreKit answers on launch.
@@ -401,6 +407,7 @@ final class AppModel {
             ?? FileManager.default.temporaryDirectory.appendingPathComponent(
                 "gancho-uitest-mcp-\(UUID().uuidString)", isDirectory: true)
         self.mcpConfigDirectory = mcpConfigDirectory
+        self.isProductionStoreLaunch = storeRequest == .production
         self.fullStore = grdb
         self.savedFilters = SavedFiltersController(store: grdb)
         self.grdbForEngines = grdb
@@ -708,6 +715,8 @@ final class AppModel {
             syncController.configure(tier: tier)
         }
         telemetry.record(.appLaunched)
+        startStoreKeyBrokerIfNeeded()
+        Task { [weak self] in await self?.refreshRecoverableArchives() }
         #if DEBUG
             if CommandLine.arguments.contains("-show-telemetry-consent") {
                 requestTelemetryConsentAfterFirstValue()

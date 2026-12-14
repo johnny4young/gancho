@@ -267,6 +267,43 @@ public struct KeychainPassphraseStore: Sendable {
         try readKey(synchronizable: true, failOnUnavailable: failOnUnavailable)
     }
 
+    /// Reads the device-local key directly without touching the synchronizable scope.
+    func readLocalKey() throws -> String? {
+        try readKey(synchronizable: false)
+    }
+
+    /// Best-effort read of the store key that matches the app's key preference
+    /// order (`local` first, then `synchronizable`), falling back to whichever
+    /// reachable key actually unlocks `directory/gancho.sqlite` when provided.
+    public func loadReachableKeyForBroker(matching directory: URL? = nil) -> String? {
+        let candidates = [
+            try? readKey(synchronizable: false),
+            try? readKey(synchronizable: true, failOnUnavailable: false)
+        ].compactMap { $0 }
+        guard !candidates.isEmpty else { return nil }
+        if let directory, candidates.count > 1 {
+            for candidate in candidates
+            where ArchivedStoreRecovery.canOpenStoreReadOnly(in: directory, key: candidate) {
+                return candidate
+            }
+        }
+        return candidates.first
+    }
+
+    static func isBrokerFallbackEligible(_ error: Error) -> Bool {
+        guard let failure = error as? Failure else { return false }
+        switch failure {
+        case .keyUnreachable:
+            return true
+        case .keychain(let status):
+            return status == errSecInteractionNotAllowed
+                || status == errSecAuthFailed
+                || status == errSecUserCanceled
+        case .randomGenerationFailed, .malformedKey:
+            return false
+        }
+    }
+
     /// Deletes the stored key. Test cleanup and the "reset encrypted store"
     /// recovery path (after which the next launch starts a fresh encrypted DB).
     public func deleteKey() throws {

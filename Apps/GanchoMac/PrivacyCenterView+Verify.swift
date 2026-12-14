@@ -101,4 +101,61 @@ extension PrivacyCenterView {
         }
         .accessibilityIdentifier("privacy-verify-result")
     }
+
+    @ViewBuilder
+    var archivedHistoryRecoveryCard: some View {
+        if model.pendingArchiveRestore {
+            HStack(spacing: GanchoTokens.Spacing.sm) {
+                Image(systemName: "clock.arrow.circlepath")
+                    .foregroundStyle(GanchoTokens.Palette.ink2)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Archived history restore scheduled")
+                        .font(.body.weight(.semibold))
+                    Text("Restart Gancho to finish restoring your archived clips.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 0)
+                Button("Relaunch") { model.relaunchAfterArchiveRestore() }
+                    .accessibilityIdentifier("privacy-relaunch-archive-restore")
+            }
+            .padding(GanchoTokens.Spacing.sm)
+            .background(
+                GanchoTokens.Palette.controlFill,
+                in: RoundedRectangle(cornerRadius: GanchoTokens.Radius.md, style: .continuous)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: GanchoTokens.Radius.md, style: .continuous)
+                    .strokeBorder(
+                        GanchoTokens.Palette.hairline, lineWidth: GanchoTokens.Stroke.hairline)
+            )
+            .accessibilityIdentifier("privacy-archive-restore-scheduled")
+        } else if let archive = model.recoverableArchives.first {
+            HStack(spacing: GanchoTokens.Spacing.sm) {
+                Image(systemName: "clock.arrow.circlepath")
+                    .foregroundStyle(GanchoTokens.Palette.ink2)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Archived history found")
+                        .font(.body.weight(.semibold))
+                    Text("\(archive.clipCount) clips in a preserved store can be restored.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 0)
+                Button("Restore…") { pendingArchiveToRestore = archive }
+                    .accessibilityIdentifier("privacy-restore-archive-button")
+            }
+            .padding(GanchoTokens.Spacing.sm)
+            .background(
+                GanchoTokens.Palette.controlFill,
+                in: RoundedRectangle(cornerRadius: GanchoTokens.Radius.md, style: .continuous)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: GanchoTokens.Radius.md, style: .continuous)
+                    .strokeBorder(
+                        GanchoTokens.Palette.hairline, lineWidth: GanchoTokens.Stroke.hairline)
+            )
+            .accessibilityIdentifier("privacy-archive-recovery-card")
+        }
+    }
 }

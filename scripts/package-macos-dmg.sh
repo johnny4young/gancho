@@ -149,16 +149,19 @@ fi
 # entitlement into every executable, and notarization rejects it. Preserve any
 # other entitlements the binary already carries.
 strip_get_task_allow_and_resign() {
-	local target="$1" ents
+	local target="$1" ents id_args=()
+	if [ "$(basename "$target")" = "gancho-cli" ]; then
+		id_args=(--identifier com.johnny4young.gancho.cli)
+	fi
 	ents="$(mktemp -t gancho-strip.XXXXXX).plist"
 	if codesign --display --entitlements :- "$target" > "$ents" 2>/dev/null \
 		&& [ -s "$ents" ] && plutil -lint "$ents" >/dev/null 2>&1; then
 		# Escape the dots: plutil treats "." in a key path as a level separator.
 		plutil -remove 'com\.apple\.security\.get-task-allow' "$ents" 2>/dev/null || true
-		codesign --force --options runtime --timestamp \
+		codesign --force --options runtime --timestamp "${id_args[@]}" \
 			--entitlements "$ents" --sign "$CODE_SIGN_IDENTITY" "$target"
 	else
-		codesign --force --options runtime --timestamp \
+		codesign --force --options runtime --timestamp "${id_args[@]}" \
 			--sign "$CODE_SIGN_IDENTITY" "$target"
 	fi
 	rm -f "$ents"

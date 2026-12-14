@@ -16,6 +16,7 @@ struct PrivacyCenterView: View {
     @State private var unrecoverable = 0
     @State private var unrecoverableSynced = 0
     @State private var confirmsUnrecoverableRemoval = false
+    @State var pendingArchiveToRestore: RecoverableStoreArchive?
     @State private var mcpAccesses: [MCPAccessEvent] = []
     @State var mcpCalls = 0
     @State private var mcpResultsReturned = 0
@@ -53,6 +54,8 @@ struct PrivacyCenterView: View {
                 )
                 .accessibilityIdentifier("privacy-storage-warning")
             }
+
+            archivedHistoryRecoveryCard
 
             Form {
                 verifySection
@@ -310,6 +313,27 @@ struct PrivacyCenterView: View {
                 "They’re removed from this device only; iCloud and your other devices aren’t touched."
             )
         }
+        .alert(
+            "Restore archived history?",
+            isPresented: Binding(
+                get: { pendingArchiveToRestore != nil },
+                set: { if !$0 { pendingArchiveToRestore = nil } }),
+            presenting: pendingArchiveToRestore
+        ) { archive in
+            Button("Restore and Relaunch") {
+                pendingArchiveToRestore = nil
+                Task {
+                    if await model.scheduleArchiveRestore(archive) {
+                        model.relaunchAfterArchiveRestore()
+                    }
+                }
+            }
+            Button("Cancel", role: .cancel) { pendingArchiveToRestore = nil }
+        } message: { archive in
+            Text(
+                "Gancho will set aside the current database, restore \(archive.clipCount) archived clips on restart, and keep a backup of the replaced store."
+            )
+        }
     }
 
     private func refresh() async {
@@ -327,6 +351,7 @@ struct PrivacyCenterView: View {
         // Last: it opens every candidate blob, so the cheap counters land first.
         unrecoverable = await model.unrecoverableClipCount()
         unrecoverableSynced = await model.unrecoverableSyncedClipCount()
+        await model.refreshRecoverableArchives()
     }
 
     /// The trust headline: clipboard content never enters analytics, regardless

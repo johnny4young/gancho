@@ -40,7 +40,8 @@ extension GRDBClipboardStore {
         keychain: KeychainPassphraseStore,
         role: KeyAccessRole = .owner,
         rawKeyAdoption: Bool = rawKeyAdoptionEnabled(),
-        expectedCipherMajor: Int = SQLCipherKeying.expectedMajorVersion
+        expectedCipherMajor: Int = SQLCipherKeying.expectedMajorVersion,
+        brokerKeyProvider: (@Sendable () -> String?)? = nil
     ) throws -> GRDBClipboardStore {
         #if SQLITE_HAS_CODEC
             // Before the Keychain: a key stored by an open that cannot succeed
@@ -49,54 +50,97 @@ extension GRDBClipboardStore {
         #endif
         switch role {
         case .auxiliary:
-            guard let existingKey = try keychain.loadExistingKey() else {
-                throw KeychainPassphraseStore.Failure.keyUnreachable
-            }
-            let dbPath = directory.appendingPathComponent(databaseFilename).path
-            guard FileManager.default.fileExists(atPath: dbPath) else {
-                throw KeychainPassphraseStore.Failure.keyUnreachable
-            }
-            let fallback: () throws -> String? = {
-                guard let candidate = try keychain.readSynchronizableKey(failOnUnavailable: true),
-                    candidate != existingKey
-                else { return nil }
-                return candidate
-            }
-            #if SQLITE_HAS_CODEC
-                if rawKeyAdoption {
-                    return try openEncryptedRawKeyAdopting(
-                        directory: directory, key: existingKey, keyIsFresh: false,
-                        role: .auxiliary, fallbackKey: fallback,
-                        expectedCipherMajor: expectedCipherMajor)
-                }
-            #endif
-            return try openEncrypted(
-                directory: directory, key: existingKey, keyIsFresh: false,
-                role: .auxiliary, fallbackKey: fallback,
-                expectedCipherMajor: expectedCipherMajor)
-
+            return try openAuxiliary(
+                directory: directory, keychain: keychain, rawKeyAdoption: rawKeyAdoption,
+                expectedCipherMajor: expectedCipherMajor, brokerKeyProvider: brokerKeyProvider)
         case .owner:
-            let resolved = try keychain.loadOrCreateKeyReportingFreshness()
-            let fallback: () throws -> String? = {
-                guard !resolved.isFresh,
-                    let candidate = try keychain.readSynchronizableKey(failOnUnavailable: false),
-                    candidate != resolved.key
-                else { return nil }
-                return candidate
-            }
-            #if SQLITE_HAS_CODEC
-                if rawKeyAdoption {
-                    return try openEncryptedRawKeyAdopting(
-                        directory: directory, key: resolved.key, keyIsFresh: resolved.isFresh,
-                        role: .owner, fallbackKey: fallback,
-                        expectedCipherMajor: expectedCipherMajor)
-                }
-            #endif
-            return try openEncrypted(
-                directory: directory, key: resolved.key, keyIsFresh: resolved.isFresh,
-                role: .owner, fallbackKey: fallback,
+            return try openOwner(
+                directory: directory, keychain: keychain, rawKeyAdoption: rawKeyAdoption,
                 expectedCipherMajor: expectedCipherMajor)
         }
+    }
+
+    private static func openAuxiliary(
+        directory: URL,
+        keychain: KeychainPassphraseStore,
+        rawKeyAdoption: Bool,
+        expectedCipherMajor: Int,
+        brokerKeyProvider: (@Sendable () -> String?)?
+    ) throws -> GRDBClipboardStore {
+        let dbPath = directory.appendingPathComponent(databaseFilename).path
+        guard FileManager.default.fileExists(atPath: dbPath) else {
+            throw KeychainPassphraseStore.Failure.keyUnreachable
+        }
+        let resolveBrokerKey: @Sendable () -> String? =
+            brokerKeyProvider ?? {
+                #if os(macOS)
+                    StoreKeyBrokerClient.requestKey(in: directory)
+                #else
+                    nil
+                #endif
+            }
+        let directKey: String?
+        do {
+            directKey = try keychain.loadExistingKey()
+        } catch  where KeychainPassphraseStore.isBrokerFallbackEligible(error) {
+            directKey = nil
+        }
+        guard let existingKey = directKey ?? resolveBrokerKey() else {
+            throw KeychainPassphraseStore.Failure.keyUnreachable
+        }
+        let fallback: () throws -> String? = {
+            if let candidate = try? keychain.readSynchronizableKey(failOnUnavailable: true),
+                candidate != existingKey
+            {
+                return candidate
+            }
+            if let brokerKey = resolveBrokerKey(), brokerKey != existingKey {
+                return brokerKey
+            }
+            return nil
+        }
+        #if SQLITE_HAS_CODEC
+            if rawKeyAdoption {
+                return try openEncryptedRawKeyAdopting(
+                    directory: directory, key: existingKey, keyIsFresh: false,
+                    role: .auxiliary, fallbackKey: fallback,
+                    expectedCipherMajor: expectedCipherMajor)
+            }
+        #endif
+        return try openEncrypted(
+            directory: directory, key: existingKey, keyIsFresh: false,
+            role: .auxiliary, fallbackKey: fallback,
+            expectedCipherMajor: expectedCipherMajor)
+    }
+
+    private static func openOwner(
+        directory: URL,
+        keychain: KeychainPassphraseStore,
+        rawKeyAdoption: Bool,
+        expectedCipherMajor: Int
+    ) throws -> GRDBClipboardStore {
+        _ = try? ArchivedStoreRecovery.applyPendingRestoreIfNeeded(
+            in: directory, keychain: keychain, expectedCipherMajor: expectedCipherMajor)
+        let resolved = try keychain.loadOrCreateKeyReportingFreshness()
+        let fallback: () throws -> String? = {
+            guard !resolved.isFresh,
+                let candidate = try keychain.readSynchronizableKey(failOnUnavailable: false),
+                candidate != resolved.key
+            else { return nil }
+            return candidate
+        }
+        #if SQLITE_HAS_CODEC
+            if rawKeyAdoption {
+                return try openEncryptedRawKeyAdopting(
+                    directory: directory, key: resolved.key, keyIsFresh: resolved.isFresh,
+                    role: .owner, fallbackKey: fallback,
+                    expectedCipherMajor: expectedCipherMajor)
+            }
+        #endif
+        return try openEncrypted(
+            directory: directory, key: resolved.key, keyIsFresh: resolved.isFresh,
+            role: .owner, fallbackKey: fallback,
+            expectedCipherMajor: expectedCipherMajor)
     }
 
     /// Opens the encrypted store, recovering from a store keyed by an

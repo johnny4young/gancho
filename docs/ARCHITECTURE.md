@@ -469,11 +469,18 @@ inside the decrypted database.
   database, but it seals each queued capture (`StoreContentKey` →
   `SealedEnvelope`) so nothing waits in the App Group container as plaintext,
   and it refuses to deposit at all when it cannot reach the key. The macOS
-  app uses its default keychain (`role: .owner`). The CLI and MCP server open
-  the store with `role: .auxiliary` (`loadExistingKey()`), so they fail closed
-  with `keyUnreachable` instead of creating a competing local key or archiving
-  history when they cannot read a synchronizable key (signing the Homebrew CLI
-  to share the keychain access group remains tracked separately).
+  app uses its default keychain (`role: .owner`) and runs a local owner-only
+  Unix domain socket key broker (`StoreKeyBrokerServer`, `0600`) that
+  authenticates peers via kernel `LOCAL_PEERCRED` + `LOCAL_PEERTOKEN`
+  (`audit_token_t`) and `SecCodeCheckValidity` against the host's Team ID and
+  CLI bundle identifier. The CLI and MCP server open the store with
+  `role: .auxiliary` (`loadExistingKey()` with verified broker fallback), so
+  entitled synchronizable keys remain reachable while Gancho is running and
+  fail closed with `keyUnreachable` when the app is closed or verification
+  fails — never creating a competing local key or archiving history. Any
+  previously archived `.unreadable-*` generation readable with a current
+  Keychain key is surfaced by `ArchivedStoreRecovery` in Privacy Center for
+  atomic restore on next launch.
 - **Wiring.** `GRDBClipboardStore.encrypted(directory:role:)` loads the key
   (`.owner` for apps, `.auxiliary` fail-closed for CLI/MCP) and opens the pool
   with `SQLCipherKeying.configure(db, key: key)`, which checks the expected
