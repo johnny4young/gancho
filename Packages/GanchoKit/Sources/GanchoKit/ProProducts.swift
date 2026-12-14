@@ -4,9 +4,9 @@ import Foundation
 /// These exact identifiers must be mirrored in App Store Connect and in the
 /// local `Gancho.storekit` test configuration. Gancho Pro is one one-time,
 /// family-shareable purchase (a non-consumable) — no subscriptions. Price: a
-/// $19.99 Early Adopter price through March 15, 2027, rising to $25 regular
-/// afterwards. The real price lives in App Store Connect; the value in the
-/// `.storekit` file is only for local StoreKit testing.
+/// $19 launch price through 2026, rising to $25 afterwards. The real price
+/// lives in App Store Connect; the value in the `.storekit` file is only for
+/// local StoreKit testing.
 public struct ProProduct: Sendable, Equatable, Identifiable {
     public enum Plan: String, Sendable, Equatable, CaseIterable, Codable {
         case lifetime
