@@ -355,7 +355,8 @@ No direct-download build mints or verifies a local token, embeds a private
 payments key, or sends clipboard content across this boundary. Only an explicit
 Lemon Squeezy denial revokes an entitlement. Transport errors and unrecognized
 responses retain the last confirmed record, subject to the bounded offline grace
-policy. Keychain replacement updates the existing record in place so a failed
+policy. A record issued by a previous provider is the exception: nobody can
+confirm or revoke it, so it keeps Pro until the user migrates. Keychain replacement updates the existing record in place so a failed
 write cannot delete the last confirmed entitlement before its replacement is
 durable.
 
