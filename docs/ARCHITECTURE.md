@@ -468,13 +468,19 @@ inside the decrypted database.
   database, but it seals each queued capture (`StoreContentKey` →
   `SealedEnvelope`) so nothing waits in the App Group container as plaintext,
   and it refuses to deposit at all when it cannot reach the key. The macOS
-  app uses its default keychain; the Homebrew CLI needs signing to reach the key
-  (a known gap, tracked separately).
-- **Wiring.** `GRDBClipboardStore.encrypted(directory:)` loads the key and opens
-  the pool with `Configuration.prepareDatabase { try SQLCipherKeying.configure(db, key: key) }`,
-  which checks the expected SQLCipher major version, applies `usePassphrase`,
-  and pins `PRAGMA cipher_compatibility = 4`. In-memory test stores and the perf
-  harness stay plaintext.
+  app uses its default keychain (`role: .owner`). The CLI and MCP server open
+  the store with `role: .auxiliary` (`loadExistingKey()`), so they fail closed
+  with `keyUnreachable` instead of creating a competing local key or archiving
+  history when they cannot read a synchronizable key (signing the Homebrew CLI
+  to share the keychain access group remains tracked separately).
+- **Wiring.** `GRDBClipboardStore.encrypted(directory:role:)` loads the key
+  (`.owner` for apps, `.auxiliary` fail-closed for CLI/MCP) and opens the pool
+  with `SQLCipherKeying.configure(db, key: key)`, which checks the expected
+  SQLCipher major version, applies `usePassphrase` and pins
+  `PRAGMA cipher_compatibility = 4`. When an `.owner` launch hits a decryption
+  failure with a stale device-local key, it falls back to the synchronizable key.
+  It keeps the local key, which may be the only one that opens an archived
+  database. In-memory test stores and the perf harness stay plaintext.
 - **Migration.** On the first encrypting launch, a pre-encryption plaintext store
   (detected by its SQLite magic header) is re-encrypted in place with
   `sqlcipher_export`; no clip is lost.

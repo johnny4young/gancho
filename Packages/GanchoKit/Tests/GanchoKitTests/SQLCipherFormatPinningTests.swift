@@ -78,6 +78,18 @@ import Testing
             #expect(try await reopened.content(for: item.id) == .text(Self.needle))
         }
 
+        @Test("Unexpected cipher_version major never creates a Keychain key")
+        func unexpectedCipherMajorLeavesKeychainUntouched() throws {
+            let fake = FakePassphraseKeychain()
+            #expect(throws: SQLCipherKeying.Failure.self) {
+                _ = try GRDBClipboardStore.encrypted(
+                    directory: pinningTempDir(),
+                    keychain: KeychainPassphraseStore(operations: fake),
+                    rawKeyAdoption: false, expectedCipherMajor: 5)
+            }
+            #expect(fake.adds == 0)
+        }
+
         @Test("Frozen SQLCipher 4 reference database opens cleanly with format-4 pinning")
         func referenceSQLCipher4DatabaseOpensWithPinnedFormat() async throws {
             let dir = pinningTempDir()

@@ -146,41 +146,6 @@ public final class GRDBClipboardStore: ClipboardStore, ClipImporting {
         // `backfillLegacyPreviews()` after first render instead.
     }
 
-    /// Opens the production store encrypted with the Keychain-managed key.
-    ///
-    /// The path the apps and the CLI use: it loads (or, on first launch,
-    /// generates) the random 256-bit key from ``KeychainPassphraseStore`` and
-    /// hands it to ``init(directory:passphrase:)``, which encrypts the database
-    /// and migrates any pre-encryption plaintext store. Distinct from the
-    /// plaintext `init`s that tests and the perf harness use.
-    ///
-    /// - Parameter keychainAccessGroup: shared keychain group for iOS
-    ///   database-reading extensions; `nil` for the macOS app, the CLI, and the
-    ///   iOS main app (which use their default keychain).
-    ///
-    /// - Note: Setting `GANCHO_RAWKEY_ADOPT=1` in the launch environment routes
-    ///   this open through the raw-key variant in RawKeyAdoption.swift
-    ///   (`encryptedRawKeyAdopting(directory:passphrase:allowingRawKeyMigration:)`),
-    ///   which skips SQLCipher's per-connection PBKDF2 for our random 256-bit
-    ///   keys and migrates the file to the raw key form in place. OFF by
-    ///   default; enable it only for a staged release after derived-key open,
-    ///   in-place rekey, relaunch, rollback, and cross-process device checks.
-    public static func encrypted(
-        directory: URL,
-        keychainAccessGroup: String? = nil
-    ) throws -> GRDBClipboardStore {
-        let resolved = try KeychainPassphraseStore(accessGroup: keychainAccessGroup)
-            .loadOrCreateKeyReportingFreshness()
-        #if SQLITE_HAS_CODEC
-            if rawKeyAdoptionEnabled() {
-                return try openEncryptedRawKeyAdopting(
-                    directory: directory, key: resolved.key, keyIsFresh: resolved.isFresh)
-            }
-        #endif
-        return try openEncrypted(
-            directory: directory, key: resolved.key, keyIsFresh: resolved.isFresh)
-    }
-
     /// Preserve database/WAL/SHM and sealed blobs (including thumbnails) as
     /// one resumable generation, outside the live content-addressed namespace.
     static func archiveUnreadableStore(in directory: URL) throws {
@@ -192,29 +157,6 @@ public final class GRDBClipboardStore: ClipboardStore, ClipImporting {
     ) -> String {
         "\(Int(now.timeIntervalSince1970))-\(uuid.uuidString)"
     }
-
-    #if SQLITE_HAS_CODEC
-        static func openEncryptedRawKeyAdopting(
-            directory: URL,
-            key: String,
-            keyIsFresh: Bool,
-            expectedCipherMajor: Int = SQLCipherKeying.expectedMajorVersion
-        ) throws -> GRDBClipboardStore {
-            do {
-                return try encryptedRawKeyAdopting(
-                    directory: directory,
-                    passphrase: key,
-                    expectedCipherMajor: expectedCipherMajor)
-            } catch {
-                guard keyIsFresh, isDecryptionFailure(error) else { throw error }
-                try archiveUnreadableStore(in: directory)
-                return try encryptedRawKeyAdopting(
-                    directory: directory,
-                    passphrase: key,
-                    expectedCipherMajor: expectedCipherMajor)
-            }
-        }
-    #endif
 
     /// True when the launch environment opts this process into the raw-key
     /// open path (`GANCHO_RAWKEY_ADOPT=1`; every other value — or absence —

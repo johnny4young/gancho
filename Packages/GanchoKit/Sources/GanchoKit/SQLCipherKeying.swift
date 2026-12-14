@@ -87,26 +87,6 @@ public enum SQLCipherKeying: Sendable {
 }
 
 extension GRDBClipboardStore {
-    /// Opens the encrypted store, archiving an unreadable store only when the
-    /// key was freshly generated and the failure is specifically a wrong-key
-    /// error. Codec mismatches, corruption, and transient errors are rethrown.
-    static func openEncrypted(
-        directory: URL,
-        key: String,
-        keyIsFresh: Bool,
-        expectedCipherMajor: Int = SQLCipherKeying.expectedMajorVersion
-    ) throws -> GRDBClipboardStore {
-        do {
-            return try GRDBClipboardStore(
-                directory: directory, passphrase: key, expectedCipherMajor: expectedCipherMajor)
-        } catch {
-            guard keyIsFresh, isDecryptionFailure(error) else { throw error }
-            try archiveUnreadableStore(in: directory)
-            return try GRDBClipboardStore(
-                directory: directory, passphrase: key, expectedCipherMajor: expectedCipherMajor)
-        }
-    }
-
     /// True only when an open error proves the key cannot decrypt the file.
     /// Transient I/O errors, corruption, and codec-major mismatches return
     /// false so they never trigger destructive archive recovery.
