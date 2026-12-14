@@ -85,11 +85,11 @@ would mean introducing a NEW field and migrating writers, never converting.
 
 | Field | Placement | Why |
 | --- | --- | --- |
-| `contentText` | encrypted | The clip body itself. |
+| `contentText` | encrypted | The clip body itself. Text over 700 KB travels in `contentAsset`, because CloudKit rejects a record over 1 MB. |
 | `title` | encrypted | Derived from content (user- or AI-written). |
 | `preview` | encrypted | A prefix or masked form of the content. |
 | `parts` | encrypted | A merged clip's separator and part lengths (no text), so Split works on every device. Lengths reveal the content's shape, so they ride encrypted. |
-| `contentAsset` | `CKAsset` | Binary payloads; CloudKit encrypts assets in transit and at rest server-side. Local staging is plaintext but lifecycle-bounded (see `ClipRecordMapper`). |
+| `contentAsset` | `CKAsset` | Binary payloads and long text; CloudKit encrypts assets by default, like `encryptedValues`. Local staging is plaintext but lifecycle-bounded (see `ClipRecordMapper`). |
 | `kind` | plain | Closed enum token; lets a device render list rows without decrypting. |
 | `encryptedContentHash` | encrypted | Dedupe key (SHA-256 of canonical content + kind). Short content such as a PIN could be guessed from a plain hash, so it rides encrypted; devices dedupe after decrypting. Never cleared when the local value is empty, so a row an older version blanked cannot erase it. |
 | `encryptedSourceDeviceName` | encrypted | Provenance: the OS-provided name of the device the copy came from, stamped at capture. iOS can supply a generic model name without the user-assigned-device-name entitlement; no extra entitlement or fallback identifier is requested. Feeds the `(contentHash, sourceDeviceName)` dedupe key and the iOS detail view. |

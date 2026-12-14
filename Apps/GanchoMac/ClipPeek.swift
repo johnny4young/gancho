@@ -58,7 +58,7 @@ struct ClipPeek: View {
     /// A transform's own text field (a change request, a recipe name) has the keyboard.
     @State var isEditingTransformField = false
     @State private var boardIDs: Set<UUID> = []
-    @State private var syncState: PeekSyncState?
+    @State private var syncState: ClipUploadState?
     /// Smart Paste can run the on-device model — show a spinner while it thinks.
     @State var translationTargets: [TranslationDestination] = []
     @State var translationFailed = false
@@ -209,7 +209,7 @@ struct ClipPeek: View {
             .task(id: item.id) { await loadSuggestedBoard() }
             .task(id: PeekSyncStateKey(id: item.id, status: model.syncStatus)) {
                 // A masked clip never shows the chip, so it is not looked up.
-                var state: PeekSyncState?
+                var state: ClipUploadState?
                 if !hidesPreview { state = await model.uploadState(for: item) }
                 guard !Task.isCancelled else { return }
                 syncState = state

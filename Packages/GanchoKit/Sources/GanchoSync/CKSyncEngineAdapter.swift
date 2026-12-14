@@ -658,8 +658,14 @@ extension CKSyncEngineAdapter {
     private func restoreBlankedHashes(from records: [CKRecord], generation: Int) async throws {
         for record in records {
             guard generation == receiveGeneration else { throw CancellationError() }
-            guard let item = ClipRecordMapper.decode(record)?.item, !item.contentHash.isEmpty
+            guard let (item, content) = ClipRecordMapper.decode(record), !item.contentHash.isEmpty
             else { continue }
+            // That older version also stored long text as a file, so this one
+            // needs its content back too.
+            if case .text = content, record["contentAsset"] != nil {
+                try await applyRestored([record], generation: generation)
+                continue
+            }
             try await store.restoreBlankedHash(
                 id: item.id, contentHash: item.contentHash,
                 sourceDeviceName: item.sourceDeviceName)
@@ -697,10 +703,12 @@ extension CKSyncEngineAdapter: CKSyncEngineDelegate {
         }
         let built: [CKRecord.ID: CKRecord]
         let unreadable: Set<CKRecord.ID>
+        let tooLarge: Set<CKRecord.ID>
         do {
             let prepared = try await outbound.prepare(saveIDs)
             built = prepared.records
             unreadable = prepared.unreadable
+            tooLarge = prepared.tooLarge
             guard engine === syncEngine else {
                 for record in built.values { ClipRecordMapper.removeStagedAsset(for: record) }
                 return nil
@@ -710,10 +718,18 @@ extension CKSyncEngineAdapter: CKSyncEngineDelegate {
             failOutbound(.preparation)
             return nil  // Returning a batch with nil providers would drop real work.
         }
+        if !tooLarge.isEmpty {
+            syncEngine.state.remove(pendingRecordZoneChanges: tooLarge.map { .saveRecord($0) })
+            diagnostics?.record(
+                "Sync",
+                "\(tooLarge.count) clip(s) too large for iCloud stay on this device.")
+        }
         // CKSyncEngine drops a save whose provider returns nil; the durable dirty
         // row re-enqueues it next cycle, so only the count is surfaced here.
         reportUnreadableUploads(unreadable)
-        let missing = saveIDs.count(where: { built[$0] == nil && !unreadable.contains($0) })
+        let missing = saveIDs.count(where: {
+            built[$0] == nil && !unreadable.contains($0) && !tooLarge.contains($0)
+        })
         if missing > 0 {
             diagnostics?.record(
                 "Sync",

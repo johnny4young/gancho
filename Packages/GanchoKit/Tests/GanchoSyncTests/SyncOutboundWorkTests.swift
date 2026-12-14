@@ -15,7 +15,7 @@ struct SyncOutboundWorkTests {
         let work: SyncOutboundWork
         let directory: URL
 
-        init() throws {
+        init(maxAssetBytes: Int = ClipRecordMapper.defaultMaxAssetBytes) throws {
             writer = try DatabaseQueue()
             directory = FileManager.default.temporaryDirectory.appendingPathComponent(
                 UUID().uuidString)
@@ -27,7 +27,7 @@ struct SyncOutboundWorkTests {
                     zoneName: ClipRecordMapper.zoneName, ownerName: CKCurrentUserDefaultName),
                 boardZone: .init(
                     zoneName: BoardRecordMapper.zoneName, ownerName: CKCurrentUserDefaultName),
-                maxAssetBytes: ClipRecordMapper.defaultMaxAssetBytes)
+                maxAssetBytes: maxAssetBytes)
         }
 
         func record(_ item: ClipItem) throws -> CKRecord {
@@ -466,6 +466,34 @@ extension SyncOutboundWorkTests {
         let alone = try await fixture.work.prepare([unreadableID])
         #expect(alone.records.isEmpty)
         #expect(alone.unreadable == [unreadableID])
+    }
+
+    @Test("A clip too large to sync leaves the queue until its next edit")
+    func oversizedClipStaysLocal() async throws {
+        let fixture = try Fixture(maxAssetBytes: 4)
+        defer { fixture.clean() }
+        let big = ClipItem(
+            updatedAt: Date(timeIntervalSince1970: 1000), kind: .image, preview: "Image",
+            contentHash: "big")
+        try await fixture.store.insert(
+            big, content: .binary(data: Data(count: 5), typeIdentifier: "public.png"))
+        let small = try await fixture.insert()
+        let ids = [big.id, small.id].map {
+            CKRecord.ID(recordName: $0.uuidString, zoneID: fixture.work.clipZone)
+        }
+
+        let prepared = try await fixture.work.prepare(ids)
+        #expect(Array(prepared.records.keys) == [ids[1]])
+        #expect(prepared.unreadable.isEmpty)
+        #expect(prepared.tooLarge == [ids[0]])
+        #expect(try await fixture.store.pendingUploadIDs() == [small.id])
+        #expect(try await fixture.store.uploadState(id: big.id) == .localOnly)
+
+        try await fixture.store.setPinned(id: big.id, true)
+        #expect(try await fixture.store.uploadState(id: big.id) == .waiting)
+        // An edit made while the clip was being prepared keeps it in the queue.
+        try await fixture.store.markSyncSkipped(id: big.id, editedAt: big.updatedAt)
+        #expect(try await fixture.store.uploadState(id: big.id) == .waiting)
     }
 
     @Test("A store failure still throws when the batch also holds a skippable ID")

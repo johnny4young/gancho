@@ -2292,13 +2292,10 @@ final class AppModel {
     }
 
     /// The peek's sync chip: nil while sync is off, for a secret (it stays on
-    /// this device) or when the store can't answer; otherwise whether the clip
-    /// still has to reach iCloud.
-    func uploadState(for item: ClipItem) async -> PeekSyncState? {
-        guard syncController.isEnabled, !item.isSensitive, let fullStore,
-            let awaiting = try? await fullStore.isAwaitingUpload(id: item.id)
-        else { return nil }
-        return awaiting ? .waiting : .synced
+    /// this device) or when the store can't answer.
+    func uploadState(for item: ClipItem) async -> ClipUploadState? {
+        guard syncController.isEnabled, let fullStore else { return nil }
+        return try? await fullStore.uploadState(id: item.id)
     }
 
     /// Boards shared by every selected clip. The picker uses this intersection

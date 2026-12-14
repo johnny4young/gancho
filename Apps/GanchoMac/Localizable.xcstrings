@@ -4960,6 +4960,16 @@
         }
       }
     },
+    "Too large to sync": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Muy grande para sincronizar"
+          }
+        }
+      }
+    },
     "Waiting to sync": {
       "localizations": {
         "es": {

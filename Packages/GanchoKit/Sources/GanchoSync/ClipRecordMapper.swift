@@ -16,8 +16,11 @@ import GanchoKit
 public enum ClipRecordMapper {
     public static let recordType = "Clip"
     public static let zoneName = "ClipsZone"
-    /// Skip syncing binary payloads larger than this (metadata still syncs).
+    /// Content larger than this stays on the device that captured it.
     public static let defaultMaxAssetBytes = 50 * 1024 * 1024
+    /// Longer text travels as an asset: CloudKit rejects a record over 1 MB.
+    public static let maxInlineTextBytes = 700 * 1024
+    static let textAssetTypeIdentifier = "public.utf8-plain-text"
 
     /// Builds (or updates) the CKRecord for a clip. Pass the archived system
     /// fields to preserve the record's change tag on update; nil mints a new
@@ -72,7 +75,34 @@ public enum ClipRecordMapper {
         // Lengths of a merged clip's parts reveal its shape, so they ride encrypted.
         record.encryptedValues["parts"] = item.parts?.encoded
 
+        guard fitsSync(content, maxAssetBytes: maxAssetBytes) else {
+            // The server copy keeps its content; only its metadata is updated.
+            return systemFields == nil ? nil : record
+        }
+        return encodeContent(content, into: record) ? record : nil
+    }
+
+    static func fitsSync(
+        _ content: ClipContent?, maxAssetBytes: Int = defaultMaxAssetBytes
+    ) -> Bool {
         switch content {
+        case .text(let text): text.utf8.count <= max(maxInlineTextBytes, maxAssetBytes)
+        case .fileReferences(let paths):
+            paths.joined(separator: "\n").utf8.count <= maxInlineTextBytes
+        case .binary(let data, _): data.count <= maxAssetBytes
+        case nil: true
+        }
+    }
+
+    /// False when an asset could not be staged on disk.
+    private static func encodeContent(_ content: ClipContent?, into record: CKRecord) -> Bool {
+        switch content {
+        case .text(let text) where text.utf8.count > maxInlineTextBytes:
+            // Plain UTF-8, so versions that only know assets still paste the text.
+            guard let asset = makeAsset(Data(text.utf8)) else { return false }
+            record.encryptedValues["contentText"] = nil
+            record["contentTypeIdentifier"] = textAssetTypeIdentifier
+            record["contentAsset"] = asset
         case .text(let text):
             record.encryptedValues["contentText"] = text
             record["contentTypeIdentifier"] = nil
@@ -82,14 +112,13 @@ public enum ClipRecordMapper {
             record.encryptedValues["contentText"] = paths.joined(separator: "\n")
             record["contentTypeIdentifier"] = "public.file-url"
         case .binary(let data, let typeIdentifier):
+            guard let asset = makeAsset(data) else { return false }
             record["contentTypeIdentifier"] = typeIdentifier
-            if data.count <= maxAssetBytes, let asset = makeAsset(data) {
-                record["contentAsset"] = asset
-            }
+            record["contentAsset"] = asset
         case nil:
             break
         }
-        return record
+        return true
     }
 
     /// Decodes a fetched record into a clip + its content. Returns nil for a
@@ -102,9 +131,14 @@ public enum ClipRecordMapper {
         if let asset = record["contentAsset"] as? CKAsset, let url = asset.fileURL,
             let data = try? Data(contentsOf: url)
         {
-            content = .binary(
-                data: data,
-                typeIdentifier: record["contentTypeIdentifier"] as? String ?? "public.data")
+            let typeIdentifier = record["contentTypeIdentifier"] as? String ?? "public.data"
+            if typeIdentifier == textAssetTypeIdentifier,
+                let text = String(data: data, encoding: .utf8)
+            {
+                content = .text(text)
+            } else {
+                content = .binary(data: data, typeIdentifier: typeIdentifier)
+            }
         } else if record["contentTypeIdentifier"] as? String == "public.file-url",
             let joined = record.encryptedValues["contentText"] as? String
         {
@@ -184,7 +218,7 @@ public enum ClipRecordMapper {
         return coder.encodedData
     }
 
-    private static func decodeSystemFields(_ data: Data) -> CKRecord? {
+    static func decodeSystemFields(_ data: Data) -> CKRecord? {
         guard let coder = try? NSKeyedUnarchiver(forReadingFrom: data) else { return nil }
         coder.requiresSecureCoding = true
         let record = CKRecord(coder: coder)

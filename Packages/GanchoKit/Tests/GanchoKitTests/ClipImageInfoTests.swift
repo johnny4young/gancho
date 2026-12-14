@@ -107,6 +107,6 @@ struct ClipImageInfoTests {
         #expect(try await store.item(id: good.id)?.imageInfo?.height == 7)
         #expect(try await store.item(id: bad.id)?.imageInfo == nil)
         // Local metadata: filling it never queues an upload.
-        #expect(try await store.isAwaitingUpload(id: good.id) == false)
+        #expect(try await store.uploadState(id: good.id) == .synced)
     }
 }

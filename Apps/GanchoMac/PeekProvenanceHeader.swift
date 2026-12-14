@@ -3,11 +3,6 @@ import GanchoDesign
 import GanchoKit
 import SwiftUI
 
-/// Whether a clip has reached iCloud, for the peek's sync fact.
-enum PeekSyncState: Equatable {
-    case synced, waiting
-}
-
 /// Re-reads the sync fact when the selection or the engine's status changes.
 struct PeekSyncStateKey: Equatable {
     let id: UUID
@@ -24,7 +19,7 @@ struct PeekProvenanceHeader: View {
 
     let item: ClipItem
     let boards: [Pinboard]
-    let syncState: PeekSyncState?
+    let syncState: ClipUploadState?
     let disclosure: Disclosure
     /// Off when the peek's own countdown already shows the expiry.
     var showsExpiry = true
@@ -96,6 +91,8 @@ struct PeekProvenanceHeader: View {
             switch syncState {
             case .synced: facts.append(Fact(id: "peek-sync-state", text: Text("Synced")))
             case .waiting: facts.append(Fact(id: "peek-sync-state", text: Text("Waiting to sync")))
+            case .localOnly:
+                facts.append(Fact(id: "peek-sync-state", text: Text("Too large to sync")))
             case nil: break
             }
         }
