@@ -61,7 +61,7 @@ public struct LicenseActivationRecord: Codable, Equatable, Sendable {
         instanceID: String,
         activatedAt: Date,
         lastValidatedAt: Date,
-        provider: LicenseProvider = .lemonSqueezy,
+        provider: LicenseProvider = .polar,
         instanceName: String? = nil
     ) {
         self.licenseKey = licenseKey
@@ -89,9 +89,9 @@ public struct LicenseActivationRecord: Codable, Equatable, Sendable {
 
 /// What a stored activation entitles this install to right now.
 public enum LicenseEntitlement: Sendable, Equatable {
-    /// Confirmed by Lemon Squeezy, or within the offline grace window.
+    /// Confirmed by Polar, or within the offline grace window.
     case pro
-    /// A real activation exists, but Lemon Squeezy has been unreachable for
+    /// A real activation exists, but Polar has been unreachable for
     /// longer than the grace window, so Pro can no longer be assumed. Kept
     /// distinct from `none` so the paywall can say "reconnect to keep Pro"
     /// rather than "buy Gancho".
@@ -100,24 +100,11 @@ public enum LicenseEntitlement: Sendable, Equatable {
     case none
 }
 
-/// Decides, offline, what a stored activation is worth — and when to ask Lemon
-/// Squeezy again.
-///
-/// The two windows are deliberately different. Re-validation is attempted often
-/// so a revoked or refunded license stops working promptly. Grace is much
-/// longer so an ordinary offline stretch — a flight, a laptop that lives on a
-/// train — never takes Pro away from someone who paid.
-///
-/// Without a signing key there is no cryptographic barrier against a user
-/// editing their own Keychain record to postpone the next check. That is
-/// accepted: the exposure is one install extending its own Pro until the next
-/// successful validation, whereas an embedded private key would let a single
-/// extracted build mint entitlements for everyone, permanently.
-///
-/// A record from another provider has no time limit: the active provider cannot
-/// confirm or revoke it, so it keeps Pro until the user migrates.
+/// Decides offline whether a stored activation is still valid and when to
+/// re-confirm it. Short revalidation catches refunds promptly while longer grace
+/// keeps paying installs working offline; legacy-provider records stay Pro until migrated.
 public enum LicenseEntitlementPolicy: Sendable {
-    /// How often Gancho asks Lemon Squeezy to confirm a license it already holds.
+    /// How often Gancho asks Polar to confirm a license it already holds.
     public static let revalidationInterval: TimeInterval = 7 * 24 * 60 * 60
     /// How long a confirmed license keeps working with no reachable network.
     public static let offlineGrace: TimeInterval = 30 * 24 * 60 * 60

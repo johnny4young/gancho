@@ -1,12 +1,11 @@
 import Foundation
 
-/// `PurchaseHandling` for the direct-download channel: Pro comes from a Lemon
-/// Squeezy license the user activates once, recorded in the Keychain and
-/// re-confirmed with Lemon Squeezy on a schedule. Lemon Squeezy is the
-/// authority — this build mints nothing and carries no signing key, so there is
-/// no secret in it to extract. This handler is wired only in the
-/// `GANCHO_DIRECT_DOWNLOAD` build; the App Store build uses
-/// `StoreKitPurchaseHandler`.
+/// `PurchaseHandling` for the direct-download channel: Pro comes from a Polar
+/// license the user activates once, recorded in the Keychain and re-confirmed
+/// with Polar on a schedule. Polar is the authority — this build mints nothing
+/// and carries no signing key, so there is no secret in it to extract. This
+/// handler is wired only in the `GANCHO_DIRECT_DOWNLOAD` build; the App Store
+/// build uses `StoreKitPurchaseHandler`.
 @MainActor
 public final class LicenseKeyPurchaseHandler: PurchaseHandling {
     private let store: any LicenseTokenStore
@@ -14,7 +13,7 @@ public final class LicenseKeyPurchaseHandler: PurchaseHandling {
     private let makeInstanceName: @Sendable () -> String
     private var cachedInstanceName: String?
     private let now: @Sendable () -> Date
-    /// Set when Lemon Squeezy revoked this license during this run. The record
+    /// Set when Polar revoked this license during this run. The record
     /// is cleared too, but a Keychain write can fail — and a revocation that
     /// only half-applied must still drop Pro, so the decision sticks for the
     /// session no matter what storage did.
@@ -81,7 +80,7 @@ public final class LicenseKeyPurchaseHandler: PurchaseHandling {
 
     public func availableProducts() async -> [ProProduct] { ProCatalog.all }
 
-    /// The purchase itself happens on Lemon Squeezy's site; the user then pastes
+    /// The purchase itself happens on Polar's checkout; the user then pastes
     /// the key (`activate`). There is no in-app transaction to drive here, so
     /// this reports failure rather than a cancellation that never happened.
     public func purchase(_ plan: ProProduct.Plan) async throws -> PurchaseOutcome { .failed }
@@ -154,10 +153,10 @@ public final class LicenseKeyPurchaseHandler: PurchaseHandling {
         return await currentTier()
     }
 
-    /// Releases this Mac's activation slot with Lemon Squeezy and forgets the
-    /// license locally. The local record is cleared even when the call cannot
-    /// reach Lemon Squeezy: the user asked to sign out here, and the slot can be
-    /// reclaimed from their Lemon Squeezy account.
+    /// Releases this Mac's activation slot with Polar and forgets the license
+    /// locally. The local record is cleared even when the call cannot reach
+    /// Polar: the user asked to sign out here, and the slot can be reclaimed
+    /// from their Polar customer portal.
     public func deactivate() async -> LicenseActivationResult {
         let record = storedRecord()
         _ = beginOperation()
@@ -178,7 +177,7 @@ public final class LicenseKeyPurchaseHandler: PurchaseHandling {
         return .activated
     }
 
-    /// Activates the key with Lemon Squeezy, records the result, and reports a
+    /// Activates the key with Polar, records the result, and reports a
     /// distinguishable outcome so the UI can guide the user. `activate(_:)` (the
     /// Bool convenience) is derived from this by the protocol default.
     public func activateResult(licenseKey: String) async -> LicenseActivationResult {
@@ -229,7 +228,7 @@ public final class LicenseKeyPurchaseHandler: PurchaseHandling {
         }
     }
 
-    /// A newer action owns local state, but Lemon Squeezy already spent an
+    /// A newer action owns local state, but Polar already spent an
     /// activation slot on this reply. Release it, unless it is the very
     /// instance the newer action stored, so the seat is not stuck. Rejected and
     /// unreachable replies change no local state, so they report as they are.

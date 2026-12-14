@@ -88,9 +88,9 @@ public protocol PurchaseHandling: Sendable {
     func restorePurchases() async throws -> Bool
     /// The tier StoreKit currently entitles — the source of truth.
     func currentTier() async -> UserTier
-    /// Activates a direct-download license key (Lemon Squeezy) and reports the
+    /// Activates a direct-download license key (Polar) and reports the
     /// distinguishable outcome. StoreKit-only handlers can't activate keys and
-    /// report `.notLicensable`; the license handler stores Lemon Squeezy's
+    /// report `.notLicensable`; the license handler stores Polar's
     /// activation record, then reports `.activated` or why it failed.
     func activateResult(licenseKey: String) async -> LicenseActivationResult
     /// Convenience: whether activation unlocked Pro. Derived from
