@@ -615,19 +615,26 @@ extension CKSyncEngineAdapter {
         else { return }
         let generation = receiveGeneration
         let containerIdentifier = containerIdentifier
-        let repair = SyncUnreadableRepair(
-            zoneID: zoneID,
-            unreadable: { [store] in try await store.unrecoverableSyncedClipIDs() },
-            fetch: fetchRecords ?? { ids in
-                try await CKContainer(identifier: containerIdentifier)
-                    .privateCloudDatabase.records(for: ids)
-            },
-            apply: { [weak self] records in
-                guard let self else { throw CancellationError() }
-                try await self.applyRestored(records, generation: generation)
-            })
+        func repair(
+            _ damaged: @escaping @Sendable () async throws -> [UUID]
+        ) -> SyncUnreadableRepair {
+            SyncUnreadableRepair(
+                zoneID: zoneID,
+                unreadable: damaged,
+                fetch: fetchRecords ?? { ids in
+                    try await CKContainer(identifier: containerIdentifier)
+                        .privateCloudDatabase.records(for: ids)
+                },
+                apply: { [weak self] records in
+                    guard let self else { throw CancellationError() }
+                    try await self.applyRestored(records, generation: generation)
+                })
+        }
         do {
-            let outcome = try await repair.run()
+            _ = try await repair { [store] in try await store.syncedClipIDsMissingHash() }.run()
+            let outcome = try await repair { [store] in
+                try await store.unrecoverableSyncedClipIDs()
+            }.run()
             restoredUnreadableClips = true
             guard let outcome else { return }
             diagnostics?.record(

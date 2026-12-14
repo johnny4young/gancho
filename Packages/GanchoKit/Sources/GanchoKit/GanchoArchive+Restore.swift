@@ -210,11 +210,14 @@ extension GanchoArchive {
             var summary = RestoreSummary(inserted: 0, skippedDuplicates: 0)
             for row in rows {
                 try Task.checkCancellation()
-                let exists =
-                    try ClipRow
-                    .filter(Column("contentHash") == row.contentHash)
-                    .filter(Column("sourceDeviceName") == row.sourceDeviceName)
-                    .fetchCount(db) > 0
+                // Without a hash, different clips would look like one duplicate.
+                let same =
+                    row.contentHash.isEmpty
+                    ? ClipRow.filter(key: UUID(uuidString: row.id)?.uuidString ?? row.id)
+                    : ClipRow
+                        .filter(Column("contentHash") == row.contentHash)
+                        .filter(Column("sourceDeviceName") == row.sourceDeviceName)
+                let exists = try same.fetchCount(db) > 0
                 if exists {
                     summary.skippedDuplicates += 1
                 } else {
