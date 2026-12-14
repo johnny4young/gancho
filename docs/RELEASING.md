@@ -318,6 +318,28 @@ it does not grant product access. `SyncEnablement` also requires the Pro tier, s
 a clean public direct install remains local-only until secure activation can
 persist a valid entitlement (or the product intentionally changes that policy).
 
+### Switching direct-download licensing providers (Polar / offline tokens)
+
+- `DirectDownloadAuthorityFactory` reads `GanchoPolarOrganizationID`,
+  `GanchoPolarBenefitID`, and `GanchoPolarCheckoutURL` from `Info.plist`
+  (`GANCHO_DIRECT_DOWNLOAD` builds). When both Polar IDs are set to real IDs
+  (not empty or unexpanded `$(...)`), the build activates and revalidates
+  against Polar (`PolarLicenseAuthority`, `provider: .polar`) and routes
+  in-app checkout to `GanchoPolarCheckoutURL` when present; otherwise it falls
+  back to `LemonSqueezyValidator`.
+- Existing installations carrying a Keychain record from a prior provider keep
+  Pro indefinitely without lapsing offline grace and surface a one-step
+  migration action in **Settings → Pro** (`needsMigration == true`).
+- `OfflineSignedLicenseVerifier` provides the `GanchoKit` primitive for
+  verifying offline Ed25519 tokens (`gancho1.<payload>.<sig>`) strictly with an
+  embedded **public** key only (not yet wired into `AppModel` until an external
+  token issuer exists) — `package-macos-dmg.sh` fails the release if
+  `GANCHO_LICENSE_SIGNING_KEY` is ever set.
+- Before switching checkout traffic in production, update `site/index.html`,
+  `ProSettingsTab.swift` provider copy, `scripts/check-product-truth.sh`, and
+  the release notes (`docs/releases/vX.Y.Z.md`), and verify one real activation
+  + revalidation + deactivation against the target provider.
+
 ### Sparkle update keys
 
 - The **public** EdDSA key is baked into the app as `SUPublicEDKey` (in
@@ -583,35 +605,36 @@ are configured.
 
 ### Direct-download Pro status (payments)
 
-**Lemon Squeezy is the entitlement authority.** The app never issues an
+**The configured `LicenseAuthority` (`PolarLicenseAuthority` or `LemonSqueezyValidator`) is the entitlement authority.** The app never issues an
 entitlement of its own, so no signing key exists to embed, extract, or rotate —
 a distributed build carries no payments secret at all.
 
-The lifecycle, all through the Lemon Squeezy License API:
+The lifecycle, through the active `LicenseAuthority`:
 
-1. the buyer purchases through the hosted checkout (`LemonSqueezyStore`) and
+1. the buyer purchases through the hosted checkout (`DirectDownloadAuthorityFactory.checkoutURL`) and
    receives a license key;
-2. activation POSTs to `/v1/licenses/activate`, and Gancho records what the
+2. activation calls the active authority's activate endpoint, and Gancho records what the
    active `LicenseAuthority` issued — license key, instance id, issuing
-   `provider`, and validation stamps — in the Keychain
+   `provider`, anonymous instance label, and validation stamps — in the Keychain
    (`LicenseActivationRecord`). Pre-field records decode as `.lemonSqueezy`,
    and unrecognized future provider names decode as `.legacy` instead of
    dropping Pro on downgrade;
-3. Gancho re-confirms weekly against `/v1/licenses/validate` only when the
+3. Gancho re-confirms weekly against the active authority's validate endpoint only when the
    record's `provider` matches the build's active `LicenseAuthority`. A
-   rejection from the matching provider revokes; an unreachable network
-   (including HTTP `410 Gone` shutdown responses) never does, so Pro survives
+   typed rejection from the matching provider revokes; an unreachable network
+   (including HTTP `410 Gone`, `422` schema errors, or bare non-typed `404` responses) never does, so Pro survives
    a 30-day offline grace window. Records from a mismatched/retiring provider
    are never validated against a new provider's endpoint, keep Pro locally
    until migrated, and surface a "Migrate license" action in Settings → Pro;
-4. `/v1/licenses/deactivate` releases this Mac's slot when the stored record
+4. the active authority's deactivate endpoint releases this Mac's slot when the stored record
    matches the active authority, which is how a license moves between machines.
    Settings offers only migration for a record from a previous provider, because
-   its slot cannot be released from the app. Lemon Squeezy enforces the activation limit.
+   its slot cannot be released from the app. The active provider enforces the activation limit.
 
 Refunds and revocations therefore reach an install on its next due launch
-check. There is no Gancho-operated server: Lemon Squeezy, which already takes
-the money, is also the authority on who is entitled.
+check. There is no Gancho-operated server required: the active merchant of record
+is the authority on who is entitled (and `OfflineSignedLicenseVerifier` is ready
+in `GanchoKit` if an external public-key offline issuer is ever introduced).
 
 The accepted trade-off: with no signing key there is no cryptographic barrier
 against a user editing their own Keychain record to postpone the next check.

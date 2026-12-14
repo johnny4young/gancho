@@ -37,6 +37,8 @@ public enum LicenseProvider: String, Codable, Equatable, Sendable {
     case legacy
     case lemonSqueezy
     case polar
+    /// Offline Ed25519-signed token verified locally with an embedded public key.
+    case offlineSigned
 }
 
 /// What the licensing authority returned when this install activated a license,
@@ -55,6 +57,9 @@ public struct LicenseActivationRecord: Codable, Equatable, Sendable {
     /// Issuing provider; pre-field records decode as `.lemonSqueezy`, and an
     /// unrecognized future raw value decodes as `.legacy` instead of dropping Pro.
     public let provider: LicenseProvider
+    /// Optional hard expiration carried by offline-signed tokens (nil for
+    /// online-revalidated records).
+    public let expiresAt: Date?
 
     public init(
         licenseKey: String,
@@ -62,7 +67,8 @@ public struct LicenseActivationRecord: Codable, Equatable, Sendable {
         activatedAt: Date,
         lastValidatedAt: Date,
         provider: LicenseProvider = .lemonSqueezy,
-        instanceName: String? = nil
+        instanceName: String? = nil,
+        expiresAt: Date? = nil
     ) {
         self.licenseKey = licenseKey
         self.instanceID = instanceID
@@ -70,6 +76,7 @@ public struct LicenseActivationRecord: Codable, Equatable, Sendable {
         self.lastValidatedAt = lastValidatedAt
         self.instanceName = instanceName
         self.provider = provider
+        self.expiresAt = expiresAt
     }
 
     public init(from decoder: Decoder) throws {
@@ -84,6 +91,7 @@ public struct LicenseActivationRecord: Codable, Equatable, Sendable {
             provider = .lemonSqueezy
         }
         instanceName = try container.decodeIfPresent(String.self, forKey: .instanceName)
+        expiresAt = try container.decodeIfPresent(Date.self, forKey: .expiresAt)
     }
 }
 
@@ -129,6 +137,12 @@ public enum LicenseEntitlementPolicy: Sendable {
         grace: TimeInterval = offlineGrace
     ) -> LicenseEntitlement {
         guard let record else { return .none }
+        if record.provider == .offlineSigned {
+            if let expiresAt = record.expiresAt, now >= expiresAt {
+                return .lapsed
+            }
+            return .pro
+        }
         // A record issued by a retired/legacy provider must not lapse while
         // awaiting migration to the active provider.
         if let activeProvider, record.provider != activeProvider {
@@ -146,19 +160,20 @@ public enum LicenseEntitlementPolicy: Sendable {
         _ record: LicenseActivationRecord?,
         activeProvider: LicenseProvider
     ) -> Bool {
-        guard let record else { return false }
+        guard let record, record.provider != .offlineSigned else { return false }
         return record.provider != activeProvider
     }
 
     /// True when the record is old enough that Gancho should try the active
-    /// provider again. Legacy/mismatched records are never sent to a different
-    /// provider's validation endpoint.
+    /// provider again. Legacy/mismatched and offline-signed records are never
+    /// sent to an online validation endpoint.
     public static func needsRevalidation(
         _ record: LicenseActivationRecord,
         now: Date,
         activeProvider: LicenseProvider? = nil,
         interval: TimeInterval = revalidationInterval
     ) -> Bool {
+        if record.provider == .offlineSigned { return false }
         if let activeProvider, record.provider != activeProvider {
             return false
         }

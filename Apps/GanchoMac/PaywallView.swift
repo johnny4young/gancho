@@ -60,11 +60,13 @@ struct PaywallView: View {
                 if model.licenseEntitlement == .lapsed {
                     lapsedLicenseNotice
                 } else {
-                    // Direct download: buy on Lemon Squeezy, then paste the key.
+                    // Direct download: open the active provider's checkout, then paste the key.
                     ActionButton(
                         "Get Gancho Pro", systemImage: "cart.fill", identifier: "buy-pro"
                     ) {
-                        NSWorkspace.shared.open(LemonSqueezyStore.checkoutURL)
+                        NSWorkspace.shared.open(
+                            DirectDownloadAuthorityFactory.checkoutURL(
+                                from: Bundle.main.infoDictionary))
                     }
                     TextField("Paste your license key", text: $licenseKey)
                         .textFieldStyle(.roundedBorder)

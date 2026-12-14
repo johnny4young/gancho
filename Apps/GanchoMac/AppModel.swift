@@ -1959,11 +1959,12 @@ final class AppModel {
     @MainActor
     private static func makePurchaseHandler() -> any PurchaseHandling {
         #if GANCHO_DIRECT_DOWNLOAD
+            let authority = DirectDownloadAuthorityFactory.makeAuthority(
+                infoDictionary: Bundle.main.infoDictionary,
+                transport: { try await licenseURLSession.data(for: $0) })
             return LicenseKeyPurchaseHandler(
                 store: KeychainLicenseTokenStore(),
-                activation: LicenseActivationService(
-                    validator: LemonSqueezyValidator(
-                        transport: { try await licenseURLSession.data(for: $0) })))
+                activation: LicenseActivationService(authority: authority))
         #else
             return StoreKitPurchaseHandler()
         #endif
