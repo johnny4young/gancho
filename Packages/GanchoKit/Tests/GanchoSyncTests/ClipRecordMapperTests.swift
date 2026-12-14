@@ -180,17 +180,48 @@ struct ClipRecordMapperTests {
         #expect(decoded.content == .text("Ana\nB"))
     }
 
-    @Test("Binary over the size limit syncs metadata but skips the asset")
-    func oversizeBinarySkipsAsset() throws {
-        let item = ClipItem(kind: .image, preview: "Big", contentHash: "h3")
+    @Test("Binary over the size limit has no first record, and later sends only metadata")
+    func oversizeBinaryIsLocalOnly() throws {
+        let item = ClipItem(kind: .image, preview: "Big", contentHash: "h3", isPinned: true)
+        let content = ClipContent.binary(data: png, typeIdentifier: "public.png")
+        #expect(
+            ClipRecordMapper.record(
+                for: item, content: content, systemFields: nil, zoneID: zoneID, maxAssetBytes: 1)
+                == nil)
+
+        let synced = CKRecord(
+            recordType: ClipRecordMapper.recordType,
+            recordID: CKRecord.ID(recordName: item.id.uuidString, zoneID: zoneID))
+        let update = try #require(
+            ClipRecordMapper.record(
+                for: item, content: content,
+                systemFields: ClipRecordMapper.encodeSystemFields(synced), zoneID: zoneID,
+                maxAssetBytes: 1))
+        #expect(update["isPinned"] as? Bool == true)
+        #expect(!update.changedKeys().contains("contentAsset"))
+    }
+
+    @Test("Text too long for a record travels as an asset older versions can still paste")
+    func largeTextTravelsAsAsset() throws {
+        let text = String(repeating: "ñ", count: ClipRecordMapper.maxInlineTextBytes)
+        let item = ClipItem(kind: .text, preview: "Large log", contentHash: "h-large")
         let record = try #require(
             ClipRecordMapper.record(
-                for: item, content: .binary(data: png, typeIdentifier: "public.png"),
-                systemFields: nil, zoneID: zoneID, maxAssetBytes: 1))
-        #expect(record["contentAsset"] == nil, "asset skipped over the limit")
-        let decoded = try #require(ClipRecordMapper.decode(record))
-        #expect(decoded.item.kind == .image)
-        #expect(decoded.content == nil, "no asset, no content — metadata only")
+                for: item, content: .text(text), systemFields: nil, zoneID: zoneID))
+        defer { ClipRecordMapper.removeStagedAsset(for: record) }
+        #expect(record.encryptedValues["contentText"] == nil)
+        #expect(ClipRecordMapper.decode(record)?.content == .text(text))
+
+        // v0.12.0 stores any asset as binary and may upload it again that way.
+        let url = try #require((record["contentAsset"] as? CKAsset)?.fileURL)
+        let asOlderVersionSees = ClipContent.binary(
+            data: try Data(contentsOf: url),
+            typeIdentifier: try #require(record["contentTypeIdentifier"] as? String))
+        let resent = try #require(
+            ClipRecordMapper.record(
+                for: item, content: asOlderVersionSees, systemFields: nil, zoneID: zoneID))
+        defer { ClipRecordMapper.removeStagedAsset(for: resent) }
+        #expect(ClipRecordMapper.decode(resent)?.content == .text(text))
     }
 
     @Test("System fields archive and restore the record identity")
