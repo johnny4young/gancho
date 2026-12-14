@@ -4,19 +4,28 @@ import Testing
 
 @testable import GanchoKit
 
-private final class FakePassphraseKeychain: PassphraseKeychainOperations, @unchecked Sendable {
+final class FakePassphraseKeychain: PassphraseKeychainOperations, @unchecked Sendable {
     private let lock = NSLock()
     var local: Data?
     var synchronized: Data?
     var malformedLocal = false
     var duplicateWinner: Data?
+    var localReadStatus: OSStatus?
+    var synchronizedReadStatus: OSStatus?
     private(set) var reads: [Bool] = []
     private(set) var adds = 0
     private(set) var deletes = 0
 
-    init(local: Data? = nil, synchronized: Data? = nil) {
+    init(
+        local: Data? = nil,
+        synchronized: Data? = nil,
+        localReadStatus: OSStatus? = nil,
+        synchronizedReadStatus: OSStatus? = nil
+    ) {
         self.local = local
         self.synchronized = synchronized
+        self.localReadStatus = localReadStatus
+        self.synchronizedReadStatus = synchronizedReadStatus
     }
 
     func read(_ query: [String: Any]) -> (OSStatus, Data?) {
@@ -24,6 +33,12 @@ private final class FakePassphraseKeychain: PassphraseKeychainOperations, @unche
             let sync = query[kSecAttrSynchronizable as String] as? Bool ?? false
             reads.append(sync)
             if !sync && malformedLocal { return (errSecSuccess, nil) }
+            if !sync, let status = localReadStatus {
+                return (status, nil)
+            }
+            if sync, let status = synchronizedReadStatus {
+                return (status, nil)
+            }
             let data = sync ? synchronized : local
             return (data == nil ? errSecItemNotFound : errSecSuccess, data)
         }
@@ -42,8 +57,12 @@ private final class FakePassphraseKeychain: PassphraseKeychainOperations, @unche
     func delete(_ query: [String: Any]) -> OSStatus {
         lock.withLock {
             deletes += 1
-            local = nil
-            synchronized = nil
+            if let sync = query[kSecAttrSynchronizable as String] as? Bool {
+                if sync { synchronized = nil } else { local = nil }
+            } else {
+                local = nil
+                synchronized = nil
+            }
             return errSecSuccess
         }
     }
@@ -123,5 +142,46 @@ struct PassphraseKeychainFailureTests {
         #expect(!KeychainPassphraseStore.isStoredKey(String(repeating: "é", count: 64)))
         let validString = try #require(String(bytes: valid, encoding: .utf8))
         #expect(!KeychainPassphraseStore.isStoredKey(validString + "\n"))
+    }
+
+    @Test("loadExistingKey fails closed with keyUnreachable on missing entitlement without adding")
+    func loadExistingKeyMissingEntitlementFailsClosed() throws {
+        for status in [errSecMissingEntitlement, errSecNotAvailable] {
+            let syncBlocked = FakePassphraseKeychain(
+                synchronized: valid, synchronizedReadStatus: status)
+            #expect(throws: KeychainPassphraseStore.Failure.keyUnreachable) {
+                try KeychainPassphraseStore(operations: syncBlocked).loadExistingKey()
+            }
+            #expect(syncBlocked.reads == [false, true])
+            #expect(syncBlocked.adds == 0 && syncBlocked.deletes == 0)
+            #expect(syncBlocked.local == nil)
+
+            let localBlocked = FakePassphraseKeychain(
+                synchronized: valid, localReadStatus: status)
+            #expect(throws: KeychainPassphraseStore.Failure.keyUnreachable) {
+                try KeychainPassphraseStore(operations: localBlocked).loadExistingKey()
+            }
+            #expect(localBlocked.reads == [false])
+            #expect(localBlocked.adds == 0 && localBlocked.deletes == 0)
+        }
+    }
+
+    @Test("loadExistingKey returns nil when truly absent and never generates a key")
+    func loadExistingKeyAbsentDoesNotCreate() throws {
+        let fake = FakePassphraseKeychain()
+        let store = KeychainPassphraseStore(operations: fake)
+        #expect(try store.loadExistingKey() == nil)
+        #expect(fake.reads == [false, true])
+        #expect(fake.adds == 0 && fake.deletes == 0)
+    }
+
+    @Test("loadExistingKey returns device-local key without failing on unreachable sync scope")
+    func loadExistingKeyPrefersLocalKey() throws {
+        let fake = FakePassphraseKeychain(
+            local: valid, synchronizedReadStatus: errSecMissingEntitlement)
+        let store = KeychainPassphraseStore(operations: fake)
+        #expect(try store.loadExistingKey() == String(data: valid, encoding: .utf8))
+        #expect(fake.reads == [false])
+        #expect(fake.adds == 0)
     }
 }

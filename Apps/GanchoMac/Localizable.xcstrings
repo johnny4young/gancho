@@ -14653,6 +14653,66 @@
           }
         }
       }
+    },
+    "Activate new key": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Activar nueva clave"
+          }
+        }
+      }
+    },
+    "Could not reach the licensing service. Your current Pro license stays active.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo conectar con el servicio de licencias. Tu licencia Pro actual sigue activa."
+          }
+        }
+      }
+    },
+    "License migrated to this Mac.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Licencia migrada a este Mac."
+          }
+        }
+      }
+    },
+    "Migrate license": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Migrar licencia"
+          }
+        }
+      }
+    },
+    "New license key": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nueva clave de licencia"
+          }
+        }
+      }
+    },
+    "That license key was rejected. Your current Pro license stays active.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esa clave de licencia fue rechazada. Tu licencia Pro actual sigue activa."
+          }
+        }
+      }
     }
   },
   "version": "1.1"

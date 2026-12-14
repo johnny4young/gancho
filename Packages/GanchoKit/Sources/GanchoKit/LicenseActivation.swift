@@ -1,5 +1,21 @@
 import Foundation
 
+/// Outcome returned by any direct-download licensing authority.
+public enum LicenseAuthorityResult: Sendable, Equatable {
+    case confirmed(instanceID: String)
+    case rejected(reason: String)
+    case unreachable(reason: String)
+}
+
+/// Abstracts the external licensing provider so switching providers never
+/// rewrites local entitlement, grace, or migration policy.
+public protocol LicenseAuthority: Sendable {
+    var provider: LicenseProvider { get }
+    func activate(licenseKey: String, instanceName: String) async -> LicenseAuthorityResult
+    func validate(licenseKey: String, instanceID: String) async -> LicenseAuthorityResult
+    func deactivate(licenseKey: String, instanceID: String) async -> LicenseAuthorityResult
+}
+
 /// Talks to the Lemon Squeezy License API — the authority for direct-download
 /// entitlements. Gancho activates a purchased key, re-validates it on a
 /// schedule, and can release the slot again; it never issues an entitlement of
@@ -12,12 +28,10 @@ import Foundation
 /// instance label (`"Gancho Mac · <suffix>"`), never the Mac's localized host
 /// name; revalidation and deactivation send only the license key and
 /// `instance_id`. No clipboard content ever leaves the device.
-public struct LemonSqueezyValidator: Sendable {
-    public enum Result: Sendable, Equatable {
-        case confirmed(instanceID: String)
-        case rejected(reason: String)
-        case unreachable(reason: String)
-    }
+public struct LemonSqueezyValidator: LicenseAuthority, Sendable {
+    public typealias Result = LicenseAuthorityResult
+
+    public var provider: LicenseProvider { .lemonSqueezy }
 
     /// Performs the HTTP round-trip. The app passes a URLSession-backed closure;
     /// tests pass a canned one.
@@ -185,11 +199,12 @@ public struct LemonSqueezyValidator: Sendable {
             return .unreachable(reason: Self.serviceUnavailableReason)
         }
 
-        // A 5xx or a rate limit is never an answer, so the body stays unread.
-        // A response with no HTTP status carries no outage signal at all and
-        // falls through to the body, like a 2xx.
+        // A 5xx, 429 rate limit, or 410 Gone (service shutdown) is never a
+        // per-key revocation, so the body stays unread. A response with no HTTP
+        // status carries no outage signal at all and falls through to the body,
+        // like a 2xx.
         if let status = (response as? HTTPURLResponse)?.statusCode,
-            status >= 500 || status == 429
+            status >= 500 || status == 429 || status == 410
         {
             return .unreachable(reason: Self.serviceUnavailableReason)
         }
@@ -276,25 +291,38 @@ public struct LicenseActivationService: Sendable {
         case unreachable(reason: String)
     }
 
-    private let validator: LemonSqueezyValidator
+    private let authority: any LicenseAuthority
     private let now: @Sendable () -> Date
+
+    /// The provider this service validates against.
+    public var provider: LicenseProvider { authority.provider }
+
+    public init(
+        authority: any LicenseAuthority,
+        now: @escaping @Sendable () -> Date = { Date() }
+    ) {
+        self.authority = authority
+        self.now = now
+    }
 
     public init(
         validator: LemonSqueezyValidator,
         now: @escaping @Sendable () -> Date = { Date() }
     ) {
-        self.validator = validator
-        self.now = now
+        self.init(authority: validator, now: now)
     }
 
     public func activate(licenseKey: String, instanceName: String) async -> Outcome {
-        switch await validator.activate(licenseKey: licenseKey, instanceName: instanceName) {
+        switch await authority.activate(licenseKey: licenseKey, instanceName: instanceName) {
         case .confirmed(let instanceID):
             let stamp = now()
             return .activated(
                 LicenseActivationRecord(
-                    licenseKey: licenseKey, instanceID: instanceID,
-                    activatedAt: stamp, lastValidatedAt: stamp,
+                    licenseKey: licenseKey,
+                    instanceID: instanceID,
+                    activatedAt: stamp,
+                    lastValidatedAt: stamp,
+                    provider: authority.provider,
                     instanceName: instanceName))
         case .rejected(let reason):
             return .rejected(reason: reason)
@@ -303,12 +331,15 @@ public struct LicenseActivationService: Sendable {
         }
     }
 
-    /// Asks Lemon Squeezy whether a stored activation is still entitled.
+    /// Asks the active authority whether a stored activation is still entitled.
     ///
-    /// A rejection is authoritative and revokes; an unreachable network is not,
-    /// so it never takes Pro away on its own.
+    /// A record from a different (legacy) provider is never sent to the new
+    /// endpoint so a provider switch cannot misinterpret 404s as revocation.
     public func refresh(_ record: LicenseActivationRecord) async -> Refresh {
-        switch await validator.validate(
+        guard record.provider == authority.provider else {
+            return .unreachable(reason: Self.providerMigrationReason)
+        }
+        switch await authority.validate(
             licenseKey: record.licenseKey, instanceID: record.instanceID)
         {
         case .confirmed:
@@ -324,14 +355,20 @@ public struct LicenseActivationService: Sendable {
 
     /// Releases this install's slot so the license can move to another Mac.
     public func deactivate(_ record: LicenseActivationRecord) async -> Refresh {
-        switch await validator.deactivate(
+        guard record.provider == authority.provider else {
+            return .unreachable(reason: Self.providerMigrationReason)
+        }
+        switch await authority.deactivate(
             licenseKey: record.licenseKey, instanceID: record.instanceID)
         {
-        case .confirmed: .revoked(reason: "Deactivated on this Mac")
-        case .rejected(let reason): .revoked(reason: reason)
-        case .unreachable(let reason): .unreachable(reason: reason)
+        case .confirmed: return .revoked(reason: "Deactivated on this Mac")
+        case .rejected(let reason): return .revoked(reason: reason)
+        case .unreachable(let reason): return .unreachable(reason: reason)
         }
     }
+
+    private static let providerMigrationReason =
+        "License was issued by a previous provider and awaits migration"
 }
 
 /// The Lemon Squeezy hosted checkout where a buyer purchases a direct-download
