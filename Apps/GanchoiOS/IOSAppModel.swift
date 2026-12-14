@@ -1223,6 +1223,35 @@ final class IOSAppModel {
         }
     }
 
+    private enum InboxDrainEvent {
+        case insertedNew
+        case insertedExisting
+        case skippedOversized
+        case replayed
+    }
+
+    private enum PersistResult {
+        case saved(ClipIngestionCoordinator.Outcome)
+        case oversized
+        case failed
+    }
+
+    @MainActor
+    private final class InboxDrainFlags {
+        var sawNew = false
+        var sawExisting = false
+        var sawOversized = false
+
+        func record(_ event: InboxDrainEvent) {
+            switch event {
+            case .insertedNew: sawNew = true
+            case .insertedExisting: sawExisting = true
+            case .skippedOversized: sawOversized = true
+            case .replayed: break
+            }
+        }
+    }
+
     /// Captures handed over by the share extension through the App Group.
     /// The extension already classified (tier 0); reuse its verdict.
     func drainSharedInbox() async {
@@ -1233,30 +1262,13 @@ final class IOSAppModel {
             let inbox = SharedInbox.inAppGroup(key: key)
         else { return }
         do {
+            let flags = InboxDrainFlags()
             let summary = try await inboxDrainer.drain(inbox) { [weak self] delivery in
                 guard let self else { throw CancellationError() }
-                try await self.ingestInbox(delivery, store: inboxStore)
+                let event = try await self.ingestInbox(delivery, store: inboxStore)
+                await MainActor.run { flags.record(event) }
             }
-            if summary.poisoned > 0 {
-                diagnostics.record(
-                    String(localized: "Sharing"),
-                    String(localized: "Couldn’t read a shared item, so it was discarded."))
-            }
-            if summary.deferred > 0 {
-                diagnostics.record(
-                    String(localized: "Sharing"),
-                    String(localized: "A shared item wasn’t readable yet and was kept for later."))
-            }
-            if summary.failed > 0 {
-                diagnostics.record(
-                    String(localized: "Sharing"),
-                    String(localized: "Shared items could not be saved and were kept for later."))
-            }
-            if summary.undeletable > 0 {
-                diagnostics.record(
-                    String(localized: "Sharing"),
-                    String(localized: "A shared item couldn’t be cleared and may arrive again."))
-            }
+            reportInboxDrain(flags: flags, summary: summary)
             if !summary.isBusy, (try? inbox.hasPendingFiles()) == false {
                 _ = try? await inboxStore.pruneInboxReceipts(
                     committedBefore: Date(timeIntervalSinceNow: -InboxReceiptRetention.lifetime))
@@ -1270,9 +1282,41 @@ final class IOSAppModel {
         }
     }
 
+    private func reportInboxDrain(
+        flags: InboxDrainFlags, summary: SharedInboxDrainer.Report
+    ) {
+        if flags.sawOversized {
+            flashNote(String(localized: "Too large to save"), kind: .limit)
+        } else if flags.sawNew {
+            flashNote(String(localized: "Saved"), kind: .success)
+        } else if flags.sawExisting {
+            flashNote(String(localized: "Already in your history"), kind: .success)
+        }
+        if summary.poisoned > 0 {
+            diagnostics.record(
+                String(localized: "Sharing"),
+                String(localized: "Couldn’t read a shared item, so it was discarded."))
+        }
+        if summary.deferred > 0 {
+            diagnostics.record(
+                String(localized: "Sharing"),
+                String(localized: "A shared item wasn’t readable yet and was kept for later."))
+        }
+        if summary.failed > 0 {
+            diagnostics.record(
+                String(localized: "Sharing"),
+                String(localized: "Shared items could not be saved and were kept for later."))
+        }
+        if summary.undeletable > 0 {
+            diagnostics.record(
+                String(localized: "Sharing"),
+                String(localized: "A shared item couldn’t be cleared and may arrive again."))
+        }
+    }
+
     private func ingestInbox(
         _ delivery: SharedInbox.Delivery, store: any InboxClipIngesting
-    ) async throws {
+    ) async throws -> InboxDrainEvent {
         let configuration = ingestionConfiguration(precomputedKind: delivery.prepared.kind)
         let result = try await ingestionCoordinator.ingestInbox(
             delivery, configuration: configuration, store: store,
@@ -1284,16 +1328,21 @@ final class IOSAppModel {
             if let choices = delivery.prepared.choices {
                 await applyShareChoices(choices, to: outcome.item, isNew: outcome.isNew)
             }
-            flashNote(
-                outcome.isNew
-                    ? String(localized: "Saved") : String(localized: "Already in your history"),
-                kind: .success)
             await enrichInbox(outcome)
+            return outcome.isNew ? .insertedNew : .insertedExisting
         case .replayed(let outcome):
             if let outcome, let choices = delivery.prepared.choices {
                 await applyShareChoices(choices, to: outcome.item, isNew: outcome.isNew)
             }
             if let outcome { await enrichInbox(outcome) }
+            return .replayed
+        case .skippedOversized:
+            try? await full?.recordPrivateSkippedCapture(
+                isProtected: false, count: 1, at: delivery.prepared.capture.capturedAt)
+            diagnostics.record(
+                String(localized: "Sharing"),
+                String(localized: "Skipped a shared item larger than the capture limit."))
+            return .skippedOversized
         }
     }
 
@@ -1346,13 +1395,17 @@ final class IOSAppModel {
     {
         var saved: [ClipIngestionCoordinator.Outcome] = []
         var failedWrites = 0
+        var oversizedWrites = 0
         var savedChangeCount: Int?
         for read in reads {
             guard case .captured(let capture, let changeCount) = read else { continue }
-            if let outcome = await persist(capture) {
+            switch await persist(capture) {
+            case .saved(let outcome):
                 saved.append(outcome)
                 savedChangeCount = changeCount
-            } else {
+            case .oversized:
+                oversizedWrites += 1
+            case .failed:
                 failedWrites += 1
             }
         }
@@ -1362,10 +1415,24 @@ final class IOSAppModel {
             if let first = saved.first { offerOpen(first.item, changeCount: savedChangeCount) }
             await refreshHints()
         }
+        flashIntentionalReadOutcome(
+            reads: reads, saved: saved, oversizedWrites: oversizedWrites,
+            failedWrites: failedWrites)
+        return saved
+    }
+
+    private func flashIntentionalReadOutcome(
+        reads: [IntentionalCaptureRead.Result],
+        saved: [ClipIngestionCoordinator.Outcome],
+        oversizedWrites: Int,
+        failedWrites: Int
+    ) {
         if reads.contains(.refused) {
             flashNote(
                 String(localized: "This clipboard item cannot be saved for privacy reasons."),
                 kind: .failure)
+        } else if oversizedWrites > 0 {
+            flashNote(String(localized: "Too large to save"), kind: .limit)
         } else if failedWrites > 0 {
             flashNote(String(localized: "Couldn’t save the clipboard. Try again."), kind: .failure)
         } else if reads.contains(.unavailable) {
@@ -1379,18 +1446,24 @@ final class IOSAppModel {
         } else {
             flashNote(String(localized: "The clipboard is empty."), kind: .failure)
         }
-        return saved
     }
 
     /// Stores one capture and confirms it.
     @discardableResult
     private func ingest(_ capture: PasteboardCapture) async -> Bool {
-        guard let outcome = await persist(capture) else { return false }
-        flashNote(
-            outcome.isNew
-                ? String(localized: "Saved") : String(localized: "Already in your history"),
-            kind: .success)
-        return true
+        switch await persist(capture) {
+        case .saved(let outcome):
+            flashNote(
+                outcome.isNew
+                    ? String(localized: "Saved") : String(localized: "Already in your history"),
+                kind: .success)
+            return true
+        case .oversized:
+            flashNote(String(localized: "Too large to save"), kind: .limit)
+            return false
+        case .failed:
+            return false
+        }
     }
 
     /// Saves text read from an image as a new clip, only on an explicit tap.
@@ -1398,23 +1471,33 @@ final class IOSAppModel {
         await ingest(PasteboardCapture(text: text))
     }
 
-    /// The durable write plus its side effects; nil when the store refused it.
-    private func persist(_ capture: PasteboardCapture) async -> ClipIngestionCoordinator.Outcome? {
+    /// The durable write plus its side effects.
+    private func persist(_ capture: PasteboardCapture) async -> PersistResult {
         let configuration = ingestionConfiguration(precomputedKind: nil)
         // Same boundary as macOS — the insert, not the end of `ingest`, which
         // also awaits the sync enqueue. The two platforms have to stop at the
         // same place or the shared budget compares different spans.
         let ingestInterval = Signpost.captureToInsert.begin()
-        guard
-            let outcome = try? await ingestionCoordinator.ingest(
+        let outcome: ClipIngestionCoordinator.Outcome
+        do {
+            outcome = try await ingestionCoordinator.ingest(
                 capture,
                 configuration: configuration,
                 store: store,
                 syncEngine: syncController.engine,
                 didFinishInsert: { Signpost.captureToInsert.end(ingestInterval) })
-        else { return nil }
+        } catch is OversizedCapture {
+            try? await full?.recordPrivateSkippedCapture(
+                isProtected: false, count: 1, at: capture.capturedAt)
+            diagnostics.record(
+                String(localized: "Capture"),
+                String(localized: "Skipped a copied clip larger than the capture limit."))
+            return .oversized
+        } catch {
+            return .failed
+        }
         await presentIngestion(outcome, capture: capture)
-        return outcome
+        return .saved(outcome)
     }
 
     private func ingestionConfiguration(

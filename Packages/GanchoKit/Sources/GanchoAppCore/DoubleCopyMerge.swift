@@ -143,7 +143,9 @@ public struct ClipMergeWorkflow: Sendable {
         }
         let existing = item.parts?.split(current) ?? [current]
         let separator = item.parts?.separator ?? .newline
-        guard let joined = ClipParts.join(existing + [text], separator: separator) else {
+        guard let joined = ClipParts.join(existing + [text], separator: separator),
+            joined.0.utf8.count <= CaptureSizeLimits.default.maxTextBytes
+        else {
             return .refused
         }
         let outcome = await write(

@@ -14939,6 +14939,22 @@
           }
         }
       }
+    },
+    "Skipped a copied clip larger than the capture limit.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Skipped a copied clip larger than the capture limit."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se omitió un clip copiado que supera el límite de captura."
+          }
+        }
+      }
     }
   },
   "version": "1.1"

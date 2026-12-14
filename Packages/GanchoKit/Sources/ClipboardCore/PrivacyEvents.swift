@@ -14,6 +14,8 @@ public enum CaptureIgnoreReason: String, Sendable, Codable, CaseIterable {
     case userIgnoredNext
     /// Capture preferences exclude this payload kind.
     case preferenceFiltered
+    /// The payload exceeded the per-type capture size limit.
+    case oversizedPayload
 }
 
 /// One ignored-capture event: reason + timestamp, nothing else.

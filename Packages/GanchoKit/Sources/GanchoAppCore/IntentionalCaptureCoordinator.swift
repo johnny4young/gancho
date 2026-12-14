@@ -10,6 +10,7 @@ public enum IntentionalCaptureCoordinator {
         case empty
         case unavailable
         case storeUnavailable
+        case oversized
         case saveFailed
     }
 
@@ -32,6 +33,8 @@ public enum IntentionalCaptureCoordinator {
             let outcome = try await ClipIngestionCoordinator().ingest(
                 capture, configuration: configuration, store: store, syncEngine: NoopSyncEngine())
             return .saved(outcome)
+        } catch is OversizedCapture {
+            return .oversized
         } catch {
             return .saveFailed
         }

@@ -1,5 +1,6 @@
 import Foundation
 import GanchoKit
+import Synchronization
 import Testing
 
 @testable import ClipboardCore
@@ -94,5 +95,51 @@ struct InboxIngestionTests {
         #expect(await sync.enqueued == 1)
         #expect(try await store.item(id: stored.id) == before)
         #expect(try await store.items(offset: 0, limit: 10).count == 1)
+    }
+
+    @Test("Oversized shared inbox item is skipped and acknowledged without stalling the inbox")
+    func oversizedSharedItemDrainsCleanly() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(
+            "inbox-oversized-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let inbox = SharedInbox(
+            directory: root.appendingPathComponent("inbox"), key: Data(repeating: 0xC3, count: 32))
+        let bigText = String(repeating: "a", count: 128)
+        try inbox.deposit(.init(capture: PasteboardCapture(text: bigText), kind: .text))
+        try inbox.deposit(.init(capture: PasteboardCapture(text: "small"), kind: .text))
+
+        let store = try GRDBClipboardStore(directory: root.appendingPathComponent("store"))
+        let sync = InboxSyncSpy()
+        let coordinator = ClipIngestionCoordinator()
+        let config = ClipIngestionCoordinator.Configuration(
+            tier: .pro,
+            intelligence: .init(),
+            sizeLimits: CaptureSizeLimits(
+                maxTextBytes: 32, maxRichPayloadBytes: 64, maxImageBytes: 64))
+
+        let counts = Mutex((skipped: 0, inserted: 0))
+        let report = try await SharedInboxDrainer().drain(inbox) { delivery in
+            let result = try await coordinator.ingestInbox(
+                delivery, configuration: config, store: store, syncEngine: sync)
+            switch result {
+            case .skippedOversized(let info):
+                #expect(info.kind == .text)
+                #expect(info.byteCount == 128)
+                #expect(info.limitBytes == 32)
+                counts.withLock { $0.skipped += 1 }
+            case .inserted:
+                counts.withLock { $0.inserted += 1 }
+            case .replayed:
+                Issue.record("unexpected replay")
+            }
+        }
+        let totals = counts.withLock { $0 }
+        #expect(totals.skipped == 1)
+        #expect(totals.inserted == 1)
+        #expect(report.acknowledged == 2)
+        #expect(report.failed == 0)
+        #expect(try inbox.hasPendingFiles() == false)
+        #expect(try await store.count() == 1)
+        #expect(await sync.enqueued == 1)
     }
 }

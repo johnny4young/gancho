@@ -59,13 +59,18 @@ struct WrappedStats: Sendable, Equatable {
         let recents = (try? await model.store.items(offset: 0, limit: 200)) ?? []
         let topKind = Dictionary(grouping: recents, by: \.kind)
             .max { $0.value.count < $1.value.count }?.key.rawValue
+        let counts = model.privacyEvents.countsByReason(
+            since: Date(timeIntervalSinceNow: -365 * 86_400))
+        let secretsProtected =
+            (counts[.sensitiveType] ?? 0)
+            + (counts[.denylistedApp] ?? 0)
+            + (counts[.userIgnoredNext] ?? 0)
         return WrappedStats(
             totalCaptured: total,
             pastedBack: model.defaults.object(forKey: "first-pasteback-at") != nil
                 ? max(1, model.defaults.integer(forKey: "pasteback-count")) : 0,
             topKind: topKind,
-            secretsProtected: model.privacyEvents.eventCount(
-                since: Date(timeIntervalSinceNow: -365 * 86_400)))
+            secretsProtected: secretsProtected)
     }
 }
 
