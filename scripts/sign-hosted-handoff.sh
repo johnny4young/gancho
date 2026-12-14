@@ -22,7 +22,7 @@ for target in \
 		id_args=(--identifier com.johnny4young.gancho.cli)
 	fi
 	codesign --force --keychain "$keychain" --sign "$MACOS_CODE_SIGN_IDENTITY" \
-		--timestamp --options runtime "${id_args[@]}" "$target"
+		--timestamp --options runtime ${id_args[@]+"${id_args[@]}"} "$target"
 done
 codesign --verify --deep --strict "$app"
 python3 - <<'PY'
