@@ -80,4 +80,42 @@ struct CLIPolicyTests {
         }
         #expect(log == ["write", "signal"])
     }
+
+    @Test("CLI surfaces actionable message on keyUnreachable and opens store as auxiliary")
+    func cliOpensStoreFailClosed() throws {
+        let dir = URL(fileURLWithPath: "/tmp/gancho-store")
+        let top = GanchoCLI.topLevelErrorMessage(
+            for: KeychainPassphraseStore.Failure.keyUnreachable)
+        let mcp = GanchoCLI.storeOpenErrorMessage(
+            for: KeychainPassphraseStore.Failure.keyUnreachable, directory: dir)
+        #expect(top.contains("Open Gancho once"))
+        #expect(mcp.contains("Open Gancho once"))
+        #expect(mcp.contains(dir.path))
+
+        let cliSourcesDir = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .appendingPathComponent("Sources/gancho", isDirectory: true)
+        let files = try FileManager.default.contentsOfDirectory(
+            at: cliSourcesDir, includingPropertiesForKeys: nil
+        ).filter { $0.pathExtension == "swift" }
+        var callCount = 0
+        for file in files {
+            let source = try String(contentsOf: file, encoding: .utf8)
+            let codeOnly = source.split(separator: "\n", omittingEmptySubsequences: false)
+                .filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("//") }
+                .joined(separator: "\n")
+            for slice in codeOnly.components(separatedBy: "GRDBClipboardStore.encrypted(")
+                .dropFirst()
+            {
+                let args = slice.prefix { $0 != ")" }
+                #expect(
+                    args.contains("role: .auxiliary"),
+                    "every CLI open must pass role: .auxiliary (\(file.lastPathComponent))")
+                callCount += 1
+            }
+        }
+        #expect(callCount == 1, "CLI and MCP should share one auxiliary open helper")
+    }
 }

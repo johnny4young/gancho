@@ -1,3 +1,4 @@
+import AppKit
 import GanchoDesign
 import GanchoKit
 import SwiftUI
@@ -28,6 +29,11 @@ struct PeekProvenanceHeader: View {
     /// Off when the peek's own countdown already shows the expiry.
     var showsExpiry = true
 
+    /// A label that changes while a context menu is open re-lays out the panel
+    /// and closes the submenu, so the labels hold this date until it ends.
+    @State private var menuTrackingDepth = 0
+    @State private var frozenMenuDate: Date?
+
     private struct Fact: Identifiable {
         let id: String
         let text: Text
@@ -49,6 +55,20 @@ struct PeekProvenanceHeader: View {
         .peekCaps()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("peek-provenance")
+        .onReceive(NotificationCenter.default.publisher(for: NSMenu.didBeginTrackingNotification)) {
+            _ in
+            if menuTrackingDepth == 0 {
+                frozenMenuDate = Date()
+            }
+            menuTrackingDepth += 1
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSMenu.didEndTrackingNotification)) {
+            _ in
+            menuTrackingDepth = max(0, menuTrackingDepth - 1)
+            if menuTrackingDepth == 0 {
+                frozenMenuDate = nil
+            }
+        }
     }
 
     private var facts: [Fact] {
@@ -63,11 +83,7 @@ struct PeekProvenanceHeader: View {
                         id: "peek-source-app",
                         text: Text(verbatim: SourceApp.displayName(forBundleID: bundleID))))
             }
-            let age =
-                item.createdAt > .now
-                ? Text(item.createdAt, format: .dateTime.day().month().year())
-                : Text("\(Text(item.createdAt, style: .relative)) ago")
-            facts.append(Fact(id: "peek-age", text: age))
+            facts.append(Fact(id: "peek-age", text: ageText))
             if !boards.isEmpty {
                 facts.append(
                     Fact(
@@ -84,13 +100,29 @@ struct PeekProvenanceHeader: View {
             }
         }
         if showsExpiry, let expiresAt = item.expiresAt {
+            let text =
+                expiresAt <= frozenMenuDate ?? .now
+                ? Text("Expired") : Text("Expires \(relativeText(to: expiresAt))")
             facts.append(
                 Fact(
-                    id: "peek-expiry",
-                    text: Text("Expires in \(Text(expiresAt, style: .relative))"),
+                    id: "peek-expiry", text: text,
                     ink: AnyShapeStyle(GanchoTokens.Palette.warningInk)))
         }
         return facts
+    }
+
+    private var ageText: Text {
+        item.createdAt > frozenMenuDate ?? .now
+            ? Text(item.createdAt, format: .dateTime.day().month().year())
+            : relativeText(to: item.createdAt)
+    }
+
+    /// Reads "now" for the first minute, like `ClipCard`, instead of ticking
+    /// every second, and holds still while a menu is open.
+    private func relativeText(to date: Date) -> Text {
+        let style = SystemFormatStyle.DateReference(to: date, maxFieldCount: 1)
+        guard let frozenMenuDate else { return Text(.currentDate, format: style) }
+        return Text(frozenMenuDate.formatted(style))
     }
 }
 
