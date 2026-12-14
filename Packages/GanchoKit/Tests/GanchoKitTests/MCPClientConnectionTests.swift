@@ -19,11 +19,12 @@ final class MCPClientConnectionTests {
     deinit { try? FileManager.default.removeItem(at: directory) }
 
     private func connect(
-        client: MCPClientKind = .cursor, scope: MCPAccessScope = .metadata, after: TimeInterval = 0
+        scope: MCPAccessScope = .metadata, after: TimeInterval = 0, file: URL? = nil
     ) throws -> MCPClientConnection.Result {
-        try MCPClientConnection(client: client, board: board, scope: scope, lifetime: 3_600)
+        try MCPClientConnection(client: .cursor, board: board, scope: scope, lifetime: 3_600)
             .connect(
-                configURL: file, command: "/usr/local/bin/gancho", storeDirectory: store,
+                configURL: file ?? self.file, command: "/usr/local/bin/gancho",
+                storeDirectory: store,
                 now: now.addingTimeInterval(after))
     }
 
@@ -85,6 +86,36 @@ final class MCPClientConnectionTests {
         #expect(second.config == MCPServerConfig.load(fromStoreDirectory: store))
     }
 
+    @Test("Two files never share a grant, so changing one leaves the other working")
+    func filesAreIndependent() throws {
+        _ = try connect()
+        let project = try connect(file: directory.appendingPathComponent("project.json"))
+        let changed = try connect(scope: .all, after: 60)
+        #expect(
+            changed.config.resolveGrant(id: project.grant.id, at: now) == .active(project.grant))
+    }
+
+    @Test("Connecting twice in one second keeps both previous versions")
+    func backupsAreNotOverwritten() throws {
+        try Data("{}".utf8).write(to: file)
+        _ = try connect()
+        _ = try connect(scope: .all)
+        #expect(try backups().count == 2)
+    }
+
+    @Test("When the grant can't be saved, the client's file goes back to how it was")
+    func saveFailureRestoresTheFile() throws {
+        let first = try connect()
+        let before = try Data(contentsOf: file)
+        let manager = FileManager.default
+        try manager.setAttributes([.posixPermissions: 0o500], ofItemAtPath: store.path)
+        defer { try? manager.setAttributes([.posixPermissions: 0o700], ofItemAtPath: store.path) }
+
+        #expect(throws: (any Error).self) { try connect(scope: .all, after: 60) }
+        #expect(try Data(contentsOf: file) == before)
+        #expect(MCPServerConfig.load(fromStoreDirectory: store) == first.config)
+    }
+
     @Test(
         "A file that isn't the expected JSON is left alone and no access is granted",
         arguments: ["{ not json", "[1]", #"{"mcpServers":["x"]}"#])
@@ -138,7 +169,8 @@ final class MCPClientConnectionTests {
             storeDirectory: SharedStorageLocation.macAppStoreDirectory)
         #expect(
             entry.claudeCodeCommand
-                == "claude mcp add --scope user gancho -- "
+                == "claude mcp remove --scope user gancho 2>/dev/null; "
+                + "claude mcp add --scope user gancho -- "
                 + "'/Applications/My Gancho.app/gancho-cli' mcp --grant ID")
     }
 

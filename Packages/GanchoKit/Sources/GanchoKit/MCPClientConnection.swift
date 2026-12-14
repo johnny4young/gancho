@@ -28,69 +28,60 @@ public struct MCPClientConnection: Sendable {
         public let entry: MCPClientEntry
         /// The client's previous file, when there was one and it changed.
         public let backup: URL?
+        /// The server was off, so other valid grants work again too.
+        public let turnedServerOn: Bool
     }
 
     /// Saves the grant, enables the server and adds the entry to `configURL`.
-    /// With no file to write, the caller shows the entry instead. If the file
-    /// can't be written, the grant and the server go back to how they were.
+    /// With no file to write, the caller shows the entry instead. Either
+    /// everything is saved or nothing is.
     public func connect(
         configURL: URL?, command: String, storeDirectory: URL, now: Date = .now
     ) throws -> Result {
-        let replacedID = try configURL.flatMap { url in
-            try MCPClientConfigFile.grantID(in: MCPClientConfigFile.read(url))
+        let existing = try configURL.flatMap(MCPClientConfigFile.read)
+        let currentID = try MCPClientConfigFile.grantID(in: existing)
+        var grant = newGrant(at: now)
+        var turnedServerOn = false
+        var backup: URL?
+        var wroteFile = false
+        func entry() -> MCPClientEntry {
+            MCPClientEntry(
+                command: command, grant: grant.id.uuidString, storeDirectory: storeDirectory)
         }
 
-        var wasEnabled = false
-        var previous: MCPClientGrant?
-        var saved = newGrant(at: now)
-        var config = try MCPServerConfig.update(in: storeDirectory) { config in
-            wasEnabled = config.isEnabled
-            config.isEnabled = true
-            if let index = config.grants.firstIndex(where: { matches($0) }) {
-                previous = config.grants[index]
-                config.grants[index].contextPack = saved.contextPack
-                config.grants[index].expiresAt = saved.expiresAt
-                saved = config.grants[index]
-            } else {
-                config.grants.append(saved)
-            }
-        }
-
-        let entry = MCPClientEntry(
-            command: command, grant: saved.id.uuidString, storeDirectory: storeDirectory)
-        guard let configURL else {
-            return Result(config: config, grant: saved, entry: entry, backup: nil)
-        }
-        let backup: URL?
         do {
-            backup = try MCPClientConfigFile.write(entry, to: configURL, now: now)
-        } catch {
-            try MCPServerConfig.update(in: storeDirectory) { config in
-                if !wasEnabled { config.isEnabled = false }
-                guard let index = config.grants.firstIndex(where: { $0.id == saved.id })
-                else { return }
-                if let previous {
-                    config.grants[index].contextPack = previous.contextPack
-                    config.grants[index].expiresAt = previous.expiresAt
-                } else {
-                    config.grants.remove(at: index)
+            // The client's file is written before the policy is saved, so a
+            // failed write leaves no grant behind.
+            let config = try MCPServerConfig.update(in: storeDirectory) { config in
+                turnedServerOn = !config.isEnabled
+                config.isEnabled = true
+                let current = config.grants.firstIndex {
+                    $0.id == currentID && $0.revokedAt == nil
+                        && $0.clientName == client.displayName
                 }
+                if let current, hasSameAccess(config.grants[current]) {
+                    config.grants[current].contextPack = grant.contextPack
+                    config.grants[current].expiresAt = grant.expiresAt
+                    grant = config.grants[current]
+                } else {
+                    // The file stops using this grant.
+                    if let current { config.grants[current].revokedAt = now }
+                    config.grants.append(grant)
+                }
+                if let configURL {
+                    backup = try MCPClientConfigFile.write(entry(), to: configURL, now: now)
+                    wroteFile = true
+                }
+            }
+            return Result(
+                config: config, grant: grant, entry: entry(), backup: backup,
+                turnedServerOn: turnedServerOn)
+        } catch {
+            if wroteFile, let configURL {
+                try MCPClientConfigFile.restore(existing, to: configURL)
             }
             throw error
         }
-        // The file no longer points at the grant it used before.
-        if let replacedID, replacedID != saved.id {
-            config = try MCPServerConfig.update(in: storeDirectory) { config in
-                for index in config.grants.indices
-                where config.grants[index].id == replacedID
-                    && config.grants[index].clientName == client.displayName
-                    && config.grants[index].revokedAt == nil
-                {
-                    config.grants[index].revokedAt = now
-                }
-            }
-        }
-        return Result(config: config, grant: saved, entry: entry, backup: backup)
     }
 
     private func newGrant(at now: Date) -> MCPClientGrant {
@@ -101,9 +92,9 @@ public struct MCPClientConnection: Sendable {
             createdAt: now, expiresAt: now.addingTimeInterval(lifetime))
     }
 
-    private func matches(_ grant: MCPClientGrant) -> Bool {
-        grant.revokedAt == nil && grant.clientName == client.displayName && grant.scope == scope
-            && grant.accessMode == accessMode && grant.contextPack?.boardID == board.id
+    private func hasSameAccess(_ grant: MCPClientGrant) -> Bool {
+        grant.scope == scope && grant.accessMode == accessMode
+            && grant.contextPack?.boardID == board.id
             && grant.contextPack?.timeScope == timeScope
     }
 }

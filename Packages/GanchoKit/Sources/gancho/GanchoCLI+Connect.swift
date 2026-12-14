@@ -92,6 +92,9 @@ extension GanchoCLI {
             exit(1)
         }
 
+        if result.turnedServerOn {
+            printErr("Local agent access is now on for every client with a valid grant.")
+        }
         guard let configURL = request.configURL else {
             // Only the entry goes to stdout, so it can be piped.
             let entry = result.entry

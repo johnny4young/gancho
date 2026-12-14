@@ -109,9 +109,13 @@ gancho connect --client claude-desktop --board <board-id>
 - Without options the grant is metadata only, read only, for the last week, and
   expires in 7 days. `--scope`, `--time`, `--write` and `--expires-hours` change that.
 - Only the `gancho` entry changes. The previous file stays next to the new one,
-  with `gancho-backup` in its name. A file that isn't valid JSON is left alone.
+  with `gancho-backup` in its name. A file Gancho can't read is left
+  alone.
 - `--print` creates the grant and prints the entry without writing any file.
 - Connecting again with other access revokes the grant that entry used before.
+  With `--print` or Claude Code, revoke the earlier grant yourself.
+- If local agent access was off, connecting turns it on, and other valid grants
+  work again.
 
 An expired board grant shows **Renew**, which keeps the same id, so the client's
 configuration still works.

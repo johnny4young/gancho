@@ -179,7 +179,7 @@ struct NewMCPGrantView: View {
             onClose()
         } catch MCPClientConfigError.unexpectedFormat {
             failure =
-                "\(client.displayName)’s configuration file isn’t valid JSON. Nothing was changed."
+                "Gancho can’t read \(client.displayName)’s configuration file. Nothing was changed."
         } catch {
             failure = "Couldn’t connect \(client.displayName). Nothing was changed."
         }

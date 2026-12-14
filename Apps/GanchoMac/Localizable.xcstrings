@@ -14756,18 +14756,18 @@
         }
       }
     },
-    "%@’s configuration file isn’t valid JSON. Nothing was changed.": {
+    "Gancho can’t read %@’s configuration file. Nothing was changed.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@’s configuration file isn’t valid JSON. Nothing was changed."
+            "value": "Gancho can’t read %@’s configuration file. Nothing was changed."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "El archivo de configuración de %@ no es JSON válido. No se cambió nada."
+            "value": "Gancho no puede leer el archivo de configuración de %@. No se cambió nada."
           }
         }
       }

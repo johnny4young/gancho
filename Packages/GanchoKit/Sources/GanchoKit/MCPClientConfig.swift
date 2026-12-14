@@ -62,13 +62,15 @@ public struct MCPClientEntry: Sendable, Equatable {
         return merged.flatMap { String(data: $0, encoding: .utf8) } ?? ""
     }
 
-    /// The Terminal command that adds the server to Claude Code.
+    /// The Terminal command that adds the server to Claude Code. It removes the
+    /// previous entry first, because `add` refuses a name that exists.
     public var claudeCodeCommand: String {
         var words = ["claude", "mcp", "add", "--scope", "user", Self.serverName]
         if let storeDirectory {
             words += ["--env", "\(Self.storeDirectoryKey)=\(storeDirectory)"]
         }
-        return (words + ["--", command] + args).map(Self.shellQuoted).joined(separator: " ")
+        let add = (words + ["--", command] + args).map(Self.shellQuoted).joined(separator: " ")
+        return "claude mcp remove --scope user \(Self.serverName) 2>/dev/null; \(add)"
     }
 
     private static func shellQuoted(_ word: String) -> String {
@@ -147,16 +149,30 @@ enum MCPClientConfigFile {
                         \(minute: .twoDigits)\(second: .twoDigits)
                         """,
                     timeZone: .current, calendar: Calendar(identifier: .gregorian)))
-            let url = directory.appendingPathComponent(
-                "\(target.lastPathComponent).gancho-backup-\(stamp)")
+            let name = "\(target.lastPathComponent).gancho-backup-\(stamp)"
+            var url = directory.appendingPathComponent(name)
+            var copy = 2
+            while FileManager.default.fileExists(atPath: url.path) {
+                url = directory.appendingPathComponent("\(name)-\(copy)")
+                copy += 1
+            }
             try publish(existing, as: url, permissions: 0o600)
             backup = url
         }
-        let mode =
-            try? FileManager.default.attributesOfItem(atPath: target.path)[.posixPermissions]
-            as? Int
-        try publish(merged, as: target, permissions: mode ?? 0o600)
+        try publish(merged, as: target, permissions: permissions(of: target))
         return backup
+    }
+
+    /// Puts back what ``read(_:)`` returned before a write.
+    static func restore(_ original: Data?, to url: URL) throws {
+        let target = url.resolvingSymlinksInPath()
+        guard let original else { return try FileManager.default.removeItem(at: target) }
+        try publish(original, as: target, permissions: permissions(of: target))
+    }
+
+    private static func permissions(of url: URL) -> Int {
+        let attributes = try? FileManager.default.attributesOfItem(atPath: url.path)
+        return attributes?[.posixPermissions] as? Int ?? 0o600
     }
 
     private static func publish(_ data: Data, as url: URL, permissions: Int) throws {
