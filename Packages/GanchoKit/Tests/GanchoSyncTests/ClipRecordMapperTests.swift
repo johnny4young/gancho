@@ -357,6 +357,19 @@ struct ClipRecordMapperTests {
         #expect(ClipRecordMapper.decode(record)?.item.contentHash == "after-merge")
     }
 
+    @Test("Text an older version sent without its hash never keeps another text's hash")
+    func blankPlainHashIsRecomputed() throws {
+        let record = try #require(
+            ClipRecordMapper.record(
+                for: ClipItem(kind: .text, contentHash: "merged-hash"), content: .text("merged"),
+                systemFields: nil, zoneID: zoneID))
+        record["contentHash"] = ""
+        record.encryptedValues["contentText"] = "first"
+        #expect(
+            ClipRecordMapper.decode(record)?.item.contentHash
+                == ClipItem.hash(of: "first", kind: .text))
+    }
+
     @Test("Re-encoding a record with systemFields scrubs legacy plain contentHash and device name")
     func reencodeScrubsLegacyPlainFields() throws {
         let item = ClipItem(

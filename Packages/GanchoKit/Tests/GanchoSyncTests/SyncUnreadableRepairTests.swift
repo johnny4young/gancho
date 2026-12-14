@@ -145,6 +145,8 @@ struct SyncUnreadableRepairTests {
         _ = try await store.applyRemoteUpsert(
             item("", nil), content: .text("hello"), systemFields: Data([1]))
         #expect(try await store.syncedClipIDsMissingHash() == [id])
+        let usedAt = Date(timeIntervalSince1970: 2_000)
+        try await store.recordUse(id: id, now: usedAt)
         let record = try #require(
             ClipRecordMapper.record(
                 for: item(hash, "Test Mac"), content: .text("hello"), systemFields: nil,
@@ -162,5 +164,6 @@ struct SyncUnreadableRepairTests {
         let healed = try #require(try await store.items(ids: [id]).first)
         #expect(healed.contentHash == hash)
         #expect(healed.sourceDeviceName == "Test Mac")
+        #expect(healed.lastUsedAt == usedAt)
     }
 }

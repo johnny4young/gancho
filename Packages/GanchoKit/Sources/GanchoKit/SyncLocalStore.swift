@@ -133,6 +133,8 @@ public protocol SyncLocalStore: Sendable {
     /// Synced clips whose `contentHash` an older app version blanked, because it
     /// could not read the encrypted field. The server copy still has it.
     func syncedClipIDsMissingHash() async throws -> [UUID]
+    /// Fills in a blanked hash and device name and leaves everything else alone.
+    func restoreBlankedHash(id: UUID, contentHash: String, sourceDeviceName: String?) async throws
 
     // Board metadata sync — the board table's mirror of the clip methods above,
     // so a board's name/glyph propagate. Membership rides the clip record.
@@ -155,6 +157,9 @@ extension SyncLocalStore {
     public func unrecoverableSyncedClipIDs() async throws -> [UUID] { [] }
     public func markSyncSkipped(id: UUID, editedAt: Date) async throws {}
     public func syncedClipIDsMissingHash() async throws -> [UUID] { [] }
+    public func restoreBlankedHash(
+        id: UUID, contentHash: String, sourceDeviceName: String?
+    ) async throws {}
 
     /// Falls back to the per-record path.
     ///
