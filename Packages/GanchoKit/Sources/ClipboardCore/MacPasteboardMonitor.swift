@@ -196,8 +196,6 @@
             pollTask?.cancel()
             pollTask = nil
             dropReads()
-            pendingRead = nil
-            pendingReadID = nil
             status = .stopped
         }
 
@@ -207,8 +205,8 @@
         public func recheckAccess() {
             let verdict = accessPolicy.currentVerdict()
             if verdict == .denied {
-                stop()
-                status = .deniedByPrivacySettings
+                // Keeps polling, if it was, so capture still returns by itself.
+                pauseForDenial()
             } else if status == .deniedByPrivacySettings {
                 // Stopped by the denial, or still polling after a mid-run one.
                 if pollTask == nil { start() } else { resumeAfterDenial() }
@@ -246,11 +244,12 @@
                 // were paused is NOT history. Resync without reading.
                 discardChangesWhilePaused()
             }
-            if status == .deniedByPrivacySettings {
+            if status != .running, status != .waitingForSystemConsent {
                 guard accessPolicy.currentVerdict() != .denied else {
+                    status = .deniedByPrivacySettings
                     return policy.interval(for: .paused)
                 }
-                resumeAfterDenial()
+                if status == .deniedByPrivacySettings { resumeAfterDenial() }
             }
             status = isWaitingForSystemConsent ? .waitingForSystemConsent : .running
             pollOnce()
@@ -385,6 +384,7 @@
             // only add another prompt. The source app is kept from this copy.
             if verdict == .ask, pendingRead != nil {
                 queuedRead = request
+                if consentWaitTask == nil { watchForConsentPrompt() }
                 return
             }
             dropReads()
@@ -392,7 +392,7 @@
             let preferences = self.preferences
             let readID = UUID()
             lastContentReadAt = Date()
-            if verdict == .ask { watchForConsentPrompt() }
+            watchForConsentPrompt()
             pendingReadID = readID
             pendingRead = Task { [weak self] in
                 let payload = await Self.readDetached(reader, changeCount: change.count)
@@ -435,7 +435,9 @@
             let threshold = consentWaitThreshold
             consentWaitTask = Task { [weak self] in
                 try? await Task.sleep(for: threshold)
-                guard !Task.isCancelled, let self else { return }
+                // Read now: the first prompt ever is what turns the setting to Ask.
+                guard !Task.isCancelled, let self, accessPolicy.currentVerdict() == .ask
+                else { return }
                 isWaitingForSystemConsent = true
                 if status == .running { status = .waitingForSystemConsent }
             }

@@ -1606,9 +1606,8 @@ final class AppModel {
 
     /// Stops even under Private Mode: its deadline can end it while the icon is still gone.
     func pauseCaptureForMenuBarUnavailable() {
-        guard monitorStatus != .stopped, monitorStatus != .deniedByPrivacySettings else {
-            return
-        }
+        // A denied monitor is stopped too, because it resumes by itself.
+        guard monitorStatus != .stopped else { return }
         pausedForMenuBarUnavailable = true
         captureLifecycle.stopCapture()
     }

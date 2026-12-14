@@ -322,6 +322,103 @@
             #expect(captured.first?.payload == .text("after"))
         }
 
+        @MainActor
+        private func monitor(
+            reading reader: BlockingFakePasteboard, under policy: MutableAccessPolicy
+        ) -> MacPasteboardMonitor {
+            MacPasteboardMonitor(
+                reader: reader, activity: IdleActivitySource(), accessPolicy: policy,
+                consentWaitThreshold: .milliseconds(20), frontmostApp: { "com.apple.TextEdit" })
+        }
+
+        @MainActor
+        @Test("The first prompt ever, which turns the setting to Ask, also shows the wait")
+        func firstPromptPublishesConsentWait() async throws {
+            let gate = AsyncGate()
+            let reader = BlockingFakePasteboard(gate: gate)
+            let policy = MutableAccessPolicy(.allowed)
+            let monitor = monitor(reading: reader, under: policy)
+            monitor.start()
+            defer {
+                gate.open()
+                monitor.stop()
+            }
+
+            reader.post(text: "first")
+            _ = monitor.tick()
+            policy.set(.ask)
+            try await waitUntil { monitor.status == .waitingForSystemConsent }
+        }
+
+        @MainActor
+        @Test("A denial still shows after a pause ends")
+        func denialOutlastsAPause() {
+            let reader = BlockingFakePasteboard(gate: AsyncGate())
+            let policy = MutableAccessPolicy(.allowed)
+            let monitor = monitor(reading: reader, under: policy)
+            monitor.start()
+            defer { monitor.stop() }
+            policy.set(.denied)
+            reader.post(text: "denied")
+            _ = monitor.tick()
+
+            monitor.pausedForScreenShare = true
+            _ = monitor.tick()
+            #expect(monitor.status == .pausedByScreenShare)
+            monitor.pausedForScreenShare = false
+            _ = monitor.tick()
+            #expect(monitor.status == .deniedByPrivacySettings)
+        }
+
+        @MainActor
+        @Test("Checking the permission while denied does not end the automatic recovery")
+        func recheckWhileDeniedKeepsPolling() async throws {
+            let reader = BlockingFakePasteboard(gate: AsyncGate())
+            let policy = MutableAccessPolicy(.allowed)
+            let monitor = monitor(reading: reader, under: policy)
+            monitor.start()
+            defer { monitor.stop() }
+            policy.set(.denied)
+            reader.post(text: "denied")
+            _ = monitor.tick()
+            monitor.recheckAccess()
+            #expect(monitor.status == .deniedByPrivacySettings)
+
+            // Only the monitor's own loop can notice this.
+            policy.set(.allowed)
+            try await waitUntil(attempts: 2_000) { monitor.status == .running }
+        }
+
+        @MainActor
+        @Test("Stopping and starting during a prompt does not add a second prompt")
+        func restartDuringPromptKeepsOneRead() async throws {
+            let gate = AsyncGate()
+            let reader = BlockingFakePasteboard(gate: gate)
+            let monitor = monitor(reading: reader, under: MutableAccessPolicy(.ask))
+            var captured: [PasteboardCapture] = []
+            monitor.onCapture = { captured.append($0) }
+            monitor.start()
+            defer {
+                gate.open()
+                monitor.stop()
+            }
+            reader.post(text: "first")
+            _ = monitor.tick()
+            try await waitUntil { reader.readAttempts == 1 }
+
+            monitor.stop()
+            monitor.start()
+            reader.post(text: "second")
+            _ = monitor.tick()
+            // The wait shows again, and the new copy waits behind the old read.
+            try await waitUntil { monitor.status == .waitingForSystemConsent }
+            #expect(reader.readAttempts == 1)
+
+            gate.open()
+            try await waitUntil { !captured.isEmpty }
+            #expect(captured.map(\.payload) == [.text("second")])
+        }
+
         /// Polls by turn budget rather than wall-clock deadline: under heavy
         /// parallel coverage runs on CI, a single main-actor sleep can exceed
         /// a wall-clock timeout before the detached read even gets scheduled.
