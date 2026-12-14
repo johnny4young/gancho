@@ -1751,6 +1751,28 @@ final class AppModel {
         return grant
     }
 
+    /// Approves a client and adds Gancho to its configuration file, when it has one.
+    func connectMCPClient(
+        _ connection: MCPClientConnection
+    ) throws -> MCPClientConnection.Result {
+        let result = try connection.connect(
+            configURL: connection.client.configURL(), command: Self.bundledCLI.path,
+            storeDirectory: mcpConfigDirectory)
+        mcpConfig = result.config
+        removeUnservedReviewedImages()
+        return result
+    }
+
+    /// What ``connectMCPClient(_:)`` would add, with a placeholder for the grant.
+    func previewMCPEntry() -> MCPClientEntry {
+        MCPClientEntry(
+            command: Self.bundledCLI.path, grant: "…", storeDirectory: mcpConfigDirectory)
+    }
+
+    private static var bundledCLI: URL {
+        Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/gancho-cli")
+    }
+
     func createSelectedContextGrant(
         _ context: PreparedSelectedContext, clientName: String
     ) throws -> MCPClientGrant {
@@ -1797,27 +1819,12 @@ final class AppModel {
         return saved && mcpConfig.grants.first { $0.id == id }?.revokedAt != nil
     }
 
-    /// Extends an expired or active non-revoked grant in place so its client
-    /// config keeps working without re-editing JSON.
-    @discardableResult
-    func renewMCPGrant(
-        id: UUID,
-        duration: TimeInterval = MCPServerConfig.defaultRenewalInterval
-    ) -> Bool {
-        let now = Date()
-        let nextExpiry = now.addingTimeInterval(duration)
-        var renewed = false
-        let saved = updateMCPConfig { config in
-            renewed = config.renewGrant(id: id, expiresAt: nextExpiry, now: now) != nil
-        }
-        return saved && renewed
-    }
-
-    /// Removes a newly created grant if writing the client config fails, so
-    /// aborted one-step connections never leave orphan grants behind.
-    func removeMCPGrant(id: UUID) {
-        _ = updateMCPConfig { config in
-            config.grants.removeAll { $0.id == id }
+    /// Keeps the grant's id, so the client's configuration still works.
+    func renewMCPGrant(id: UUID, for lifetime: TimeInterval) {
+        updateMCPConfig { config in
+            guard let index = config.grants.firstIndex(where: { $0.id == id && $0.canRenew })
+            else { return }
+            config.grants[index].expiresAt = .now.addingTimeInterval(lifetime)
         }
     }
 

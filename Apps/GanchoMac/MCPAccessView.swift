@@ -11,20 +11,7 @@ struct MCPAccessView: View {
     @Environment(AppModel.self) private var model
     @State private var log: [MCPAccessEvent] = []
     @State private var presentsNewGrant = false
-    @State private var connectTarget: ConnectTarget?
     @State private var currentTime = Date.now
-
-    private enum ConnectTarget: Identifiable {
-        case newClient
-        case existing(MCPClientGrant)
-
-        var id: String {
-            switch self {
-            case .newClient: "new"
-            case .existing(let grant): grant.id.uuidString
-            }
-        }
-    }
 
     private var enabled: Bool { model.mcpConfig.isEnabled }
 
@@ -50,45 +37,7 @@ struct MCPAccessView: View {
         .buttonStyle(GanchoButtonStyle(.secondary))
         .frame(width: 620, height: 720)
         .sheet(isPresented: $presentsNewGrant) {
-            NewMCPGrantView(boards: model.boards) { draft in
-                _ = model.createMCPGrant(
-                    clientName: draft.clientName,
-                    scope: draft.scope,
-                    accessMode: draft.accessMode,
-                    board: draft.board,
-                    timeScope: draft.timeScope,
-                    expiresAt: draft.expiresAt)
-                presentsNewGrant = false
-            } onCancel: {
-                presentsNewGrant = false
-            }
-        }
-        .sheet(item: $connectTarget) { target in
-            MCPConnectSheet(
-                boards: model.boards,
-                existingGrant: {
-                    if case .existing(let grant) = target { return grant }
-                    return nil
-                }(),
-                onCreateGrant: { name, scope, mode, board, timeScope, expiresAt in
-                    model.createMCPGrant(
-                        clientName: name,
-                        scope: scope,
-                        accessMode: mode,
-                        board: board,
-                        timeScope: timeScope,
-                        expiresAt: expiresAt)
-                },
-                onRollbackGrant: { id in
-                    model.removeMCPGrant(id: id)
-                },
-                onConnected: { message in
-                    connectTarget = nil
-                    model.toasts.show(GanchoToast(message: message))
-                },
-                onCancel: {
-                    connectTarget = nil
-                })
+            NewMCPGrantView { presentsNewGrant = false }
         }
         .task(id: model.mcpLedgerRevision) {
             log = await model.recentMCPAccesses(limit: 30)
@@ -141,19 +90,11 @@ struct MCPAccessView: View {
                 }
             }
 
-            HStack(spacing: GanchoTokens.Spacing.sm) {
-                Button("Connect client…", systemImage: "cable.connector") {
-                    connectTarget = .newClient
-                }
-                .disabled(model.boards.isEmpty)
-                .accessibilityIdentifier("mcp-connect-new-client-button")
-
-                Button("Add client…", systemImage: "plus") {
-                    presentsNewGrant = true
-                }
-                .disabled(model.boards.isEmpty)
-                .accessibilityIdentifier("mcp-add-client-button")
+            Button("Add client…", systemImage: "plus") {
+                presentsNewGrant = true
             }
+            .disabled(model.boards.isEmpty)
+            .accessibilityIdentifier("mcp-add-client-button")
         } header: {
             HStack {
                 Text("Approved clients")
@@ -227,15 +168,9 @@ struct MCPAccessView: View {
                 stateBadge(state, slug: slug)
                 Spacer()
                 if state == .active {
-                    Button("Connect client…") {
-                        connectTarget = .existing(grant)
-                    }
-                    .controlSize(.small)
-                    .accessibilityIdentifier("mcp-connect-client-\(slug)")
                     Button("Copy server command") {
-                        NSPasteboard.general.clearContents()
-                        NSPasteboard.general.setString(
-                            connectionCommand(for: grant), forType: .string)
+                        SystemPasteboardWriter().write(
+                            .text(connectionCommand(for: grant)), asPlainText: true)
                         model.toasts.show(GanchoToast(message: "Copied"))
                     }
                     .controlSize(.small)
@@ -245,13 +180,16 @@ struct MCPAccessView: View {
                     }
                     .controlSize(.small)
                     .accessibilityIdentifier("mcp-revoke-client-\(slug)")
-                } else if state == .expired, grant.contextPack?.isExplicit == true {
-                    Button("Renew") {
-                        if model.renewMCPGrant(id: grant.id) {
-                            model.toasts.show(GanchoToast(message: "Renewed for 7 days"))
+                } else if state == .expired, grant.canRenew {
+                    Menu("Renew") {
+                        ForEach(GrantDuration.allCases) { duration in
+                            Button(duration.label) {
+                                model.renewMCPGrant(id: grant.id, for: duration.interval)
+                            }
                         }
                     }
                     .controlSize(.small)
+                    .fixedSize()
                     .accessibilityIdentifier("mcp-renew-client-\(slug)")
                 }
             }
@@ -411,132 +349,6 @@ struct MCPAccessView: View {
             .replacingOccurrences(of: " ", with: "-")
             .filter { $0.isLetter || $0.isNumber || $0 == "-" }
         return slug.isEmpty ? fallback.lowercased() : slug
-    }
-}
-
-private struct NewMCPGrantView: View {
-    struct Draft {
-        let clientName: String
-        let scope: MCPAccessScope
-        let accessMode: MCPAccessMode
-        let board: Pinboard
-        let timeScope: MCPTimeScope
-        let expiresAt: Date
-    }
-
-    let boards: [Pinboard]
-    let onCreate: (Draft) -> Void
-    let onCancel: () -> Void
-
-    @State private var clientName = ""
-    @State private var scope = MCPAccessScope.metadata
-    @State private var accessMode = MCPAccessMode.readOnly
-    @State private var boardID: UUID?
-    @State private var timeScope = MCPTimeScope.lastWeek
-    @State private var duration = GrantDuration.oneWeek
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: GanchoTokens.Spacing.md) {
-            Label("Approve a local AI client", systemImage: "person.badge.key")
-                .font(.title2.bold())
-                .accessibilityIdentifier("mcp-new-client-header")
-            Text("Choose the smallest context and shortest duration that client needs.")
-                .foregroundStyle(.secondary)
-
-            Form {
-                TextField("Client name", text: $clientName)
-                    .accessibilityIdentifier("mcp-new-client-name-field")
-                Picker("Board context", selection: $boardID) {
-                    ForEach(boards) { board in
-                        board.displayTitle.tag(Optional(board.id))
-                    }
-                }
-                .accessibilityIdentifier("mcp-new-client-board-picker")
-                Picker("Time window", selection: $timeScope) {
-                    Text("Last hour").tag(MCPTimeScope.lastHour)
-                    Text("Last day").tag(MCPTimeScope.lastDay)
-                    Text("Last 7 days").tag(MCPTimeScope.lastWeek)
-                    Text("Last 30 days").tag(MCPTimeScope.lastMonth)
-                    Text("All time").tag(MCPTimeScope.allTime)
-                }
-                Picker("Content access", selection: $scope) {
-                    Text("Metadata only").tag(MCPAccessScope.metadata)
-                    Text("Marked clips").tag(MCPAccessScope.boards)
-                    Text("Full content in context").tag(MCPAccessScope.all)
-                }
-                Picker("Actions", selection: $accessMode) {
-                    Text("Read only").tag(MCPAccessMode.readOnly)
-                    Text("Read and organize").tag(MCPAccessMode.readWrite)
-                }
-                Picker("Expires", selection: $duration) {
-                    ForEach(GrantDuration.allCases) { duration in
-                        Text(duration.label).tag(duration)
-                    }
-                }
-            }
-            .formStyle(.grouped)
-
-            Label(
-                "Secrets remain blocked. Read-write only permits organization inside this context.",
-                systemImage: "lock.shield"
-            )
-            .font(.footnote)
-            .foregroundStyle(.secondary)
-
-            HStack {
-                Button("Cancel", action: onCancel)
-                Spacer()
-                Button("Create grant") {
-                    guard let board else { return }
-                    onCreate(
-                        Draft(
-                            clientName: clientName.trimmingCharacters(
-                                in: .whitespacesAndNewlines),
-                            scope: scope,
-                            accessMode: accessMode,
-                            board: board,
-                            timeScope: timeScope,
-                            expiresAt: Date().addingTimeInterval(duration.interval)))
-                }
-                .keyboardShortcut(.defaultAction)
-                .ganchoButtonStyle(.primary)
-                .disabled(trimmedClientName.isEmpty || board == nil)
-                .accessibilityIdentifier("mcp-create-grant-button")
-            }
-        }
-        .padding(GanchoTokens.Spacing.lg)
-        .frame(width: 500, height: 560)
-        .onAppear { boardID = boardID ?? boards.first?.id }
-    }
-
-    private var trimmedClientName: String {
-        clientName.trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-
-    private var board: Pinboard? {
-        boardID.flatMap { id in boards.first(where: { $0.id == id }) }
-    }
-
-    private enum GrantDuration: String, CaseIterable, Identifiable {
-        case oneHour, oneDay, oneWeek, oneMonth
-
-        var id: String { rawValue }
-        var interval: TimeInterval {
-            switch self {
-            case .oneHour: 60 * 60
-            case .oneDay: 24 * 60 * 60
-            case .oneWeek: 7 * 24 * 60 * 60
-            case .oneMonth: 30 * 24 * 60 * 60
-            }
-        }
-        var label: LocalizedStringKey {
-            switch self {
-            case .oneHour: "1 hour"
-            case .oneDay: "1 day"
-            case .oneWeek: "7 days"
-            case .oneMonth: "30 days"
-            }
-        }
     }
 }
 

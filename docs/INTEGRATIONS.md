@@ -38,7 +38,7 @@ swift build -c release --package-path Packages/GanchoKit --product gancho
 | `gancho status` | Print the store path, clip count, and MCP state. |
 | `gancho enable` / `gancho disable` | Toggle the MCP server globally; enabling it does not authorize a client. |
 | `gancho grant --client <name> --board <id> ...` | Create an expiring client grant with explicit board/time context. |
-| `gancho connect --client <id> --board <id> ...` | Create a minimal grant and write (or `--print`) the client's MCP config with a `.bak` backup. |
+| `gancho connect --client <id> --board <id> ...` | Create the grant and set up the client with it. |
 | `gancho revoke <grant-id>` | Revoke a client; its next call fails closed without a restart. |
 
 The store directory defaults to the app's; override it with the
@@ -95,28 +95,28 @@ dot and HUD off in **Settings → Integrations**.
 
 ### Connecting a client
 
-In **Settings → Integrations → MCP Access**, click **Connect client…** to pick a
-client (`Claude Desktop`, `Claude Code`, `Cursor`, or `Windsurf`), a board, and
-the narrowest scope, preview the exact JSON entry, and write it with a `.bak`
-backup. Expired grants can be renewed in place with **Renew** without changing
-the client's configuration.
-
-From the CLI, connect in one step (defaults: `--scope metadata`, `--time last-week`,
-`--expires-hours 168`, read-only):
+In **Settings → Integrations → MCP Access**, click **Add client…**, choose the
+client and a board, and click **Connect**. The sheet shows what will be added to
+the client's configuration file. Or do the same from the CLI:
 
 ```bash
 gancho boards --json
 gancho connect --client claude-desktop --board <board-id>
-# Or preview the JSON snippet without editing the client's config file:
-gancho connect --client cursor --board <board-id> --print
 ```
 
-`gancho connect` resolves the running binary's absolute path, creates or renews
-a matching grant, validates any existing JSON file before writing, saves a `.bak`
-backup, and merges only the `gancho` entry under `mcpServers` without touching
-other servers.
+- Clients: `claude-desktop`, `cursor` and `windsurf` get an entry in their own
+  file. For `claude-code`, Gancho gives you a `claude mcp add` command instead.
+- Without options the grant is metadata only, read only, for the last week, and
+  expires in 7 days. `--scope`, `--time`, `--write` and `--expires-hours` change that.
+- Only the `gancho` entry changes. The previous file stays next to the new one,
+  with `gancho-backup` in its name. A file that isn't valid JSON is left alone.
+- `--print` creates the grant and prints the entry without writing any file.
+- Connecting again with other access revokes the grant that entry used before.
 
-To create a grant without editing a client config, use `gancho grant`:
+An expired board grant shows **Renew**, which keeps the same id, so the client's
+configuration still works.
+
+For any other client, choose **Other** in the app or create the grant yourself:
 
 ```bash
 gancho grant --client "Claude Code" --board <board-id> \
@@ -144,15 +144,6 @@ claude mcp add gancho -- /absolute/path/to/gancho mcp --grant <grant-id>
 
 Use `gancho status` to inspect grant state and `gancho revoke <grant-id>` to
 stop a client. Disabling MCP remains a global emergency stop.
-
-### MCP server metadata (`server.json`)
-
-The repository root ships `server.json` describing Gancho's local stdio MCP
-server metadata, Homebrew cask version (`johnny4young/tap/gancho`), and required
-`--grant` argument. Note: the official MCP Registry currently accepts
-`npm`/`pypi`/`oci`/`nuget`/`mcpb` package registries; `server.json` tracks the
-Homebrew cask distribution locally until an official registry package type is
-published.
 
 ### Selected context
 

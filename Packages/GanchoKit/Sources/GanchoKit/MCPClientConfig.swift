@@ -1,8 +1,7 @@
 import Foundation
 
-/// Supported local MCP clients with known JSON configuration paths and entry
-/// formats. Keeping the table explicit avoids guessing third-party locations.
-public enum MCPClientKind: String, Sendable, CaseIterable, Identifiable, Codable {
+/// The MCP clients Gancho can set up by itself.
+public enum MCPClientKind: String, Sendable, CaseIterable, Identifiable {
     case claudeDesktop = "claude-desktop"
     case claudeCode = "claude-code"
     case cursor
@@ -19,295 +18,173 @@ public enum MCPClientKind: String, Sendable, CaseIterable, Identifiable, Codable
         }
     }
 
-    /// Top-level JSON object key under which the client stores stdio servers.
-    public var serversKey: String { "mcpServers" }
-
-    /// Default per-user configuration file path on macOS.
-    public func defaultConfigURL(
+    /// The client's JSON configuration file. Nil for Claude Code: it rewrites
+    /// its own file while it runs, so it is set up with a command instead.
+    public func configURL(
         homeDirectory: URL = URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true)
-    ) -> URL {
-        switch self {
-        case .claudeDesktop:
-            homeDirectory
-                .appendingPathComponent("Library/Application Support/Claude", isDirectory: true)
-                .appendingPathComponent("claude_desktop_config.json")
-        case .claudeCode:
-            homeDirectory.appendingPathComponent(".claude.json")
-        case .cursor:
-            homeDirectory
-                .appendingPathComponent(".cursor", isDirectory: true)
-                .appendingPathComponent("mcp.json")
-        case .windsurf:
-            homeDirectory
-                .appendingPathComponent(".codeium/windsurf", isDirectory: true)
-                .appendingPathComponent("mcp_config.json")
-        }
-    }
-
-    public static func matching(clientName: String) -> MCPClientKind? {
-        let normalized = clientName.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        return allCases.first { kind in
-            kind.rawValue == normalized || kind.displayName.lowercased() == normalized
-        }
+    ) -> URL? {
+        let path: String? =
+            switch self {
+            case .claudeDesktop: "Library/Application Support/Claude/claude_desktop_config.json"
+            case .claudeCode: nil
+            case .cursor: ".cursor/mcp.json"
+            case .windsurf: ".codeium/windsurf/mcp_config.json"
+            }
+        return path.map { homeDirectory.appendingPathComponent($0) }
     }
 }
 
-/// One stdio MCP server entry written under a client's `mcpServers` map.
-public struct MCPClientEntry: Sendable, Equatable, Codable {
-    public static let defaultServerName = "gancho"
+/// How a client starts Gancho's server for one grant.
+public struct MCPClientEntry: Sendable, Equatable {
+    public static let serverName = "gancho"
+    static let storeDirectoryKey = "GANCHO_STORE_DIR"
 
-    public let serverName: String
     public let command: String
-    public let args: [String]
+    public let grant: String
+    /// Set only when the grant lives outside the default store.
+    public let storeDirectory: String?
 
-    public init(
-        serverName: String = defaultServerName,
-        command: String,
-        grantID: UUID
-    ) {
-        self.serverName = serverName
+    /// `grant` is text so a preview can show a placeholder before one exists.
+    public init(command: String, grant: String, storeDirectory: URL) {
         self.command = command
-        self.args = ["mcp", "--grant", grantID.uuidString]
+        self.grant = grant
+        let isDefault =
+            storeDirectory.standardizedFileURL.path
+            == SharedStorageLocation.macAppStoreDirectory.standardizedFileURL.path
+        self.storeDirectory = isDefault ? nil : storeDirectory.path
     }
 
-    /// Preview-only initializer using an explicit placeholder instead of a
-    /// fabricated grant UUID.
-    public init(
-        serverName: String = defaultServerName,
-        command: String,
-        grantIDPlaceholder: String
-    ) {
-        self.serverName = serverName
-        self.command = command
-        self.args = ["mcp", "--grant", grantIDPlaceholder]
+    var args: [String] { ["mcp", "--grant", grant] }
+
+    /// The JSON to paste into a client's configuration file.
+    public var json: String {
+        let merged = try? MCPClientConfigFile.merge(self, into: nil)
+        return merged.flatMap { String(data: $0, encoding: .utf8) } ?? ""
     }
 
-    /// Pretty-printed JSON snippet showing the exact entry to be merged.
-    public func previewJSON(containerKey: String = "mcpServers") -> String {
-        let payload: [String: Any] = [
-            containerKey: [
-                serverName: [
-                    "command": command,
-                    "args": args
-                ]
-            ]
-        ]
-        guard
-            let data = try? JSONSerialization.data(
-                withJSONObject: payload,
-                options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]),
-            let text = String(data: data, encoding: .utf8)
-        else {
-            return "{}"
+    /// The Terminal command that adds the server to Claude Code.
+    public var claudeCodeCommand: String {
+        var words = ["claude", "mcp", "add", "--scope", "user", Self.serverName]
+        if let storeDirectory {
+            words += ["--env", "\(Self.storeDirectoryKey)=\(storeDirectory)"]
         }
-        return text
+        return (words + ["--", command] + args).map(Self.shellQuoted).joined(separator: " ")
     }
 
-    /// Resolves an absolute binary path for the running CLI or bundled macOS app.
-    public static func resolvedExecutablePath(
-        executableURL: URL? = nil,
-        bundleURL: URL? = nil
-    ) -> String {
-        if let executableURL {
-            let resolved = executableURL.resolvingSymlinksInPath()
-            if FileManager.default.isExecutableFile(atPath: resolved.path) {
-                return resolved.path
-            }
+    private static func shellQuoted(_ word: String) -> String {
+        let isPlain = word.allSatisfy {
+            $0.isASCII && ($0.isLetter || $0.isNumber || "-_./=".contains($0))
         }
-        if let bundleURL {
-            let bundled =
-                bundleURL
-                .appendingPathComponent("Contents/MacOS/gancho-cli")
-                .resolvingSymlinksInPath()
-            if FileManager.default.isExecutableFile(atPath: bundled.path) {
-                return bundled.path
-            }
-        }
-        let standardPaths = [
-            "/Applications/Gancho.app/Contents/MacOS/gancho-cli",
-            "/opt/homebrew/bin/gancho",
-            "/usr/local/bin/gancho"
-        ]
-        for candidate in standardPaths where FileManager.default.isExecutableFile(atPath: candidate)
-        {
-            return URL(fileURLWithPath: candidate).resolvingSymlinksInPath().path
-        }
-        return "/Applications/Gancho.app/Contents/MacOS/gancho-cli"
+        return isPlain ? word : "'\(word.replacingOccurrences(of: "'", with: "'\\''"))'"
     }
 }
 
-public enum MCPClientConfigError: Error, Sendable, Equatable, LocalizedError {
-    case unexpectedJSONFormat(String)
+public enum MCPClientConfigError: Error, Equatable {
+    /// The client's file is not the JSON Gancho expects, so it was left alone.
+    case unexpectedFormat
     case writeFailed
-
-    public var errorDescription: String? {
-        switch self {
-        case .unexpectedJSONFormat(let reason):
-            "Client config has an unexpected format: \(reason)"
-        case .writeFailed:
-            "Could not write the client configuration file."
-        }
-    }
 }
 
-/// Safely merges Gancho's MCP server entry into a client's JSON configuration
-/// file, backing up any existing file and refusing malformed or unexpected
-/// structures without altering the file on disk.
-public enum MCPClientConfigWriter: Sendable {
-    /// Merges `entry` into `existingData` (or creates a new JSON object when nil
-    /// or whitespace-only), preserving every unrelated top-level key and sibling
-    /// server entry.
-    public static func merge(
-        existingData: Data?,
-        entry: MCPClientEntry,
-        containerKey: String = "mcpServers"
-    ) throws -> Data {
-        var root: [String: Any]
-        if let existingData, !existingData.isEmpty {
-            guard let rawText = String(data: existingData, encoding: .utf8) else {
-                throw MCPClientConfigError.unexpectedJSONFormat("File is not valid UTF-8 JSON.")
-            }
-            if rawText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                root = [:]
-            } else {
-                let parsed: Any
-                do {
-                    parsed = try JSONSerialization.jsonObject(with: existingData, options: [])
-                } catch {
-                    throw MCPClientConfigError.unexpectedJSONFormat("File is not valid JSON.")
-                }
-                guard let object = parsed as? [String: Any] else {
-                    throw MCPClientConfigError.unexpectedJSONFormat(
-                        "Root JSON value must be an object.")
-                }
-                root = object
-            }
-        } else {
-            root = [:]
-        }
+/// Adds Gancho's entry to a client's JSON configuration file and keeps
+/// everything else in it.
+enum MCPClientConfigFile {
+    private static let serversKey = "mcpServers"
 
-        var servers: [String: Any]
-        if let existingServers = root[containerKey] {
-            guard let object = existingServers as? [String: Any] else {
-                throw MCPClientConfigError.unexpectedJSONFormat(
-                    "'\(containerKey)' must be a JSON object.")
-            }
-            servers = object
-        } else {
-            servers = [:]
-        }
-
-        // Preserve any user-customized keys (e.g. `env`, `disabled`) on an existing entry.
-        var entryObject = (servers[entry.serverName] as? [String: Any]) ?? [:]
-        entryObject["command"] = entry.command
-        entryObject["args"] = entry.args
-        servers[entry.serverName] = entryObject
-        root[containerKey] = servers
-
-        let encoded = try JSONSerialization.data(
+    static func merge(_ entry: MCPClientEntry, into existing: Data?) throws -> Data {
+        var root = try object(in: existing)
+        var servers = try servers(in: root)
+        // Keep what the person added to the entry, such as `disabled`.
+        var server = servers[MCPClientEntry.serverName] as? [String: Any] ?? [:]
+        server["command"] = entry.command
+        server["args"] = entry.args
+        var environment = server["env"] as? [String: Any] ?? [:]
+        environment[MCPClientEntry.storeDirectoryKey] = entry.storeDirectory
+        server["env"] = environment.isEmpty ? nil : environment
+        servers[MCPClientEntry.serverName] = server
+        root[serversKey] = servers
+        return try JSONSerialization.data(
             withJSONObject: root,
-            options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
-        try verifyEncoded(encoded, entry: entry, containerKey: containerKey)
-        var output = encoded
-        if output.last != 0x0A { output.append(0x0A) }
-        return output
+            options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]) + Data("\n".utf8)
     }
 
-    /// Writes `entry` into `configURL` atomically. Resolves symlinks so
-    /// dotfiles links stay intact, strips execute/special mode bits, and backs
-    /// up any existing file to `.bak` first.
-    @discardableResult
-    public static func write(
-        entry: MCPClientEntry,
-        to configURL: URL,
-        containerKey: String = "mcpServers"
-    ) throws -> URL? {
-        let fm = FileManager.default
-        let existed = fm.fileExists(atPath: configURL.path)
-        let targetURL = existed ? configURL.resolvingSymlinksInPath() : configURL
-        let existingData = existed ? try Data(contentsOf: targetURL) : nil
-        let merged = try merge(
-            existingData: existingData, entry: entry, containerKey: containerKey)
+    /// The grant the file's current Gancho entry uses.
+    static func grantID(in existing: Data?) throws -> UUID? {
+        let server = try servers(in: object(in: existing))[MCPClientEntry.serverName]
+        let args = (server as? [String: Any])?["args"] as? [String] ?? []
+        guard let flag = args.firstIndex(of: "--grant"), args.indices.contains(flag + 1)
+        else { return nil }
+        return UUID(uuidString: args[flag + 1])
+    }
 
-        let directory = targetURL.deletingLastPathComponent()
-        try fm.createDirectory(at: directory, withIntermediateDirectories: true)
-
-        var backupURL: URL?
-        if let existingData {
-            let backup = targetURL.appendingPathExtension("bak")
-            let stagedBackup = directory.appendingPathComponent(
-                ".\(backup.lastPathComponent).\(UUID().uuidString)")
-            guard
-                fm.createFile(
-                    atPath: stagedBackup.path, contents: existingData,
-                    attributes: [.posixPermissions: 0o600])
-            else {
-                throw MCPClientConfigError.writeFailed
-            }
-            do {
-                try AtomicFileReplace.publish(staged: stagedBackup, as: backup)
-            } catch {
-                try? fm.removeItem(at: stagedBackup)
-                throw error
-            }
-            backupURL = backup
+    /// Nil when there is no file yet.
+    static func read(_ url: URL) throws -> Data? {
+        if FileManager.default.fileExists(atPath: url.path) {
+            return try Data(contentsOf: url)
         }
+        // A link to a missing file would be replaced by a plain file.
+        guard (try? FileManager.default.destinationOfSymbolicLink(atPath: url.path)) == nil
+        else { throw MCPClientConfigError.unexpectedFormat }
+        return nil
+    }
 
-        let rawMode = try? fm.attributesOfItem(atPath: targetURL.path)[.posixPermissions] as? Int
-        let permissions = rawMode.map { $0 & 0o666 } ?? 0o600
-        let staged = directory.appendingPathComponent(
-            ".\(targetURL.lastPathComponent).\(UUID().uuidString)")
+    /// Returns the backup of the previous file, or nil when there was none or
+    /// nothing changed.
+    static func write(_ entry: MCPClientEntry, to url: URL, now: Date) throws -> URL? {
+        let existing = try read(url)
+        let merged = try merge(entry, into: existing)
+        guard merged != existing else { return nil }
+
+        let target = url.resolvingSymlinksInPath()
+        let directory = target.deletingLastPathComponent()
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        var backup: URL?
+        if let existing {
+            let stamp = now.formatted(
+                Date.VerbatimFormatStyle(
+                    format: """
+                        \(year: .defaultDigits)\(month: .twoDigits)\(day: .twoDigits)-\
+                        \(hour: .twoDigits(clock: .twentyFourHour, hourCycle: .zeroBased))\
+                        \(minute: .twoDigits)\(second: .twoDigits)
+                        """,
+                    timeZone: .current, calendar: Calendar(identifier: .gregorian)))
+            let url = directory.appendingPathComponent(
+                "\(target.lastPathComponent).gancho-backup-\(stamp)")
+            try publish(existing, as: url, permissions: 0o600)
+            backup = url
+        }
+        let mode =
+            try? FileManager.default.attributesOfItem(atPath: target.path)[.posixPermissions]
+            as? Int
+        try publish(merged, as: target, permissions: mode ?? 0o600)
+        return backup
+    }
+
+    private static func publish(_ data: Data, as url: URL, permissions: Int) throws {
+        let staged = url.deletingLastPathComponent().appendingPathComponent(
+            ".\(url.lastPathComponent).\(UUID().uuidString)")
         guard
-            fm.createFile(
-                atPath: staged.path, contents: merged,
-                attributes: [.posixPermissions: permissions])
-        else {
-            throw MCPClientConfigError.writeFailed
-        }
-        do {
-            try AtomicFileReplace.publish(staged: staged, as: targetURL)
-        } catch {
-            try? fm.removeItem(at: staged)
-            throw error
-        }
-        return backupURL
+            FileManager.default.createFile(
+                atPath: staged.path, contents: data, attributes: [.posixPermissions: permissions])
+        else { throw MCPClientConfigError.writeFailed }
+        try AtomicFileReplace.publish(staged: staged, as: url)
     }
 
-    private static func verifyEncoded(
-        _ data: Data, entry: MCPClientEntry, containerKey: String
-    ) throws {
-        guard
-            let root = try JSONSerialization.jsonObject(with: data, options: []) as? [String: Any],
-            let servers = root[containerKey] as? [String: Any],
-            let written = servers[entry.serverName] as? [String: Any],
-            written["command"] as? String == entry.command,
-            written["args"] as? [String] == entry.args
-        else {
-            throw MCPClientConfigError.writeFailed
+    private static func object(in data: Data?) throws -> [String: Any] {
+        guard let data else { return [:] }
+        if String(data: data, encoding: .utf8)?
+            .trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == true
+        {
+            return [:]
         }
+        guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        else { throw MCPClientConfigError.unexpectedFormat }
+        return root
     }
-}
 
-extension MCPServerConfig {
-    /// Default renewal window shared across the app and UI copy (7 days).
-    public static let defaultRenewalInterval: TimeInterval = 7 * 24 * 60 * 60
-
-    /// Extends an existing non-revoked grant in place, preserving its `id` so
-    /// the client's MCP configuration does not need to change.
-    @discardableResult
-    public mutating func renewGrant(
-        id: UUID,
-        expiresAt: Date,
-        now: Date = .now
-    ) -> MCPClientGrant? {
-        guard expiresAt > now,
-            let index = grants.firstIndex(where: { $0.id == id }),
-            grants[index].revokedAt == nil,
-            grants[index].contextPack?.isExplicit == true
-        else {
-            return nil
-        }
-        grants[index].expiresAt = expiresAt
-        return grants[index]
+    private static func servers(in root: [String: Any]) throws -> [String: Any] {
+        guard let value = root[serversKey] else { return [:] }
+        guard let servers = value as? [String: Any]
+        else { throw MCPClientConfigError.unexpectedFormat }
+        return servers
     }
 }

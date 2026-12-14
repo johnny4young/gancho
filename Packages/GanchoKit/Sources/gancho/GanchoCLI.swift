@@ -491,7 +491,7 @@ struct GanchoCLI {
                   gancho connect --client claude-desktop|claude-code|cursor|windsurf
                                  --board <board-id> [--scope metadata|boards|all] [--write]
                                  [--time last-hour|last-day|last-week|last-month|all-time]
-                                 [--expires-hours N] [--print] [--config <path>]
+                                 [--expires-hours N] [--print | --config <path>]
                   gancho revoke <grant-id>
 
                 Exports skip detector-flagged sensitive clips unless you pass

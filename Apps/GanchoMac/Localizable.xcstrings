@@ -14644,6 +14644,38 @@
         }
       }
     },
+    "Will be added to %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Will be added to %@"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se agregará a %@"
+          }
+        }
+      }
+    },
+    "Approve and copy command": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Approve and copy command"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aprobar y copiar comando"
+          }
+        }
+      }
+    },
     "Client": {
       "localizations": {
         "en": {
@@ -14660,82 +14692,98 @@
         }
       }
     },
-    "Client configuration updated": {
+    "Command to run in Terminal": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Client configuration updated"
+            "value": "Command to run in Terminal"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Configuración del cliente actualizada"
+            "value": "Comando para ejecutar en Terminal"
           }
         }
       }
     },
-    "Configuration preview": {
+    "Connect": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Configuration preview"
+            "value": "Connect"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Vista previa de configuración"
+            "value": "Conectar"
           }
         }
       }
     },
-    "Connect MCP client": {
+    "Connected. Restart %@ to use it.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Connect MCP client"
+            "value": "Connected. Restart %@ to use it."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Conectar cliente MCP"
+            "value": "Conectado. Reinicia %@ para usarlo."
           }
         }
       }
     },
-    "Connect client…": {
+    "Couldn’t connect %@. Nothing was changed.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Connect client…"
+            "value": "Couldn’t connect %@. Nothing was changed."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Conectar cliente…"
+            "value": "No se pudo conectar %@. No se cambió nada."
           }
         }
       }
     },
-    "Copy JSON": {
+    "%@’s configuration file isn’t valid JSON. Nothing was changed.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Copy JSON"
+            "value": "%@’s configuration file isn’t valid JSON. Nothing was changed."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Copiar JSON"
+            "value": "El archivo de configuración de %@ no es JSON válido. No se cambió nada."
+          }
+        }
+      }
+    },
+    "Other": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Other"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Otro"
           }
         }
       }
@@ -14756,34 +14804,18 @@
         }
       }
     },
-    "Renewed for 7 days": {
+    "This also turns on local agent access for every client with a valid grant.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Renewed for 7 days"
+            "value": "This also turns on local agent access for every client with a valid grant."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Renovado por 7 días"
-          }
-        }
-      }
-    },
-    "Write configuration": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Write configuration"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Guardar configuración"
+            "value": "Esto también activa el acceso de agentes locales para cada cliente con una concesión vigente."
           }
         }
       }
