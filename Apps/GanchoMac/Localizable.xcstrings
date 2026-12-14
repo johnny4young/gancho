@@ -10206,12 +10206,12 @@
         }
       }
     },
-    "Expires in %@": {
+    "Expires %@": {
       "localizations": {
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Caduca en %@"
+            "value": "Caduca %@"
           }
         }
       }
