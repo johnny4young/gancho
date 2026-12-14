@@ -476,10 +476,12 @@ inside the decrypted database.
   to share the keychain access group remains tracked separately).
 - **Wiring.** `GRDBClipboardStore.encrypted(directory:role:)` loads the key
   (`.owner` for apps, `.auxiliary` fail-closed for CLI/MCP) and opens the pool
-  with `Configuration.prepareDatabase { try db.usePassphrase(key) }`. When an
-  `.owner` launch hits a decryption failure with a stale device-local key, it
-  falls back to the synchronizable key. It keeps the local key, which may be the
-  only one that opens an archived database. In-memory test stores and the perf harness stay plaintext.
+  with `SQLCipherKeying.configure(db, key: key)`, which checks the expected
+  SQLCipher major version, applies `usePassphrase` and pins
+  `PRAGMA cipher_compatibility = 4`. When an `.owner` launch hits a decryption
+  failure with a stale device-local key, it falls back to the synchronizable key.
+  It keeps the local key, which may be the only one that opens an archived
+  database. In-memory test stores and the perf harness stay plaintext.
 - **Migration.** On the first encrypting launch, a pre-encryption plaintext store
   (detected by its SQLite magic header) is re-encrypted in place with
   `sqlcipher_export`; no clip is lost.
