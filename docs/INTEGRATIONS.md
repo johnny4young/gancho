@@ -38,6 +38,7 @@ swift build -c release --package-path Packages/GanchoKit --product gancho
 | `gancho status` | Print the store path, clip count, and MCP state. |
 | `gancho enable` / `gancho disable` | Toggle the MCP server globally; enabling it does not authorize a client. |
 | `gancho grant --client <name> --board <id> ...` | Create an expiring client grant with explicit board/time context. |
+| `gancho connect --client <id> --board <id> ...` | Create the grant and set up the client with it. |
 | `gancho revoke <grant-id>` | Revoke a client; its next call fails closed without a restart. |
 
 The store directory defaults to the app's; override it with the
@@ -94,10 +95,34 @@ dot and HUD off in **Settings → Integrations**.
 
 ### Connecting a client
 
-Create the smallest practical grant in Settings, or from the CLI:
+In **Settings → Integrations → MCP Access**, click **Add client…**, choose the
+client and a board, and click **Connect**. The sheet shows what will be added to
+the client's configuration file. Or do the same from the CLI:
 
 ```bash
 gancho boards --json
+gancho connect --client claude-desktop --board <board-id>
+```
+
+- Clients: `claude-desktop`, `cursor` and `windsurf` get an entry in their own
+  file. For `claude-code`, Gancho gives you a `claude mcp add` command instead.
+- Without options the grant is metadata only, read only, for the last week, and
+  expires in 7 days. `--scope`, `--time`, `--write` and `--expires-hours` change that.
+- Only the `gancho` entry changes. The previous file stays next to the new one,
+  with `gancho-backup` in its name. A file Gancho can't read is left
+  alone.
+- `--print` creates the grant and prints the entry without writing any file.
+- Connecting again with other access revokes the grant that entry used before.
+  With `--print` or Claude Code, revoke the earlier grant yourself.
+- If local agent access was off, connecting turns it on, and other valid grants
+  work again.
+
+An expired board grant shows **Renew**, which keeps the same id, so the client's
+configuration still works.
+
+For any other client, choose **Other** in the app or create the grant yourself:
+
+```bash
 gancho grant --client "Claude Code" --board <board-id> \
   --scope metadata --time last-week --expires-hours 24
 # Copy the printed command: gancho mcp --grant <grant-id>

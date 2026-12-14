@@ -1606,9 +1606,8 @@ final class AppModel {
 
     /// Stops even under Private Mode: its deadline can end it while the icon is still gone.
     func pauseCaptureForMenuBarUnavailable() {
-        guard monitorStatus != .stopped, monitorStatus != .deniedByPrivacySettings else {
-            return
-        }
+        // A denied monitor is stopped too, because it resumes by itself.
+        guard monitorStatus != .stopped else { return }
         pausedForMenuBarUnavailable = true
         captureLifecycle.stopCapture()
     }
@@ -1756,6 +1755,28 @@ final class AppModel {
         return grant
     }
 
+    /// Approves a client and adds Gancho to its configuration file, when it has one.
+    func connectMCPClient(
+        _ connection: MCPClientConnection
+    ) throws -> MCPClientConnection.Result {
+        let result = try connection.connect(
+            configURL: connection.client.configURL(), command: Self.bundledCLI.path,
+            storeDirectory: mcpConfigDirectory)
+        mcpConfig = result.config
+        removeUnservedReviewedImages()
+        return result
+    }
+
+    /// What ``connectMCPClient(_:)`` would add, with a placeholder for the grant.
+    func previewMCPEntry() -> MCPClientEntry {
+        MCPClientEntry(
+            command: Self.bundledCLI.path, grant: "…", storeDirectory: mcpConfigDirectory)
+    }
+
+    private static var bundledCLI: URL {
+        Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/gancho-cli")
+    }
+
     func createSelectedContextGrant(
         _ context: PreparedSelectedContext, clientName: String
     ) throws -> MCPClientGrant {
@@ -1800,6 +1821,15 @@ final class AppModel {
         }
         removeUnservedReviewedImages()
         return saved && mcpConfig.grants.first { $0.id == id }?.revokedAt != nil
+    }
+
+    /// Keeps the grant's id, so the client's configuration still works.
+    func renewMCPGrant(id: UUID, for lifetime: TimeInterval) {
+        updateMCPConfig { config in
+            guard let index = config.grants.firstIndex(where: { $0.id == id && $0.canRenew })
+            else { return }
+            config.grants[index].expiresAt = .now.addingTimeInterval(lifetime)
+        }
     }
 
     @discardableResult

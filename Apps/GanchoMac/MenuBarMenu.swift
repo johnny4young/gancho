@@ -164,7 +164,9 @@ final class MenuBarMenu: NSObject, NSMenuDelegate {
 
     private func commandItem(_ command: GanchoMenuBarCommand, model: AppModel) -> NSMenuItem {
         let item = NSMenuItem(
-            title: command.title(captureIsRunning: model.monitorStatus == .running),
+            title: command.title(
+                captureIsRunning: model.monitorStatus == .running
+                    || model.monitorStatus == .waitingForSystemConsent),
             action: #selector(performCommand(_:)), keyEquivalent: command.keyEquivalent)
         item.target = self
         item.keyEquivalentModifierMask = command.modifiers
@@ -268,6 +270,7 @@ final class MenuBarMenu: NSObject, NSMenuDelegate {
         case .paused(.screenLock): String(localized: "Paused · screen locked")
         case .paused(.user): String(localized: "Paused")
         case .denied: String(localized: "Access denied")
+        case .waitingForConsent: String(localized: "Waiting for macOS")
         }
     }
 
@@ -278,6 +281,7 @@ final class MenuBarMenu: NSObject, NSMenuDelegate {
         case .privateMode: .privateMode
         case .paused: .paused
         case .denied: .denied
+        case .waitingForConsent: .paused
         }
     }
 }

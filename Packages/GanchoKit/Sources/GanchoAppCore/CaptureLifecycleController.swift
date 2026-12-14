@@ -173,7 +173,7 @@
         }
 
         public func toggleCapture() {
-            if monitor.status == .running {
+            if monitor.status == .running || monitor.status == .waitingForSystemConsent {
                 monitor.stop()
             } else {
                 monitor.start()
