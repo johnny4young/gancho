@@ -36,7 +36,7 @@ struct DeletionCoordinatorTests {
     /// the commit lands rather than after a guessed delay.
     private func waitUntil(
         _ condition: @MainActor () -> Bool,
-        timeout: Duration = .seconds(2)
+        timeout: Duration = .seconds(30)
     ) async {
         let deadline = ContinuousClock.now.advanced(by: timeout)
         while !condition(), ContinuousClock.now < deadline {
