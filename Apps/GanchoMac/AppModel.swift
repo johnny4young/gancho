@@ -146,10 +146,6 @@ final class AppModel {
     @ObservationIgnored var agentReadFetch: Task<Void, Never>?
     @ObservationIgnored var agentReadFetchPending = false
     @ObservationIgnored var agentReadDotFade: Task<Void, Never>?
-    @ObservationIgnored var externalStoreChanges: ExternalStoreChangeCoordinator?
-    @ObservationIgnored var storeChangeObserver: StoreChangeSignal.Observer?
-    @ObservationIgnored var appActiveObserver: (any NSObjectProtocol)?
-    @ObservationIgnored var agentReadObserver: (any NSObjectProtocol)?
     let manualOCR: ManualOCRSession
     let manualOCRWindow = ManualOCRWindowController()
     let screenTextWorkflow: ScreenTextWorkflow

@@ -62,28 +62,22 @@ struct CLIPolicyTests {
         #expect(try Data(contentsOf: url) == Data("{}".utf8))
     }
 
-    @Test("CLI write helpers emit the store-change signal after saveSnippet and setPinned")
-    func cliMutationsEmitSignalOnSuccess() async throws {
-        let dir = FileManager.default.temporaryDirectory
-            .appendingPathComponent("gancho-cli-signal-\(UUID().uuidString)", isDirectory: true)
-        defer { try? FileManager.default.removeItem(at: dir) }
-        let store = try GRDBClipboardStore(directory: dir)
-        let signals = SignalBox()
+    @Test("A write tells the app only after it succeeds")
+    func signalsOnlyAfterSuccess() async throws {
+        var log: [String] = []
+        let value = try await signalledWrite(
+            signal: { log.append("signal") },
+            {
+                log.append("write")
+                return 7
+            })
+        #expect(value == 7)
+        #expect(log == ["write", "signal"])
 
-        let saved = try await CLIMutations.saveSnippet(
-            in: store, title: "Greeting", text: "hello", language: "swift",
-            signal: { signals.increment() })
-        #expect(signals.count == 1)
-
-        try await CLIMutations.setPinned(
-            in: store, id: saved.id, pinned: true, signal: { signals.increment() })
-        #expect(signals.count == 2)
+        await #expect(throws: CancellationError.self) {
+            try await signalledWrite(
+                signal: { log.append("signal") }, { throw CancellationError() })
+        }
+        #expect(log == ["write", "signal"])
     }
-}
-
-private final class SignalBox: @unchecked Sendable {
-    private let lock = NSLock()
-    private var value = 0
-    func increment() { lock.withLock { value += 1 } }
-    var count: Int { lock.withLock { value } }
 }

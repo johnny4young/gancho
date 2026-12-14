@@ -14,61 +14,19 @@ extension AppModel {
         return Set(mcpConfig.activeGrants.compactMap { $0.contextPack?.boardID })
     }
 
-    func stopAgentReadWatch() {
-        externalStoreChanges?.stop()
-        externalStoreChanges = nil
-        storeChangeObserver?.cancel()
-        storeChangeObserver = nil
-        if let appActiveObserver {
-            NotificationCenter.default.removeObserver(appActiveObserver)
-            self.appActiveObserver = nil
-        }
-        if let agentReadObserver {
-            DistributedNotificationCenter.default().removeObserver(agentReadObserver)
-            self.agentReadObserver = nil
-        }
-    }
-
     func startAgentReadWatch() {
-        stopAgentReadWatch()
         guard let store = grdbForEngines else { return }
-        let coordinator = ExternalStoreChangeCoordinator(
-            bus: storeChanges,
-            readDataVersion: { [weak self] in
-                guard let currentStore = await MainActor.run(body: { self?.grdbForEngines }) else {
-                    return nil
-                }
-                return try? await currentStore.dataVersion()
-            },
-            onCoalescedChange: { [weak self] in
-                await self?.refreshRecents()
-            })
-        externalStoreChanges = coordinator
-        storeChangeObserver = StoreChangeSignal.Observer { [weak self] in
-            Task { @MainActor [weak self] in
-                self?.externalStoreChanges?.signalReceived()
-            }
-        }
-        if storeChangeObserver == nil {
-            diagnostics.record(
-                "Store", "Could not register cross-process store-change notification observer.")
-        }
-        appActiveObserver = NotificationCenter.default.addObserver(
-            forName: NSApplication.didBecomeActiveNotification,
-            object: nil,
-            queue: .main
-        ) { [weak self] _ in
-            MainActor.assumeIsolated {
-                self?.externalStoreChanges?.signalReceived()
-            }
-        }
-        agentReadObserver = DistributedNotificationCenter.default().addObserver(
+        _ = DistributedNotificationCenter.default().addObserver(
             forName: MCPAccessSignal.name, object: nil, queue: .main
         ) { [weak self] _ in
             MainActor.assumeIsolated { self?.readAgentAccesses() }
         }
+        _ = DistributedNotificationCenter.default().addObserver(
+            forName: StoreChangeSignal.name, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.reloadAfterExternalWrite() }
+        }
         Task {
-            await coordinator.seedBaseline()
             // Reads logged before this launch never show.
             agentReadFeed = AgentReadFeed(lastSeenID: (try? await store.latestMCPAccessID()) ?? 0)
             readAgentAccesses()
@@ -83,6 +41,14 @@ extension AppModel {
         agentReadFeed?.clearDot()
         agentReadDotFade?.cancel()
         agentReadDotVisible = false
+    }
+
+    /// Another process wrote to the store, so nothing in the app posted the change.
+    private func reloadAfterExternalWrite() {
+        Task {
+            await refreshRecents()
+            notifyStoreChanged(for: .curation)
+        }
     }
 
     /// Signals can arrive many times a second; one read runs at a time and
@@ -104,21 +70,19 @@ extension AppModel {
     private func ingestAgentAccesses() async {
         guard let store = grdbForEngines else { return }
         var notice: AgentReadFeed.Notice?
-        var sawStoreMutation = false
+        var agentPinned = false
         while let lastSeen = agentReadFeed?.lastSeenID,
             let records = try? await store.mcpAccesses(after: lastSeen, limit: Self.agentReadPage),
             !records.isEmpty
         {
             mcpLedgerRevision += 1
-            if records.contains(where: { !$0.event.wasDenied && $0.event.tool.mutatesStore }) {
-                sawStoreMutation = true
-            }
+            agentPinned =
+                agentPinned
+                || records.contains { $0.event.tool.mutatesStore && !$0.event.wasDenied }
             if let next = agentReadFeed?.ingest(records, now: .now) { notice = next }
             if records.count < Self.agentReadPage { break }
         }
-        if sawStoreMutation {
-            externalStoreChanges?.signalReceived()
-        }
+        if agentPinned { reloadAfterExternalWrite() }
         // A read during Private Mode or a share stays in the ledger only.
         guard let notice, showsAgentReads, copyHUD.isAllowed() else { return }
         agentReadDotVisible = true
