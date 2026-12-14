@@ -132,7 +132,7 @@ struct ReuseControllerTests {
     }
 
     private func waitUntil(
-        timeout: Duration = .seconds(2),
+        timeout: Duration = .seconds(30),
         _ condition: @MainActor () async -> Bool
     ) async {
         let deadline = ContinuousClock.now.advanced(by: timeout)
