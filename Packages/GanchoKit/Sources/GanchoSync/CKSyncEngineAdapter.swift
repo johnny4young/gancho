@@ -615,19 +615,32 @@ extension CKSyncEngineAdapter {
         else { return }
         let generation = receiveGeneration
         let containerIdentifier = containerIdentifier
-        let repair = SyncUnreadableRepair(
-            zoneID: zoneID,
-            unreadable: { [store] in try await store.unrecoverableSyncedClipIDs() },
-            fetch: fetchRecords ?? { ids in
-                try await CKContainer(identifier: containerIdentifier)
-                    .privateCloudDatabase.records(for: ids)
-            },
-            apply: { [weak self] records in
+        func repair(
+            _ damaged: @escaping @Sendable () async throws -> [UUID],
+            apply: @escaping @Sendable ([CKRecord]) async throws -> Void
+        ) -> SyncUnreadableRepair {
+            SyncUnreadableRepair(
+                zoneID: zoneID,
+                unreadable: damaged,
+                fetch: fetchRecords ?? { ids in
+                    try await CKContainer(identifier: containerIdentifier)
+                        .privateCloudDatabase.records(for: ids)
+                },
+                apply: apply)
+        }
+        do {
+            _ = try await repair { [store] in
+                try await store.syncedClipIDsMissingHash()
+            } apply: { [weak self] records in
+                guard let self else { throw CancellationError() }
+                try await self.restoreBlankedHashes(from: records, generation: generation)
+            }.run()
+            let outcome = try await repair { [store] in
+                try await store.unrecoverableSyncedClipIDs()
+            } apply: { [weak self] records in
                 guard let self else { throw CancellationError() }
                 try await self.applyRestored(records, generation: generation)
-            })
-        do {
-            let outcome = try await repair.run()
+            }.run()
             restoredUnreadableClips = true
             guard let outcome else { return }
             diagnostics?.record(
@@ -638,6 +651,18 @@ extension CKSyncEngineAdapter {
         } catch {
             diagnostics?.record(
                 "Sync", "Unreadable clips could not be restored from iCloud; retrying next start.")
+        }
+    }
+
+    /// Not a full re-apply: that would also bring back an older last-used date.
+    private func restoreBlankedHashes(from records: [CKRecord], generation: Int) async throws {
+        for record in records {
+            guard generation == receiveGeneration else { throw CancellationError() }
+            guard let item = ClipRecordMapper.decode(record)?.item, !item.contentHash.isEmpty
+            else { continue }
+            try await store.restoreBlankedHash(
+                id: item.id, contentHash: item.contentHash,
+                sourceDeviceName: item.sourceDeviceName)
         }
     }
 

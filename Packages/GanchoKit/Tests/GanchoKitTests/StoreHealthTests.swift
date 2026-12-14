@@ -43,6 +43,14 @@ struct StoreHealthTests {
         let missing = await memory.encryptionReport()
         #expect(!missing.fileFound, "an in-memory store has no file to check")
         #expect(!missing.isVerified)
+
+        let wrongMajor = StoreEncryptionReport(
+            cipherVersion: "5.0.0-rc", fileFound: true, fileIsEncrypted: true, opensWithKey: true)
+        #expect(!wrongMajor.isVerified, "unexpected SQLCipher major must not verify")
+        let validMajor = StoreEncryptionReport(
+            cipherVersion: "4.19.0 community", fileFound: true, fileIsEncrypted: true,
+            opensWithKey: true)
+        #expect(validMajor.isVerified)
     }
 
     @Test("Size on disk counts the database and its blobs; an in-memory store is zero")
