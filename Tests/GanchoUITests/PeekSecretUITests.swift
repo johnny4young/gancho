@@ -50,6 +50,9 @@ final class PeekSecretUITests: XCTestCase {
         XCTAssertEqual(
             text(of: kindOnly).lowercased(), "kind only",
             "the caption says the kind is all it shows")
+        XCTAssertFalse(
+            app.descendants(matching: .any)["peek-expiry"].firstMatch.exists,
+            "with previews hidden the caption adds no expiry")
         GanchoUITestCommands.post("togglePrivateMode", token: nonce)
         XCTAssertTrue(app.staticTexts["peek-masked"].firstMatch.appears(within: 5))
         XCTAssertFalse(revealed.exists)
