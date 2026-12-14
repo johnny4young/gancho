@@ -62,6 +62,25 @@ struct CLIPolicyTests {
         #expect(try Data(contentsOf: url) == Data("{}".utf8))
     }
 
+    @Test("A write tells the app only after it succeeds")
+    func signalsOnlyAfterSuccess() async throws {
+        var log: [String] = []
+        let value = try await signalledWrite(
+            signal: { log.append("signal") },
+            {
+                log.append("write")
+                return 7
+            })
+        #expect(value == 7)
+        #expect(log == ["write", "signal"])
+
+        await #expect(throws: CancellationError.self) {
+            try await signalledWrite(
+                signal: { log.append("signal") }, { throw CancellationError() })
+        }
+        #expect(log == ["write", "signal"])
+    }
+
     @Test("CLI surfaces actionable message on keyUnreachable and opens store as auxiliary")
     func cliOpensStoreFailClosed() throws {
         let dir = URL(fileURLWithPath: "/tmp/gancho-store")

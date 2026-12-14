@@ -21,6 +21,11 @@ extension AppModel {
         ) { [weak self] _ in
             MainActor.assumeIsolated { self?.readAgentAccesses() }
         }
+        _ = DistributedNotificationCenter.default().addObserver(
+            forName: StoreChangeSignal.name, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.reloadAfterExternalWrite() }
+        }
         Task {
             // Reads logged before this launch never show.
             agentReadFeed = AgentReadFeed(lastSeenID: (try? await store.latestMCPAccessID()) ?? 0)
@@ -36,6 +41,14 @@ extension AppModel {
         agentReadFeed?.clearDot()
         agentReadDotFade?.cancel()
         agentReadDotVisible = false
+    }
+
+    /// Another process wrote to the store, so nothing in the app posted the change.
+    private func reloadAfterExternalWrite() {
+        Task {
+            await refreshRecents()
+            notifyStoreChanged(for: .curation)
+        }
     }
 
     /// Signals can arrive many times a second; one read runs at a time and
@@ -57,14 +70,19 @@ extension AppModel {
     private func ingestAgentAccesses() async {
         guard let store = grdbForEngines else { return }
         var notice: AgentReadFeed.Notice?
+        var agentPinned = false
         while let lastSeen = agentReadFeed?.lastSeenID,
             let records = try? await store.mcpAccesses(after: lastSeen, limit: Self.agentReadPage),
             !records.isEmpty
         {
             mcpLedgerRevision += 1
+            agentPinned =
+                agentPinned
+                || records.contains { $0.event.tool.mutatesStore && !$0.event.wasDenied }
             if let next = agentReadFeed?.ingest(records, now: .now) { notice = next }
             if records.count < Self.agentReadPage { break }
         }
+        if agentPinned { reloadAfterExternalWrite() }
         // A read during Private Mode or a share stays in the ledger only.
         guard let notice, showsAgentReads, copyHUD.isAllowed() else { return }
         agentReadDotVisible = true

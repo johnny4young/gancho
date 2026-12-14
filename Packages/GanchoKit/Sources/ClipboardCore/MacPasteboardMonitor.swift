@@ -32,6 +32,9 @@
         /// would burn CPU for nothing. The user must change the permission
         /// in System Settings (deep-linked from the Privacy Center).
         case deniedByPrivacySettings
+        /// Capture is running, but a pasteboard read under `.ask` is stalled
+        /// waiting for macOS clipboard consent.
+        case waitingForSystemConsent
     }
 
     @MainActor
@@ -108,9 +111,21 @@
         private let reader: any PasteboardReading
         private let activity: any UserActivitySource
         private let accessPolicy: any PasteboardAccessPolicy
+        private let consentWaitThreshold: Duration
         private let frontmostApp: () -> String?
         private var pollTask: Task<Void, Never>?
         private var pendingRead: Task<Void, Never>?
+        private struct PendingReadRequest {
+            let change: PasteboardCapture.ChangeStamp
+            let isFromUniversalClipboard: Bool
+            let sourceApp: String?
+        }
+
+        private var pendingReadID: UUID?
+        /// Latest copy made while a consent prompt blocks the read before it.
+        private var queuedRead: PendingReadRequest?
+        private var consentWaitTask: Task<Void, Never>?
+        private var isWaitingForSystemConsent = false
         private var lastChangeCount: Int
         /// True while paused (lock, private mode or a share); the first turn after
         /// resuming discards whatever happened to the pasteboard meanwhile.
@@ -128,6 +143,7 @@
             accessPolicy: any PasteboardAccessPolicy = SystemPasteboardAccessPolicy(),
             policy: AdaptivePollingPolicy = AdaptivePollingPolicy(),
             preferences: CapturePreferences = CapturePreferences(),
+            consentWaitThreshold: Duration = .milliseconds(400),
             frontmostApp: @escaping () -> String? = {
                 NSWorkspace.shared.frontmostApplication?.bundleIdentifier
             }
@@ -137,6 +153,7 @@
             self.accessPolicy = accessPolicy
             self.policy = policy
             self.preferences = preferences
+            self.consentWaitThreshold = consentWaitThreshold
             self.frontmostApp = frontmostApp
             // Start from the current count: history begins at launch, by design.
             lastChangeCount = reader.currentChangeCount()
@@ -178,8 +195,7 @@
         public func stop() {
             pollTask?.cancel()
             pollTask = nil
-            pendingRead?.cancel()
-            pendingRead = nil
+            dropReads()
             status = .stopped
         }
 
@@ -189,10 +205,13 @@
         public func recheckAccess() {
             let verdict = accessPolicy.currentVerdict()
             if verdict == .denied {
-                stop()
-                status = .deniedByPrivacySettings
+                // Keeps polling, if it was, so capture still returns by itself.
+                pauseForDenial()
             } else if status == .deniedByPrivacySettings {
-                start()
+                // Stopped by the denial, or still polling after a mid-run one.
+                if pollTask == nil { start() } else { resumeAfterDenial() }
+            } else if verdict == .allowed {
+                clearConsentWait()
             }
         }
 
@@ -225,7 +244,14 @@
                 // were paused is NOT history. Resync without reading.
                 discardChangesWhilePaused()
             }
-            status = .running
+            if status != .running, status != .waitingForSystemConsent {
+                guard accessPolicy.currentVerdict() != .denied else {
+                    status = .deniedByPrivacySettings
+                    return policy.interval(for: .paused)
+                }
+                if status == .deniedByPrivacySettings { resumeAfterDenial() }
+            }
+            status = isWaitingForSystemConsent ? .waitingForSystemConsent : .running
             pollOnce()
             // Only double-copy merging needs a second copy seen on its own.
             guard preferences.mergeDoubleCopies, let lastChangeSeenAt else {
@@ -308,8 +334,25 @@
         /// follows then) and counts the pause; the cancelled task stays so
         /// `drainPendingRead()` waits.
         private func beginPause() {
-            pendingRead?.cancel()
+            dropReads()
             pausesStarted += 1
+        }
+
+        private func dropReads() {
+            pendingRead?.cancel()
+            queuedRead = nil
+            clearConsentWait()
+        }
+
+        /// Denied while running: reads nothing until access comes back.
+        private func pauseForDenial() {
+            dropReads()
+            status = .deniedByPrivacySettings
+        }
+
+        private func resumeAfterDenial() {
+            discardChangesWhilePaused()
+            status = .running
         }
 
         /// Forgets pasteboard changes that happened while capture was paused
@@ -328,22 +371,83 @@
             change: PasteboardCapture.ChangeStamp, isFromUniversalClipboard: Bool,
             sourceAppBundleID: String?
         ) {
-            pendingRead?.cancel()
+            let verdict = accessPolicy.currentVerdict()
+            guard verdict != .denied else {
+                pauseForDenial()
+                return
+            }
+            let request = PendingReadRequest(
+                change: change,
+                isFromUniversalClipboard: isFromUniversalClipboard,
+                sourceApp: sourceAppBundleID)
+            // A read waiting for consent blocks its thread, so a second one would
+            // only add another prompt. The source app is kept from this copy.
+            if verdict == .ask, pendingRead != nil {
+                queuedRead = request
+                if consentWaitTask == nil { watchForConsentPrompt() }
+                return
+            }
+            dropReads()
             let reader = self.reader
             let preferences = self.preferences
+            let readID = UUID()
             lastContentReadAt = Date()
+            watchForConsentPrompt()
+            pendingReadID = readID
             pendingRead = Task { [weak self] in
                 let payload = await Self.readDetached(reader, changeCount: change.count)
-                guard !Task.isCancelled, let payload,
-                    let filtered = Self.apply(preferences, to: payload)
-                else { return }
-                self?.onCapture?(
-                    PasteboardCapture(
-                        payload: filtered,
-                        sourceAppBundleID: sourceAppBundleID,
-                        isFromUniversalClipboard: isFromUniversalClipboard,
-                        change: change))
+                let wasCancelled = Task.isCancelled
+                self?.finishRead(
+                    id: readID, request: request,
+                    payload: wasCancelled
+                        ? nil : payload.flatMap { Self.apply(preferences, to: $0) })
             }
+        }
+
+        private func finishRead(
+            id: UUID, request: PendingReadRequest, payload: PasteboardCapture.Payload?
+        ) {
+            if let payload {
+                onCapture?(
+                    PasteboardCapture(
+                        payload: payload,
+                        sourceAppBundleID: request.sourceApp,
+                        isFromUniversalClipboard: request.isFromUniversalClipboard,
+                        change: request.change))
+            }
+            // A newer read owns the state below.
+            guard pendingReadID == id else { return }
+            pendingRead = nil
+            pendingReadID = nil
+            clearConsentWait()
+            if let queued = queuedRead {
+                queuedRead = nil
+                scheduleRead(
+                    change: queued.change,
+                    isFromUniversalClipboard: queued.isFromUniversalClipboard,
+                    sourceAppBundleID: queued.sourceApp)
+            } else if payload == nil, pollTask != nil, accessPolicy.currentVerdict() == .denied {
+                pauseForDenial()
+            }
+        }
+
+        private func watchForConsentPrompt() {
+            let threshold = consentWaitThreshold
+            consentWaitTask = Task { [weak self] in
+                try? await Task.sleep(for: threshold)
+                // Read now: the first prompt ever is what turns the setting to Ask.
+                guard !Task.isCancelled, let self, accessPolicy.currentVerdict() == .ask
+                else { return }
+                isWaitingForSystemConsent = true
+                if status == .running { status = .waitingForSystemConsent }
+            }
+        }
+
+        private func clearConsentWait() {
+            consentWaitTask?.cancel()
+            consentWaitTask = nil
+            isWaitingForSystemConsent = false
+            if status == .waitingForSystemConsent { status = .running }
         }
 
         /// Post-read safety net for mixed-representation items: drops or
@@ -368,6 +472,12 @@
             }
         }
 
+        /// A consent prompt can block a read for minutes, which Swift's shared
+        /// thread pool cannot afford.
+        nonisolated private static let readQueue = DispatchQueue(
+            label: "com.johnny4young.gancho.pasteboard-read", qos: .userInitiated,
+            attributes: .concurrent)
+
         /// The only content read, off the main actor (it may block under the
         /// "Ask" pasteboard permission). Cancellation is checked before the
         /// read starts; a read already in flight runs to completion but its
@@ -384,17 +494,40 @@
         nonisolated private static func readDetached(
             _ reader: any PasteboardReading, changeCount: Int
         ) async -> PasteboardCapture.Payload? {
-            await Task.detached(priority: .utility) {
-                guard !Task.isCancelled, reader.currentChangeCount() == changeCount else {
-                    return nil
+            let cancelled = CancellationFlag()
+            if Task.isCancelled { cancelled.cancel() }
+            return await withTaskCancellationHandler {
+                await withCheckedContinuation { continuation in
+                    readQueue.async {
+                        guard !cancelled.isCancelled,
+                            reader.currentChangeCount() == changeCount
+                        else {
+                            continuation.resume(returning: nil)
+                            return
+                        }
+                        let typesNow = reader.currentTypes()
+                        guard !typesNow.contains(Self.selfWriteMarker.rawValue),
+                            SensitivePasteboardTypes.captureVeto.isDisjoint(with: typesNow)
+                        else {
+                            continuation.resume(returning: nil)
+                            return
+                        }
+                        let payload = reader.readPayload()
+                        continuation.resume(
+                            returning: reader.currentChangeCount() == changeCount ? payload : nil)
+                    }
                 }
-                let typesNow = reader.currentTypes()
-                guard !typesNow.contains(Self.selfWriteMarker.rawValue),
-                    SensitivePasteboardTypes.captureVeto.isDisjoint(with: typesNow)
-                else { return nil }
-                let payload = reader.readPayload()
-                return reader.currentChangeCount() == changeCount ? payload : nil
-            }.value
+            } onCancel: {
+                cancelled.cancel()
+            }
         }
+    }
+
+    private final class CancellationFlag: @unchecked Sendable {
+        private let lock = NSLock()
+        private var flag = false
+
+        var isCancelled: Bool { lock.withLock { flag } }
+        func cancel() { lock.withLock { flag = true } }
     }
 #endif
