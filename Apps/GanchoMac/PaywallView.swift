@@ -60,13 +60,11 @@ struct PaywallView: View {
                 if model.licenseEntitlement == .lapsed {
                     lapsedLicenseNotice
                 } else {
-                    // Direct download: open the active provider's checkout, then paste the key.
+                    // Direct download: buy on Polar, then paste the key.
                     ActionButton(
                         "Get Gancho Pro", systemImage: "cart.fill", identifier: "buy-pro"
                     ) {
-                        NSWorkspace.shared.open(
-                            DirectDownloadAuthorityFactory.checkoutURL(
-                                from: Bundle.main.infoDictionary))
+                        NSWorkspace.shared.open(PolarStore.checkoutURL)
                     }
                     TextField("Paste your license key", text: $licenseKey)
                         .textFieldStyle(.roundedBorder)
@@ -116,7 +114,7 @@ struct PaywallView: View {
     }
 
     #if GANCHO_DIRECT_DOWNLOAD
-        /// Shown when a real license is on this Mac but Lemon Squeezy hasn't
+        /// Shown when a real license is on this Mac but Polar hasn't
         /// confirmed it inside the grace window. Nothing was lost — reconnecting
         /// restores Pro — so this explains rather than sells.
         @ViewBuilder private var lapsedLicenseNotice: some View {

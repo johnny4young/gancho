@@ -605,36 +605,40 @@ are configured.
 
 ### Direct-download Pro status (payments)
 
-**The configured `LicenseAuthority` (`PolarLicenseAuthority` or `LemonSqueezyValidator`) is the entitlement authority.** The app never issues an
-entitlement of its own, so no signing key exists to embed, extract, or rotate —
-a distributed build carries no payments secret at all.
+**Polar is the entitlement authority.** The app never issues an entitlement of
+its own, so no signing key exists to embed, extract, or rotate — a distributed
+build carries no payments secret at all.
 
-The lifecycle, through the active `LicenseAuthority`:
+The lifecycle, all through the Polar Customer Portal License Keys API:
 
-1. the buyer purchases through the hosted checkout (`DirectDownloadAuthorityFactory.checkoutURL`) and
-   receives a license key;
-2. activation calls the active authority's activate endpoint, and Gancho records what the
-   active `LicenseAuthority` issued — license key, instance id, issuing
-   `provider`, anonymous instance label, and validation stamps — in the Keychain
-   (`LicenseActivationRecord`). Pre-field records decode as `.lemonSqueezy`,
-   and unrecognized future provider names decode as `.legacy` instead of
-   dropping Pro on downgrade;
-3. Gancho re-confirms weekly against the active authority's validate endpoint only when the
-   record's `provider` matches the build's active `LicenseAuthority`. A
-   typed rejection from the matching provider revokes; an unreachable network
-   (including HTTP `410 Gone`, `422` schema errors, or bare non-typed `404` responses) never does, so Pro survives
-   a 30-day offline grace window. Records from a mismatched/retiring provider
-   are never validated against a new provider's endpoint, keep Pro locally
-   until migrated, and surface a "Migrate license" action in Settings → Pro;
-4. the active authority's deactivate endpoint releases this Mac's slot when the stored record
-   matches the active authority, which is how a license moves between machines.
-   Settings offers only migration for a record from a previous provider, because
-   its slot cannot be released from the app. The active provider enforces the activation limit.
+1. the buyer purchases through the hosted checkout (`PolarStore`) and receives
+   a license key;
+2. activation POSTs to `/v1/customer-portal/license-keys/activate` with the
+   build-pinned `organization_id` (and validates the pinned `benefit_id`), and
+   Gancho records what the active `LicenseAuthority` issued — license key,
+   activation id, issuing `provider`, anonymous instance label, and validation
+   stamps — in the Keychain (`LicenseActivationRecord`). Pre-field records
+   decode as `.lemonSqueezy`, and unrecognized future provider names decode as
+   `.legacy` instead of dropping Pro on downgrade;
+3. Gancho re-confirms weekly against `/v1/customer-portal/license-keys/validate`
+   only when the record's `provider` matches the build's active
+   `LicenseAuthority`. A rejection from the matching provider revokes; an
+   unreachable network (including HTTP `410 Gone` shutdown responses) never
+   does, so Pro survives a 30-day offline grace window. Records from a
+   mismatched/retiring provider are never validated against a new provider's
+   endpoint, keep Pro locally until migrated, and surface a "Migrate license"
+   action in Settings → Pro;
+4. `/v1/customer-portal/license-keys/deactivate` releases this Mac's slot (HTTP
+   204) when the stored record matches the active authority, which is how a
+   license moves between machines. Settings offers only migration for a record
+   from a previous provider, because its slot cannot be released from the app.
+   Polar enforces the activation limit.
 
 Refunds and revocations therefore reach an install on its next due launch
-check. There is no Gancho-operated server required: the active merchant of record
-is the authority on who is entitled (and `OfflineSignedLicenseVerifier` is ready
-in `GanchoKit` if an external public-key offline issuer is ever introduced).
+check. There is no Gancho-operated server: Polar, which already takes the
+money, is also the authority on who is entitled (and
+`OfflineSignedLicenseVerifier` is ready in `GanchoKit` if an external
+public-key offline issuer is ever introduced).
 
 The accepted trade-off: with no signing key there is no cryptographic barrier
 against a user editing their own Keychain record to postpone the next check.

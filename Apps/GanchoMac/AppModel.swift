@@ -672,7 +672,7 @@ final class AppModel {
         // StoreKit drives the tier: the listener catches renewals/refunds,
         // and a launch refresh reconciles against current entitlements.
         // StoreKit streams out-of-process tier changes. The direct-download
-        // handler instead reconciles Lemon Squeezy on the scheduled launch
+        // handler instead reconciles Polar on the scheduled launch
         // refresh below.
         (purchases as? StoreKitPurchaseHandler)?.onTierChange = { [weak self] tier in
             guard !forceFreeTier else { return }
@@ -691,11 +691,11 @@ final class AppModel {
                 #if GANCHO_DIRECT_DOWNLOAD
                     // A cached Pro tier never reaches `applyTier` above.
                     syncLicenseState()
-                    // Re-confirm the Lemon Squeezy license when it is due. This
+                    // Re-confirm the Polar license when it is due. This
                     // runs AFTER the offline tier is applied, so a slow or
                     // unreachable network never delays launch — and a revoked
                     // license still drops Pro on the next launch that reaches
-                    // Lemon Squeezy.
+                    // Polar.
                     if let license = purchases as? LicenseKeyPurchaseHandler {
                         let generation = tierGeneration
                         let refreshed = await license.refreshIfNeeded()
@@ -1903,7 +1903,7 @@ final class AppModel {
     }
 
     #if GANCHO_DIRECT_DOWNLOAD
-        /// What the stored Lemon Squeezy activation is worth right now, so the
+        /// What the stored Polar activation is worth right now, so the
         /// paywall can tell "never bought" apart from "bought, but not confirmed
         /// lately" and offer the right way forward.
         var licenseEntitlement: LicenseEntitlement {
@@ -1926,7 +1926,7 @@ final class AppModel {
             licenseInstanceName = license?.activatedInstanceName
         }
 
-        /// Asks Lemon Squeezy again right now, regardless of the schedule — the
+        /// Asks Polar again right now, regardless of the schedule — the
         /// "check again" the paywall offers a lapsed license.
         func recheckLicense() async {
             guard let license = purchases as? LicenseKeyPurchaseHandler else { return }
@@ -1945,7 +1945,7 @@ final class AppModel {
         }
     #endif
 
-    /// Activates a direct-download Lemon Squeezy license key. Reports the
+    /// Activates a direct-download Polar license key. Reports the
     /// distinguishable outcome (activated / wrong key / no network / not
     /// licensable) so the paywall can guide the user instead of dead-ending
     /// every failure on one message. The tier is reconciled from the persisted
@@ -1959,12 +1959,11 @@ final class AppModel {
     @MainActor
     private static func makePurchaseHandler() -> any PurchaseHandling {
         #if GANCHO_DIRECT_DOWNLOAD
-            let authority = DirectDownloadAuthorityFactory.makeAuthority(
-                infoDictionary: Bundle.main.infoDictionary,
-                transport: { try await licenseURLSession.data(for: $0) })
             return LicenseKeyPurchaseHandler(
                 store: KeychainLicenseTokenStore(),
-                activation: LicenseActivationService(authority: authority))
+                activation: LicenseActivationService(
+                    validator: PolarValidator(
+                        transport: { try await licenseURLSession.data(for: $0) })))
         #else
             return StoreKitPurchaseHandler()
         #endif
