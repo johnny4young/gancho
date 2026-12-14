@@ -78,8 +78,8 @@ never sync or export, and are erased when Up next is turned off.
 `ClipRecordMapper` is the only code that knows the CloudKit record shape. The
 rule it implements: anything that can carry clipboard content rides
 `encryptedValues` (end-to-end encrypted in the user's private database);
-metadata the sync machinery needs for ordering, conflict resolution, and
-dedupe stays plain. CloudKit production schema types are one-way — a plain
+metadata the sync machinery needs for ordering and conflict resolution stays
+plain. CloudKit production schema types are one-way — a plain
 field can never become encrypted in place, so moving a field across this line
 would mean introducing a NEW field and migrating writers, never converting.
 
@@ -91,10 +91,11 @@ would mean introducing a NEW field and migrating writers, never converting.
 | `parts` | encrypted | A merged clip's separator and part lengths (no text), so Split works on every device. Lengths reveal the content's shape, so they ride encrypted. |
 | `contentAsset` | `CKAsset` | Binary payloads; CloudKit encrypts assets in transit and at rest server-side. Local staging is plaintext but lifecycle-bounded (see `ClipRecordMapper`). |
 | `kind` | plain | Closed enum token; lets a device render list rows without decrypting. |
-| `contentHash` | plain | Dedupe/conflict key (SHA-256 of canonical content + kind). Reveals content *equality* across the user's own records, never content; low-entropy content is in principle dictionary-checkable by the storage operator — accepted so dedupe works without decryption. |
+| `encryptedContentHash` | encrypted | Dedupe key (SHA-256 of canonical content + kind). Short content such as a PIN could be guessed from a plain hash, so it rides encrypted; devices dedupe after decrypting. Never cleared when the local value is empty, so a row an older version blanked cannot erase it. |
+| `encryptedSourceDeviceName` | encrypted | Provenance: the OS-provided name of the device the copy came from, stamped at capture. iOS can supply a generic model name without the user-assigned-device-name entitlement; no extra entitlement or fallback identifier is requested. Feeds the `(contentHash, sourceDeviceName)` dedupe key and the iOS detail view. |
+| `contentHash`, `sourceDeviceName` | plain, no longer written | Versions up to 0.12.0 wrote both in plain. A re-sent clip clears them; a clip already in iCloud keeps them until it is re-sent. Decoding prefers a plain value, because only an older version writes one. Older versions cannot read the encrypted fields and blank both values locally; after the update, sync refetches those clips. |
 | `createdAt` / `updatedAt` / `lastUsedAt` / `expiresAt` | plain | Ordering and last-writer-wins conflict resolution. |
 | `sourceAppBundleID` | plain | Provenance: which app the copy came from. A bounded identifier, not content. |
-| `sourceDeviceName` | plain | Provenance: which device the copy came from — the OS-provided device name, stamped at capture, independent of any clip's content. iOS can supply a generic model name without the user-assigned-device-name entitlement; no extra entitlement or fallback identifier is requested. Same class as `sourceAppBundleID`; feeds the `(contentHash, sourceDeviceName)` dedupe key and the iOS detail view. Deployed plain in the production schema; if it ever needed encryption that would be a new encrypted field, not a conversion. |
 | `isPinned` | plain | Structural flag. |
 | `isSensitive` | plain | Structural flag gating masking/expiry on the receiving device. Reveals *that* something sensitive was copied at a timestamp, never what — accepted so receivers can enforce masking before decryption. |
 | `tags` | plain | Today carries only `lang:<id>` snippet-language tokens — a bounded vocabulary, not content. Free-form user tags WOULD be content; placement must be revisited before any user-facing tagging ships. |
@@ -140,6 +141,7 @@ would mean introducing a NEW field and migrating writers, never converting.
 | Support bundles leaking content | support/diagnostics may include settings snapshot + counters ONLY (snapshot is content-free by schema); the in-app error log (`DiagnosticLog`, the Privacy Center "Recent issues" + "Copy for support") stores a category, a fixed operational message, and a timestamp only — never clip text, capped in memory, never persisted or uploaded | `SettingsSnapshotTests.contentFree`, `DiagnosticLogTests` |
 | Private activity receipt grows or becomes a shadow history | `clip_app_stats` accepts bounded bundle IDs plus UTC days and integer counters only; atomic upserts prune beyond 13 months; Privacy Center exposes an independent clear action; the table never syncs or exports | `PrivateActivityReceiptTests` schema, retention, concurrency, and clear coverage |
 | Consent withdrawal leaves analytics running | sender detaches under lock, SDK termination runs synchronously, session counters and local activation receipts are erased; a concurrently constructed sender is terminated instead of attached | `TelemetryTests.forwards`, disabled-state and activation-receipt tests |
+| Direct-download license activation leaking the user's real Mac name | `/activate` sends only the license key and a random anonymous label (`"Gancho Mac · XXXX"` using 4 unambiguous characters) stored alongside the Keychain record; `/validate` and `/deactivate` send only the license key and `instance_id`; `Host.current().localizedName` is never sent for new activations (pre-existing instances keep their earlier portal label until deactivated and reactivated) | `LicensePurchaseHandlerTests`, host-name source sweep |
 
 ## Release checklist (blocks the release if any item fails)
 

@@ -86,6 +86,18 @@ ship. Its branch name encodes the upstream base (`sqlcipher-7.11.1`).
    pin commit (branch name + pins) is a complete rollback; no store migration
    is implied by a GRDB rebase alone. If a rebase DID migrate the schema,
    restore from the pre-update backup instead of downgrading in place.
+7. **SQLCipher 5 requires an explicit migration, never a drop-in bump.** Every
+   encrypted connection goes through `SQLCipherKeying.configure`, which pins
+   `PRAGMA cipher_compatibility = 4` and rejects an unexpected `cipher_version`
+   major before creating directories, acquiring recovery leases, or opening or
+   archiving any database. Moving to SQLCipher 5 must keep existing format-4
+   stores readable (via format-4 compatibility or an explicit `sqlcipher_export`
+   migration into a new format-5 database with atomic swap and rollback
+   verification) and keep the frozen SQLCipher 4 reference database fixture
+   (`SQLCipher4ReferenceFixture.swift`) opening cleanly before bumping
+   `SQLCipherKeying.expectedMajorVersion`. On any GRDB rebase, also re-check
+   `GRDBClipboardStore.formatValidationSQL` against GRDB's
+   `Database.validateFormat()` probe statement.
 
 ## KeyboardShortcuts
 

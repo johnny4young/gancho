@@ -99,7 +99,7 @@ struct ClipRecordMapperTests {
         #expect(decoded.emoji == nil)
     }
 
-    @Test("Device provenance rides a plain field and survives the round trip")
+    @Test("Device provenance rides encrypted and legacy plain records still decode")
     func deviceProvenanceRoundTrips() throws {
         let item = ClipItem(
             preview: "stamped", contentHash: "h7", sourceDeviceName: "Johnny's Mac")
@@ -107,13 +107,22 @@ struct ClipRecordMapperTests {
             ClipRecordMapper.record(
                 for: item, content: .text("stamped"), systemFields: nil, zoneID: zoneID))
 
-        // Plain on purpose (docs/SECURITY-MODEL.md): dedupe and the detail
-        // view need it without decryption. Production already has it plain.
-        #expect(record["sourceDeviceName"] as? String == "Johnny's Mac")
-        #expect(record.encryptedValues["sourceDeviceName"] == nil)
+        #expect(record["sourceDeviceName"] == nil)
+        #expect(record.encryptedValues["encryptedSourceDeviceName"] as? String == "Johnny's Mac")
 
         let decoded = try #require(ClipRecordMapper.decode(record))
         #expect(decoded.item.sourceDeviceName == "Johnny's Mac")
+
+        // A legacy record carrying plain sourceDeviceName still decodes cleanly.
+        let legacy = CKRecord(
+            recordType: ClipRecordMapper.recordType,
+            recordID: CKRecord.ID(recordName: UUID().uuidString, zoneID: zoneID))
+        legacy["kind"] = ClipContentKind.text.rawValue
+        legacy["contentHash"] = "legacy-hash"
+        legacy["sourceDeviceName"] = "Old Mac"
+        let legacyDecoded = try #require(ClipRecordMapper.decode(legacy))
+        #expect(legacyDecoded.item.sourceDeviceName == "Old Mac")
+        #expect(legacyDecoded.item.contentHash == "legacy-hash")
 
         // A record from a pre-stamp device decodes to nil, not "".
         let bare = try #require(
@@ -271,5 +280,102 @@ struct ClipRecordMapperTests {
                 for: ClipItem(contentHash: "q"), content: .text("x"), systemFields: nil,
                 zoneID: zoneID))
         #expect(ClipRecordMapper.decode(plain)?.item.parts == nil)
+    }
+
+    @Test("The content hash and device name never travel in a plain field")
+    func contentHashNeverLeaksInPlainFields() throws {
+        let pin = "482913"
+        let hash = ClipItem.hash(of: pin, kind: .text)
+        let item = ClipItem(
+            kind: .text, preview: pin, contentHash: hash, sourceDeviceName: "Test Mac")
+        let record = try #require(
+            ClipRecordMapper.record(
+                for: item, content: .text(pin), systemFields: nil, zoneID: zoneID))
+
+        let encrypted = Set(record.encryptedValues.allKeys())
+        for key in record.allKeys() where !encrypted.contains(key) {
+            #expect(record[key] as? String != hash, "plain field \(key)")
+            #expect(record[key] as? String != "Test Mac", "plain field \(key)")
+        }
+        let decoded = try #require(ClipRecordMapper.decode(record)).item
+        #expect(decoded.contentHash == hash)
+        #expect(decoded.sourceDeviceName == "Test Mac")
+    }
+
+    @Test("A row an older version blanked never erases the encrypted values")
+    func blankedRowKeepsServerValues() throws {
+        let item = ClipItem(kind: .text, preview: "p", contentHash: "", sourceDeviceName: nil)
+        let server = CKRecord(
+            recordType: ClipRecordMapper.recordType,
+            recordID: CKRecord.ID(recordName: item.id.uuidString, zoneID: zoneID))
+        let record = try #require(
+            ClipRecordMapper.record(
+                for: item, content: .text("p"),
+                systemFields: ClipRecordMapper.encodeSystemFields(server), zoneID: zoneID))
+        #expect(!record.changedKeys().contains("encryptedContentHash"))
+        #expect(!record.changedKeys().contains("encryptedSourceDeviceName"))
+    }
+
+    @Test("A plain value wins over the encrypted one, because an older version wrote it last")
+    func plainValueFromOlderVersionWins() throws {
+        let record = try #require(
+            ClipRecordMapper.record(
+                for: ClipItem(kind: .text, contentHash: "before-merge"), content: .text("x"),
+                systemFields: nil, zoneID: zoneID))
+        record["contentHash"] = "after-merge"
+        #expect(ClipRecordMapper.decode(record)?.item.contentHash == "after-merge")
+    }
+
+    @Test("Text an older version sent without its hash never keeps another text's hash")
+    func blankPlainHashIsRecomputed() throws {
+        let record = try #require(
+            ClipRecordMapper.record(
+                for: ClipItem(kind: .text, contentHash: "merged-hash"), content: .text("merged"),
+                systemFields: nil, zoneID: zoneID))
+        record["contentHash"] = ""
+        record.encryptedValues["contentText"] = "first"
+        #expect(
+            ClipRecordMapper.decode(record)?.item.contentHash
+                == ClipItem.hash(of: "first", kind: .text))
+    }
+
+    @Test("Re-encoding a record with systemFields scrubs legacy plain contentHash and device name")
+    func reencodeScrubsLegacyPlainFields() throws {
+        let item = ClipItem(
+            kind: .text, preview: "p", contentHash: ClipItem.hash(of: "hello", kind: .text),
+            sourceDeviceName: "MacBook")
+        let legacy = CKRecord(
+            recordType: ClipRecordMapper.recordType,
+            recordID: CKRecord.ID(recordName: item.id.uuidString, zoneID: zoneID))
+        legacy["contentHash"] = item.contentHash
+        legacy["sourceDeviceName"] = "MacBook"
+        let systemFields = ClipRecordMapper.encodeSystemFields(legacy)
+
+        let updated = try #require(
+            ClipRecordMapper.record(
+                for: item, content: .text("hello"), systemFields: systemFields, zoneID: zoneID))
+        #expect(updated.changedKeys().contains("contentHash"))
+        #expect(updated.changedKeys().contains("sourceDeviceName"))
+        #expect(updated["contentHash"] == nil)
+        #expect(updated["sourceDeviceName"] == nil)
+        #expect(updated.encryptedValues["encryptedSourceDeviceName"] as? String == "MacBook")
+    }
+
+    @Test("Legacy rich-text/asset record preserves legacy contentHash over recomputed hash")
+    func legacyContentHashPreferredOverRecomputed() throws {
+        let legacy = CKRecord(
+            recordType: ClipRecordMapper.recordType,
+            recordID: CKRecord.ID(recordName: UUID().uuidString, zoneID: zoneID))
+        legacy["kind"] = ClipContentKind.richText.rawValue
+        legacy["contentHash"] = "legacy-plain-text-hash"
+        legacy["contentTypeIdentifier"] = "public.rtf"
+        let rtfURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("gancho-legacy-\(UUID().uuidString).rtf")
+        try Data("{\\rtf1 hi}".utf8).write(to: rtfURL)
+        defer { try? FileManager.default.removeItem(at: rtfURL) }
+        legacy["contentAsset"] = CKAsset(fileURL: rtfURL)
+
+        let decoded = try #require(ClipRecordMapper.decode(legacy))
+        #expect(decoded.item.contentHash == "legacy-plain-text-hash")
     }
 }
