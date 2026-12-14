@@ -48,13 +48,18 @@ public actor CKSyncEngineAdapter: SyncEngine {
     private var boardIntents: Set<UUID> = []
     private var reportedUnreadableUploads: Set<CKRecord.ID> = []
     private var restoredUnreadableClips = false
-    private var cachedDedupeKey: Data?
 
     private enum OutboundOperation: Hashable {
         case pending, preparation, reset
         case acknowledgement(CKRecord.ID)
         case conflict(CKRecord.ID)
         case intent(CKRecord.ID)
+    }
+
+    private var outbound: SyncOutboundWork {
+        SyncOutboundWork(
+            store: store, clipZone: zoneID, boardZone: boardZoneID,
+            maxAssetBytes: maxAssetBytes)
     }
 
     private func failOutbound(_ operation: OutboundOperation) {
@@ -89,7 +94,6 @@ public actor CKSyncEngineAdapter: SyncEngine {
     /// private database. Injected by tests, which never reach CloudKit.
     private let fetchRecords:
         (@Sendable ([CKRecord.ID]) async throws -> [CKRecord.ID: Result<CKRecord, any Error>])?
-    private let dedupeKeyProvider: @Sendable () -> Data?
 
     private let stateEncoder = PropertyListEncoder()
     private let stateDecoder = PropertyListDecoder()
@@ -104,8 +108,7 @@ public actor CKSyncEngineAdapter: SyncEngine {
         pollStateStore: SyncStateStore? = nil,
         fetchRecords: (
             @Sendable ([CKRecord.ID]) async throws -> [CKRecord.ID: Result<CKRecord, any Error>]
-        )? = nil,
-        dedupeKeyProvider: @escaping @Sendable () -> Data? = { nil }
+        )? = nil
     ) {
         self.store = store
         self.containerIdentifier = containerIdentifier
@@ -115,7 +118,6 @@ public actor CKSyncEngineAdapter: SyncEngine {
         self.diagnostics = diagnostics
         self.pollStateStore = pollStateStore
         self.fetchRecords = fetchRecords
-        self.dedupeKeyProvider = dedupeKeyProvider
     }
 
     // MARK: - SyncEngine boundary
@@ -339,7 +341,6 @@ public actor CKSyncEngineAdapter: SyncEngine {
     /// (an account switch restarts the same adapter).
     private func interrupt() {
         receiveGeneration += 1
-        cachedDedupeKey = nil
         pollTask?.cancel()
         pollTask = nil
         pollID = nil
@@ -451,7 +452,6 @@ public actor CKSyncEngineAdapter: SyncEngine {
 
     func completeIdentityReset() async throws {
         let generation = receiveGeneration
-        cachedDedupeKey = nil
         var tokens = loadPollTokens()
         guard let zones = tokens.identityResetZones, !zones.isEmpty else { return }
         do {
@@ -615,19 +615,26 @@ extension CKSyncEngineAdapter {
         else { return }
         let generation = receiveGeneration
         let containerIdentifier = containerIdentifier
-        let repair = SyncUnreadableRepair(
-            zoneID: zoneID,
-            unreadable: { [store] in try await store.unrecoverableSyncedClipIDs() },
-            fetch: fetchRecords ?? { ids in
-                try await CKContainer(identifier: containerIdentifier)
-                    .privateCloudDatabase.records(for: ids)
-            },
-            apply: { [weak self] records in
-                guard let self else { throw CancellationError() }
-                try await self.applyRestored(records, generation: generation)
-            })
+        func repair(
+            _ damaged: @escaping @Sendable () async throws -> [UUID]
+        ) -> SyncUnreadableRepair {
+            SyncUnreadableRepair(
+                zoneID: zoneID,
+                unreadable: damaged,
+                fetch: fetchRecords ?? { ids in
+                    try await CKContainer(identifier: containerIdentifier)
+                        .privateCloudDatabase.records(for: ids)
+                },
+                apply: { [weak self] records in
+                    guard let self else { throw CancellationError() }
+                    try await self.applyRestored(records, generation: generation)
+                })
+        }
         do {
-            let outcome = try await repair.run()
+            _ = try await repair { [store] in try await store.syncedClipIDsMissingHash() }.run()
+            let outcome = try await repair { [store] in
+                try await store.unrecoverableSyncedClipIDs()
+            }.run()
             restoredUnreadableClips = true
             guard let outcome else { return }
             diagnostics?.record(
@@ -673,13 +680,7 @@ extension CKSyncEngineAdapter: CKSyncEngineDelegate {
         let built: [CKRecord.ID: CKRecord]
         let unreadable: Set<CKRecord.ID>
         do {
-            let dedupeKey =
-                saveIDs.contains(where: { $0.zoneID == zoneID })
-                ? resolvedDedupeKey() : nil
-            let work = SyncOutboundWork(
-                store: store, clipZone: zoneID, boardZone: boardZoneID,
-                maxAssetBytes: maxAssetBytes, dedupeKeyProvider: { dedupeKey })
-            let prepared = try await work.prepare(saveIDs)
+            let prepared = try await outbound.prepare(saveIDs)
             built = prepared.records
             unreadable = prepared.unreadable
             guard engine === syncEngine else {
@@ -1002,23 +1003,6 @@ extension CKSyncEngineAdapter: CKSyncEngineDelegate {
             // on its own — nothing to do.
             break
         }
-    }
-}
-
-extension CKSyncEngineAdapter {
-    private func resolvedDedupeKey() -> Data? {
-        if let cachedDedupeKey { return cachedDedupeKey }
-        guard let loaded = dedupeKeyProvider(), loaded.count == SyncDedupeKey.keyByteCount else {
-            return nil
-        }
-        cachedDedupeKey = loaded
-        return loaded
-    }
-
-    private var outbound: SyncOutboundWork {
-        SyncOutboundWork(
-            store: store, clipZone: zoneID, boardZone: boardZoneID,
-            maxAssetBytes: maxAssetBytes, dedupeKeyProvider: dedupeKeyProvider)
     }
 }
 

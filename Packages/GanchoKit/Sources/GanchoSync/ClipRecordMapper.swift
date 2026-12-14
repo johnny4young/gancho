@@ -10,7 +10,7 @@ import GanchoKit
 /// `preview`, `title` — goes in `encryptedValues` (end-to-end encrypted in
 /// the private database). Binary payloads ride a `CKAsset` (encrypted at
 /// rest by CloudKit) with a configurable size ceiling. Metadata needed for
-/// ordering/conflict (kind, keyed dedupe tag, timestamps, flags) stays in plain
+/// ordering/conflict (kind, timestamps, flags) stays in plain
 /// fields — it is not content. The field-by-field rationale lives in
 /// docs/SECURITY-MODEL.md ("Sync record: encrypted vs plain").
 public enum ClipRecordMapper {
@@ -28,8 +28,7 @@ public enum ClipRecordMapper {
         systemFields: Data?,
         zoneID: CKRecordZone.ID,
         maxAssetBytes: Int = defaultMaxAssetBytes,
-        boardIDs: [UUID] = [],
-        dedupeKey: Data? = nil
+        boardIDs: [UUID] = []
     ) -> CKRecord? {
         let record: CKRecord
         if let systemFields {
@@ -42,18 +41,9 @@ public enum ClipRecordMapper {
 
         // Plain metadata (ordering, conflict, structure — not content).
         record["kind"] = item.kind.rawValue
-        // Scrub legacy plain contentHash and sourceDeviceName on re-send.
+        // Older versions wrote these two in plain; a re-send clears them.
         record["contentHash"] = nil
         record["sourceDeviceName"] = nil
-        if item.contentHash.isEmpty {
-            record["contentTag"] = nil
-        } else if let dedupeKey,
-            let tag = SyncDedupeKey.contentTag(for: item.contentHash, keyData: dedupeKey)
-        {
-            record["contentTag"] = tag
-        }
-        // When `dedupeKey` is temporarily unavailable (e.g. locked keychain),
-        // leave any existing server `contentTag` untouched rather than wiping it.
         record["createdAt"] = item.createdAt
         record["updatedAt"] = item.updatedAt
         record["lastUsedAt"] = item.lastUsedAt
@@ -71,9 +61,14 @@ public enum ClipRecordMapper {
         // Content + anything derived from it → encrypted.
         record.encryptedValues["title"] = item.title
         record.encryptedValues["preview"] = item.preview
-        record.encryptedValues["encryptedContentHash"] =
-            item.contentHash.isEmpty ? nil : item.contentHash
-        record.encryptedValues["encryptedSourceDeviceName"] = item.sourceDeviceName
+        // Only set, never cleared: an older version blanks both locally, and its
+        // rows must not erase the good server values after an update.
+        if !item.contentHash.isEmpty {
+            record.encryptedValues["encryptedContentHash"] = item.contentHash
+        }
+        if let sourceDeviceName = item.sourceDeviceName {
+            record.encryptedValues["encryptedSourceDeviceName"] = sourceDeviceName
+        }
         // Lengths of a merged clip's parts reveal its shape, so they ride encrypted.
         record.encryptedValues["parts"] = item.parts?.encoded
 
@@ -120,22 +115,15 @@ public enum ClipRecordMapper {
             content = nil
         }
 
-        let contentHash: String
-        if let encrypted = record.encryptedValues["encryptedContentHash"] as? String,
-            !encrypted.isEmpty
-        {
-            contentHash = encrypted
-        } else if let legacy = record["contentHash"] as? String, !legacy.isEmpty {
-            contentHash = legacy
-        } else if let recomputed = recomputedContentHash(from: content, kind: kind) {
-            contentHash = recomputed
-        } else {
-            contentHash = ""
-        }
-
+        // This version always clears the plain fields, so a plain value was
+        // written by an older version after the encrypted one.
+        let contentHash =
+            nonEmpty(record["contentHash"])
+            ?? nonEmpty(record.encryptedValues["encryptedContentHash"])
+            ?? recomputedContentHash(from: content, kind: kind) ?? ""
         let sourceDeviceName =
-            record.encryptedValues["encryptedSourceDeviceName"] as? String
-            ?? record["sourceDeviceName"] as? String
+            nonEmpty(record["sourceDeviceName"])
+            ?? nonEmpty(record.encryptedValues["encryptedSourceDeviceName"])
 
         let item = ClipItem(
             id: id,
@@ -155,6 +143,10 @@ public enum ClipRecordMapper {
             parts: ClipParts(encoded: record.encryptedValues["parts"] as? String))
 
         return (item, content)
+    }
+
+    private static func nonEmpty(_ value: (any CKRecordValueProtocol)?) -> String? {
+        (value as? String).flatMap { $0.isEmpty ? nil : $0 }
     }
 
     private static func recomputedContentHash(

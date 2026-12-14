@@ -127,63 +127,6 @@ public final class GRDBClipboardStore: ClipboardStore, ClipImporting {
         // `backfillLegacyPreviews()` after first render instead.
     }
 
-    /// Opens the production store encrypted with the Keychain-managed key.
-    ///
-    /// The path the apps and the CLI use: it loads (or, on first launch,
-    /// generates) the random 256-bit key from ``KeychainPassphraseStore`` and
-    /// hands it to ``init(directory:passphrase:)``, which encrypts the database
-    /// and migrates any pre-encryption plaintext store. Distinct from the
-    /// plaintext `init`s that tests and the perf harness use.
-    ///
-    /// - Parameter keychainAccessGroup: shared keychain group for iOS
-    ///   database-reading extensions; `nil` for the macOS app, the CLI, and the
-    ///   iOS main app (which use their default keychain).
-    ///
-    /// - Note: Setting `GANCHO_RAWKEY_ADOPT=1` in the launch environment routes
-    ///   this open through the raw-key variant in RawKeyAdoption.swift
-    ///   (`encryptedRawKeyAdopting(directory:passphrase:allowingRawKeyMigration:)`),
-    ///   which skips SQLCipher's per-connection PBKDF2 for our random 256-bit
-    ///   keys and migrates the file to the raw key form in place. OFF by
-    ///   default; enable it only for a staged release after derived-key open,
-    ///   in-place rekey, relaunch, rollback, and cross-process device checks.
-    public static func encrypted(
-        directory: URL,
-        keychainAccessGroup: String? = nil
-    ) throws -> GRDBClipboardStore {
-        let resolved = try KeychainPassphraseStore(accessGroup: keychainAccessGroup)
-            .loadOrCreateKeyReportingFreshness()
-        #if SQLITE_HAS_CODEC
-            if rawKeyAdoptionEnabled() {
-                return try openEncryptedRawKeyAdopting(
-                    directory: directory, key: resolved.key, keyIsFresh: resolved.isFresh)
-            }
-        #endif
-        return try openEncrypted(
-            directory: directory, key: resolved.key, keyIsFresh: resolved.isFresh)
-    }
-
-    /// Opens the encrypted store, recovering from a store that was keyed by an
-    /// unreachable key. This happens when a build can't reach the key that
-    /// encrypted an existing database — e.g. the direct-download build, whose
-    /// slim entitlements can't read a synchronizable (iCloud Keychain) key that
-    /// a differently-signed build created. A brand-new key can never decrypt
-    /// such a file, so — and ONLY when the key is freshly generated AND the open
-    /// fails specifically because the file won't decrypt — the unreadable
-    /// database is moved aside (never deleted: an entitled build could still
-    /// recover it) and a fresh one is created. A reachable-key corruption or a
-    /// transient error is re-thrown untouched, never silently reset.
-    static func openEncrypted(
-        directory: URL, key: String, keyIsFresh: Bool
-    ) throws -> GRDBClipboardStore {
-        do {
-            return try GRDBClipboardStore(directory: directory, passphrase: key)
-        } catch {
-            guard keyIsFresh, isDecryptionFailure(error) else { throw error }
-            try archiveUnreadableStore(in: directory)
-            return try GRDBClipboardStore(directory: directory, passphrase: key)
-        }
-    }
-
     /// Whether an open failure is SQLCipher rejecting the key (the first read of
     /// a wrong-keyed database returns `SQLITE_NOTADB`), as opposed to a transient
     /// I/O or busy error that a reset would wrongly destroy data over.
@@ -203,20 +146,6 @@ public final class GRDBClipboardStore: ClipboardStore, ClipImporting {
     ) -> String {
         "\(Int(now.timeIntervalSince1970))-\(uuid.uuidString)"
     }
-
-    #if SQLITE_HAS_CODEC
-        static func openEncryptedRawKeyAdopting(
-            directory: URL, key: String, keyIsFresh: Bool
-        ) throws -> GRDBClipboardStore {
-            do {
-                return try encryptedRawKeyAdopting(directory: directory, passphrase: key)
-            } catch {
-                guard keyIsFresh, isDecryptionFailure(error) else { throw error }
-                try archiveUnreadableStore(in: directory)
-                return try encryptedRawKeyAdopting(directory: directory, passphrase: key)
-            }
-        }
-    #endif
 
     /// True when the launch environment opts this process into the raw-key
     /// open path (`GANCHO_RAWKEY_ADOPT=1`; every other value — or absence —

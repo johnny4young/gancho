@@ -127,6 +127,9 @@ public protocol SyncLocalStore: Sendable {
     /// Synced clips whose payload this store's key cannot open. Re-applying the
     /// server copy rewrites the blob under the current key.
     func unrecoverableSyncedClipIDs() async throws -> [UUID]
+    /// Synced clips whose `contentHash` an older app version blanked, because it
+    /// could not read the encrypted field. The server copy still has it.
+    func syncedClipIDsMissingHash() async throws -> [UUID]
 
     // Board metadata sync — the board table's mirror of the clip methods above,
     // so a board's name/glyph propagate. Membership rides the clip record.
@@ -147,6 +150,7 @@ public protocol SyncLocalStore: Sendable {
 extension SyncLocalStore {
     /// Stores without sealed blobs have nothing to restore.
     public func unrecoverableSyncedClipIDs() async throws -> [UUID] { [] }
+    public func syncedClipIDsMissingHash() async throws -> [UUID] { [] }
 
     /// Falls back to the per-record path.
     ///

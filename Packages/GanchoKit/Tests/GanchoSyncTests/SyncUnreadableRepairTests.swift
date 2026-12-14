@@ -127,4 +127,40 @@ struct SyncUnreadableRepairTests {
         #expect(messages.contains { $0.contains("Restored 1 unreadable clip") })
         #expect(!messages.contains { $0.contains(hash) || $0.contains(item.id.uuidString) })
     }
+
+    @Test("The adapter refetches a synced clip whose hash an older version blanked")
+    func adapterRestoresBlankedHash() async throws {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("gancho-rehash-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = try GRDBClipboardStore(directory: dir)
+        let hash = ClipItem.hash(of: "hello", kind: .text)
+        let stamp = Date(timeIntervalSince1970: 1_000)
+        let id = UUID()
+        func item(_ hash: String, _ device: String?) -> ClipItem {
+            ClipItem(
+                id: id, createdAt: stamp, updatedAt: stamp, kind: .text, preview: "hello",
+                contentHash: hash, sourceDeviceName: device)
+        }
+        _ = try await store.applyRemoteUpsert(
+            item("", nil), content: .text("hello"), systemFields: Data([1]))
+        #expect(try await store.syncedClipIDsMissingHash() == [id])
+        let record = try #require(
+            ClipRecordMapper.record(
+                for: item(hash, "Test Mac"), content: .text("hello"), systemFields: nil,
+                zoneID: zone))
+        let adapter = CKSyncEngineAdapter(
+            store: store, containerIdentifier: "iCloud.test.gancho",
+            stateStore: SyncStateStore(load: { nil }, save: { _ in }),
+            fetchRecords: { ids in
+                Dictionary(uniqueKeysWithValues: ids.map { ($0, .success(record)) })
+            })
+
+        await adapter.restoreUnreadableSyncedClips()
+
+        #expect(try await store.syncedClipIDsMissingHash().isEmpty)
+        let healed = try #require(try await store.items(ids: [id]).first)
+        #expect(healed.contentHash == hash)
+        #expect(healed.sourceDeviceName == "Test Mac")
+    }
 }

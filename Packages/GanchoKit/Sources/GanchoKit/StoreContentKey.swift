@@ -1,4 +1,3 @@
-import CryptoKit
 import Foundation
 
 /// The one way to obtain the symmetric key that `SealedEnvelope` uses for
@@ -28,41 +27,5 @@ public enum StoreContentKey {
         let passphrase = try KeychainPassphraseStore(accessGroup: keychainAccessGroup)
             .loadOrCreateKey()
         return BlobStore.encryptionKeyData(for: passphrase)
-    }
-}
-
-/// Per-account keyed HMAC deduplication key derived via HKDF-SHA-256 from the
-/// synchronizable Keychain database key. Never falls back to a device-local
-/// key so devices without iCloud Keychain access omit `contentTag` instead of
-/// leaking an unkeyed hash.
-public enum SyncDedupeKey: Sendable {
-    public static let hkdfInfo = Data("gancho.sync.dedupe.v1".utf8)
-    public static let keyByteCount = 32
-
-    public static func derive(fromPassphrase passphrase: String) -> Data {
-        let rootKey = SymmetricKey(data: BlobStore.encryptionKeyData(for: passphrase))
-        let derived = HKDF<SHA256>.deriveKey(
-            inputKeyMaterial: rootKey,
-            info: hkdfInfo,
-            outputByteCount: keyByteCount)
-        return derived.withUnsafeBytes { Data($0) }
-    }
-
-    public static func load(keychainAccessGroup: String? = nil) -> Data? {
-        guard
-            let passphrase = try? KeychainPassphraseStore(accessGroup: keychainAccessGroup)
-                .loadSynchronizableKey()
-        else { return nil }
-        return derive(fromPassphrase: passphrase)
-    }
-
-    /// Computes the keyed HMAC-SHA-256 tag for `contentHash`. Returns `nil` if
-    /// `keyData` is not a full 32-byte key or `contentHash` is empty.
-    public static func contentTag(for contentHash: String, keyData: Data) -> String? {
-        guard !contentHash.isEmpty, keyData.count == keyByteCount else { return nil }
-        let mac = HMAC<SHA256>.authenticationCode(
-            for: Data(contentHash.utf8),
-            using: SymmetricKey(data: keyData))
-        return mac.map { String(format: "%02x", $0) }.joined()
     }
 }

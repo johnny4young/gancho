@@ -178,6 +178,24 @@ struct GanchoArchiveTests {
         #expect(try await target.count() == 2)
     }
 
+    @Test("Clips without a hash are all restored, and only once")
+    func hashlessClipsAreNotDuplicates() async throws {
+        let source = try makeStore()
+        for text in ["one", "two"] {
+            _ = try await source.applyRemoteUpsert(
+                ClipItem(preview: text, contentHash: ""), content: .text(text),
+                systemFields: Data([1]))
+        }
+        let dir = tempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        try await GanchoArchive.export(from: source, to: dir)
+
+        let target = try makeStore()
+        #expect(try await GanchoArchive.restore(from: dir, into: target).inserted == 2)
+        #expect(try await GanchoArchive.restore(from: dir, into: target).inserted == 0)
+        #expect(try await target.count() == 2)
+    }
+
     @Test("Corrupt clips data fails the checksum BEFORE touching the store")
     func corruptFails() async throws {
         let source = try makeStore()
