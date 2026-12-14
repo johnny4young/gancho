@@ -172,7 +172,9 @@ struct GanchoCLI {
         }
         let title = options.value("title") ?? CLIFormatting.defaultTitle(from: text)
         let store = try openStore()
-        let saved = try await store.saveSnippet(title: title, text: text, language: language)
+        let saved = try await signalledWrite {
+            try await store.saveSnippet(title: title, text: text, language: language)
+        }
         printRow("Saved snippet \(saved.id.uuidString)\(language.map { " [\($0)]" } ?? "").")
     }
 
@@ -234,7 +236,7 @@ struct GanchoCLI {
             printErr("Clip \(raw) is sensitive; the CLI does not \(verb) sensitive clips.")
             exit(1)
         }
-        try await store.setPinned(id: id, pinned)
+        try await signalledWrite { try await store.setPinned(id: id, pinned) }
         printRow("\(pinned ? "Pinned" : "Unpinned") clip \(raw).")
     }
 
