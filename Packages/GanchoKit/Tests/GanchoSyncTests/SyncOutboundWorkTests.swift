@@ -485,16 +485,15 @@ extension SyncOutboundWorkTests {
         let prepared = try await fixture.work.prepare(ids)
         #expect(Array(prepared.records.keys) == [ids[1]])
         #expect(prepared.unreadable.isEmpty)
-        let skipped = try #require(prepared.skippedOversized.first)
-        #expect(skipped.recordID == ids[0])
-
-        try await fixture.store.markSyncSkipped(
-            id: big.id, editedAt: skipped.updatedAt.addingTimeInterval(-5))
-        #expect(try await fixture.store.pendingUploadIDs().contains(big.id))
-        try await fixture.store.markSyncSkipped(id: big.id, editedAt: skipped.updatedAt)
+        #expect(prepared.tooLarge == [ids[0]])
         #expect(try await fixture.store.pendingUploadIDs() == [small.id])
+        #expect(try await fixture.store.uploadState(id: big.id) == .localOnly)
+
         try await fixture.store.setPinned(id: big.id, true)
-        #expect(try await fixture.store.pendingUploadIDs().contains(big.id))
+        #expect(try await fixture.store.uploadState(id: big.id) == .waiting)
+        // An edit made while the clip was being prepared keeps it in the queue.
+        try await fixture.store.markSyncSkipped(id: big.id, editedAt: big.updatedAt)
+        #expect(try await fixture.store.uploadState(id: big.id) == .waiting)
     }
 
     @Test("A store failure still throws when the batch also holds a skippable ID")

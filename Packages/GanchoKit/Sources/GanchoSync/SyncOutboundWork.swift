@@ -27,23 +27,17 @@ struct SyncOutboundWork: Sendable {
         return clips + deletions + boards + boardDeletions
     }
 
-    struct SkippedOversizedUpload: Sendable, Hashable {
-        let recordID: CKRecord.ID
-        let clipID: UUID
-        let updatedAt: Date
-    }
-
     struct PreparedUploads {
         var records: [CKRecord.ID: CKRecord] = [:]
         /// Saves that could not be prepared; any local row behind one stays dirty.
         var unreadable: Set<CKRecord.ID> = []
-        /// Clips over the size limit that iCloud has never seen.
-        var skippedOversized: [SkippedOversizedUpload] = []
+        /// Clips over the size limit that iCloud has never seen, now local only.
+        var tooLarge: Set<CKRecord.ID> = []
     }
 
     private enum PreparedRecord {
         case ready(CKRecord)
-        case skippedOversized(SkippedOversizedUpload)
+        case tooLarge
         case absent
     }
 
@@ -62,8 +56,8 @@ struct SyncOutboundWork: Sendable {
                     switch try await preparedRecord(for: recordID, boards: boards) {
                     case .ready(let record):
                         prepared.records[recordID] = record
-                    case .skippedOversized(let skipped):
-                        prepared.skippedOversized.append(skipped)
+                    case .tooLarge:
+                        prepared.tooLarge.insert(recordID)
                     case .absent:
                         continue
                     }
@@ -109,9 +103,8 @@ struct SyncOutboundWork: Sendable {
             ClipRecordMapper.decodeSystemFields($0) == nil ? nil : $0
         }
         if fields == nil, !ClipRecordMapper.fitsSync(entry.content, maxAssetBytes: maxAssetBytes) {
-            return .skippedOversized(
-                SkippedOversizedUpload(
-                    recordID: recordID, clipID: id, updatedAt: entry.item.updatedAt))
+            try await store.markSyncSkipped(id: id, editedAt: entry.item.updatedAt)
+            return .tooLarge
         }
         let membership = Array(try await store.boardIDs(forClip: id))
         guard
