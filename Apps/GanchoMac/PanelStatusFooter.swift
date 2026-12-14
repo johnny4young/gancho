@@ -181,6 +181,7 @@ struct PanelCaptureChipView: View {
         case .paused(.screenLock): "Paused · screen locked"
         case .paused(.user): "Paused"
         case .denied: "Access denied"
+        case .waitingForConsent: "Waiting for macOS"
         }
     }
 
@@ -195,6 +196,7 @@ struct PanelCaptureChipView: View {
         case .privateMode: GanchoTokens.Palette.ink
         case .paused: GanchoTokens.Palette.ink3
         case .denied: GanchoTokens.Palette.danger
+        case .waitingForConsent: GanchoTokens.Palette.warning
         }
     }
 }
@@ -269,6 +271,7 @@ struct PanelCaptureNoticeView: View {
         case .storageEphemeral: "externaldrive.badge.exclamationmark"
         case .privateMode: "eye.slash"
         case .denied: "exclamationmark.triangle.fill"
+        case .waitingForConsent: "questionmark.circle"
         case .screenShare: "rectangle.on.rectangle"
         case .paused: "pause.circle"
         }
@@ -277,6 +280,7 @@ struct PanelCaptureNoticeView: View {
     private var tint: Color {
         switch notice {
         case .privateMode, .screenShare, .paused: GanchoTokens.Palette.ink
+        case .waitingForConsent: GanchoTokens.Palette.warning
         case .denied, .storageEphemeral: GanchoTokens.Palette.danger
         }
     }
@@ -286,6 +290,7 @@ struct PanelCaptureNoticeView: View {
         case .storageEphemeral: Text("History isn't being saved")
         case .privateMode: Text("Private Mode is on")
         case .denied: Text("Clipboard access is off")
+        case .waitingForConsent: Text("Waiting for macOS clipboard permission")
         case .screenShare:
             if previewsHidden {
                 Text("Screen share detected · previews hidden, capture paused")
@@ -303,6 +308,8 @@ struct PanelCaptureNoticeView: View {
         case .privateMode:
             Text("\(preferences.privateModeSkippedCopies) copies skipped, none read.")
         case .denied: Text("Gancho can't see what you copy.")
+        case .waitingForConsent:
+            Text("Allow Gancho in Paste from Other Apps to capture without prompts.")
         case .screenShare: shareDetail
         case .paused: Text("Resume capture to save new copies.")
         }
@@ -370,6 +377,7 @@ extension MonitorStatus {
         case .pausedByScreenLock: .pausedByScreenLock
         case .pausedByScreenShare: .pausedByScreenShare
         case .deniedByPrivacySettings: .deniedByPrivacySettings
+        case .waitingForSystemConsent: .waitingForSystemConsent
         }
     }
 }

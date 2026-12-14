@@ -17,6 +17,7 @@ public enum PanelCaptureChip: Sendable, Equatable {
     case privateMode(endsAt: Date?)
     case paused(PanelPauseCause)
     case denied
+    case waitingForConsent
 
     public static func resolve(
         privateModeEnabled: Bool,
@@ -28,6 +29,7 @@ public enum PanelCaptureChip: Sendable, Equatable {
         if privateModeEnabled { return .privateMode(endsAt: privateModeEndsAt) }
         return switch runtimeStatus {
         case .running: .capturing(frontApp: frontApp)
+        case .waitingForSystemConsent: .waitingForConsent
         case .pausedByScreenShare: .paused(.screenShare)
         case .pausedByScreenLock: .paused(.screenLock)
         case .pausedByUser, .stopped, .deniedByPrivacySettings: .paused(.user)

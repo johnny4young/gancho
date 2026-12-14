@@ -10,6 +10,7 @@ public enum PanelCaptureRuntimeStatus: Sendable, Equatable {
     case pausedByScreenLock
     case pausedByScreenShare
     case deniedByPrivacySettings
+    case waitingForSystemConsent
 }
 
 /// The single capture interruption the panel should explain.
@@ -20,6 +21,7 @@ public enum PanelCaptureNotice: Sendable, Equatable {
     case storageEphemeral
     case privateMode
     case denied
+    case waitingForConsent
     case screenShare
     case paused
 
@@ -27,7 +29,7 @@ public enum PanelCaptureNotice: Sendable, Equatable {
         switch self {
         case .privateMode: .resumePrivateMode
         case .paused: .resumeCapture
-        case .denied: .openPermissionSettings
+        case .denied, .waitingForConsent: .openPermissionSettings
         case .storageEphemeral, .screenShare: nil
         }
     }
@@ -70,6 +72,8 @@ public struct PanelCapturePresentation: Sendable, Equatable {
             } else if runtimeStatus == .pausedByScreenShare || screenShareDetected {
                 // A share also hides previews when capture was already paused.
                 .screenShare
+            } else if runtimeStatus == .waitingForSystemConsent {
+                .waitingForConsent
             } else if runtimeStatus == .stopped, !suppressExpectedPausedNotice {
                 .paused
             } else {
@@ -78,6 +82,7 @@ public struct PanelCapturePresentation: Sendable, Equatable {
 
         return Self(
             notice: notice,
-            isCapturing: runtimeStatus == .running && !privateModeEnabled)
+            isCapturing: (runtimeStatus == .running || runtimeStatus == .waitingForSystemConsent)
+                && !privateModeEnabled)
     }
 }

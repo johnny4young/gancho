@@ -24,9 +24,8 @@ public protocol PasteboardAccessPolicy: Sendable {
     import AppKit
 
     /// Real policy over `NSPasteboard.general.accessBehavior` (macOS 15.4+).
-    /// `.default` maps to `.allowed`: with enforcement dormant that is the
-    /// observed behavior, and once alerts ship the system resolves consent
-    /// itself — the monitor just sees an ask-like stall.
+    /// `.default` maps to `.allowed`: it means macOS has never shown its prompt
+    /// for this app, and the first prompt changes it to `.ask`.
     public struct SystemPasteboardAccessPolicy: PasteboardAccessPolicy {
         public init() {}
 
