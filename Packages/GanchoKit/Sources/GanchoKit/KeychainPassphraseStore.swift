@@ -90,6 +90,11 @@ public struct KeychainPassphraseStore: Sendable {
         /// An item exists but is not a documented database key. Its presence
         /// must never be confused with absence or authorize key replacement.
         case malformedKey
+        /// The database key cannot be reached by this process (for example, an
+        /// auxiliary CLI or MCP process without entitlements to query the
+        /// synchronizable Keychain scope, or a store that has not been
+        /// initialized by the app yet). Callers must fail closed.
+        case keyUnreachable
     }
 
     /// Shared keychain access group for the iOS app and its database-reading
@@ -243,6 +248,25 @@ public struct KeychainPassphraseStore: Sendable {
         }
     }
 
+    /// Returns an existing database key without ever generating or storing one.
+    ///
+    /// Used by auxiliary processes (CLI, MCP) so a missing entitlement on the
+    /// synchronizable scope surfaces as ``Failure/keyUnreachable`` instead of
+    /// creating a competing device-local key.
+    public func loadExistingKey() throws -> String? {
+        if let localKey = try readKey(synchronizable: false, failOnUnavailable: true) {
+            return localKey
+        }
+        return try readKey(synchronizable: true, failOnUnavailable: true)
+    }
+
+    /// Reads the synchronizable key directly. When `failOnUnavailable` is true,
+    /// missing entitlements or unavailable synchronizable keychain throw
+    /// ``Failure/keyUnreachable``.
+    func readSynchronizableKey(failOnUnavailable: Bool) throws -> String? {
+        try readKey(synchronizable: true, failOnUnavailable: failOnUnavailable)
+    }
+
     /// Deletes the stored key. Test cleanup and the "reset encrypted store"
     /// recovery path (after which the next launch starts a fresh encrypted DB).
     public func deleteKey() throws {
@@ -279,7 +303,7 @@ public struct KeychainPassphraseStore: Sendable {
         return try readKey(synchronizable: true)
     }
 
-    private func readKey(synchronizable: Bool) throws -> String? {
+    private func readKey(synchronizable: Bool, failOnUnavailable: Bool = false) throws -> String? {
         var query = baseQuery()
         query[kSecAttrSynchronizable as String] =
             synchronizable ? kCFBooleanTrue! : kCFBooleanFalse!
@@ -295,11 +319,13 @@ public struct KeychainPassphraseStore: Sendable {
             return key
         case errSecItemNotFound:
             return nil
+        case let status where failOnUnavailable && Self.synchronizableUnavailable(status):
+            throw Failure.keyUnreachable
         case let status where synchronizable && Self.synchronizableUnavailable(status):
             // A build without the iCloud-Keychain entitlement (the slim
             // direct-download entitlements) can't query the synchronizable
-            // scope. Treat "not permitted" as "no key here" so the caller falls
-            // through to creating a device-local one.
+            // scope. Treat "not permitted" as "no key here" so the owning app
+            // falls through to creating a device-local one.
             return nil
         default:
             throw Failure.keychain(status)
