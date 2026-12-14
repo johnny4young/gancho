@@ -76,11 +76,9 @@ public protocol SyncLocalStore: Sendable {
     func systemFields(for id: UUID) async throws -> Data?
     /// Flags a locally-edited clip for re-upload.
     func markNeedsUpload(id: UUID) async throws
-    /// Marks a clip local-only after sync determines it cannot be uploaded
-    /// (for example oversized payloads rejected with `CKError.limitExceeded`).
-    /// When `expectedUpdatedAt` is given, skips only if the row has not been
-    /// edited since that revision.
-    func markSyncSkipped(id: UUID, expectedUpdatedAt: Date?) async throws
+    /// Keeps a clip that is too large to sync on this device. Does nothing when
+    /// the clip was edited after `editedAt`; a later edit makes it pending again.
+    func markSyncSkipped(id: UUID, editedAt: Date) async throws
 
     /// Applies a remote change, last-writer-wins by `updatedAt`: a remote
     /// older than the local row is ignored (but its system fields are still
@@ -152,7 +150,7 @@ public protocol SyncLocalStore: Sendable {
 extension SyncLocalStore {
     /// Stores without sealed blobs have nothing to restore.
     public func unrecoverableSyncedClipIDs() async throws -> [UUID] { [] }
-    public func markSyncSkipped(id: UUID, expectedUpdatedAt: Date?) async throws {}
+    public func markSyncSkipped(id: UUID, editedAt: Date) async throws {}
 
     /// Falls back to the per-record path.
     ///
@@ -212,9 +210,8 @@ extension SyncLocalStore {
 
 extension GRDBClipboardStore: SyncLocalStore {
     /// A clip the cloud has not seen, or has seen an older version of.
-    /// Sensitive clips never leave the device, and clips marked permanently
-    /// oversized (`needsUpload = -1`) stay local unless a later edit flips
-    /// `needsUpload = 1`.
+    /// Sensitive clips never leave the device, and a clip too large to sync
+    /// (`needsUpload = -1`) waits for its next edit.
     static let pendingUploadPredicate =
         "isSensitive = 0 AND ((syncSystemFields IS NULL AND needsUpload != -1) OR needsUpload = 1)"
 
@@ -318,15 +315,13 @@ extension GRDBClipboardStore: SyncLocalStore {
         }
     }
 
-    public func markSyncSkipped(id: UUID, expectedUpdatedAt: Date? = nil) async throws {
+    public func markSyncSkipped(id: UUID, editedAt: Date) async throws {
         try await writer.write { db in
-            if let expectedUpdatedAt,
+            guard
                 let current = try Date.fetchOne(
                     db, sql: "SELECT updatedAt FROM clip WHERE id = ?", arguments: [id.uuidString]),
-                !Self.isSameRevision(current, expectedUpdatedAt)
-            {
-                return
-            }
+                Self.isSameRevision(current, editedAt)
+            else { return }
             try db.execute(
                 sql: "UPDATE clip SET needsUpload = -1 WHERE id = ?",
                 arguments: [id.uuidString])

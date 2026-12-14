@@ -9996,16 +9996,6 @@
         }
       }
     },
-    "Skipped a clip larger than the capture size limit.": {
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Se omitió un clip que supera el límite de tamaño de captura."
-          }
-        }
-      }
-    },
     "Spotlight": {
       "localizations": {
         "es": {

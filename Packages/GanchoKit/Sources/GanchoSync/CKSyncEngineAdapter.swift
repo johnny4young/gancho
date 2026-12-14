@@ -691,13 +691,13 @@ extension CKSyncEngineAdapter: CKSyncEngineDelegate {
         if !skippedOversized.isEmpty {
             for skipped in skippedOversized {
                 try? await store.markSyncSkipped(
-                    id: skipped.clipID, expectedUpdatedAt: skipped.updatedAt)
+                    id: skipped.clipID, editedAt: skipped.updatedAt)
             }
             syncEngine.state.remove(
                 pendingRecordZoneChanges: skippedIDs.map { .saveRecord($0) })
             diagnostics?.record(
                 "Sync",
-                "\(skippedOversized.count) oversized clip(s) skipped locally before upload.")
+                "\(skippedOversized.count) clip(s) too large for iCloud stay on this device.")
         }
         // CKSyncEngine drops a save whose provider returns nil; the durable dirty
         // row re-enqueues it next cycle, so only the count is surfaced here.
@@ -1007,20 +1007,9 @@ extension CKSyncEngineAdapter: CKSyncEngineDelegate {
             diagnostics?.record("Sync", "iCloud storage is full — uploads paused.")
             isPaused = true
             emit(.paused(.iCloudFull))
-        case .dropOversized:
-            guard recordID.zoneID == zoneID else { return }
-            ClipRecordMapper.removeStagedAsset(for: failure.record)
-            syncEngine.state.remove(pendingRecordZoneChanges: [.saveRecord(recordID)])
-            if let clipID = UUID(uuidString: recordID.recordName) {
-                let revision = failure.record["updatedAt"] as? Date
-                try? await store.markSyncSkipped(id: clipID, expectedUpdatedAt: revision)
-            }
-            diagnostics?.record(
-                "Sync",
-                "Skipped an oversized clip iCloud could not accept (CKError \(failure.error.code.rawValue))."
-            )
         case .deferToEngine:
-            // Unclassified failures stay with CKSyncEngine's built-in handling.
+            // Transient (network, rate limit, server busy): CKSyncEngine retries
+            // on its own — nothing to do.
             break
         }
     }

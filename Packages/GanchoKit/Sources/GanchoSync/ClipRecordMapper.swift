@@ -1,5 +1,4 @@
 import CloudKit
-import CryptoKit
 import Foundation
 import GanchoKit
 
@@ -17,10 +16,9 @@ import GanchoKit
 public enum ClipRecordMapper {
     public static let recordType = "Clip"
     public static let zoneName = "ClipsZone"
-    /// Skip syncing payloads larger than this (local-only, never uploaded empty).
+    /// Content larger than this stays on the device that captured it.
     public static let defaultMaxAssetBytes = 50 * 1024 * 1024
-    /// Text payloads above this UTF-8 ceiling spill into a `CKAsset` so records
-    /// stay safely below CloudKit's 1 MB per-record limit.
+    /// Longer text travels as an asset: CloudKit rejects a record over 1 MB.
     public static let maxInlineTextBytes = 700 * 1024
     static let textAssetTypeIdentifier = "public.utf8-plain-text"
 
@@ -68,96 +66,50 @@ public enum ClipRecordMapper {
         // Lengths of a merged clip's parts reveal its shape, so they ride encrypted.
         record.encryptedValues["parts"] = item.parts?.encoded
 
-        guard
-            encodeContent(
-                content, into: record, maxAssetBytes: maxAssetBytes,
-                maxInlineTextBytes: maxInlineTextBytes)
-        else { return nil }
-        return record
+        guard fitsSync(content, maxAssetBytes: maxAssetBytes) else {
+            // The server copy keeps its content; only its metadata is updated.
+            return systemFields == nil ? nil : record
+        }
+        return encodeContent(content, into: record) ? record : nil
     }
 
-    private static func encodeContent(
-        _ content: ClipContent?,
-        into record: CKRecord,
-        maxAssetBytes: Int,
-        maxInlineTextBytes: Int
+    static func fitsSync(
+        _ content: ClipContent?, maxAssetBytes: Int = defaultMaxAssetBytes
     ) -> Bool {
         switch content {
-        case .text(let text):
-            let utf8Count = text.utf8.count
-            if utf8Count <= maxInlineTextBytes {
-                record.encryptedValues["contentText"] = text
-                record.encryptedValues["contentAssetKey"] = nil
-                record["contentTypeIdentifier"] = nil
-                // A rich clip merged into plain text keeps its record, and decoding prefers the asset.
-                record["contentAsset"] = nil
-                return true
-            }
-            guard utf8Count <= maxAssetBytes,
-                let sealed = sealTextAsset(text),
-                let asset = makeAsset(sealed.ciphertext)
-            else { return false }
+        case .text(let text): text.utf8.count <= max(maxInlineTextBytes, maxAssetBytes)
+        case .fileReferences(let paths):
+            paths.joined(separator: "\n").utf8.count <= maxInlineTextBytes
+        case .binary(let data, _): data.count <= maxAssetBytes
+        case nil: true
+        }
+    }
+
+    /// False when an asset could not be staged on disk.
+    private static func encodeContent(_ content: ClipContent?, into record: CKRecord) -> Bool {
+        switch content {
+        case .text(let text) where text.utf8.count > maxInlineTextBytes:
+            // Plain UTF-8, so versions that only know assets still paste the text.
+            guard let asset = makeAsset(Data(text.utf8)) else { return false }
             record.encryptedValues["contentText"] = nil
-            record.encryptedValues["contentAssetKey"] = sealed.keyData
             record["contentTypeIdentifier"] = textAssetTypeIdentifier
             record["contentAsset"] = asset
-            return true
-        case .fileReferences(let paths):
-            let joined = paths.joined(separator: "\n")
-            guard joined.utf8.count <= maxInlineTextBytes else { return false }
-            record.encryptedValues["contentText"] = joined
-            record.encryptedValues["contentAssetKey"] = nil
-            record["contentTypeIdentifier"] = "public.file-url"
+        case .text(let text):
+            record.encryptedValues["contentText"] = text
+            record["contentTypeIdentifier"] = nil
+            // A rich clip merged into plain text keeps its record, and decoding prefers the asset.
             record["contentAsset"] = nil
-            return true
+        case .fileReferences(let paths):
+            record.encryptedValues["contentText"] = paths.joined(separator: "\n")
+            record["contentTypeIdentifier"] = "public.file-url"
         case .binary(let data, let typeIdentifier):
-            guard data.count <= maxAssetBytes, let asset = makeAsset(data) else { return false }
-            record.encryptedValues["contentText"] = nil
-            record.encryptedValues["contentAssetKey"] = nil
+            guard let asset = makeAsset(data) else { return false }
             record["contentTypeIdentifier"] = typeIdentifier
             record["contentAsset"] = asset
-            return true
         case nil:
-            return true
+            break
         }
-    }
-
-    private static func sealTextAsset(_ text: String) -> (ciphertext: Data, keyData: Data)? {
-        let key = SymmetricKey(size: .bits256)
-        guard let sealed = try? ChaChaPoly.seal(Data(text.utf8), using: key) else { return nil }
-        let keyData = key.withUnsafeBytes { Data($0) }
-        return (sealed.combined, keyData)
-    }
-
-    private static func openTextAsset(_ data: Data, keyData: Data?) -> String? {
-        if let keyData {
-            guard let box = try? ChaChaPoly.SealedBox(combined: data),
-                let plain = try? ChaChaPoly.open(box, using: SymmetricKey(data: keyData))
-            else {
-                return nil
-            }
-            return String(data: plain, encoding: .utf8)
-        }
-        return String(data: data, encoding: .utf8)
-    }
-
-    /// True when `content` cannot fit inside the CloudKit record/asset budget
-    /// even after spilling large text into a sealed `CKAsset`.
-    public static func exceedsSyncLimit(
-        _ content: ClipContent?,
-        maxAssetBytes: Int = defaultMaxAssetBytes
-    ) -> Bool {
-        switch content {
-        case .text(let text):
-            let count = text.utf8.count
-            return count > maxInlineTextBytes && count > maxAssetBytes
-        case .fileReferences(let paths):
-            return paths.joined(separator: "\n").utf8.count > maxInlineTextBytes
-        case .binary(let data, _):
-            return data.count > maxAssetBytes
-        case nil:
-            return false
-        }
+        return true
     }
 
     /// Decodes a fetched record into a clip + its content. Returns nil for a
@@ -188,8 +140,7 @@ public enum ClipRecordMapper {
         {
             let typeIdentifier = record["contentTypeIdentifier"] as? String ?? "public.data"
             if typeIdentifier == textAssetTypeIdentifier,
-                let text = openTextAsset(
-                    data, keyData: record.encryptedValues["contentAssetKey"] as? Data)
+                let text = String(data: data, encoding: .utf8)
             {
                 content = .text(text)
             } else {

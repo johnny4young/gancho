@@ -37,7 +37,7 @@ struct SyncOutboundWork: Sendable {
         var records: [CKRecord.ID: CKRecord] = [:]
         /// Saves that could not be prepared; any local row behind one stays dirty.
         var unreadable: Set<CKRecord.ID> = []
-        /// Oversized clips to mark sync-skipped once the adapter confirms engine ownership.
+        /// Clips over the size limit that iCloud has never seen.
         var skippedOversized: [SkippedOversizedUpload] = []
     }
 
@@ -104,20 +104,19 @@ struct SyncOutboundWork: Sendable {
         guard let entry = try await store.pendingUpload(id: id), !entry.item.isSensitive else {
             return .absent
         }
-        if ClipRecordMapper.exceedsSyncLimit(entry.content, maxAssetBytes: maxAssetBytes) {
+        // Undecodable saved fields count as none: the record starts fresh.
+        let fields = try await store.systemFields(for: id).flatMap {
+            ClipRecordMapper.decodeSystemFields($0) == nil ? nil : $0
+        }
+        if fields == nil, !ClipRecordMapper.fitsSync(entry.content, maxAssetBytes: maxAssetBytes) {
             return .skippedOversized(
                 SkippedOversizedUpload(
                     recordID: recordID, clipID: id, updatedAt: entry.item.updatedAt))
         }
-        let rawFields = try await store.systemFields(for: id)
-        // Separate system-fields decoding fallback from transient asset-staging I/O errors.
-        let validFields = rawFields.flatMap {
-            ClipRecordMapper.decodeSystemFields($0) != nil ? $0 : nil
-        }
         let membership = Array(try await store.boardIDs(forClip: id))
         guard
             let record = ClipRecordMapper.record(
-                for: entry.item, content: entry.content, systemFields: validFields,
+                for: entry.item, content: entry.content, systemFields: fields,
                 zoneID: clipZone, maxAssetBytes: maxAssetBytes, boardIDs: membership)
         else {
             throw SyncOutboundFailure.localWrite
