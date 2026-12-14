@@ -591,14 +591,23 @@ The lifecycle, all through the Lemon Squeezy License API:
 
 1. the buyer purchases through the hosted checkout (`LemonSqueezyStore`) and
    receives a license key;
-2. activation POSTs to `/v1/licenses/activate`, and Gancho records what Lemon
-   Squeezy issued — license key, instance id, and validation stamps — in the
-   Keychain (`LicenseActivationRecord`);
-3. Gancho re-confirms weekly against `/v1/licenses/validate`. A rejection is
-   authoritative and revokes; an unreachable network never does, so Pro
-   survives a 30-day offline grace window before lapsing;
-4. `/v1/licenses/deactivate` releases this Mac's slot, which is how a license
-   moves between machines. Lemon Squeezy enforces the activation limit.
+2. activation POSTs to `/v1/licenses/activate`, and Gancho records what the
+   active `LicenseAuthority` issued — license key, instance id, issuing
+   `provider`, and validation stamps — in the Keychain
+   (`LicenseActivationRecord`). Pre-field records decode as `.lemonSqueezy`,
+   and unrecognized future provider names decode as `.legacy` instead of
+   dropping Pro on downgrade;
+3. Gancho re-confirms weekly against `/v1/licenses/validate` only when the
+   record's `provider` matches the build's active `LicenseAuthority`. A
+   rejection from the matching provider revokes; an unreachable network
+   (including HTTP `410 Gone` shutdown responses) never does, so Pro survives
+   a 30-day offline grace window. Records from a mismatched/retiring provider
+   are never validated against a new provider's endpoint, keep Pro locally
+   until migrated, and surface a "Migrate license" action in Settings → Pro;
+4. `/v1/licenses/deactivate` releases this Mac's slot when the stored record
+   matches the active authority, which is how a license moves between machines.
+   Settings offers only migration for a record from a previous provider, because
+   its slot cannot be released from the app. Lemon Squeezy enforces the activation limit.
 
 Refunds and revocations therefore reach an install on its next due launch
 check. There is no Gancho-operated server: Lemon Squeezy, which already takes

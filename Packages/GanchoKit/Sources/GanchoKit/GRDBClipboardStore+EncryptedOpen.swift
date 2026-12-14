@@ -39,8 +39,14 @@ extension GRDBClipboardStore {
         directory: URL,
         keychain: KeychainPassphraseStore,
         role: KeyAccessRole = .owner,
-        rawKeyAdoption: Bool = rawKeyAdoptionEnabled()
+        rawKeyAdoption: Bool = rawKeyAdoptionEnabled(),
+        expectedCipherMajor: Int = SQLCipherKeying.expectedMajorVersion
     ) throws -> GRDBClipboardStore {
+        #if SQLITE_HAS_CODEC
+            // Before the Keychain: a key stored by an open that cannot succeed
+            // would no longer count as fresh on the launch that can recover.
+            try SQLCipherKeying.verifyLinkedCipherVersion(expectedMajor: expectedCipherMajor)
+        #endif
         switch role {
         case .auxiliary:
             guard let existingKey = try keychain.loadExistingKey() else {
@@ -60,12 +66,14 @@ extension GRDBClipboardStore {
                 if rawKeyAdoption {
                     return try openEncryptedRawKeyAdopting(
                         directory: directory, key: existingKey, keyIsFresh: false,
-                        role: .auxiliary, fallbackKey: fallback)
+                        role: .auxiliary, fallbackKey: fallback,
+                        expectedCipherMajor: expectedCipherMajor)
                 }
             #endif
             return try openEncrypted(
                 directory: directory, key: existingKey, keyIsFresh: false,
-                role: .auxiliary, fallbackKey: fallback)
+                role: .auxiliary, fallbackKey: fallback,
+                expectedCipherMajor: expectedCipherMajor)
 
         case .owner:
             let resolved = try keychain.loadOrCreateKeyReportingFreshness()
@@ -80,12 +88,14 @@ extension GRDBClipboardStore {
                 if rawKeyAdoption {
                     return try openEncryptedRawKeyAdopting(
                         directory: directory, key: resolved.key, keyIsFresh: resolved.isFresh,
-                        role: .owner, fallbackKey: fallback)
+                        role: .owner, fallbackKey: fallback,
+                        expectedCipherMajor: expectedCipherMajor)
                 }
             #endif
             return try openEncrypted(
                 directory: directory, key: resolved.key, keyIsFresh: resolved.isFresh,
-                role: .owner, fallbackKey: fallback)
+                role: .owner, fallbackKey: fallback,
+                expectedCipherMajor: expectedCipherMajor)
         }
     }
 
@@ -101,14 +111,18 @@ extension GRDBClipboardStore {
         key: String,
         keyIsFresh: Bool,
         role: KeyAccessRole = .owner,
-        fallbackKey: () throws -> String? = { nil }
+        fallbackKey: () throws -> String? = { nil },
+        expectedCipherMajor: Int = SQLCipherKeying.expectedMajorVersion
     ) throws -> GRDBClipboardStore {
         do {
-            return try GRDBClipboardStore(directory: directory, passphrase: key)
+            return try GRDBClipboardStore(
+                directory: directory, passphrase: key, expectedCipherMajor: expectedCipherMajor)
         } catch {
             if isDecryptionFailure(error), !keyIsFresh, let candidate = try fallbackKey() {
                 do {
-                    return try GRDBClipboardStore(directory: directory, passphrase: candidate)
+                    return try GRDBClipboardStore(
+                        directory: directory, passphrase: candidate,
+                        expectedCipherMajor: expectedCipherMajor)
                 } catch let fallbackError where isDecryptionFailure(fallbackError) {
                     // Neither key fits; report the original failure below.
                 }
@@ -121,7 +135,8 @@ extension GRDBClipboardStore {
             }
             guard keyIsFresh, isDecryptionFailure(error) else { throw error }
             try archiveUnreadableStore(in: directory)
-            return try GRDBClipboardStore(directory: directory, passphrase: key)
+            return try GRDBClipboardStore(
+                directory: directory, passphrase: key, expectedCipherMajor: expectedCipherMajor)
         }
     }
 
@@ -131,19 +146,22 @@ extension GRDBClipboardStore {
             key: String,
             keyIsFresh: Bool,
             role: KeyAccessRole = .owner,
-            fallbackKey: () throws -> String? = { nil }
+            fallbackKey: () throws -> String? = { nil },
+            expectedCipherMajor: Int = SQLCipherKeying.expectedMajorVersion
         ) throws -> GRDBClipboardStore {
             let allowMigration = role == .owner
             do {
                 return try encryptedRawKeyAdopting(
                     directory: directory, passphrase: key,
-                    allowingRawKeyMigration: allowMigration)
+                    allowingRawKeyMigration: allowMigration,
+                    expectedCipherMajor: expectedCipherMajor)
             } catch {
                 if isDecryptionFailure(error), !keyIsFresh, let candidate = try fallbackKey() {
                     do {
                         return try encryptedRawKeyAdopting(
                             directory: directory, passphrase: candidate,
-                            allowingRawKeyMigration: allowMigration)
+                            allowingRawKeyMigration: allowMigration,
+                            expectedCipherMajor: expectedCipherMajor)
                     } catch let fallbackError where isDecryptionFailure(fallbackError) {
                         // Neither key fits; report the original failure below.
                     }
@@ -158,7 +176,8 @@ extension GRDBClipboardStore {
                 try archiveUnreadableStore(in: directory)
                 return try encryptedRawKeyAdopting(
                     directory: directory, passphrase: key,
-                    allowingRawKeyMigration: allowMigration)
+                    allowingRawKeyMigration: allowMigration,
+                    expectedCipherMajor: expectedCipherMajor)
             }
         }
     #endif
