@@ -116,11 +116,18 @@ public enum ClipRecordMapper {
         }
 
         // This version always clears the plain fields, so a plain value was
-        // written by an older version after the encrypted one.
-        let contentHash =
-            nonEmpty(record["contentHash"])
-            ?? nonEmpty(record.encryptedValues["encryptedContentHash"])
-            ?? recomputedContentHash(from: content, kind: kind) ?? ""
+        // written by an older version after the encrypted one. An empty one
+        // means it sent text it had no hash for, so the encrypted hash may
+        // belong to other text.
+        let blankedByOlderVersion = (record["contentHash"] as? String)?.isEmpty == true
+        let encryptedHash: String? = nonEmpty(record.encryptedValues["encryptedContentHash"])
+        let recomputed = recomputedContentHash(from: content, kind: kind)
+        let contentHash: String
+        if case .text = content, blankedByOlderVersion {
+            contentHash = recomputed ?? ""
+        } else {
+            contentHash = nonEmpty(record["contentHash"]) ?? encryptedHash ?? recomputed ?? ""
+        }
         let sourceDeviceName =
             nonEmpty(record["sourceDeviceName"])
             ?? nonEmpty(record.encryptedValues["encryptedSourceDeviceName"])
