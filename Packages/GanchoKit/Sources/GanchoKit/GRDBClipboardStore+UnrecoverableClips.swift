@@ -14,6 +14,33 @@ extension GRDBClipboardStore {
         try await lostClipIDs().synced
     }
 
+    public func syncedClipIDsMissingHash() async throws -> [UUID] {
+        try await writer.read { db in
+            try String.fetchAll(
+                db,
+                sql: """
+                    SELECT id FROM clip
+                    WHERE contentHash = '' AND syncSystemFields IS NOT NULL AND needsUpload = 0
+                    ORDER BY createdAt ASC
+                    """
+            ).compactMap(UUID.init(uuidString:))
+        }
+    }
+
+    public func restoreBlankedHash(
+        id: UUID, contentHash: String, sourceDeviceName: String?
+    ) async throws {
+        try await writer.write { db in
+            try db.execute(
+                sql: """
+                    UPDATE clip
+                    SET contentHash = ?, sourceDeviceName = COALESCE(sourceDeviceName, ?)
+                    WHERE id = ? AND contentHash = '' AND needsUpload = 0
+                    """,
+                arguments: [contentHash, sourceDeviceName, id.uuidString])
+        }
+    }
+
     /// The first call opens every blob; later calls recheck only the clips it
     /// found. `BlobStore.write` re-seals rather than reuses a file under another
     /// key, and the blob key derives from the database passphrase, so a new key

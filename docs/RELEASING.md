@@ -467,7 +467,8 @@ schema.** Explicitly exercise optional fields before comparing environments:
 | Type | Field | Written as | How to exercise it |
 | --- | --- | --- | --- |
 | `Board` | `emoji` | `encryptedValues["emoji"]` → ENCRYPTED STRING | give a board an emoji |
-| `Clip` | `sourceDeviceName` | `record["sourceDeviceName"]` → STRING | capture a new clip on each device; legacy imports may remain nil |
+| `Clip` | `encryptedContentHash` | `encryptedValues["encryptedContentHash"]` → ENCRYPTED STRING | capture any new clip |
+| `Clip` | `encryptedSourceDeviceName` | `encryptedValues["encryptedSourceDeviceName"]` → ENCRYPTED STRING | capture a new clip on each device; legacy imports may remain nil |
 | `Clip` | `parts` | `encryptedValues["parts"]` → ENCRYPTED STRING | turn on Merge double copies and press ⌘C twice on a selection |
 
 Before deploying, diff the schema against what the mappers write:
