@@ -167,11 +167,6 @@ final class AppModel {
     let privacyCenterWindow = PrivacyCenterWindowController()
     let paywallWindow = PaywallWindowController()
     let permissionWindow = PasteboardPermissionWindowController()
-    let pasteboardAccessPolicy: any PasteboardAccessPolicy
-
-    var pasteboardAccessVerdict: PasteboardAccessVerdict {
-        pasteboardAccessPolicy.currentVerdict()
-    }
     let libraryWindow = LibraryWindowController()
     @ObservationIgnored lazy var libraryClips = LibraryClipListModel(
         fetch: { [weak self] request, offset, limit in
@@ -527,7 +522,6 @@ final class AppModel {
         #else
             pasteboardAccessPolicy = SystemPasteboardAccessPolicy()
         #endif
-        self.pasteboardAccessPolicy = pasteboardAccessPolicy
         let resolvedMonitor = MacPasteboardMonitor(
             reader: Self.pasteboardReaderForLaunch(),
             accessPolicy: pasteboardAccessPolicy,

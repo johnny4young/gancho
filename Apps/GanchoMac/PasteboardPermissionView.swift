@@ -67,23 +67,24 @@ struct PasteboardPermissionView: View {
         .padding(GanchoTokens.Spacing.xl)
         .frame(width: 480)
         .accessibilityIdentifier("pasteboard-permission")
-        .onAppear { verdict = model.pasteboardAccessVerdict }
+        .onAppear { verdict = SystemPasteboardAccessPolicy().currentVerdict() }
         .onReceive(recheck) { _ in
-            verdict = model.pasteboardAccessVerdict
+            verdict = SystemPasteboardAccessPolicy().currentVerdict()
             model.monitor.recheckAccess()
         }
     }
-
-    static let systemSettingsURL = URL(
-        string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Pasteboard")!
 
     private var settingsButton: some View {
         ActionButton(
             "Open System Settings", systemImage: "gear",
             identifier: "open-pasteboard-settings"
         ) {
-            // Opens System Settings → Privacy & Security → Paste from Other Apps.
-            NSWorkspace.shared.open(Self.systemSettingsURL)
+            // Deep link VERIFIED live by the privacy spike on macOS 26.5.
+            NSWorkspace.shared.open(
+                URL(
+                    string:
+                        "x-apple.systempreferences:com.apple.preference.security?Privacy_Pasteboard"
+                )!)
         }
     }
 }

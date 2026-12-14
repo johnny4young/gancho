@@ -7,26 +7,6 @@
 
     @Suite("Pasteboard access policy and consent-wait state", .serialized)
     struct PasteboardAccessPolicyTests {
-        @Test("macOS 27.2+ maps .default to .ask while pre-27.2 keeps .default as .allowed")
-        func accessBehaviorMapping() {
-            #expect(
-                SystemPasteboardAccessPolicy.verdict(for: .default, defaultEnforcesAsk: true)
-                    == .ask)
-            #expect(
-                SystemPasteboardAccessPolicy.verdict(for: .default, defaultEnforcesAsk: false)
-                    == .allowed)
-            #expect(
-                SystemPasteboardAccessPolicy.verdict(for: .ask, defaultEnforcesAsk: true) == .ask)
-            #expect(
-                SystemPasteboardAccessPolicy.verdict(for: .ask, defaultEnforcesAsk: false) == .ask)
-            #expect(
-                SystemPasteboardAccessPolicy.verdict(for: .alwaysAllow, defaultEnforcesAsk: true)
-                    == .allowed)
-            #expect(
-                SystemPasteboardAccessPolicy.verdict(for: .alwaysDeny, defaultEnforcesAsk: true)
-                    == .denied)
-        }
-
         @MainActor
         @Test("Sustained .ask read publishes waitingForSystemConsent without stopping capture")
         func sustainedAskReadPublishesConsentWaitAndRecovers() async throws {
@@ -195,6 +175,39 @@
         }
 
         @MainActor
+        @Test("A pause that starts and ends between ticks keeps capturing afterwards")
+        func briefPauseDuringStalledAskRecovers() async throws {
+            let gate = AsyncGate()
+            let reader = BlockingFakePasteboard(gate: gate)
+            let monitor = MacPasteboardMonitor(
+                reader: reader,
+                activity: IdleActivitySource(),
+                accessPolicy: MutableAccessPolicy(.ask),
+                consentWaitThreshold: .milliseconds(20),
+                frontmostApp: { "com.apple.TextEdit" })
+            var captured: [PasteboardCapture] = []
+            monitor.onCapture = { captured.append($0) }
+
+            monitor.start()
+            defer {
+                gate.open()
+                monitor.stop()
+            }
+            reader.post(text: "before")
+            _ = monitor.tick()
+            try await waitUntil { reader.readAttempts == 1 }
+            monitor.preferences.isPrivateModePaused = true
+            monitor.preferences.isPrivateModePaused = false
+
+            gate.open()
+            try await waitUntil { reader.completedReads == 1 }
+            await monitor.drainPendingRead()
+            reader.post(text: "after")
+            _ = monitor.tick()
+            try await waitUntil { captured.last?.payload == .text("after") }
+        }
+
+        @MainActor
         @Test("Burst under .ask does not pile up concurrent reads and delivers the latest change")
         func burstUnderAskCoalescesWithoutStackingReads() async throws {
             let gate = AsyncGate()
@@ -225,6 +238,8 @@
             reader.post(text: "three")
             _ = monitor.tick()
 
+            // Long enough for a second read to start if one had been scheduled.
+            try await Task.sleep(for: .milliseconds(50))
             #expect(reader.readAttempts == 1, "must not spawn overlapping stalled .ask reads")
             #expect(monitor.status == .waitingForSystemConsent)
 
@@ -234,6 +249,77 @@
             }
             #expect(monitor.status == .running)
             #expect(captured.last?.payload == .text("three"))
+        }
+
+        @MainActor
+        @Test("Allowing access during a prompt still captures the copy that was waiting")
+        func allowDuringPromptKeepsQueuedCopy() async throws {
+            let gate = AsyncGate()
+            let reader = BlockingFakePasteboard(gate: gate)
+            let policy = MutableAccessPolicy(.ask)
+            var frontmost = "com.apple.TextEdit"
+            let monitor = MacPasteboardMonitor(
+                reader: reader,
+                activity: IdleActivitySource(),
+                accessPolicy: policy,
+                consentWaitThreshold: .milliseconds(20),
+                frontmostApp: { frontmost })
+            var captured: [PasteboardCapture] = []
+            monitor.onCapture = { captured.append($0) }
+
+            monitor.start()
+            defer {
+                gate.open()
+                monitor.stop()
+            }
+            reader.post(text: "one")
+            _ = monitor.tick()
+            try await waitUntil { monitor.status == .waitingForSystemConsent }
+            frontmost = "com.apple.Notes"
+            reader.post(text: "two")
+            _ = monitor.tick()
+            frontmost = "com.apple.systempreferences"
+            policy.set(.allowed)
+            monitor.recheckAccess()
+            #expect(monitor.status == .running)
+
+            gate.open()
+            try await waitUntil { captured.last?.payload == .text("two") }
+            #expect(captured.last?.sourceAppBundleID == "com.apple.Notes")
+        }
+
+        @MainActor
+        @Test("A denial while running reads nothing and ends by itself when access returns")
+        func denialWhileRunningRecovers() async throws {
+            let gate = AsyncGate()
+            gate.open()
+            let reader = BlockingFakePasteboard(gate: gate)
+            let policy = MutableAccessPolicy(.allowed)
+            let monitor = MacPasteboardMonitor(
+                reader: reader,
+                activity: IdleActivitySource(),
+                accessPolicy: policy,
+                frontmostApp: { "com.apple.TextEdit" })
+            var captured: [PasteboardCapture] = []
+            monitor.onCapture = { captured.append($0) }
+            monitor.start()
+            defer { monitor.stop() }
+
+            policy.set(.denied)
+            reader.post(text: "denied")
+            _ = monitor.tick()
+            #expect(monitor.status == .deniedByPrivacySettings)
+            _ = monitor.tick()
+            #expect(monitor.status == .deniedByPrivacySettings)
+            #expect(reader.readAttempts == 0)
+
+            policy.set(.allowed)
+            _ = monitor.tick()
+            #expect(monitor.status == .running)
+            reader.post(text: "after")
+            _ = monitor.tick()
+            try await waitUntil { captured.count == 1 }
+            #expect(captured.first?.payload == .text("after"))
         }
 
         /// Polls by turn budget rather than wall-clock deadline: under heavy

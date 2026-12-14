@@ -6,8 +6,8 @@ import Foundation
 /// honest: `currentChangeCount()` and `currentTypes()` are metadata-only and
 /// never trigger the OS pasteboard-privacy flow, while `readPayload()` is a
 /// full content read that may block for seconds under the "Ask" permission
-/// (which is also the system default on macOS 27.2+) — so it must never run on
-/// the main thread. Implementations must be safe to call from any thread.
+/// (measured ~2.2 s on macOS 26.5) — so it must never run on the main thread.
+/// Implementations must be safe to call from any thread.
 public protocol PasteboardReading: Sendable {
     /// Cheap, metadata-only. Bumps whenever any app writes the pasteboard.
     func currentChangeCount() -> Int

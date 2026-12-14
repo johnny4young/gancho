@@ -14644,16 +14644,6 @@
         }
       }
     },
-    "Allow": {
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Permitir"
-          }
-        }
-      }
-    },
     "Allow Gancho in Paste from Other Apps to capture without prompts.": {
       "localizations": {
         "es": {
@@ -14664,38 +14654,12 @@
         }
       }
     },
-    "Allow automatic clipboard capture": {
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Permitir captura automática del portapapeles"
-          }
-        }
-      }
-    },
     "Gancho: waiting for clipboard permission": {
       "localizations": {
         "es": {
           "stringUnit": {
             "state": "translated",
             "value": "Gancho: esperando permiso de portapapeles"
-          }
-        }
-      }
-    },
-    "Set Paste from Other Apps to Allow in System Settings.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Set Paste from Other Apps to Allow in System Settings."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Cambia Pegar desde otras apps a Permitir en Configuración del Sistema."
           }
         }
       }
