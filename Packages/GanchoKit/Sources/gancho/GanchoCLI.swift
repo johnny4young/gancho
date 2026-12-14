@@ -58,7 +58,7 @@ struct GanchoCLI {
                 exit(2)
             }
         } catch {
-            printErr("gancho: \(error)")
+            printErr(Self.topLevelErrorMessage(for: error))
             exit(1)
         }
     }
@@ -241,8 +241,11 @@ struct GanchoCLI {
         let directory = storeDirectory()
         let options = CLIOptions(args)
         let grantID = options.value("grant").flatMap(UUID.init(uuidString:))
-        guard let store = try? GRDBClipboardStore.encrypted(directory: directory) else {
-            printErr("gancho: could not open the store at \(directory.path).")
+        let store: GRDBClipboardStore
+        do {
+            store = try openStore(in: directory)
+        } catch {
+            printErr(Self.storeOpenErrorMessage(for: error, directory: directory))
             exit(1)
         }
         let runner = MCPToolRunner(
@@ -399,8 +402,10 @@ struct GanchoCLI {
         CLIFormatting.storeDirectory()
     }
 
-    private static func openStore() throws -> GRDBClipboardStore {
-        try GRDBClipboardStore.encrypted(directory: storeDirectory())
+    private static func openStore(
+        in directory: URL = storeDirectory()
+    ) throws -> GRDBClipboardStore {
+        try GRDBClipboardStore.encrypted(directory: directory, role: .auxiliary)
     }
 
     private static func mode(_ raw: String?) -> ClipSearchQuery.Mode {
@@ -494,6 +499,24 @@ struct GanchoCLI {
                 by default. Each MCP process needs a client grant created in Gancho
                 Settings or with `gancho grant`; revoke applies to its next call.
                 """.utf8))
+    }
+}
+
+extension GanchoCLI {
+    static func topLevelErrorMessage(for error: Error) -> String {
+        if let failure = error as? KeychainPassphraseStore.Failure, failure == .keyUnreachable {
+            return
+                "gancho: cannot access the encrypted store key. Open Gancho once or update the signed CLI."
+        }
+        return "gancho: \(error)"
+    }
+
+    static func storeOpenErrorMessage(for error: Error, directory: URL) -> String {
+        if let failure = error as? KeychainPassphraseStore.Failure, failure == .keyUnreachable {
+            return
+                "gancho: cannot access the encrypted store key at \(directory.path). Open Gancho once or update the signed CLI."
+        }
+        return "gancho: could not open the store at \(directory.path)."
     }
 }
 
