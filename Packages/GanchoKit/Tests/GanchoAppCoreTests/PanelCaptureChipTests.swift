@@ -34,6 +34,8 @@ struct PanelCaptureChipTests {
         #expect(chip(.pausedByUser, privateMode: true, endsAt: end) == .privateMode(endsAt: end))
         #expect(chip(.pausedByScreenShare, privateMode: true) == .privateMode(endsAt: nil))
         #expect(chip(.deniedByPrivacySettings, privateMode: true) == .denied)
+        #expect(chip(.waitingForSystemConsent, privateMode: false) == .waitingForConsent)
+        #expect(chip(.waitingForSystemConsent, privateMode: true) == .privateMode(endsAt: nil))
     }
 
     @Test("Minutes left round up and never reach zero while on")

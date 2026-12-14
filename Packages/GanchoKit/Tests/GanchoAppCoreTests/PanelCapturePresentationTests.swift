@@ -66,6 +66,14 @@ struct PanelCapturePresentationTests {
         "Operational precedence remains permission, private mode, screen share, then stopped",
         arguments: [
             (PanelCaptureRuntimeStatus.deniedByPrivacySettings, true, PanelCaptureNotice.denied),
+            (
+                PanelCaptureRuntimeStatus.waitingForSystemConsent, false,
+                PanelCaptureNotice.waitingForConsent
+            ),
+            (
+                PanelCaptureRuntimeStatus.waitingForSystemConsent, true,
+                PanelCaptureNotice.privateMode
+            ),
             (PanelCaptureRuntimeStatus.pausedByScreenShare, true, .privateMode),
             (PanelCaptureRuntimeStatus.pausedByScreenShare, false, .screenShare),
             (PanelCaptureRuntimeStatus.stopped, false, .paused)
@@ -81,7 +89,9 @@ struct PanelCapturePresentationTests {
             runtimeStatus: runtimeStatus)
 
         #expect(presentation.notice == expectedNotice)
-        #expect(!presentation.isCapturing)
+        #expect(
+            presentation.isCapturing
+                == (runtimeStatus == .waitingForSystemConsent && !privateModeEnabled))
     }
 
     @Test("A share detected while capture is paused by hand still gets the share notice")
@@ -121,6 +131,8 @@ struct PanelCapturePresentationTests {
             (.pausedByScreenLock, false, false),
             (.pausedByScreenShare, false, false),
             (.deniedByPrivacySettings, false, false),
+            (.waitingForSystemConsent, false, true),
+            (.waitingForSystemConsent, true, false),
             (.stopped, false, false)
         ])
     func captureIndicator(
@@ -141,6 +153,7 @@ struct PanelCapturePresentationTests {
         #expect(PanelCaptureNotice.privateMode.action == .resumePrivateMode)
         #expect(PanelCaptureNotice.paused.action == .resumeCapture)
         #expect(PanelCaptureNotice.denied.action == .openPermissionSettings)
+        #expect(PanelCaptureNotice.waitingForConsent.action == .openPermissionSettings)
         #expect(PanelCaptureNotice.storageEphemeral.action == nil)
         #expect(PanelCaptureNotice.screenShare.action == nil)
     }

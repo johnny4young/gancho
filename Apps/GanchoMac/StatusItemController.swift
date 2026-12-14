@@ -229,6 +229,8 @@ extension MonitorStatus {
         case .pausedByScreenShare: String(localized: "Gancho: paused while sharing")
         case .stopped, .pausedByScreenLock: String(localized: "Gancho: paused")
         case .deniedByPrivacySettings: String(localized: "Gancho: pasteboard access denied")
+        case .waitingForSystemConsent:
+            String(localized: "Gancho: waiting for clipboard permission")
         }
     }
 }

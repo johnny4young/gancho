@@ -40,6 +40,7 @@ struct PrivacyStatusTiles: View {
         case .privateMode: nil
         case .paused: GanchoTokens.Palette.ink3
         case .denied: GanchoTokens.Palette.danger
+        case .waitingForConsent: GanchoTokens.Palette.warning
         }
     }
 

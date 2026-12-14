@@ -14889,6 +14889,46 @@
           }
         }
       }
+    },
+    "Allow Gancho in Paste from Other Apps to capture without prompts.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Permite a Gancho en Pegar desde otras apps para capturar sin avisos."
+          }
+        }
+      }
+    },
+    "Gancho: waiting for clipboard permission": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gancho: esperando permiso de portapapeles"
+          }
+        }
+      }
+    },
+    "Waiting for macOS": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esperando a macOS"
+          }
+        }
+      }
+    },
+    "Waiting for macOS clipboard permission": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esperando permiso de portapapeles de macOS"
+          }
+        }
+      }
     }
   },
   "version": "1.1"
