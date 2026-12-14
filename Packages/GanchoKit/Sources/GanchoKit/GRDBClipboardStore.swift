@@ -62,6 +62,22 @@ public final class GRDBClipboardStore: ClipboardStore, ClipImporting {
     ///   When nil (or on a non-SQLCipher build) the store is plaintext — the
     ///   path used by tests and the perf harness.
     public convenience init(directory: URL, passphrase: String? = nil) throws {
+        try self.init(
+            directory: directory,
+            passphrase: passphrase,
+            expectedCipherMajor: SQLCipherKeying.expectedMajorVersion)
+    }
+
+    convenience init(
+        directory: URL,
+        passphrase: String?,
+        expectedCipherMajor: Int
+    ) throws {
+        #if SQLITE_HAS_CODEC
+            if passphrase != nil {
+                try SQLCipherKeying.verifyLinkedCipherVersion(expectedMajor: expectedCipherMajor)
+            }
+        #endif
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let generationLease = try StoreGenerationRecovery.openLease(
             in: directory, checkingPlaintextConversion: passphrase != nil)
@@ -96,9 +112,12 @@ public final class GRDBClipboardStore: ClipboardStore, ClipImporting {
         let blobEncryptionKeyData: Data?
         #if SQLITE_HAS_CODEC
             if let passphrase {
-                try Self.encryptPlaintextStoreIfNeeded(at: dbPath, passphrase: passphrase)
+                try Self.encryptPlaintextStoreIfNeeded(
+                    at: dbPath, passphrase: passphrase,
+                    expectedCipherMajor: expectedCipherMajor)
                 configuration.prepareDatabase { db in
-                    try db.usePassphrase(passphrase)
+                    try SQLCipherKeying.configure(
+                        db, key: passphrase, expectedMajor: expectedCipherMajor)
                 }
                 blobEncryptionKeyData = BlobStore.encryptionKeyData(for: passphrase)
             } else {
@@ -125,14 +144,6 @@ public final class GRDBClipboardStore: ClipboardStore, ClipImporting {
         // here — it scanned image rows inside a write transaction on every
         // open, taxing cold launch in the app and every extension. Apps call
         // `backfillLegacyPreviews()` after first render instead.
-    }
-
-    /// Whether an open failure is SQLCipher rejecting the key (the first read of
-    /// a wrong-keyed database returns `SQLITE_NOTADB`), as opposed to a transient
-    /// I/O or busy error that a reset would wrongly destroy data over.
-    static func isDecryptionFailure(_ error: Error) -> Bool {
-        guard let dbError = error as? DatabaseError else { return false }
-        return dbError.resultCode == .SQLITE_NOTADB
     }
 
     /// Preserve database/WAL/SHM and sealed blobs (including thumbnails) as
@@ -166,7 +177,12 @@ public final class GRDBClipboardStore: ClipboardStore, ClipImporting {
         /// `sqlcipher_export` (copying every table, index, and FTS row), and swap
         /// it in. No clip is lost. A no-op on a fresh install (no file) or an
         /// already-encrypted store (random header bytes).
-        static func encryptPlaintextStoreIfNeeded(at path: String, passphrase: String) throws {
+        static func encryptPlaintextStoreIfNeeded(
+            at path: String,
+            passphrase: String,
+            expectedCipherMajor: Int = SQLCipherKeying.expectedMajorVersion
+        ) throws {
+            try SQLCipherKeying.verifyLinkedCipherVersion(expectedMajor: expectedCipherMajor)
             let fileManager = FileManager.default
             let encryptedPath = path + ".encrypting"
             // An earlier swap that stopped after dropping the plaintext file
@@ -198,6 +214,8 @@ public final class GRDBClipboardStore: ClipboardStore, ClipImporting {
                     let quotedKey = passphrase.replacingOccurrences(of: "'", with: "''")
                     try db.execute(
                         sql: "ATTACH DATABASE '\(quotedPath)' AS encrypted KEY '\(quotedKey)'")
+                    try SQLCipherKeying.configureAttachedExport(
+                        db, alias: "encrypted", expectedMajor: expectedCipherMajor)
                     try db.execute(sql: "SELECT sqlcipher_export('encrypted')")
                     try db.execute(sql: "DETACH DATABASE encrypted")
                 }

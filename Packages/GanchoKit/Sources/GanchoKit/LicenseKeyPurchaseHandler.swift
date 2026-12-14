@@ -11,7 +11,8 @@ import Foundation
 public final class LicenseKeyPurchaseHandler: PurchaseHandling {
     private let store: any LicenseTokenStore
     private let activation: LicenseActivationService
-    private let instanceName: String
+    private let makeInstanceName: @Sendable () -> String
+    private var cachedInstanceName: String?
     private let now: @Sendable () -> Date
     /// Set when Lemon Squeezy revoked this license during this run. The record
     /// is cleared too, but a Keychain write can fail — and a revocation that
@@ -26,13 +27,54 @@ public final class LicenseKeyPurchaseHandler: PurchaseHandling {
     public init(
         store: any LicenseTokenStore,
         activation: LicenseActivationService,
-        instanceName: String,
+        makeInstanceName: @escaping @Sendable () -> String = { LicenseInstanceName.generate() },
         now: @escaping @Sendable () -> Date = { Date() }
     ) {
         self.store = store
         self.activation = activation
-        self.instanceName = instanceName
+        self.makeInstanceName = makeInstanceName
         self.now = now
+    }
+
+    convenience init(
+        store: any LicenseTokenStore,
+        activation: LicenseActivationService,
+        instanceName: String,
+        now: @escaping @Sendable () -> Date = { Date() }
+    ) {
+        self.init(
+            store: store, activation: activation, makeInstanceName: { instanceName }, now: now)
+    }
+
+    /// Anonymous instance label persisted for this Mac's active license, if
+    /// present on the stored record (nil on pre-existing, revoked, or empty records).
+    public var activatedInstanceName: String? {
+        guard let name = storedRecord()?.instanceName, !name.isEmpty else { return nil }
+        return name
+    }
+
+    convenience init(
+        store: any LicenseTokenStore,
+        authority: any LicenseAuthority,
+        instanceName: String,
+        now: @escaping @Sendable () -> Date = { Date() }
+    ) {
+        self.init(
+            store: store,
+            activation: LicenseActivationService(authority: authority, now: now),
+            instanceName: instanceName,
+            now: now)
+    }
+
+    /// Best-effort release of the slot a re-activation replaced.
+    private(set) var priorSlotRelease: Task<Void, Never>?
+
+    public var activeProvider: LicenseProvider { activation.provider }
+
+    /// True when the stored Pro activation belongs to a previous/legacy
+    /// provider and should be migrated in Settings → Pro.
+    public var needsMigration: Bool {
+        LicenseEntitlementPolicy.needsMigration(storedRecord(), activeProvider: activation.provider)
     }
 
     nonisolated public var isPurchaseAvailable: Bool { true }
@@ -50,34 +92,38 @@ public final class LicenseKeyPurchaseHandler: PurchaseHandling {
     /// network. Surfaced so the paywall can tell "never bought" apart from
     /// "bought, but we haven't been able to confirm it lately".
     public var entitlement: LicenseEntitlement {
-        LicenseEntitlementPolicy.entitlement(for: storedRecord(), now: now())
+        LicenseEntitlementPolicy.entitlement(
+            for: storedRecord(), now: now(), activeProvider: activation.provider)
     }
 
-    /// Launch is never gated on Lemon Squeezy being reachable.
+    /// Launch is never gated on the licensing service being reachable.
     /// `refreshIfNeeded()` is what eventually re-confirms or revokes.
     public func currentTier() async -> UserTier {
         entitlement == .pro ? .pro : .free
     }
 
-    /// Asks Lemon Squeezy again when the stored record is due, and applies the
-    /// answer: a confirmation refreshes the grace clock, a rejection clears the
-    /// record so Pro drops, and an unreachable network changes nothing.
+    /// Asks the active authority again when the stored record is due, and
+    /// applies the answer: a confirmation refreshes the grace clock, a
+    /// rejection clears the record so Pro drops, and an unreachable network or
+    /// legacy-provider mismatch changes nothing.
     ///
     /// Safe to call on every launch — it no-ops until the record is due.
     @discardableResult
     public func refreshIfNeeded() async -> UserTier {
         guard let record = storedRecord(),
-            LicenseEntitlementPolicy.needsRevalidation(record, now: now())
+            LicenseEntitlementPolicy.needsRevalidation(
+                record, now: now(), activeProvider: activation.provider)
         else { return await currentTier() }
         return await refresh(record)
     }
 
-    /// Re-checks immediately, ignoring the schedule. This is what a lapsed
-    /// license needs: the user reconnected and is asking now, and waiting for
-    /// the next scheduled window would strand a valid purchase.
+    /// Re-checks immediately, ignoring the schedule. Legacy-provider records
+    /// skip remote validation so a provider switch never revokes Pro.
     @discardableResult
     public func recheckNow() async -> UserTier {
-        guard let record = storedRecord() else { return await currentTier() }
+        guard let record = storedRecord(), record.provider == activation.provider else {
+            return await currentTier()
+        }
         return await refresh(record)
     }
 
@@ -100,6 +146,7 @@ public final class LicenseKeyPurchaseHandler: PurchaseHandling {
             try? persist(refreshed)
         case .revoked:
             revokedThisSession = true
+            cachedInstanceName = nil
             try? store.clear()
         case .unreachable:
             break
@@ -115,6 +162,7 @@ public final class LicenseKeyPurchaseHandler: PurchaseHandling {
         let record = storedRecord()
         _ = beginOperation()
         revokedThisSession = true
+        cachedInstanceName = nil
         // Local sign-out takes effect before the network suspension. An older
         // deactivation response never clears a later verified activation.
         var storageFailure: String?
@@ -136,8 +184,10 @@ public final class LicenseKeyPurchaseHandler: PurchaseHandling {
     public func activateResult(licenseKey: String) async -> LicenseActivationResult {
         let trimmed = licenseKey.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return .invalidKey(reason: "Empty key") }
+        let priorRecord = storedRecord()
         let operation = beginOperation()
-        switch await activation.activate(licenseKey: trimmed, instanceName: instanceName) {
+        let label = resolvedInstanceName()
+        switch await activation.activate(licenseKey: trimmed, instanceName: label) {
         case .activated(let record):
             guard operationID == operation else {
                 return await releaseSuperseded(record)
@@ -162,6 +212,15 @@ public final class LicenseKeyPurchaseHandler: PurchaseHandling {
             }
             revokedThisSession = false
             _ = beginOperation()  // Fence refreshes started during this activation.
+            if let priorRecord,
+                priorRecord.provider == activation.provider,
+                priorRecord.instanceID != record.instanceID
+            {
+                // The new license is saved; a slow release must not delay Pro.
+                priorSlotRelease = Task { [activation] in
+                    _ = await activation.deactivate(priorRecord)
+                }
+            }
             return .activated
         case .rejected(let reason):
             return .invalidKey(reason: reason)
@@ -195,6 +254,19 @@ public final class LicenseKeyPurchaseHandler: PurchaseHandling {
     private func persistedRecord() -> LicenseActivationRecord? {
         guard let raw = store.load(), let data = raw.data(using: .utf8) else { return nil }
         return try? JSONDecoder.license.decode(LicenseActivationRecord.self, from: data)
+    }
+
+    private func resolvedInstanceName() -> String {
+        if let existing = storedRecord()?.instanceName, !existing.isEmpty {
+            cachedInstanceName = existing
+            return existing
+        }
+        if let cachedInstanceName, !cachedInstanceName.isEmpty {
+            return cachedInstanceName
+        }
+        let generated = makeInstanceName()
+        cachedInstanceName = generated
+        return generated
     }
 
     private func beginOperation() -> UUID {

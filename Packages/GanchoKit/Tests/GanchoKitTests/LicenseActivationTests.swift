@@ -217,7 +217,7 @@ struct LicenseActivationTests {
                 == .activated(
                     LicenseActivationRecord(
                         licenseKey: "K", instanceID: "inst-42",
-                        activatedAt: stamp, lastValidatedAt: stamp)))
+                        activatedAt: stamp, lastValidatedAt: stamp, instanceName: "Mac")))
     }
 
     /// The whole point of dropping the embedded signing key: nothing in the
