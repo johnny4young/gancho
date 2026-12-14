@@ -7632,6 +7632,16 @@
         }
       }
     },
+    "This Mac": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este Mac"
+          }
+        }
+      }
+    },
     "We haven’t been able to confirm your Pro license lately. Reconnect and check again to restore it.": {
       "localizations": {
         "es": {

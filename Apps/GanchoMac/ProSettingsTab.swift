@@ -9,6 +9,8 @@ struct ProSettingsTab: View {
         /// Result of the last deactivation, so a Lemon Squeezy outage is
         /// reported rather than swallowed — the slot may still be held.
         @State private var deactivationNote: String?
+        /// Names the slot to free in the account when it couldn't be released.
+        @State private var releasedInstanceName: String?
         @State private var isMigratingLicense = false
         @State private var isSubmittingMigration = false
         @State private var migrationKey = ""
@@ -59,6 +61,10 @@ struct ProSettingsTab: View {
                 // activations with no way to reclaim them from the app.
                 if model.tier == .pro {
                     SettingsSection("License") {
+                        if let instanceName = model.licenseInstanceName {
+                            LabeledContent("This Mac", value: instanceName)
+                                .accessibilityIdentifier("license-instance-name")
+                        }
                         if model.needsLicenseMigration {
                             migrationControls
                         }
@@ -83,6 +89,9 @@ struct ProSettingsTab: View {
                     }
                 } else if let deactivationNote {
                     // Deactivating already dropped Pro, so the License section is gone.
+                    if let releasedInstanceName {
+                        LabeledContent("This Mac", value: releasedInstanceName)
+                    }
                     Text(verbatim: deactivationNote)
                         .font(.footnote)
                         .foregroundStyle(.secondary)
@@ -177,6 +186,7 @@ struct ProSettingsTab: View {
         /// a note, not as a failure that leaves them stuck.
         private func deactivate() async {
             migrationNote = nil
+            releasedInstanceName = model.licenseInstanceName
             switch await model.deactivateLicense() {
             case .networkUnavailable:
                 deactivationNote = Self.slotNotReleasedNote

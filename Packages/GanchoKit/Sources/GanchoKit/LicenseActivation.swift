@@ -24,8 +24,10 @@ public protocol LicenseAuthority: Sendable {
 /// The network egress is injected (`Transport`) instead of performed here, so
 /// this type stays pure and testable and the single real network call is wired
 /// at the app's composition root — GanchoKit itself never reaches the network.
-/// Only the license key and instance id ever leave the device: no clipboard
-/// content, and nothing that identifies what the user copied.
+/// Activation sends the license key and a randomly generated anonymous
+/// instance label (`"Gancho Mac · <suffix>"`), never the Mac's localized host
+/// name; revalidation and deactivation send only the license key and
+/// `instance_id`. No clipboard content ever leaves the device.
 public struct LemonSqueezyValidator: LicenseAuthority, Sendable {
     public typealias Result = LicenseAuthorityResult
 
@@ -320,7 +322,8 @@ public struct LicenseActivationService: Sendable {
                     instanceID: instanceID,
                     activatedAt: stamp,
                     lastValidatedAt: stamp,
-                    provider: authority.provider))
+                    provider: authority.provider,
+                    instanceName: instanceName))
         case .rejected(let reason):
             return .rejected(reason: reason)
         case .unreachable(let reason):

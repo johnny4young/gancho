@@ -1,4 +1,34 @@
 import Foundation
+import Security
+
+/// Generates a non-identifying instance label (`"Gancho Mac · <4-base32>"`)
+/// for external license activation so the user's computer name never leaves the
+/// device while still letting them recognize this Mac in the customer portal.
+public enum LicenseInstanceName: Sendable {
+    public static let prefix = "Gancho Mac · "
+    private static let alphabet = Array("ABCDEFGHJKLMNPQRSTUVWXYZ23456789")
+    public static let suffixLength = 4
+
+    public static func generate() -> String {
+        var bytes = [UInt8](repeating: 0, count: suffixLength)
+        let status = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
+        if status != errSecSuccess {
+            var rng = SystemRandomNumberGenerator()
+            for index in bytes.indices {
+                bytes[index] = UInt8.random(in: 0...UInt8.max, using: &rng)
+            }
+        }
+        let suffix = String(bytes.map { alphabet[Int($0) % alphabet.count] })
+        return prefix + suffix
+    }
+
+    public static func isAnonymousLabel(_ value: String) -> Bool {
+        guard value.hasPrefix(prefix) else { return false }
+        let suffix = value.dropFirst(prefix.count)
+        guard suffix.count == suffixLength else { return false }
+        return suffix.allSatisfy { alphabet.contains($0) }
+    }
+}
 
 /// Identifies which licensing provider issued a stored activation record so a
 /// provider migration never validates an old key against a new endpoint.
@@ -18,6 +48,10 @@ public struct LicenseActivationRecord: Codable, Equatable, Sendable {
     /// The last time the issuing authority confirmed the license was still
     /// valid. Offline grace is measured from here, not from `activatedAt`.
     public var lastValidatedAt: Date
+    /// Anonymous instance label sent on activation (`"Gancho Mac · XXXX"`),
+    /// stored so Settings → Pro can display it when releasing a seat. Nil on
+    /// legacy records created before this field existed.
+    public let instanceName: String?
     /// Issuing provider; pre-field records decode as `.lemonSqueezy`, and an
     /// unrecognized future raw value decodes as `.legacy` instead of dropping Pro.
     public let provider: LicenseProvider
@@ -27,12 +61,14 @@ public struct LicenseActivationRecord: Codable, Equatable, Sendable {
         instanceID: String,
         activatedAt: Date,
         lastValidatedAt: Date,
-        provider: LicenseProvider = .lemonSqueezy
+        provider: LicenseProvider = .lemonSqueezy,
+        instanceName: String? = nil
     ) {
         self.licenseKey = licenseKey
         self.instanceID = instanceID
         self.activatedAt = activatedAt
         self.lastValidatedAt = lastValidatedAt
+        self.instanceName = instanceName
         self.provider = provider
     }
 
@@ -47,6 +83,7 @@ public struct LicenseActivationRecord: Codable, Equatable, Sendable {
         } else {
             provider = .lemonSqueezy
         }
+        instanceName = try container.decodeIfPresent(String.self, forKey: .instanceName)
     }
 }
 

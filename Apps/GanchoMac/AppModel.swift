@@ -690,7 +690,7 @@ final class AppModel {
                 #endif
                 #if GANCHO_DIRECT_DOWNLOAD
                     // A cached Pro tier never reaches `applyTier` above.
-                    syncLicenseMigrationState()
+                    syncLicenseState()
                     // Re-confirm the Lemon Squeezy license when it is due. This
                     // runs AFTER the offline tier is applied, so a slow or
                     // unreachable network never delays launch — and a revoked
@@ -1647,7 +1647,7 @@ final class AppModel {
         tierGeneration += 1
         tier = newTier
         #if GANCHO_DIRECT_DOWNLOAD
-            syncLicenseMigrationState()
+            syncLicenseState()
         #endif
         syncController.configure(tier: tier)
         guard let grdbForEngines else { return }
@@ -1880,15 +1880,20 @@ final class AppModel {
             (purchases as? LicenseKeyPurchaseHandler)?.entitlement ?? .none
         }
 
+        /// Anonymous activation label stored for this Mac (`"Gancho Mac · XXXX"`).
+        /// Stored so SwiftUI observes updates without hitting Keychain on every render.
+        private(set) var licenseInstanceName: String?
+
         /// True when the stored activation was issued by a previous provider
         /// and can be migrated to a new key without losing Pro in the meantime.
         /// Stored so SwiftUI observes transitions without hitting Keychain on
         /// every view evaluation.
         private(set) var needsLicenseMigration = false
 
-        private func syncLicenseMigrationState() {
-            needsLicenseMigration =
-                (purchases as? LicenseKeyPurchaseHandler)?.needsMigration ?? false
+        private func syncLicenseState() {
+            let license = purchases as? LicenseKeyPurchaseHandler
+            needsLicenseMigration = license?.needsMigration ?? false
+            licenseInstanceName = license?.activatedInstanceName
         }
 
         /// Asks Lemon Squeezy again right now, regardless of the schedule — the
@@ -1928,8 +1933,7 @@ final class AppModel {
                 store: KeychainLicenseTokenStore(),
                 activation: LicenseActivationService(
                     validator: LemonSqueezyValidator(
-                        transport: { try await licenseURLSession.data(for: $0) })),
-                instanceName: Host.current().localizedName ?? "Mac")
+                        transport: { try await licenseURLSession.data(for: $0) })))
         #else
             return StoreKitPurchaseHandler()
         #endif
