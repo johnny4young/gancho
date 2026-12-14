@@ -47,6 +47,14 @@ published_floor="$(sed -nE 's/^Gancho requires macOS ([0-9.]+) or later.*/\1/p' 
 require_literal site/index.html "data-i18n=\"hero.f1\">macOS ${published_floor}+ · iOS/iPadOS: aún no disponible"
 require_literal site/index.html "\"hero.f1\": \"macOS ${published_floor}+ · iOS/iPadOS: not yet available\""
 require_literal_count site/index.html '$19.99' 2
+require_literal site/index.html 'data-i18n="pro.regular">$25'
+require_literal site/index.html '"pro.regular": "$25"'
+require_literal site/index.html '15 de marzo de 2027'
+require_literal site/index.html 'March 15, 2027'
+require_literal site/index.html 'Licencia Pro perpetua + 1 año de actualizaciones incluidas'
+require_literal site/index.html 'Perpetual Pro license + 1 year of included updates'
+require_literal Apps/GanchoMac/PaywallView.swift 'Perpetual Pro license + 1 year of included updates.'
+require_literal Apps/GanchoMac/PaywallView.swift 'March 15, 2027'
 require_literal site/index.html 'data-i18n="pro.cta">Obtener Gancho Pro en Polar'
 require_literal site/index.html 'data-polar-checkout href='
 forbid_regex site/index.html 'lemonsqueezy\.com'

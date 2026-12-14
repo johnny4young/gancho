@@ -76,6 +76,7 @@ function style(selector) {
 const PAIRS = [
   ['.price-fine', '--text-tertiary', '--surface-card', false],
   ['.price-tier', '--text-tertiary', '--surface-card', false],
+  ['.price-was', '--text-tertiary', '--surface-card', false],
   ['.price-note', '--text-secondary', '--surface-card', false],
   ['.foot-note', '--text-tertiary', '--surface-app', false],
   ['.sa-note', '--text-tertiary', '--surface-app', false],
