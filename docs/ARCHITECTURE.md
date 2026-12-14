@@ -355,7 +355,8 @@ No direct-download build mints or verifies a local token, embeds a private
 payments key, or sends clipboard content across this boundary. Only an explicit
 Lemon Squeezy denial revokes an entitlement. Transport errors and unrecognized
 responses retain the last confirmed record, subject to the bounded offline grace
-policy. Keychain replacement updates the existing record in place so a failed
+policy. A record issued by a previous provider is the exception: nobody can
+confirm or revoke it, so it keeps Pro until the user migrates. Keychain replacement updates the existing record in place so a failed
 write cannot delete the last confirmed entitlement before its replacement is
 durable.
 
@@ -475,10 +476,12 @@ inside the decrypted database.
   to share the keychain access group remains tracked separately).
 - **Wiring.** `GRDBClipboardStore.encrypted(directory:role:)` loads the key
   (`.owner` for apps, `.auxiliary` fail-closed for CLI/MCP) and opens the pool
-  with `Configuration.prepareDatabase { try db.usePassphrase(key) }`. When an
-  `.owner` launch hits a decryption failure with a stale device-local key, it
-  falls back to the synchronizable key. It keeps the local key, which may be the
-  only one that opens an archived database. In-memory test stores and the perf harness stay plaintext.
+  with `SQLCipherKeying.configure(db, key: key)`, which checks the expected
+  SQLCipher major version, applies `usePassphrase` and pins
+  `PRAGMA cipher_compatibility = 4`. When an `.owner` launch hits a decryption
+  failure with a stale device-local key, it falls back to the synchronizable key.
+  It keeps the local key, which may be the only one that opens an archived
+  database. In-memory test stores and the perf harness stay plaintext.
 - **Migration.** On the first encrypting launch, a pre-encryption plaintext store
   (detected by its SQLite magic header) is re-encrypted in place with
   `sqlcipher_export`; no clip is lost.

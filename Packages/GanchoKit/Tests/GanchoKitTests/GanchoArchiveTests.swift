@@ -178,6 +178,44 @@ struct GanchoArchiveTests {
         #expect(try await target.count() == 2)
     }
 
+    @Test("Restoring over a clip an older version blanked doesn't add a copy")
+    func blankedClipIsNotCopied() async throws {
+        let id = UUID()
+        let hash = ClipItem.hash(of: "one", kind: .text)
+        let source = try makeStore()
+        _ = try await source.applyRemoteUpsert(
+            ClipItem(id: id, preview: "one", contentHash: hash, sourceDeviceName: "Test Mac"),
+            content: .text("one"), systemFields: Data([1]))
+        let dir = tempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        try await GanchoArchive.export(from: source, to: dir)
+
+        let target = try makeStore()
+        _ = try await target.applyRemoteUpsert(
+            ClipItem(id: id, preview: "one", contentHash: ""), content: .text("one"),
+            systemFields: Data([1]))
+        #expect(try await GanchoArchive.restore(from: dir, into: target).inserted == 0)
+        #expect(try await target.count() == 1)
+    }
+
+    @Test("Clips without a hash are all restored, and only once")
+    func hashlessClipsAreNotDuplicates() async throws {
+        let source = try makeStore()
+        for text in ["one", "two"] {
+            _ = try await source.applyRemoteUpsert(
+                ClipItem(preview: text, contentHash: ""), content: .text(text),
+                systemFields: Data([1]))
+        }
+        let dir = tempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        try await GanchoArchive.export(from: source, to: dir)
+
+        let target = try makeStore()
+        #expect(try await GanchoArchive.restore(from: dir, into: target).inserted == 2)
+        #expect(try await GanchoArchive.restore(from: dir, into: target).inserted == 0)
+        #expect(try await target.count() == 2)
+    }
+
     @Test("Corrupt clips data fails the checksum BEFORE touching the store")
     func corruptFails() async throws {
         let source = try makeStore()

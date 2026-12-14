@@ -44,8 +44,24 @@ import GRDB
         ///   open raw when the database is already migrated and derived otherwise,
         ///   leaving the one-time rekey to the main app's next launch.
         public static func encryptedRawKeyAdopting(
-            directory: URL, passphrase: String, allowingRawKeyMigration: Bool = true
+            directory: URL,
+            passphrase: String,
+            allowingRawKeyMigration: Bool = true
         ) throws -> GRDBClipboardStore {
+            try encryptedRawKeyAdopting(
+                directory: directory,
+                passphrase: passphrase,
+                allowingRawKeyMigration: allowingRawKeyMigration,
+                expectedCipherMajor: SQLCipherKeying.expectedMajorVersion)
+        }
+
+        static func encryptedRawKeyAdopting(
+            directory: URL,
+            passphrase: String,
+            allowingRawKeyMigration: Bool = true,
+            expectedCipherMajor: Int
+        ) throws -> GRDBClipboardStore {
+            try SQLCipherKeying.verifyLinkedCipherVersion(expectedMajor: expectedCipherMajor)
             try FileManager.default.createDirectory(
                 at: directory, withIntermediateDirectories: true)
             let generationLease = try StoreGenerationRecovery.openLease(
@@ -62,12 +78,16 @@ import GRDB
             // Ordering matters: a pre-encryption plaintext store is converted
             // first (to the derived form, unchanged code), then the keying
             // decision below immediately migrates it derived → raw.
-            try encryptPlaintextStoreIfNeeded(at: dbPath, passphrase: passphrase)
-            let sqlcipherKey = resolvedSQLCipherKey(
-                at: dbPath, passphrase: passphrase,
-                allowingRawKeyMigration: allowingRawKeyMigration)
+            try encryptPlaintextStoreIfNeeded(
+                at: dbPath, passphrase: passphrase, expectedCipherMajor: expectedCipherMajor)
+            let sqlcipherKey = try resolvedSQLCipherKey(
+                at: dbPath,
+                passphrase: passphrase,
+                allowingRawKeyMigration: allowingRawKeyMigration,
+                expectedCipherMajor: expectedCipherMajor)
             configuration.prepareDatabase { db in
-                try db.usePassphrase(sqlcipherKey)
+                try SQLCipherKeying.configure(
+                    db, key: sqlcipherKey, expectedMajor: expectedCipherMajor)
             }
             generationLease.prepare(&configuration)
             let pool = try DatabasePool(path: dbPath, configuration: configuration)
@@ -101,40 +121,61 @@ import GRDB
 
         /// Decides which SQLCipher key form actually opens the database at
         /// `path`, migrating a legacy KDF-derived database to the raw key in
-        /// place when allowed. Total (never throws): a truly wrong key keeps
-        /// today's fail-closed behavior at the pool open.
+        /// place when allowed. Rethrows codec-version mismatches immediately.
         static func resolvedSQLCipherKey(
-            at path: String, passphrase: String, allowingRawKeyMigration: Bool
-        ) -> String {
+            at path: String,
+            passphrase: String,
+            allowingRawKeyMigration: Bool,
+            expectedCipherMajor: Int = SQLCipherKeying.expectedMajorVersion
+        ) throws -> String {
             guard let rawKey = rawKeyLiteral(for: passphrase) else { return passphrase }
             // Fresh install: no file yet — the pool creates it raw-keyed.
             guard FileManager.default.fileExists(atPath: path) else { return rawKey }
             // Steady state: one cheap keyed read (no KDF) proves the raw key.
-            if opensWithKey(path: path, key: rawKey) { return rawKey }
+            if try opensWithKey(
+                path: path, key: rawKey, expectedCipherMajor: expectedCipherMajor)
+            {
+                return rawKey
+            }
             guard allowingRawKeyMigration else { return passphrase }
-            if rekeyToRawKey(at: path, passphrase: passphrase, rawKey: rawKey) {
+            if try rekeyToRawKey(
+                at: path, passphrase: passphrase, rawKey: rawKey,
+                expectedCipherMajor: expectedCipherMajor)
+            {
                 return rawKey
             }
             // Raced a sibling process that migrated between our probe and our
             // derived open? One re-probe settles it.
-            if opensWithKey(path: path, key: rawKey) { return rawKey }
+            if try opensWithKey(
+                path: path, key: rawKey, expectedCipherMajor: expectedCipherMajor)
+            {
+                return rawKey
+            }
             // Not migrated this launch (busy sibling, suspension, wrong key):
             // open with the legacy derived key; retry next open.
             return passphrase
         }
 
-        /// One keyed, read-only page read. False means "not this key" OR any
-        /// environmental failure — callers only ever treat true as proof.
-        /// (A wrong or wrong-form key surfaces as SQLITE_NOTADB on the first
-        /// page read; the keying call itself performs no I/O.)
-        static func opensWithKey(path: String, key: String) -> Bool {
+        /// One keyed, read-only page read. Rethrows `SQLCipherKeying.Failure`
+        /// so a codec-major mismatch never masquerades as a wrong key.
+        static func opensWithKey(
+            path: String,
+            key: String,
+            expectedCipherMajor: Int = SQLCipherKeying.expectedMajorVersion
+        ) throws -> Bool {
             var configuration = Configuration()
             configuration.readonly = true
             configuration.prepareDatabase { db in
-                try db.usePassphrase(key)
+                try SQLCipherKeying.configure(db, key: key, expectedMajor: expectedCipherMajor)
             }
-            guard let queue = try? DatabaseQueue(path: path, configuration: configuration)
-            else { return false }
+            let queue: DatabaseQueue
+            do {
+                queue = try DatabaseQueue(path: path, configuration: configuration)
+            } catch let error as SQLCipherKeying.Failure {
+                throw error
+            } catch {
+                return false
+            }
             defer { try? queue.close() }
             // COUNT(*) yields a row even for an empty schema, so a right key
             // can never be misread as wrong; the read still touches the first
@@ -146,18 +187,13 @@ import GRDB
         }
 
         /// One-time, in-place migration: KDF-derived key → raw key, on the SAME
-        /// inode (sibling processes with open pools are serialized by SQLite's
-        /// locking, never stranded on an unlinked file — the reason this is
-        /// `sqlite3_rekey` and NOT a `sqlcipher_export` sibling-and-swap).
-        ///
-        /// Fail-safe by construction: the database is only re-keyed after a
-        /// successful open with the legacy derived key, and `sqlite3_rekey` is
-        /// journal-protected — an interruption (busy reader, iOS suspension)
-        /// rolls back and the store keeps opening with the derived key until a
-        /// later launch completes the migration.
+        /// inode so sibling processes stay serialized by SQLite locking.
         private static func rekeyToRawKey(
-            at path: String, passphrase: String, rawKey: String
-        ) -> Bool {
+            at path: String,
+            passphrase: String,
+            rawKey: String,
+            expectedCipherMajor: Int
+        ) throws -> Bool {
             var configuration = Configuration()
             configuration.busyMode = .timeout(2)
             #if os(iOS)
@@ -166,10 +202,17 @@ import GRDB
                 configuration.observesSuspensionNotifications = true
             #endif
             configuration.prepareDatabase { db in
-                try db.usePassphrase(passphrase)  // the legacy derived form
+                try SQLCipherKeying.configure(
+                    db, key: passphrase, expectedMajor: expectedCipherMajor)
             }
-            guard let queue = try? DatabaseQueue(path: path, configuration: configuration)
-            else { return false }  // wrong key or busy — leave the file alone
+            let queue: DatabaseQueue
+            do {
+                queue = try DatabaseQueue(path: path, configuration: configuration)
+            } catch let error as SQLCipherKeying.Failure {
+                throw error
+            } catch {
+                return false
+            }
             defer { try? queue.close() }
             let rekeyed: Bool =
                 (try? queue.writeWithoutTransaction { db -> Bool in
@@ -184,7 +227,8 @@ import GRDB
             guard rekeyed else { return false }
             // Paranoia over trust: only report success if the raw key now
             // actually opens the file.
-            return opensWithKey(path: path, key: rawKey)
+            return try opensWithKey(
+                path: path, key: rawKey, expectedCipherMajor: expectedCipherMajor)
         }
     }
 #endif
