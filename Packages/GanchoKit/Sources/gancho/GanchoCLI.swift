@@ -49,6 +49,7 @@ struct GanchoCLI {
             case "status": try await runStatus()
             case "enable": try runEnable(args)
             case "disable": try runDisable()
+            case "connect": try await runConnect(args)
             case "grant": try await runGrant(args)
             case "revoke": try runRevoke(args)
             case "help", "--help", "-h": printUsage()
@@ -398,11 +399,11 @@ struct GanchoCLI {
 
     /// The store directory: the app's by default, overridable with
     /// `GANCHO_STORE_DIR` (handy for tests and alternate profiles).
-    private static func storeDirectory() -> URL {
+    static func storeDirectory() -> URL {
         CLIFormatting.storeDirectory()
     }
 
-    private static func openStore(
+    static func openStore(
         in directory: URL = storeDirectory()
     ) throws -> GRDBClipboardStore {
         try GRDBClipboardStore.encrypted(directory: directory, role: .auxiliary)
@@ -428,7 +429,7 @@ struct GanchoCLI {
     /// `--json` output does not come through here and does not need to: it
     /// goes out via ``printData(_:)`` and JSON escapes control characters by
     /// construction, so the machine-readable format stays byte-exact.
-    private static func printRow(_ line: String) {
+    static func printRow(_ line: String) {
         emit(CLIFormatting.flattened(line))
     }
 
@@ -451,7 +452,7 @@ struct GanchoCLI {
         try CLIFormatting.encodePretty(value)
     }
 
-    private static func printData(_ data: Data) {
+    static func printData(_ data: Data) {
         FileHandle.standardOutput.write(data)
         if data.last != 0x0A { FileHandle.standardOutput.write(Data([0x0A])) }
     }
@@ -462,7 +463,7 @@ struct GanchoCLI {
     /// echoes back the argument or path the user passed, and stderr is the
     /// same terminal — and owns the trailing newline so the flattening cannot
     /// eat a caller's.
-    private static func printErr(_ message: String) {
+    static func printErr(_ message: String) {
         FileHandle.standardError.write(Data(CLIFormatting.diagnostic(message).utf8))
     }
 
@@ -492,6 +493,10 @@ struct GanchoCLI {
                   gancho grant --client <name> --board <board-id> [--scope metadata|boards|all]
                                [--write] [--time last-hour|last-day|last-week|last-month|all-time]
                                [--expires-hours N]
+                  gancho connect --client claude-desktop|claude-code|cursor|windsurf
+                                 --board <board-id> [--scope metadata|boards|all] [--write]
+                                 [--time last-hour|last-day|last-week|last-month|all-time]
+                                 [--expires-hours N] [--print | --config <path>]
                   gancho revoke <grant-id>
 
                 Exports skip detector-flagged sensitive clips unless you pass
