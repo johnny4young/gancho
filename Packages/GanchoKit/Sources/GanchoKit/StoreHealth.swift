@@ -24,7 +24,8 @@ public struct StoreEncryptionReport: Equatable, Sendable {
     }
 
     public var isVerified: Bool {
-        cipherVersion != nil && fileFound && fileIsEncrypted && opensWithKey
+        SQLCipherKeying.majorVersion(from: cipherVersion) == SQLCipherKeying.expectedMajorVersion
+            && fileFound && fileIsEncrypted && opensWithKey
     }
 }
 
