@@ -473,6 +473,7 @@ struct LicenseAuthorityMigrationTests {
             store: store, authority: authority, instanceName: "Test Mac")
 
         #expect(await handler.activateResult(licenseKey: "NEW-POLAR-KEY") == .activated)
+        await handler.priorSlotRelease?.value
         #expect(authority.deactivatedInstanceIDs == ["polar-old"])
     }
 

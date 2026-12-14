@@ -29,6 +29,10 @@ struct ProSettingsTab: View {
         private static let migrationRejectedNote = String(
             localized:
                 "That license key was rejected. Your current Pro license stays active.")
+        private static let migrationNotSavedNote = String(
+            localized:
+                "Your key is valid, but the license couldn’t be saved on this Mac. Check Keychain access and try again."
+        )
     #endif
 
     var body: some View {
@@ -63,21 +67,26 @@ struct ProSettingsTab: View {
                                 .font(.footnote)
                                 .foregroundStyle(.secondary)
                         }
-                        Button("Deactivate this Mac") {
-                            Task { await deactivate() }
+                        // A previous provider's slot can't be released from here,
+                        // and its key can't be activated again.
+                        if !model.needsLicenseMigration {
+                            Button("Deactivate this Mac") {
+                                Task { await deactivate() }
+                            }
+                            .accessibilityIdentifier("deactivate-license")
+                            Text(
+                                "Frees this activation so the license can move to another Mac. Your history stays here."
+                            )
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
                         }
-                        .accessibilityIdentifier("deactivate-license")
-                        if let deactivationNote {
-                            Text(verbatim: deactivationNote)
-                                .font(.footnote)
-                                .foregroundStyle(.secondary)
-                        }
-                        Text(
-                            "Frees this activation so the license can move to another Mac. Your history stays here."
-                        )
+                    }
+                } else if let deactivationNote {
+                    // Deactivating already dropped Pro, so the License section is gone.
+                    Text(verbatim: deactivationNote)
                         .font(.footnote)
                         .foregroundStyle(.secondary)
-                    }
+                        .accessibilityIdentifier("deactivation-note")
                 }
                 SettingsSection("Software Updates") {
                     Button("Check for Updates…") { model.updater.checkForUpdates() }
@@ -158,8 +167,8 @@ struct ProSettingsTab: View {
                 migrationNote = Self.migrationRejectedNote
             case .networkUnavailable:
                 migrationNote = Self.migrationOfflineNote
-            case .storageUnavailable(let reason):
-                migrationNote = reason
+            case .storageUnavailable:
+                migrationNote = Self.migrationNotSavedNote
             }
         }
 

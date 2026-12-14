@@ -605,9 +605,8 @@ The lifecycle, all through the Lemon Squeezy License API:
    until migrated, and surface a "Migrate license" action in Settings → Pro;
 4. `/v1/licenses/deactivate` releases this Mac's slot when the stored record
    matches the active authority, which is how a license moves between machines.
-   Deactivating a record from a previous provider drops local Pro and reports
-   that the old provider's slot could not be released remotely. Lemon Squeezy
-   enforces the activation limit.
+   Settings offers only migration for a record from a previous provider, because
+   its slot cannot be released from the app. Lemon Squeezy enforces the activation limit.
 
 Refunds and revocations therefore reach an install on its next due launch
 check. There is no Gancho-operated server: Lemon Squeezy, which already takes

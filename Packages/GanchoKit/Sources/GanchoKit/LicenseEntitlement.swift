@@ -76,6 +76,9 @@ public enum LicenseEntitlement: Sendable, Equatable {
 /// accepted: the exposure is one install extending its own Pro until the next
 /// successful validation, whereas an embedded private key would let a single
 /// extracted build mint entitlements for everyone, permanently.
+///
+/// A record from another provider has no time limit: the active provider cannot
+/// confirm or revoke it, so it keeps Pro until the user migrates.
 public enum LicenseEntitlementPolicy: Sendable {
     /// How often Gancho asks Lemon Squeezy to confirm a license it already holds.
     public static let revalidationInterval: TimeInterval = 7 * 24 * 60 * 60

@@ -689,6 +689,8 @@ final class AppModel {
                     if DebugFlags.forcePro, tier != .pro { applyTier(.pro) }
                 #endif
                 #if GANCHO_DIRECT_DOWNLOAD
+                    // A cached Pro tier never reaches `applyTier` above.
+                    syncLicenseMigrationState()
                     // Re-confirm the Lemon Squeezy license when it is due. This
                     // runs AFTER the offline tier is applied, so a slow or
                     // unreachable network never delays launch — and a revoked

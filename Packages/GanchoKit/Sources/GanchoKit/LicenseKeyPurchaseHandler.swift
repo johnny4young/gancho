@@ -48,6 +48,9 @@ public final class LicenseKeyPurchaseHandler: PurchaseHandling {
             now: now)
     }
 
+    /// Best-effort release of the slot a re-activation replaced.
+    private(set) var priorSlotRelease: Task<Void, Never>?
+
     public var activeProvider: LicenseProvider { activation.provider }
 
     /// True when the stored Pro activation belongs to a previous/legacy
@@ -192,7 +195,10 @@ public final class LicenseKeyPurchaseHandler: PurchaseHandling {
                 priorRecord.provider == activation.provider,
                 priorRecord.instanceID != record.instanceID
             {
-                _ = await activation.deactivate(priorRecord)
+                // The new license is saved; a slow release must not delay Pro.
+                priorSlotRelease = Task { [activation] in
+                    _ = await activation.deactivate(priorRecord)
+                }
             }
             return .activated
         case .rejected(let reason):
