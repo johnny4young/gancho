@@ -24,6 +24,7 @@ on:
       - scripts/collect-ui-test-evidence.sh
       - scripts/prepare-hosted-handoff-permissions.py
       - scripts/sign-hosted-handoff.sh
+      - scripts/check-cli-signature.py
       - scripts/fetch-sparkle.sh
       - scripts/import-hosted-signing-certificate.sh
   push:
@@ -42,6 +43,7 @@ on:
       - scripts/collect-ui-test-evidence.sh
       - scripts/prepare-hosted-handoff-permissions.py
       - scripts/sign-hosted-handoff.sh
+      - scripts/check-cli-signature.py
       - scripts/fetch-sparkle.sh
       - scripts/import-hosted-signing-certificate.sh
   workflow_dispatch:
