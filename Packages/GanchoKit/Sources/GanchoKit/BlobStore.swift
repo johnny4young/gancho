@@ -216,6 +216,25 @@ public struct BlobStore: Sendable {
         return (try? SealedEnvelope.open(stored, key: encryptionKeyData)) == nil
     }
 
+    /// Whether this store's key opens any of its smallest sealed blobs. Sampling
+    /// by size bounds how much is read; a keyless store opens none.
+    func currentKeyOpensASealedFile(sampling limit: Int = 8) -> Bool {
+        let keys: Set<URLResourceKey> = [.isRegularFileKey, .fileSizeKey]
+        guard encryptionKeyData != nil,
+            let files = try? FileManager.default.contentsOfDirectory(
+                at: directory, includingPropertiesForKeys: Array(keys),
+                options: [.skipsHiddenFiles])
+        else { return false }
+        let sized = files.compactMap { file -> (url: URL, size: Int)? in
+            guard let values = try? file.resourceValues(forKeys: keys),
+                values.isRegularFile == true, let size = values.fileSize
+            else { return nil }
+            return (file, size)
+        }
+        return sized.sorted { $0.size < $1.size }.prefix(limit)
+            .contains { opensWithCurrentKey($0.url) }
+    }
+
     /// Whether an existing file can be kept as is. With a key, that means sealed
     /// and authenticated under it, so a plaintext or foreign-keyed file is rewritten.
     private func opensWithCurrentKey(_ file: URL) -> Bool {

@@ -489,12 +489,17 @@ inside the decrypted database.
   Privacy Center has no restore, so it sizes and deletes through
   `unrestorableArchivedCopies` / `deleteUnrestorableArchivedCopies`, which
   take an `.unreadable-*` archive only when both scopes of the shared App Group
-  Keychain group answered (a key or a definite item-not-found) and every key
-  found is a definite wrong key (`SQLITE_NOTADB` on the first page). An archive
-  a key opens is kept, and so is one left unchecked: no key, a failed Keychain
-  read, an I/O or temporary-copy failure, or a linked SQLCipher major mismatch.
-  The delete repeats the check under its lease. A file written in another
-  SQLCipher format reports the same `SQLITE_NOTADB` as a wrong key.
+  Keychain group answered (a key or a definite item-not-found) and SQLCipher
+  rejects the first page (`SQLITE_NOTADB`) under every key found. An archive a
+  key opens is kept, and so is one left unchecked: no key, a failed Keychain
+  read, an I/O or temporary-copy failure, a linked SQLCipher major mismatch, or
+  an app being suspended. A database that is plaintext, empty or not whole
+  pages is kept too, and so is an archive where a key opens one of its eight
+  smallest sealed blobs, which proves the key right. The delete repeats the
+  check under its lease. What remains is ambiguous: a damaged first page, or a
+  file in another SQLCipher format, reports the same `SQLITE_NOTADB` as a wrong
+  key, so such an archive is offered when no sampled blob proves the key; the
+  confirmation warns that it may become readable later.
 - **Wiring.** `GRDBClipboardStore.encrypted(directory:role:)` loads the key
   (`.owner` for apps, `.auxiliary` fail-closed for CLI/MCP) and opens the pool
   with `SQLCipherKeying.configure(db, key: key)`, which checks the expected

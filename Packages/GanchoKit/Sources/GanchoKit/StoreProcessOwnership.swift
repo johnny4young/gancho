@@ -197,6 +197,7 @@ final class StoreOwnershipLifecycle: @unchecked Sendable {
     }
     private let mutex = NSLock()
     private var suspended = false
+    private let probes = DispatchGroup()
     private var pending: [URL: Set<Release>] = [:]
     private var pendingQueues: [URL: [DatabaseQueue]] = [:]
     private var deferredClose: [DatabaseQueue] = []
@@ -211,10 +212,28 @@ final class StoreOwnershipLifecycle: @unchecked Sendable {
         return try body()
     }
 
+    /// Runs a short read of a database in the shared container. Rejected once
+    /// suspended; `suspend()` waits for the ones already open. Unlike
+    /// ``withActive(_:)`` it holds no mutex, so key derivation blocks no lease.
+    func withProbe<T>(_ body: () throws -> T) throws -> T {
+        mutex.lock()
+        guard !suspended else {
+            mutex.unlock()
+            throw StoreProcessOwnership.Failure.suspended
+        }
+        probes.enter()
+        mutex.unlock()
+        defer { probes.leave() }
+        return try body()
+    }
+
     func suspend() {
         mutex.lock()
         suspended = true
         mutex.unlock()
+        // Bounded, since it runs on the main thread; GRDB's suspend notification
+        // then interrupts a probe that outlasts it.
+        _ = probes.wait(timeout: .now() + 2)
     }
 
     func resume() {

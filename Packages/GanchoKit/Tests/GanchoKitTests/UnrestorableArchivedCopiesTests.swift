@@ -138,7 +138,7 @@ struct UnrestorableArchivedCopiesTests {
             in: dir, keychain: keychain, keeping: [Self.restorable], offered: 2)
     }
 
-    @Test("Offers an archive that every stored key definitely fails to open")
+    @Test("Offers an archive that no stored key opens")
     func offersArchiveEveryKeyFailsToOpen() async throws {
         let dir = try await makeStore()
         defer { try? FileManager.default.removeItem(at: dir) }
@@ -148,6 +148,73 @@ struct UnrestorableArchivedCopiesTests {
         try expectDeletes(in: dir, keychain: keychain, keeping: [], offered: 3)
         let left = try names(in: dir)
         #expect(left.isDisjoint(with: [Self.restorable, Self.unopenable, Self.replaced]))
+    }
+
+    enum OddDatabase: CaseIterable, Sendable { case plaintext, empty, cutShort }
+
+    @Test(
+        "Keeps an archive whose database does not look like a whole encrypted file",
+        arguments: OddDatabase.allCases)
+    func keepsArchiveWithAnOddDatabase(_ odd: OddDatabase) async throws {
+        let dir = try await makeStore()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let database = dir.appendingPathComponent("\(Self.unopenable)/gancho.sqlite")
+        var bytes = try Data(contentsOf: database)
+        switch odd {
+        case .plaintext: bytes.replaceSubrange(0..<16, with: Data("SQLite format 3\u{0}".utf8))
+        case .empty: bytes = Data()
+        case .cutShort: bytes.removeLast(100)
+        }
+        try bytes.write(to: database)
+        let keychain = KeychainPassphraseStore(
+            operations: RecoveryMemoryKeychain(local: Self.staleKey, sync: nil))
+
+        try expectDeletes(in: dir, keychain: keychain, keeping: [Self.unopenable], offered: 2)
+    }
+
+    @Test(
+        "Keeps a damaged archive only when a stored key opens one of its sealed files",
+        arguments: [true, false])
+    func sealedFileProvesTheKey(sealedByStoredKey: Bool) async throws {
+        let dir = try await makeStore()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let archive = dir.appendingPathComponent(Self.unopenable, isDirectory: true)
+        let database = archive.appendingPathComponent("gancho.sqlite")
+        var bytes = try Data(contentsOf: database)
+        bytes.replaceSubrange(0..<4096, with: Data(repeating: 0xA5, count: 4096))
+        try bytes.write(to: database)
+        let blobs = archive.appendingPathComponent("blobs", isDirectory: true)
+        let sealingKey = sealedByStoredKey ? Self.staleKey : Self.syncKey
+        try BlobStore(
+            directory: blobs, encryptionKeyData: BlobStore.encryptionKeyData(for: sealingKey)
+        ).write(Data("payload".utf8))
+        let keychain = KeychainPassphraseStore(
+            operations: RecoveryMemoryKeychain(local: Self.staleKey, sync: nil))
+
+        try expectDeletes(
+            in: dir, keychain: keychain, keeping: sealedByStoredKey ? [Self.unopenable] : [],
+            offered: sealedByStoredKey ? 2 : 3)
+    }
+
+    @Test("No probe starts while the app is suspended", arguments: [false, true])
+    func suspendedProbeIsUndetermined(throughTemporaryCopy: Bool) async throws {
+        let dir = try await makeStore()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let archive = dir.appendingPathComponent(Self.unopenable, isDirectory: true)
+        if throughTemporaryCopy {
+            try Data(count: 4096).write(to: archive.appendingPathComponent("gancho.sqlite-wal"))
+        }
+        let lifecycle = StoreOwnershipLifecycle()
+        func probe() -> ArchivedStoreRecovery.KeyProbe {
+            ArchivedStoreRecovery.probeKey(
+                Self.staleKey, in: archive, expectedCipherMajor: 4, lifecycle: lifecycle)
+        }
+
+        #expect(probe() == .wrongKey)
+        lifecycle.suspend()
+        #expect(probe() == .undetermined)
+        lifecycle.resume()
+        #expect(probe() == .wrongKey)
     }
 
     #if SQLITE_HAS_CODEC

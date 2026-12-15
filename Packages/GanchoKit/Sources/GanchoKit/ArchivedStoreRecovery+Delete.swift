@@ -55,7 +55,7 @@ extension ArchivedStoreRecovery {
     }
 
     /// The copies to offer where no restore runs: as ``deletableArchivedCopies(in:keychain:)``
-    /// minus every unreadable archive not proven closed to every stored key.
+    /// minus every unreadable archive a stored key opens or could not be checked against.
     public static func unrestorableArchivedCopies(
         in directory: URL, keychain: KeychainPassphraseStore = KeychainPassphraseStore(),
         expectedCipherMajor: Int = SQLCipherKeying.expectedMajorVersion
@@ -74,7 +74,7 @@ extension ArchivedStoreRecovery {
     }
 
     /// Permanently deletes every archived copy except the unreadable archives
-    /// not proven closed to every stored key.
+    /// a stored key opens or could not be checked against.
     @discardableResult
     public static func deleteUnrestorableArchivedCopies(
         in directory: URL, keychain: KeychainPassphraseStore = KeychainPassphraseStore(),
@@ -174,8 +174,8 @@ extension ArchivedStoreRecovery {
         return names
     }
 
-    /// The unreadable archives to keep: all but those every stored key
-    /// definitely fails to open, once both Keychain scopes answered.
+    /// The unreadable archives to keep: all but those where both Keychain scopes
+    /// answered and every key got ``KeyProbe/wrongKey`` and opens no sampled blob.
     private static func archivesAKeyMayOpen(
         among folders: [URL], in directory: URL, keychain: KeychainPassphraseStore,
         expectedCipherMajor: Int
@@ -191,8 +191,17 @@ extension ArchivedStoreRecovery {
                     probeKey(
                         key, in: archive, expectedCipherMajor: expectedCipherMajor,
                         tryingRawForm: true) == .wrongKey
+                        && !opensSealedBlob(in: archive, key: key)
                 }
             })
+    }
+
+    /// A sealed blob the key opens proves the key right and the database damaged.
+    private static func opensSealedBlob(in archive: URL, key: String) -> Bool {
+        BlobStore(
+            directory: archive.appendingPathComponent("blobs", isDirectory: true),
+            encryptionKeyData: BlobStore.encryptionKeyData(for: key)
+        ).currentKeyOpensASealedFile()
     }
 
     /// Unlike ``reachableKeys(from:)``, throws unless each scope answered with
