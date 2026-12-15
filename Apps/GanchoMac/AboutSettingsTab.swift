@@ -51,7 +51,7 @@ struct AboutSettingsTab: View {
             Divider()
             detailRow("Author", "Johnny IV Young Ospino")
             Divider()
-            detailRow("License", "MIT")
+            detailRow("License", "FSL-1.1-MIT")
         }
         .ganchoSurface(radius: GanchoTokens.Radius.md)
     }

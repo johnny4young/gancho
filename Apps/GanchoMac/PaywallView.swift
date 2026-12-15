@@ -60,11 +60,12 @@ struct PaywallView: View {
                 if model.licenseEntitlement == .lapsed {
                     lapsedLicenseNotice
                 } else {
-                    // Direct download: buy on Lemon Squeezy, then paste the key.
+                    earlyAdopterPricing
+                    // Direct download: buy on Polar, then paste the key.
                     ActionButton(
                         "Get Gancho Pro", systemImage: "cart.fill", identifier: "buy-pro"
                     ) {
-                        NSWorkspace.shared.open(LemonSqueezyStore.checkoutURL)
+                        NSWorkspace.shared.open(PolarStore.checkoutURL)
                     }
                     TextField("Paste your license key", text: $licenseKey)
                         .textFieldStyle(.roundedBorder)
@@ -114,7 +115,48 @@ struct PaywallView: View {
     }
 
     #if GANCHO_DIRECT_DOWNLOAD
-        /// Shown when a real license is on this Mac but Lemon Squeezy hasn't
+        private var earlyAdopterPricing: some View {
+            let offerActive = EarlyAdopterOffer.isActive()
+            return VStack(spacing: GanchoTokens.Spacing.xxs) {
+                HStack(alignment: .firstTextBaseline, spacing: GanchoTokens.Spacing.xs) {
+                    Text(verbatim: offerActive ? "$19.99" : "$25")
+                        .font(.title.bold())
+                        .monospacedDigit()
+                    if offerActive {
+                        Text(verbatim: "$25")
+                            .font(.title3)
+                            .monospacedDigit()
+                            .strikethrough()
+                            .foregroundStyle(.secondary)
+                            .accessibilityLabel("Regular price $25")
+                        Text("Early Adopter")
+                            .font(.caption.weight(.semibold))
+                            .padding(.horizontal, GanchoTokens.Spacing.xs)
+                            .padding(.vertical, GanchoTokens.Spacing.xxs)
+                            .ganchoTintedPill(GanchoTokens.Palette.success, wash: 0.14)
+                    }
+                }
+                Text("Perpetual Pro license + 1 year of included updates.")
+                    .font(.callout.weight(.medium))
+                    .multilineTextAlignment(.center)
+                Text("Renewing after 12 months is optional; Pro and iCloud sync keep working.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                if offerActive {
+                    Text("Early Adopter price through March 15, 2027.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                }
+            }
+            .frame(maxWidth: .infinity)
+            .padding(GanchoTokens.Spacing.sm)
+            .ganchoSurface()
+            .accessibilityIdentifier("paywall-pricing")
+        }
+
+        /// Shown when a real license is on this Mac but Polar hasn't
         /// confirmed it inside the grace window. Nothing was lost — reconnecting
         /// restores Pro — so this explains rather than sells.
         @ViewBuilder private var lapsedLicenseNotice: some View {

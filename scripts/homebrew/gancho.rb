@@ -13,7 +13,7 @@ class Gancho < Formula
   version "0.12.0"
   url "https://github.com/johnny4young/gancho/archive/refs/tags/v#{version}.tar.gz"
   sha256 "0000000000000000000000000000000000000000000000000000000000000000"
-  license "MIT"
+  license "FSL-1.1-MIT"
 
   # Builds from source with the Swift toolchain that ships in Xcode 26.
   depends_on xcode: ["26.0", :build]
