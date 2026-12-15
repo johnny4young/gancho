@@ -7672,12 +7672,12 @@
         }
       }
     },
-    "Removed from this Mac, but the Lemon Squeezy slot couldn’t be released. Free it in your account.": {
+    "Removed from this Mac, but the Polar slot couldn’t be released. Free it in your account.": {
       "localizations": {
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Se quitó de este Mac, pero no se pudo liberar el espacio en Lemon Squeezy. Libéralo desde tu cuenta."
+            "value": "Se quitó de este Mac, pero no se pudo liberar el espacio en Polar. Libéralo desde tu cuenta."
           }
         }
       }
@@ -14952,6 +14952,56 @@
           "stringUnit": {
             "state": "translated",
             "value": "Se omitió un clip copiado que supera el límite de captura."
+          }
+        }
+      }
+    },
+    "Early Adopter": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Early Adopter"
+          }
+        }
+      }
+    },
+    "Early Adopter price through March 15, 2027.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Precio Early Adopter hasta el 15 de marzo de 2027."
+          }
+        }
+      }
+    },
+    "Renewing after 12 months is optional; Pro and iCloud sync keep working.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Renovar después de 12 meses es opcional; Pro y la sincronización iCloud siguen funcionando."
+          }
+        }
+      }
+    },
+    "Perpetual Pro license + 1 year of included updates.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Licencia Pro perpetua + 1 año de actualizaciones incluidas."
+          }
+        }
+      }
+    },
+    "Regular price $25": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Precio regular $25"
           }
         }
       }

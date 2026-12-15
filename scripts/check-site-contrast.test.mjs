@@ -72,11 +72,19 @@ function style(selector) {
   return block(HTML, new RegExp(`^\\s*${escaped}\\s*\\{([^{}]+)\\}`, 'm'), `style for ${selector}`);
 }
 
+// Share of --accent mixed into a pill's own background, e.g. 10 for a 10% tint.
+function accentTint(body) {
+  const match = body.match(/background:\s*color-mix\(in srgb,\s*var\(--accent\)\s+(\d+)%,\s*transparent\)/);
+  return match ? Number(match[1]) / 100 : null;
+}
+
 // Bounded source pairs: no brand/syntax colors, gradients or blur.
 const PAIRS = [
   ['.price-fine', '--text-tertiary', '--surface-card', false],
   ['.price-tier', '--text-tertiary', '--surface-card', false],
+  ['.price-was', '--text-tertiary', '--surface-card', false],
   ['.price-note', '--text-secondary', '--surface-card', false],
+  ['.price-badge', '--green-600', '--surface-card', false, true],
   ['.foot-note', '--text-tertiary', '--surface-app', false],
   ['.sa-note', '--text-tertiary', '--surface-app', false],
   ['.ph-search', '--text-tertiary', '--surface-app', true],
@@ -92,9 +100,10 @@ test('formula matches known values', () => {
 });
 
 test('pairs still describe the actual small-text styles', () => {
-  for (const [selector, foreground, , selected] of PAIRS) {
+  for (const [selector, foreground, , selected, tinted] of PAIRS) {
     const body = style(selector);
     assert.ok(body.includes(`color: var(${foreground})`), selector);
+    if (tinted) assert.ok(accentTint(body), `${selector} accent tint`);
     if (selected) assert.ok(body.includes('background: var(--surface-selection)'), selector);
   }
   for (const [selector, background] of [['.price-card', '--surface-card'], ['.ic-card', '--surface-card'],
@@ -116,9 +125,10 @@ test('primary, secondary and tertiary hierarchy is preserved', () => {
 
 test('small-text pairs meet 4.5:1 without rounding', () => {
   for (const [theme, palette] of Object.entries(themeTokens())) {
-    for (const [selector, foreground, background, selected] of PAIRS) {
+    for (const [selector, foreground, background, selected, tinted] of PAIRS) {
       let surface = color(palette[background], palette);
       if (selected) surface = over(color(palette['--surface-selection'], palette), surface);
+      if (tinted) surface = over([...color(palette['--accent'], palette).slice(0, 3), accentTint(style(selector))], surface);
       const ratio = contrast(color(palette[foreground], palette), surface);
       assert.ok(ratio >= 4.5, `${theme} ${selector}: ${ratio.toFixed(6)}:1`);
     }
