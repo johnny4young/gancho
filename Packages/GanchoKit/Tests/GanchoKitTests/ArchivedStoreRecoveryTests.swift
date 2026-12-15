@@ -88,6 +88,10 @@ struct ArchivedStoreRecoveryTests {
         do {
             _ = try GRDBClipboardStore(directory: dir, passphrase: localKey)
         }
+        let syncStateNames = ["sync-state.plist", "sync-state.plist.poll"]
+        for name in syncStateNames {
+            try Data("checkpoint".utf8).write(to: dir.appendingPathComponent(name))
+        }
 
         let keychain = KeychainPassphraseStore(
             operations: RecoveryMemoryKeychain(local: localKey, sync: syncKey))
@@ -107,6 +111,14 @@ struct ArchivedStoreRecoveryTests {
         let entries = try FileManager.default.contentsOfDirectory(atPath: dir.path)
         #expect(entries.contains { $0.hasPrefix(".replaced-by-restore-") })
         #expect(!entries.contains(".unreadable-1700000001-cafe"))
+        // Sync checkpoints follow the replaced generation, so the next sync refetches.
+        let backup = try #require(entries.first { $0.hasPrefix(".replaced-by-restore-") })
+        for name in syncStateNames {
+            #expect(!entries.contains(name))
+            #expect(
+                FileManager.default.fileExists(
+                    atPath: dir.appendingPathComponent(backup).appendingPathComponent(name).path))
+        }
     }
 
     /// Leaves `dir` as a crash after phase 1 would: the replaced generation in
@@ -281,7 +293,7 @@ struct ArchivedStoreRecoveryTests {
             operations: RecoveryMemoryKeychain(local: key, sync: nil))
         let archive = try #require(
             ArchivedStoreRecovery.discover(in: dir, keychain: keychain).first)
-        try ArchivedStoreRecovery.restore(archive, into: dir, keychain: keychain)
+        try ArchivedStoreRecovery.restore(archiveNamed: archive.id, into: dir, keychain: keychain)
         #expect(FileManager.default.fileExists(atPath: extraFile.path))
     }
 }

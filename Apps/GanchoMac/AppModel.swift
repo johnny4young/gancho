@@ -431,7 +431,7 @@ final class AppModel {
         self.syncController = SyncController(
             store: grdb,
             // Beside the store, so a test store's reset can't remove a real state file.
-            stateStoreURL: mcpConfigDirectory.appendingPathComponent("sync-state.plist"),
+            stateStoreURL: mcpConfigDirectory.appendingPathComponent(SyncStateStore.filename),
             hasCloudKitEntitlement: {
                 storeRequest.allowsCloudSync && CloudKitEntitlements.currentTaskAllowsSync()
             },

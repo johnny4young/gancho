@@ -43,6 +43,11 @@ public enum ArchivedStoreRecovery {
     static let pendingRestoreJournalName = ".pending-restore.json"
     static let inProgressJournalName = ".store-restore-in-progress.json"
 
+    /// The replaced generation plus its sync checkpoints: they describe the old
+    /// store, so the restored one starts without them and refetches.
+    private static let replacedMembers =
+        StoreGenerationRecovery.members + [SyncStateStore.filename, SyncStateStore.pollFilename]
+
     private struct PendingRestoreJournal: Codable {
         let archiveName: String
     }
@@ -184,21 +189,8 @@ public enum ArchivedStoreRecovery {
         return true
     }
 
-    /// Immediately restores `archive` into `directory` under an exclusive
-    /// generation lease. Callers must not hold an open `GRDBClipboardStore` in
-    /// `directory`. Any existing store generation is preserved under
-    /// `.replaced-by-restore-*`.
-    public static func restore(
-        _ archive: RecoverableStoreArchive,
-        into directory: URL,
-        keychain: KeychainPassphraseStore = KeychainPassphraseStore(),
-        expectedCipherMajor: Int = SQLCipherKeying.expectedMajorVersion
-    ) throws {
-        try restore(
-            archiveNamed: archive.id, into: directory, keychain: keychain,
-            expectedCipherMajor: expectedCipherMajor)
-    }
-
+    /// Restores an archive under an exclusive generation lease; callers must not
+    /// hold an open store. The replaced generation goes to `.replaced-by-restore-*`.
     static func restore(
         archiveNamed name: String,
         into directory: URL,
@@ -227,7 +219,7 @@ public enum ArchivedStoreRecovery {
         let suffix =
             "\(Int(Date().timeIntervalSince1970))-\(UUID().uuidString.prefix(8).lowercased())"
         let backupName = ".replaced-by-restore-\(suffix)"
-        let currentMembers = StoreGenerationRecovery.members.filter {
+        let currentMembers = replacedMembers.filter {
             manager.fileExists(atPath: directory.appendingPathComponent($0).path)
         }
         let archiveMembers = StoreGenerationRecovery.members.filter {
@@ -265,7 +257,7 @@ public enum ArchivedStoreRecovery {
             journal.backupName.hasPrefix(".replaced-by-restore-"),
             !journal.backupName.contains("/"),
             !journal.backupName.contains(".."),
-            journal.currentMembers.allSatisfy({ StoreGenerationRecovery.members.contains($0) }),
+            journal.currentMembers.allSatisfy({ replacedMembers.contains($0) }),
             journal.archiveMembers.allSatisfy({ StoreGenerationRecovery.members.contains($0) })
         else {
             throw CocoaError(.fileReadCorruptFile)

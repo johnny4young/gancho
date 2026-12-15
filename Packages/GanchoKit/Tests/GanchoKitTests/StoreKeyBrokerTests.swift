@@ -114,14 +114,34 @@
             #expect(StoreKeyBrokerClient.requestKey(in: dir) == nil)
         }
 
-        @Test("Team requirement string locks to Apple-anchored Gancho identifiers and team OU")
-        func requirementStringMatchesIdentifiersAndTeam() {
-            let req = SystemStoreKeyPeerVerifier.requirementString(teamID: "JGWX5ZT2N2")
-            #expect(req.contains("anchor apple generic"))
-            #expect(req.contains("identifier \"com.johnny4young.gancho.cli\""))
-            #expect(req.contains("certificate leaf[subject.OU] = \"JGWX5ZT2N2\""))
+        @Test("Requirement accepts only the CLI, and Release adds the Developer ID marker")
+        func requirementStringMatchesCLIAndTeam() throws {
+            for requiringDeveloperID in [false, true] {
+                let req = SystemStoreKeyPeerVerifier.requirementString(
+                    teamID: "JGWX5ZT2N2", requiringDeveloperID: requiringDeveloperID)
+                var parsed: SecRequirement?
+                #expect(
+                    SecRequirementCreateWithString(req as CFString, [], &parsed) == errSecSuccess)
+                #expect(req.contains("anchor apple generic"))
+                #expect(req.contains("identifier \"com.johnny4young.gancho.cli\""))
+                #expect(!req.contains("\"com.johnny4young.gancho\""))
+                #expect(!req.contains("com.johnny4young.gancho.debug"))
+                #expect(req.contains("certificate leaf[subject.OU] = \"JGWX5ZT2N2\""))
+                #expect(
+                    req.contains("certificate leaf[field.1.2.840.113635.100.6.1.13]")
+                        == requiringDeveloperID)
+            }
             #expect(SystemStoreKeyPeerVerifier.isValidTeamID("JGWX5ZT2N2"))
             #expect(!SystemStoreKeyPeerVerifier.isValidTeamID("BAD\"TEAM"))
+        }
+
+        @Test("Release peers need the hardened runtime and no get-task-allow")
+        func releaseStatusRequiresHardenedRuntime() {
+            let runtime: UInt32 = 0x0001_0000
+            let getTaskAllow: UInt32 = 0x0000_0004
+            #expect(SystemStoreKeyPeerVerifier.isHardenedReleaseStatus(runtime))
+            #expect(!SystemStoreKeyPeerVerifier.isHardenedReleaseStatus(runtime | getTaskAllow))
+            #expect(!SystemStoreKeyPeerVerifier.isHardenedReleaseStatus(0))
         }
 
         @Test("Unsigned build without Team ID fails closed and never authorizes peers")

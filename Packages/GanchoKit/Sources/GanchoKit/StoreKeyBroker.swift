@@ -14,16 +14,24 @@
     /// (`SecCodeCopyGuestWithAttributes` + `SecCodeCheckValidity`), eliminating
     /// PID-reuse races. Fails closed when the host build has no signing Team ID.
     public struct SystemStoreKeyPeerVerifier: StoreKeyPeerVerifier, Sendable {
-        private static let allowedIdentifiers = [
-            "com.johnny4young.gancho.cli",
-            "com.johnny4young.gancho",
-            "com.johnny4young.gancho.debug"
-        ]
+        static let cliIdentifier = "com.johnny4young.gancho.cli"
+        // Development builds accept development-signed peers so local runs work.
+        #if DEBUG
+            public static let enforcesReleaseSigningByDefault = false
+        #else
+            public static let enforcesReleaseSigningByDefault = true
+        #endif
 
         private let hostTeamID: String?
+        private let enforcesReleaseSigning: Bool
 
-        public init(hostTeamID: String? = SystemStoreKeyPeerVerifier.currentProcessTeamID()) {
+        public init(
+            hostTeamID: String? = SystemStoreKeyPeerVerifier.currentProcessTeamID(),
+            enforcesReleaseSigning: Bool = SystemStoreKeyPeerVerifier
+                .enforcesReleaseSigningByDefault
+        ) {
             self.hostTeamID = hostTeamID
+            self.enforcesReleaseSigning = enforcesReleaseSigning
         }
 
         public func isAuthorized(clientDescriptor: Int32) -> Bool {
@@ -54,7 +62,8 @@
                 return false
             }
 
-            let requirementString = Self.requirementString(teamID: teamID)
+            let requirementString = Self.requirementString(
+                teamID: teamID, requiringDeveloperID: enforcesReleaseSigning)
             var requirement: SecRequirement?
             guard
                 SecRequirementCreateWithString(
@@ -63,7 +72,28 @@
             else {
                 return false
             }
-            return SecCodeCheckValidity(guestCode, [], requirement) == errSecSuccess
+            guard SecCodeCheckValidity(guestCode, [], requirement) == errSecSuccess else {
+                return false
+            }
+            guard enforcesReleaseSigning else { return true }
+            var info: CFDictionary?
+            guard
+                SecCodeCopySigningInformation(
+                    unsafeBitCast(guestCode, to: SecStaticCode.self),
+                    SecCSFlags(rawValue: kSecCSDynamicInformation), &info) == errSecSuccess,
+                let status = (info as? [String: Any])?[kSecCodeInfoStatus as String] as? UInt32
+            else {
+                return false
+            }
+            return Self.isHardenedReleaseStatus(status)
+        }
+
+        /// The peer's live code-signing status must carry the hardened runtime
+        /// and must not allow another process to attach (`get-task-allow`).
+        static func isHardenedReleaseStatus(_ status: UInt32) -> Bool {
+            let getTaskAllow: UInt32 = 0x0000_0004
+            let hardenedRuntime: UInt32 = 0x0001_0000
+            return status & hardenedRuntime != 0 && status & getTaskAllow == 0
         }
 
         static func peerMatchesEffectiveUser(_ descriptor: Int32) -> Bool {
@@ -88,13 +118,13 @@
                 }
         }
 
-        static func requirementString(teamID: String) -> String {
-            let identifiers =
-                allowedIdentifiers
-                .map { "identifier \"\($0)\"" }
-                .joined(separator: " or ")
+        static func requirementString(teamID: String, requiringDeveloperID: Bool) -> String {
+            // Developer ID Application leaf certificates carry this marker OID.
+            let developerID =
+                requiringDeveloperID
+                ? " and certificate leaf[field.1.2.840.113635.100.6.1.13]" : ""
             return
-                "anchor apple generic and (\(identifiers)) and certificate leaf[subject.OU] = \"\(teamID)\""
+                "anchor apple generic and identifier \"\(cliIdentifier)\" and certificate leaf[subject.OU] = \"\(teamID)\"\(developerID)"
         }
 
         public static func currentProcessTeamID() -> String? {
