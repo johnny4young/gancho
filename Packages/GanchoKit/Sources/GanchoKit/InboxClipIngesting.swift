@@ -17,6 +17,9 @@ public protocol InboxClipIngesting: Sendable {
     /// A deleted clip stays deleted on replay.
     func itemForInboxDelivery(id: String) async throws -> ClipItem?
 
+    /// Whether this delivery was committed, even if its clip was later deleted.
+    func hasInboxDelivery(id: String) async throws -> Bool
+
     /// Drops receipts committed before `date`; returns how many were removed.
     @discardableResult
     func pruneInboxReceipts(committedBefore date: Date) async throws -> Int

@@ -30,18 +30,26 @@ public struct ClipImageInfo: Equatable, Sendable {
         return titled ? "\(formatName) · \(size)" : "\(size) · \(formatName)"
     }
 
+    private static let keptPNGProperties: Set<String> = [
+        kCGImagePropertyOrientation as String, kCGImagePropertyDPIWidth as String,
+        kCGImagePropertyDPIHeight as String
+    ]
+
     /// PNG passes through; other formats are transcoded from their first image,
-    /// keeping its properties (orientation, DPI). Nil when ImageIO can't decode it.
+    /// keeping only orientation and DPI: EXIF, GPS and the rest never leave with
+    /// it. Nil when ImageIO can't decode it.
     public static func pngData(from data: Data, typeIdentifier: String) -> Data? {
         guard let type = UTType(typeIdentifier), type.conforms(to: .image) else { return nil }
         if type.conforms(to: .png) { return data }
         let output = NSMutableData()
         guard let source = CGImageSourceCreateWithData(data as CFData, nil),
-            CGImageSourceGetCount(source) > 0,
+            let image = CGImageSourceCreateImageAtIndex(source, 0, nil),
             let destination = CGImageDestinationCreateWithData(
                 output, UTType.png.identifier as CFString, 1, nil)
         else { return nil }
-        CGImageDestinationAddImageFromSource(destination, source, 0, nil)
+        let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
+        let kept = (properties ?? [:]).filter { keptPNGProperties.contains($0.key as String) }
+        CGImageDestinationAddImage(destination, image, kept as CFDictionary)
         return CGImageDestinationFinalize(destination) ? output as Data : nil
     }
 

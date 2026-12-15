@@ -143,7 +143,9 @@ struct InboxIngestionTests {
         #expect(await sync.enqueued == 1)
     }
 
-    @Test("An oversized delivery committed before the cap replays instead of being skipped")
+    @Test(
+        "An oversized delivery committed before the cap replays, even once deleted, never as a skip"
+    )
     func oversizedCommittedDeliveryReplays() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(
             "inbox-oversized-replay-\(UUID())")
@@ -162,18 +164,26 @@ struct InboxIngestionTests {
             return
         }
         let sync = InboxSyncSpy()
+        let configuration = ClipIngestionCoordinator.Configuration(
+            tier: .pro, intelligence: .init(),
+            sizeLimits: CaptureSizeLimits(
+                maxTextBytes: 32, maxRichPayloadBytes: 64, maxImageBytes: 64))
         let result = try await ClipIngestionCoordinator().ingestInbox(
-            delivery,
-            configuration: .init(
-                tier: .pro, intelligence: .init(),
-                sizeLimits: CaptureSizeLimits(
-                    maxTextBytes: 32, maxRichPayloadBytes: 64, maxImageBytes: 64)),
-            store: store, syncEngine: sync)
+            delivery, configuration: configuration, store: store, syncEngine: sync)
         guard case .replayed(let outcome?) = result else {
             Issue.record("a committed row must replay, got \(result)")
             return
         }
         #expect(outcome.item.id == stored.id)
+        #expect(await sync.enqueued == 1)
+
+        try await store.delete(id: stored.id)
+        let afterDeletion = try await ClipIngestionCoordinator().ingestInbox(
+            delivery, configuration: configuration, store: store, syncEngine: sync)
+        guard case .replayed(nil) = afterDeletion else {
+            Issue.record("a deleted committed row must replay as gone, got \(afterDeletion)")
+            return
+        }
         #expect(await sync.enqueued == 1)
     }
 }

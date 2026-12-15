@@ -109,4 +109,38 @@ struct ClipImageInfoTests {
         // Local metadata: filling it never queues an upload.
         #expect(try await store.uploadState(id: good.id) == .synced)
     }
+
+    @Test("A transcoded PNG keeps orientation and DPI, never GPS or camera EXIF")
+    func transcodeDropsLocation() throws {
+        let context = try #require(
+            CGContext(
+                data: nil, width: 8, height: 8, bitsPerComponent: 8, bytesPerRow: 0,
+                space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        let image = try #require(context.makeImage())
+        let jpeg = NSMutableData()
+        let destination = try #require(
+            CGImageDestinationCreateWithData(jpeg, UTType.jpeg.identifier as CFString, 1, nil))
+        let properties: [CFString: Any] = [
+            kCGImagePropertyOrientation: 6, kCGImagePropertyDPIWidth: 144,
+            kCGImagePropertyDPIHeight: 144,
+            kCGImagePropertyGPSDictionary: [
+                kCGImagePropertyGPSLatitude: 4.6, kCGImagePropertyGPSLatitudeRef: "N"
+            ],
+            kCGImagePropertyExifDictionary: [kCGImagePropertyExifLensModel: "Synthetic lens"]
+        ]
+        CGImageDestinationAddImage(destination, image, properties as CFDictionary)
+        #expect(CGImageDestinationFinalize(destination))
+
+        let png = try #require(
+            ClipImageInfo.pngData(from: jpeg as Data, typeIdentifier: UTType.jpeg.identifier))
+        let source = try #require(CGImageSourceCreateWithData(png as CFData, nil))
+        let read = try #require(
+            CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any])
+        #expect(read[kCGImagePropertyOrientation] as? Int == 6)
+        #expect(read[kCGImagePropertyDPIWidth] as? Int == 144)
+        #expect(read[kCGImagePropertyGPSDictionary] == nil)
+        let exif = read[kCGImagePropertyExifDictionary] as? [CFString: Any]
+        #expect(exif?[kCGImagePropertyExifLensModel] == nil)
+    }
 }
