@@ -98,30 +98,29 @@ extension ArchivedStoreRecovery {
         if manager.fileExists(atPath: archiveURL.path) {
             try StoreGenerationRecovery.synchronizeDirectory(archiveURL)
         }
+        // Whatever is left that the replaced generation never had would be
+        // opened with it (a foreign WAL replays into the wrong database).
+        for member in replacedMembers
+        where !journal.currentMembers.contains(member) && exists(directory, member) {
+            try setAside(member, of: journal, in: directory)
+        }
 
         // Phase 2: the replaced generation returns. Anything else in its slot
         // is set aside, never overwritten.
         for member in journal.currentMembers where exists(backupURL, member) {
             if exists(directory, member) {
-                guard let setAsideName = journal.setAsideName else {
-                    throw CocoaError(.fileReadCorruptFile)
-                }
-                let setAsideURL = directory.appendingPathComponent(
-                    setAsideName, isDirectory: true)
-                guard !exists(setAsideURL, member) else { throw CocoaError(.fileReadCorruptFile) }
-                try createPrivateDirectoryIfMissing(setAsideURL)
-                try manager.moveItem(
-                    at: directory.appendingPathComponent(member),
-                    to: setAsideURL.appendingPathComponent(member))
-                try StoreGenerationRecovery.synchronizeDirectory(setAsideURL)
+                try setAside(member, of: journal, in: directory)
             }
             try manager.moveItem(
                 at: backupURL.appendingPathComponent(member),
                 to: directory.appendingPathComponent(member))
             try afterMove(member)
         }
+        // Sidecars and sync checkpoints lost outside Gancho only cost a refetch
+        // or uncheckpointed frames; the database itself must be back.
         guard
-            journal.currentMembers.allSatisfy({ exists(directory, $0) }),
+            !journal.currentMembers.contains(GRDBClipboardStore.databaseFilename)
+                || exists(directory, GRDBClipboardStore.databaseFilename),
             !journal.currentMembers.contains(where: { exists(backupURL, $0) })
         else {
             throw CocoaError(.fileReadCorruptFile)
@@ -132,6 +131,24 @@ extension ArchivedStoreRecovery {
         _ = Darwin.rmdir(backupURL.path)
         try manager.removeItem(at: directory.appendingPathComponent(inProgressJournalName))
         try StoreGenerationRecovery.synchronizeDirectory(directory)
+    }
+
+    /// A repeat intruder gets a unique name beside the first; neither is lost.
+    private static func setAside(
+        _ member: String, of journal: InProgressRestoreJournal, in directory: URL
+    ) throws {
+        guard let setAsideName = journal.setAsideName else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        let setAsideURL = directory.appendingPathComponent(setAsideName, isDirectory: true)
+        try createPrivateDirectoryIfMissing(setAsideURL)
+        var destination = setAsideURL.appendingPathComponent(member)
+        if FileManager.default.fileExists(atPath: destination.path) {
+            destination = setAsideURL.appendingPathComponent("\(member).\(uniqueSuffix())")
+        }
+        try FileManager.default.moveItem(
+            at: directory.appendingPathComponent(member), to: destination)
+        try StoreGenerationRecovery.synchronizeDirectory(setAsideURL)
     }
 
     private static func createPrivateDirectoryIfMissing(_ url: URL) throws {

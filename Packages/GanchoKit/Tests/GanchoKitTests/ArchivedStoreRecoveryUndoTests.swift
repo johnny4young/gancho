@@ -200,4 +200,115 @@ extension ArchivedStoreRecoveryTests {
         }
         #expect(ArchivedStoreRecovery.hasInterruptedRestore(in: dir))
     }
+
+    private func journalURL(in dir: URL) -> URL {
+        dir.appendingPathComponent(ArchivedStoreRecovery.inProgressJournalName)
+    }
+
+    private func journalCurrentMembers(in dir: URL) throws -> [String] {
+        let object = try JSONSerialization.jsonObject(with: Data(contentsOf: journalURL(in: dir)))
+        return try #require((object as? [String: Any])?["currentMembers"] as? [String])
+    }
+
+    @Test("Discovery offers nothing while a restore is in progress")
+    func discoveryWaitsForInProgressRestore() async throws {
+        let dir = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let key = sampleKey(fill: 0xB1)
+        _ = try await makeInterruptedRestore(in: dir, archiveKey: key, currentKey: key)
+        let keychain = KeychainPassphraseStore(
+            operations: RecoveryMemoryKeychain(local: key, sync: nil))
+        #expect(ArchivedStoreRecovery.discover(in: dir, keychain: keychain).isEmpty)
+    }
+
+    @Test("A second file in an already used set-aside slot keeps both instead of failing")
+    func undoSetsAsideRepeatIntruder() async throws {
+        let dir = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let key = sampleKey(fill: 0xB2)
+        let archiveDir = try await makeInterruptedRestore(
+            in: dir, archiveKey: key, currentKey: key, currentClips: 2, syncState: true)
+        let database = GRDBClipboardStore.databaseFilename
+        let aside = dir.appendingPathComponent(".set-aside-by-undo-1-test", isDirectory: true)
+        try FileManager.default.createDirectory(at: aside, withIntermediateDirectories: false)
+        try Data("first".utf8).write(to: aside.appendingPathComponent(database))
+        try Data("second".utf8).write(to: dir.appendingPathComponent(database))
+        var journal = try #require(
+            JSONSerialization.jsonObject(with: Data(contentsOf: journalURL(in: dir)))
+                as? [String: Any])
+        journal["undoing"] = true
+        journal["setAsideName"] = aside.lastPathComponent
+        try JSONSerialization.data(withJSONObject: journal).write(to: journalURL(in: dir))
+
+        try ArchivedStoreRecovery.undoInterruptedRestore(in: dir)
+        let kept = try FileManager.default.contentsOfDirectory(atPath: aside.path).map {
+            try Data(contentsOf: aside.appendingPathComponent($0))
+        }
+        #expect(Set(kept) == [Data("first".utf8), Data("second".utf8)])
+        try await expectReplacedStoreBack(in: dir, archiveDir: archiveDir, key: key, clips: 2)
+    }
+
+    @Test("Undo sets aside a store file the replaced generation never had")
+    func undoSetsAsideForeignSidecar() async throws {
+        let dir = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let key = sampleKey(fill: 0xB3)
+        let archiveDir = try await makeInterruptedRestore(
+            in: dir, archiveKey: key, currentKey: key, currentClips: 2, syncState: true)
+        try advanceIntoSecondPhase(archiveDir, in: dir)
+        let current = try journalCurrentMembers(in: dir)
+        let foreign = try #require(
+            ["gancho.sqlite-wal", "gancho.sqlite-shm", "gancho.sqlite.encrypting"].first {
+                !current.contains($0)
+            })
+        try Data("foreign".utf8).write(to: dir.appendingPathComponent(foreign))
+
+        try ArchivedStoreRecovery.undoInterruptedRestore(in: dir)
+        let manager = FileManager.default
+        let entries = try manager.contentsOfDirectory(atPath: dir.path)
+        let aside = try #require(entries.first { $0.hasPrefix(".set-aside-by-undo-") })
+        #expect(
+            manager.fileExists(
+                atPath: dir.appendingPathComponent(aside).appendingPathComponent(foreign).path))
+        let leftover = try? Data(contentsOf: dir.appendingPathComponent(foreign))
+        #expect(leftover != Data("foreign".utf8))
+        try await expectReplacedStoreBack(in: dir, archiveDir: archiveDir, key: key, clips: 2)
+    }
+
+    @Test("Undo finishes when an optional member of the replaced generation is gone")
+    func undoToleratesMissingOptionalMember() async throws {
+        let dir = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let key = sampleKey(fill: 0xB4)
+        _ = try await makeInterruptedRestore(
+            in: dir, archiveKey: key, currentKey: key, currentClips: 2, syncState: true)
+        let backup = dir.appendingPathComponent(".replaced-by-restore-1-test", isDirectory: true)
+        try FileManager.default.removeItem(
+            at: backup.appendingPathComponent("sync-state.plist.poll"))
+
+        try ArchivedStoreRecovery.undoInterruptedRestore(in: dir)
+        #expect(!ArchivedStoreRecovery.hasInterruptedRestore(in: dir))
+        let keychain = KeychainPassphraseStore(
+            operations: RecoveryMemoryKeychain(local: key, sync: nil))
+        let reopened = try GRDBClipboardStore.encrypted(
+            directory: dir, keychain: keychain, role: .owner, rawKeyAdoption: false)
+        #expect(try await reopened.count() == 2)
+    }
+
+    @Test("Undo still refuses when the replaced database itself is gone")
+    func undoRequiresReplacedDatabase() async throws {
+        let dir = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let key = sampleKey(fill: 0xB5)
+        _ = try await makeInterruptedRestore(
+            in: dir, archiveKey: key, currentKey: key, currentClips: 2)
+        let backup = dir.appendingPathComponent(".replaced-by-restore-1-test", isDirectory: true)
+        try FileManager.default.removeItem(
+            at: backup.appendingPathComponent(GRDBClipboardStore.databaseFilename))
+
+        #expect(throws: (any Error).self) {
+            try ArchivedStoreRecovery.undoInterruptedRestore(in: dir)
+        }
+        #expect(ArchivedStoreRecovery.hasInterruptedRestore(in: dir))
+    }
 }

@@ -62,7 +62,9 @@ public enum ArchivedStoreRecovery {
     ) -> [RecoverableStoreArchive] {
         let manager = FileManager.default
         let recoveryJournal = directory.appendingPathComponent(StoreGenerationRecovery.journalName)
+        // Probing an archive mid-swap could create sidecars a move then trips on.
         guard !manager.fileExists(atPath: recoveryJournal.path),
+            !hasInterruptedRestore(in: directory),
             let entries = try? manager.contentsOfDirectory(
                 at: directory,
                 includingPropertiesForKeys: [
