@@ -81,6 +81,23 @@
             #expect(!names.contains { $0.hasPrefix(".unreadable-") })
         }
 
+        @Test("A denied Keychain prompt fails closed instead of asking the broker")
+        func deniedKeychainPromptSkipsBroker() async throws {
+            let dir = try makeShortTempDirectory()
+            defer { try? FileManager.default.removeItem(at: dir) }
+            let key = sampleKey(fill: 0x6C)
+            _ = try GRDBClipboardStore(directory: dir, passphrase: key)
+            for status in [errSecUserCanceled, errSecAuthFailed] {
+                let keychain = KeychainPassphraseStore(
+                    operations: FakePassphraseKeychain(localReadStatus: status))
+                #expect(throws: (any Error).self) {
+                    _ = try GRDBClipboardStore.encrypted(
+                        directory: dir, keychain: keychain, role: .auxiliary,
+                        rawKeyAdoption: false, brokerKeyProvider: { key })
+                }
+            }
+        }
+
         @Test("Broker rejects malformed key material from keyProvider")
         func malformedKeyNeverServed() throws {
             let dir = try makeShortTempDirectory()

@@ -142,6 +142,12 @@ public enum ArchivedStoreRecovery {
                 atPath: directory.appendingPathComponent(inProgressJournalName).path)
     }
 
+    /// A swap that started and could not finish: every open refuses the store.
+    public static func hasInterruptedRestore(in directory: URL) -> Bool {
+        FileManager.default.fileExists(
+            atPath: directory.appendingPathComponent(inProgressJournalName).path)
+    }
+
     /// Executes an interrupted or pending restore journal if present. Intended
     /// to run inside `.owner` bootstrap before the active database is opened.
     @discardableResult
@@ -180,6 +186,8 @@ public enum ArchivedStoreRecovery {
             try restore(
                 archiveNamed: archiveName, into: directory, keychain: keychain,
                 expectedCipherMajor: expectedCipherMajor)
+        } catch Failure.archiveUnreadable where reachableKeys(from: keychain).isEmpty {
+            return false  // Keychain not ready yet: retry on the next launch.
         } catch Failure.invalidArchiveName, Failure.archiveMissing, Failure.archiveUnreadable {
             try? manager.removeItem(at: journalURL)
             return false
@@ -270,7 +278,7 @@ public enum ArchivedStoreRecovery {
         for member in journal.currentMembers {
             try moveJournaledMember(
                 from: directory.appendingPathComponent(member),
-                to: backupURL.appendingPathComponent(member))
+                to: backupURL.appendingPathComponent(member), sourceMayReappear: true)
         }
         if !journal.currentMembers.isEmpty, manager.fileExists(atPath: backupURL.path) {
             try StoreGenerationRecovery.synchronizeDirectory(backupURL)
@@ -280,7 +288,7 @@ public enum ArchivedStoreRecovery {
         for member in journal.archiveMembers {
             try moveJournaledMember(
                 from: archiveURL.appendingPathComponent(member),
-                to: directory.appendingPathComponent(member))
+                to: directory.appendingPathComponent(member), sourceMayReappear: false)
         }
 
         try StoreGenerationRecovery.synchronizeDirectory(directory)
@@ -293,15 +301,18 @@ public enum ArchivedStoreRecovery {
 
     // MARK: - Helpers
 
-    /// Exactly one side must exist: both or neither means something else wrote
-    /// into the swap, and guessing would hide one generation behind the other.
-    private static func moveJournaledMember(from source: URL, to destination: URL) throws {
+    /// A member is done once its destination exists. Phase 2 refills the store
+    /// directory, so only phase 1 may find its source back; anything else on
+    /// both or neither side means something wrote into the swap.
+    private static func moveJournaledMember(
+        from source: URL, to destination: URL, sourceMayReappear: Bool
+    ) throws {
         let manager = FileManager.default
         let pending = manager.fileExists(atPath: source.path)
-        guard pending != manager.fileExists(atPath: destination.path) else {
-            throw CocoaError(.fileReadCorruptFile)
-        }
-        if pending { try manager.moveItem(at: source, to: destination) }
+        let done = manager.fileExists(atPath: destination.path)
+        if done, !pending || sourceMayReappear { return }
+        guard pending, !done else { throw CocoaError(.fileReadCorruptFile) }
+        try manager.moveItem(at: source, to: destination)
     }
 
     private static func writeJournalAtomically<T: Encodable>(

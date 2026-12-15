@@ -15084,6 +15084,22 @@
         }
       }
     },
+    "Couldn’t finish restoring archived history.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn’t finish restoring archived history."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo terminar de restaurar el historial archivado."
+          }
+        }
+      }
+    },
     "Couldn’t schedule the archived history restore.": {
       "localizations": {
         "en": {

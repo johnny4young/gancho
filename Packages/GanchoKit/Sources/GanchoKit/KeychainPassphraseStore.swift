@@ -296,9 +296,8 @@ public struct KeychainPassphraseStore: Sendable {
         case .keyUnreachable:
             return true
         case .keychain(let status):
+            // A locked Keychain cannot answer; a denied prompt is the user's no.
             return status == errSecInteractionNotAllowed
-                || status == errSecAuthFailed
-                || status == errSecUserCanceled
         case .randomGenerationFailed, .malformedKey:
             return false
         }

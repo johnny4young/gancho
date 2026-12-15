@@ -178,7 +178,53 @@ struct ArchivedStoreRecoveryTests {
                 directory: dir, keychain: keychain, role: .auxiliary, rawKeyAdoption: false,
                 brokerKeyProvider: { nil })
         }
+        #expect(ArchivedStoreRecovery.hasInterruptedRestore(in: dir))
+    }
+
+    @Test("A restore interrupted during the second phase finishes on the next owner open")
+    func interruptedSecondPhaseFinishes() async throws {
+        let dir = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let key = sampleKey(fill: 0x55)
+        let archiveDir = try await makeInterruptedRestore(in: dir, archiveKey: key, currentKey: key)
+        let database = GRDBClipboardStore.databaseFilename
+        try FileManager.default.moveItem(
+            at: archiveDir.appendingPathComponent(database),
+            to: dir.appendingPathComponent(database))
+        let keychain = KeychainPassphraseStore(
+            operations: RecoveryMemoryKeychain(local: nil, sync: key))
+
+        let reopened = try GRDBClipboardStore.encrypted(
+            directory: dir, keychain: keychain, role: .owner, rawKeyAdoption: false)
+        #expect(try await reopened.count() == 1)
+        #expect(!ArchivedStoreRecovery.hasPendingRestore(in: dir))
+    }
+
+    @Test("A scheduled restore survives a launch where no key is reachable")
+    func pendingRestoreKeptWhileKeysUnreachable() async throws {
+        let dir = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let key = sampleKey(fill: 0x65)
+        let archiveDir = dir.appendingPathComponent(
+            ".unreadable-1700000005-f00d", isDirectory: true)
+        try FileManager.default.createDirectory(at: archiveDir, withIntermediateDirectories: true)
+        do {
+            let archived = try GRDBClipboardStore(directory: archiveDir, passphrase: key)
+            _ = try await archived.insert(
+                ClipItem(kind: .text, preview: "later", contentHash: "later"),
+                content: .text("later"))
+        }
+        let keychain = KeychainPassphraseStore(
+            operations: RecoveryMemoryKeychain(local: nil, sync: key))
+        let archive = try #require(
+            ArchivedStoreRecovery.discover(in: dir, keychain: keychain).first)
+        try ArchivedStoreRecovery.scheduleRestore(archive, in: dir, keychain: keychain)
+
+        let locked = KeychainPassphraseStore(
+            operations: RecoveryMemoryKeychain(local: nil, sync: nil))
+        #expect(try !ArchivedStoreRecovery.applyPendingRestoreIfNeeded(in: dir, keychain: locked))
         #expect(ArchivedStoreRecovery.hasPendingRestore(in: dir))
+        #expect(!ArchivedStoreRecovery.hasInterruptedRestore(in: dir))
     }
 
     @Test("Resume refuses a member that appeared at its destination")

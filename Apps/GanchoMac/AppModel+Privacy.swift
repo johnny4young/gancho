@@ -98,7 +98,11 @@ extension AppModel {
         let stillPending = ArchivedStoreRecovery.hasPendingRestore(in: directory)
         recoverableArchives = archives
         pendingArchiveRestore = stillPending
-        if stillPending {
+        if ArchivedStoreRecovery.hasInterruptedRestore(in: directory) {
+            diagnostics.record(
+                String(localized: "Storage"),
+                String(localized: "Couldn’t finish restoring archived history."))
+        } else if stillPending {
             diagnostics.record(
                 String(localized: "Storage"),
                 String(
