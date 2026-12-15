@@ -90,6 +90,13 @@ final class PrivacyCenterUITests: XCTestCase {
         delete.tap()
         let alert = app.alerts["Delete archived copies?"].firstMatch
         XCTAssertTrue(alert.appears(within: 3))
+        // An identifier lookup stops at 128 characters; the message is longer.
+        let message = NSPredicate(
+            format: "label == %@",
+            // swiftlint:disable:next line_length
+            "These copies can't be read right now. They might become readable later, for example after iCloud Keychain syncs. Deleting them is permanent."
+        )
+        XCTAssertTrue(alert.staticTexts.matching(message).firstMatch.exists)
         alert.buttons["Cancel"].tap()
         XCTAssertTrue(alert.waitForNonexistence(timeout: 3))
         XCTAssertTrue(delete.exists)

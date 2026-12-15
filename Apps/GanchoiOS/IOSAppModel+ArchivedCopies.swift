@@ -18,7 +18,7 @@ extension IOSAppModel {
             guard request == .production else {
                 return ArchivedStoreRecovery.archivedCopies(in: directory)
             }
-            // Nothing on iOS restores, so an archive a key opens is never offered.
+            // Nothing on iOS restores, so an archive a key may open is never offered.
             return ArchivedStoreRecovery.unrestorableArchivedCopies(
                 in: directory, keychain: Self.archiveKeychain)
         }.value

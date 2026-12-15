@@ -275,7 +275,7 @@ struct IOSPrivacyCenterView: View {
         } message: {
             Text(
                 // swiftlint:disable:next line_length
-                "Archived histories on this device are permanently deleted and can’t be restored. Your current history stays."
+                "These copies can't be read right now. They might become readable later, for example after iCloud Keychain syncs. Deleting them is permanent."
             )
         }
     }

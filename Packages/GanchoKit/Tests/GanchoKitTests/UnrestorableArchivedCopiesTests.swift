@@ -1,4 +1,5 @@
 import Foundation
+import Security
 import Testing
 
 @testable import GanchoKit
@@ -79,4 +80,121 @@ struct UnrestorableArchivedCopiesTests {
         #expect(left.isSuperset(of: [Self.restorable, Self.unopenable]))
         #expect(!left.contains(Self.replaced))
     }
+
+    private static let staleKey = String(repeating: "99", count: 32)
+
+    /// The size and the delete must agree on `offered` folders, and `kept` must survive.
+    private func expectDeletes(
+        in dir: URL, keychain: KeychainPassphraseStore, keeping kept: Set<String>,
+        offered: Int, sourceLocation: SourceLocation = #_sourceLocation
+    ) throws {
+        #expect(
+            ArchivedStoreRecovery.unrestorableArchivedCopies(in: dir, keychain: keychain).folders
+                == offered, sourceLocation: sourceLocation)
+        let result = try ArchivedStoreRecovery.deleteUnrestorableArchivedCopies(
+            in: dir, keychain: keychain)
+        #expect(result.deleted.folders == offered, sourceLocation: sourceLocation)
+        #expect(try names(in: dir).isSuperset(of: kept), sourceLocation: sourceLocation)
+    }
+
+    @Test(
+        "Keeps every unreadable archive when one Keychain scope fails to answer",
+        arguments: [
+            (errSecInteractionNotAllowed, true), (errSecInteractionNotAllowed, false),
+            (errSecNotAvailable, true), (errSecMissingEntitlement, true)
+        ])
+    func keepsArchivesWhenAKeychainReadFails(
+        status: OSStatus, failsSynchronizable: Bool
+    )
+        async throws
+    {
+        let dir = try await makeStore()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let keychain = KeychainPassphraseStore(
+            operations: HalfFailingKeychain(
+                key: Self.staleKey, failure: status, failsSynchronizable: failsSynchronizable))
+
+        try expectDeletes(
+            in: dir, keychain: keychain, keeping: [Self.restorable, Self.unopenable], offered: 1)
+    }
+
+    @Test(
+        "Keeps an archive whose files could not be read or copied",
+        arguments: ["gancho.sqlite", "gancho.sqlite-wal"])
+    func keepsArchiveWhenTheProbeFailsToRead(blocked file: String) async throws {
+        let manager = FileManager.default
+        let dir = try await makeStore()
+        defer { try? manager.removeItem(at: dir) }
+        let blocked = dir.appendingPathComponent("\(Self.restorable)/\(file)")
+        if file.hasSuffix("-wal") {
+            // A WAL with data sends the probe through a temporary copy.
+            try Data(count: 4096).write(to: blocked)
+        }
+        try manager.setAttributes([.posixPermissions: 0o000], ofItemAtPath: blocked.path)
+        let keychain = KeychainPassphraseStore(
+            operations: RecoveryMemoryKeychain(local: Self.staleKey, sync: Self.syncKey))
+
+        try expectDeletes(
+            in: dir, keychain: keychain, keeping: [Self.restorable], offered: 2)
+    }
+
+    @Test("Offers an archive that every stored key definitely fails to open")
+    func offersArchiveEveryKeyFailsToOpen() async throws {
+        let dir = try await makeStore()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let keychain = KeychainPassphraseStore(
+            operations: RecoveryMemoryKeychain(local: Self.staleKey, sync: nil))
+
+        try expectDeletes(in: dir, keychain: keychain, keeping: [], offered: 3)
+        let left = try names(in: dir)
+        #expect(left.isDisjoint(with: [Self.restorable, Self.unopenable, Self.replaced]))
+    }
+
+    #if SQLITE_HAS_CODEC
+        @Test("Keeps every unreadable archive when the linked SQLCipher major differs")
+        func keepsArchivesOnACipherVersionMismatch() async throws {
+            let dir = try await makeStore()
+            defer { try? FileManager.default.removeItem(at: dir) }
+            let keychain = KeychainPassphraseStore(
+                operations: RecoveryMemoryKeychain(local: Self.staleKey, sync: nil))
+
+            #expect(
+                ArchivedStoreRecovery.unrestorableArchivedCopies(
+                    in: dir, keychain: keychain, expectedCipherMajor: 5
+                ).folders == 1)
+            try ArchivedStoreRecovery.deleteUnrestorableArchivedCopies(
+                in: dir, keychain: keychain, expectedCipherMajor: 5)
+            #expect(try names(in: dir).isSuperset(of: [Self.restorable, Self.unopenable]))
+        }
+
+        @Test("Keeps an archive only the raw form of a stored key opens")
+        func keepsArchiveOnlyTheRawKeyFormOpens() async throws {
+            let dir = try await makeStore()
+            defer { try? FileManager.default.removeItem(at: dir) }
+            let name = ".unreadable-1700000004-beef"
+            let archive = dir.appendingPathComponent(name, isDirectory: true)
+            try FileManager.default.createDirectory(at: archive, withIntermediateDirectories: true)
+            let raw = try #require(GRDBClipboardStore.rawKeyLiteral(for: Self.staleKey))
+            _ = try GRDBClipboardStore(directory: archive, passphrase: raw)
+            let keychain = KeychainPassphraseStore(
+                operations: RecoveryMemoryKeychain(local: Self.staleKey, sync: nil))
+
+            try expectDeletes(in: dir, keychain: keychain, keeping: [name], offered: 3)
+        }
+    #endif
+}
+
+/// One scope answers with a key; the other fails with a fixed status.
+private struct HalfFailingKeychain: PassphraseKeychainOperations {
+    let key: String
+    let failure: OSStatus
+    let failsSynchronizable: Bool
+
+    func read(_ query: [String: Any]) -> (OSStatus, Data?) {
+        let isSync = (query[kSecAttrSynchronizable as String] as? Bool) == true
+        return isSync == failsSynchronizable ? (failure, nil) : (errSecSuccess, Data(key.utf8))
+    }
+
+    func add(_ query: [String: Any]) -> OSStatus { errSecDuplicateItem }
+    func delete(_ query: [String: Any]) -> OSStatus { errSecSuccess }
 }

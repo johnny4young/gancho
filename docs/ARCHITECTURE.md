@@ -487,10 +487,14 @@ inside the decrypted database.
   renamed to `.deleting-*` before its files go, so an interrupted delete never
   leaves a partial archive to restore; the next delete sweeps it. The iOS
   Privacy Center has no restore, so it sizes and deletes through
-  `unrestorableArchivedCopies` / `deleteUnrestorableArchivedCopies`, which keep
-  any archive a reachable key in the shared App Group Keychain group opens
-  (probed under the delete's lease), and every unreadable archive while no key
-  is reachable.
+  `unrestorableArchivedCopies` / `deleteUnrestorableArchivedCopies`, which
+  take an `.unreadable-*` archive only when both scopes of the shared App Group
+  Keychain group answered (a key or a definite item-not-found) and every key
+  found is a definite wrong key (`SQLITE_NOTADB` on the first page). An archive
+  a key opens is kept, and so is one left unchecked: no key, a failed Keychain
+  read, an I/O or temporary-copy failure, or a linked SQLCipher major mismatch.
+  The delete repeats the check under its lease. A file written in another
+  SQLCipher format reports the same `SQLITE_NOTADB` as a wrong key.
 - **Wiring.** `GRDBClipboardStore.encrypted(directory:role:)` loads the key
   (`.owner` for apps, `.auxiliary` fail-closed for CLI/MCP) and opens the pool
   with `SQLCipherKeying.configure(db, key: key)`, which checks the expected

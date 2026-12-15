@@ -55,30 +55,38 @@ extension ArchivedStoreRecovery {
     }
 
     /// The copies to offer where no restore runs: as ``deletableArchivedCopies(in:keychain:)``
-    /// minus every archive a reachable key opens, since that one is the history itself.
+    /// minus every unreadable archive not proven closed to every stored key.
     public static func unrestorableArchivedCopies(
-        in directory: URL, keychain: KeychainPassphraseStore = KeychainPassphraseStore()
+        in directory: URL, keychain: KeychainPassphraseStore = KeychainPassphraseStore(),
+        expectedCipherMajor: Int = SQLCipherKeying.expectedMajorVersion
     ) -> ArchivedCopies {
         guard deletableArchivedCopies(in: directory, keychain: keychain).folders > 0 else {
             return .none
         }
-        let kept = restorableOrUnprobedArchives(in: directory, keychain: keychain)
-        let folders = archivedCopyFolders(in: directory)
-            .filter { !kept.contains($0.lastPathComponent) }
+        let found = archivedCopyFolders(in: directory)
+        let kept = archivesAKeyMayOpen(
+            among: found, in: directory, keychain: keychain,
+            expectedCipherMajor: expectedCipherMajor)
+        let folders = found.filter { !kept.contains($0) }
         return ArchivedCopies(
             folders: folders.count,
             bytes: folders.reduce(0) { $0 + GRDBClipboardStore.allocatedSize(of: $1) })
     }
 
-    /// Permanently deletes every archived copy except the archives a reachable
-    /// key opens, and every unreadable archive while no key is reachable.
+    /// Permanently deletes every archived copy except the unreadable archives
+    /// not proven closed to every stored key.
     @discardableResult
     public static func deleteUnrestorableArchivedCopies(
-        in directory: URL, keychain: KeychainPassphraseStore = KeychainPassphraseStore()
+        in directory: URL, keychain: KeychainPassphraseStore = KeychainPassphraseStore(),
+        expectedCipherMajor: Int = SQLCipherKeying.expectedMajorVersion
     ) throws -> ArchivedCopiesDeletion {
         try deleteArchivedCopies(
             in: directory,
-            keeping: { restorableOrUnprobedArchives(in: directory, keychain: keychain) },
+            keeping: {
+                archivesAKeyMayOpen(
+                    among: $0, in: directory, keychain: keychain,
+                    expectedCipherMajor: expectedCipherMajor)
+            },
             afterRenaming: { _ in })
     }
 
@@ -93,7 +101,7 @@ extension ArchivedStoreRecovery {
     /// go, so an interrupted delete never leaves a partial archive to restore.
     static func deleteArchivedCopies(
         in directory: URL,
-        keeping: () -> Set<String> = { [] },
+        keeping: ([URL]) -> Set<URL> = { _ in [] },
         afterRenaming: (String) throws -> Void
     ) throws -> ArchivedCopiesDeletion {
         // Restore, undo and archive hold the lease exclusively; a shared one
@@ -107,8 +115,10 @@ extension ArchivedStoreRecovery {
         defer { lease.release() }
 
         try refuseWhileRecoveryPending(in: directory)
-        // Probed under the lease, so no restore or archive changes the answer.
-        let kept = keeping()
+        // Probed under the lease, so no restore or archive changes the answer, and
+        // from the same listing the loop walks, so no folder skips the check.
+        let folders = archivedCopyFolders(in: directory)
+        let kept = keeping(folders)
         let manager = FileManager.default
         var result = ArchivedCopiesDeletion()
         defer {
@@ -116,8 +126,7 @@ extension ArchivedStoreRecovery {
                 try? StoreGenerationRecovery.synchronizeDirectory(directory)
             }
         }
-        for folder in archivedCopyFolders(in: directory)
-        where !kept.contains(folder.lastPathComponent) {
+        for folder in folders where !kept.contains(folder) {
             // Scheduling a restore takes no lease: check before every folder.
             try refuseWhileRecoveryPending(in: directory)
             let bytes = GRDBClipboardStore.allocatedSize(of: folder)
@@ -165,26 +174,43 @@ extension ArchivedStoreRecovery {
         return names
     }
 
-    /// Archive names a reachable key opens; with no key reachable, every
-    /// unreadable archive, since none could be checked.
-    private static func restorableOrUnprobedArchives(
-        in directory: URL, keychain: KeychainPassphraseStore
-    ) -> Set<String> {
-        guard !reachableKeys(from: keychain).isEmpty else {
-            return Set(
-                archivedCopyFolders(in: directory).map(\.lastPathComponent)
-                    .filter { $0.hasPrefix(unreadablePrefix) })
-        }
-        return Set(discover(in: directory, keychain: keychain).map(\.id))
+    /// The unreadable archives to keep: all but those every stored key
+    /// definitely fails to open, once both Keychain scopes answered.
+    private static func archivesAKeyMayOpen(
+        among folders: [URL], in directory: URL, keychain: KeychainPassphraseStore,
+        expectedCipherMajor: Int
+    ) -> Set<URL> {
+        let archives = folders.filter { $0.lastPathComponent.hasPrefix(unreadablePrefix) }
+        // Probing an archive mid-swap could create sidecars a move then trips on.
+        guard !archives.isEmpty, !isRecoveryPending(in: directory),
+            let keys = try? storedKeys(in: keychain), !keys.isEmpty
+        else { return Set(archives) }
+        return Set(
+            archives.filter { archive in
+                !keys.allSatisfy { key in
+                    probeKey(
+                        key, in: archive, expectedCipherMajor: expectedCipherMajor,
+                        tryingRawForm: true) == .wrongKey
+                }
+            })
+    }
+
+    /// Unlike ``reachableKeys(from:)``, throws unless each scope answered with
+    /// a key or a definite item-not-found.
+    private static func storedKeys(in keychain: KeychainPassphraseStore) throws -> Set<String> {
+        let local = try keychain.readLocalKey()
+        let synchronizable = try keychain.readSynchronizableKey(failOnUnavailable: true)
+        return Set([local, synchronizable].compactMap(\.self))
+    }
+
+    private static func isRecoveryPending(in directory: URL) -> Bool {
+        let archiving = directory.appendingPathComponent(StoreGenerationRecovery.journalName)
+        return hasPendingRestore(in: directory)
+            || FileManager.default.fileExists(atPath: archiving.path)
     }
 
     private static func refuseWhileRecoveryPending(in directory: URL) throws {
-        let archiving = directory.appendingPathComponent(StoreGenerationRecovery.journalName)
-        if hasPendingRestore(in: directory)
-            || FileManager.default.fileExists(atPath: archiving.path)
-        {
-            throw Failure.recoveryInProgress
-        }
+        if isRecoveryPending(in: directory) { throw Failure.recoveryInProgress }
     }
 
     /// Real directories directly inside `directory`; a prefixed file or link is skipped.

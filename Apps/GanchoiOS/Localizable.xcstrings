@@ -4242,12 +4242,12 @@
         }
       }
     },
-    "Archived histories on this device are permanently deleted and can’t be restored. Your current history stays.": {
+    "These copies can't be read right now. They might become readable later, for example after iCloud Keychain syncs. Deleting them is permanent.": {
       "localizations": {
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Los historiales archivados de este dispositivo se eliminan para siempre y no se pueden restaurar. Tu historial actual se conserva."
+            "value": "Estas copias no se pueden leer en este momento. Es posible que se puedan leer más adelante, por ejemplo, cuando se sincronice el llavero de iCloud. Si las eliminas, será para siempre."
           }
         }
       }
