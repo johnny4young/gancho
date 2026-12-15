@@ -18,6 +18,8 @@ struct CaptureSizeLimitsTests {
             maxImageBytes: 64)
 
         #expect(limits.evaluate(.text("short")) == .accept(.text("short")))
+        #expect(limits.evaluate(.text("short")).isAccepted)
+        #expect(!limits.evaluate(.text(String(repeating: "a", count: 20))).isAccepted)
         let bigText = String(repeating: "a", count: 20)
         #expect(
             limits.evaluate(.text(bigText))

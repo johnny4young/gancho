@@ -261,6 +261,16 @@
         }
       }
     },
+    "Too large to save.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Demasiado grande para guardar."
+          }
+        }
+      }
+    },
     "Tracking number": {
       "localizations": {
         "es": {

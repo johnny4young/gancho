@@ -27,6 +27,10 @@ public struct OversizedCapture: Error, Sendable, Equatable {
 public enum CaptureSizeEvaluation: Sendable, Equatable {
     case accept(PasteboardCapture.Payload)
     case skipOversized(OversizedCapture)
+
+    public var isAccepted: Bool {
+        if case .accept = self { true } else { false }
+    }
 }
 
 /// Per-type capture size caps preventing runaway memory spikes, SQLite bloat,
