@@ -1,6 +1,6 @@
 import XCTest
 
-/// The archived-history card offers the way out of each restore state.
+/// The archived-history card offers the ways out of each restore state.
 final class PrivacyCenterArchiveRestoreUITests: XCTestCase {
     @MainActor
     private func launch(state: String) -> GanchoUITestApplication {
@@ -24,7 +24,8 @@ final class PrivacyCenterArchiveRestoreUITests: XCTestCase {
         let undo = app.buttons["privacy-restore-undo"].firstMatch
         XCTAssertTrue(undo.appears(within: 10))
         XCTAssertEqual(undo.label, "Undo restore")
-        XCTAssertFalse(app.buttons["privacy-relaunch-archive-restore"].firstMatch.exists)
+        XCTAssertEqual(
+            app.buttons["privacy-relaunch-archive-restore"].firstMatch.label, "Relaunch")
     }
 
     @MainActor

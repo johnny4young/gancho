@@ -108,15 +108,20 @@ extension PrivacyCenterView {
             archiveRecoveryCard(
                 title: Text("Couldn’t finish restoring"),
                 detail: nil,
-                action: Button("Undo restore") {
-                    runArchiveRestoreAction {
-                        if await model.undoInterruptedArchiveRestore() {
-                            model.relaunchAfterArchiveRestore()
+                action: HStack(spacing: GanchoTokens.Spacing.xs) {
+                    Button("Undo restore") {
+                        runArchiveRestoreAction {
+                            if await model.undoInterruptedArchiveRestore() {
+                                model.relaunchAfterArchiveRestore()
+                            }
                         }
                     }
+                    .accessibilityIdentifier("privacy-restore-undo")
+                    // A transient failure, such as a busy lease, finishes on relaunch.
+                    Button("Relaunch") { model.relaunchAfterArchiveRestore() }
+                        .accessibilityIdentifier("privacy-relaunch-archive-restore")
                 }
                 .disabled(archiveRestoreActionRunning)
-                .accessibilityIdentifier("privacy-restore-undo")
             )
             .accessibilityIdentifier("privacy-archive-restore-interrupted")
         } else if model.pendingArchiveRestore {
