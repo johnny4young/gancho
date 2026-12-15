@@ -62,6 +62,7 @@ final class KeyboardViewController: UIInputViewController {
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
         model?.documentChanged(to: KeyboardInsertedMarks.documentID(of: textDocumentProxy))
+        model?.refreshOnAppear()
     }
 
     // Fires for edits in the field too; only a new document id clears the marks.

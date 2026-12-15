@@ -1,5 +1,6 @@
 import Foundation
 import GanchoKit
+import Synchronization
 import Testing
 
 @testable import GanchoAppCore
@@ -180,6 +181,51 @@ struct SyncControllerTests {
             await events.entries == [
                 "engine1 start (state: false)", "engine1 stop", "engine2 start (state: false)"
             ])
+    }
+
+    @Test("Retired engine status callbacks are ignored and probes evaluate once per reconfigure")
+    func generationGuardDropsRetiredCallbacksAndEvaluatesProbesOnce() async {
+        let iCloudCalls = Mutex(0)
+        let entitlementCalls = Mutex(0)
+        var sinks: [@Sendable (SyncStatus) -> Void] = []
+        let controller = SyncController(
+            store: FakeSyncLocalStore(),
+            stateStoreURL: Self.tempURL(),
+            iCloudAvailable: {
+                iCloudCalls.withLock { $0 += 1 }
+                return true
+            },
+            hasCloudKitEntitlement: {
+                entitlementCalls.withLock { $0 += 1 }
+                return true
+            },
+            makeEngine: { _, _, _, _, _, onStatus, _, _ in
+                sinks.append(onStatus)
+                return FakeSyncEngine()
+            })
+        var received: [SyncStatus] = []
+        controller.onStatus = { received.append($0) }
+
+        controller.configure(tier: .pro)
+        #expect(iCloudCalls.withLock { $0 } == 1)
+        #expect(entitlementCalls.withLock { $0 } == 1)
+        #expect(sinks.count == 1)
+        let firstSink = sinks[0]
+
+        // Disable retires engine 1; late status from engine 1 must be ignored.
+        controller.configure(tier: .free)
+        firstSink(.failed(.unknown))
+        await Task.yield()
+        await Task.yield()
+        #expect(received.isEmpty)
+
+        // Reset retires the previous generation; only the active generation's status lands.
+        controller.reset(tier: .pro)
+        let activeSink = sinks.last
+        firstSink(.syncing)
+        activeSink?(.upToDate(at: nil))
+        await Self.until { !received.isEmpty }
+        #expect(received == [.upToDate(at: nil)])
     }
 
     /// A unique, unused temp path for the injected state store.

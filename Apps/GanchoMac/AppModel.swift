@@ -210,6 +210,8 @@ final class AppModel {
     var pendingArchiveRestore = false
     /// A restore started and could not finish; a relaunch retries it, undo rolls it back.
     var interruptedArchiveRestore = false
+    @ObservationIgnored var lastReportedInterruptedArchiveRestore = false
+    @ObservationIgnored var lastReportedPendingArchiveRestore = false
 
     /// Entitlement — StoreKit is the source of truth; the persisted value is
     /// only the cached default used until StoreKit answers on launch.
@@ -260,10 +262,10 @@ final class AppModel {
     private var syncPollTimer: Timer?
     /// A deliberate user gesture supersedes delayed test-launch presentation.
     var uiTestLaunchPresentationIsSuppressed = false
-    /// Held so the observer outlives `init`; set by the UI-test launch hook in
-    /// `AppModel+UITestLaunch`, which is why it is not private.
-    var uiTestPanelObserver: NSObjectProtocol?
     var uiTestPanelHasOpened = false
+    @ObservationIgnored private var uiTestSeedTasks: [Task<Void, Never>] = []
+    @ObservationIgnored private var hasPresentedLaunchWindows = false
+    var hasSeenWelcome: Bool { defaults.bool(forKey: "has-seen-welcome") }
     /// Wake-from-sleep sync catch-up (see the `didWakeNotification` observer).
     private var wakeObserver: NSObjectProtocol?
 
@@ -304,6 +306,7 @@ final class AppModel {
         set {
             let shelfChanged = newValue.notchShelf != captureLifecycle.preferences.notchShelf
             captureLifecycle.preferences = newValue
+            if newValue.isPrivateModePaused { copyMerger.reset() }
             if shelfChanged { notchShelf.setEnabled(newValue.notchShelf) }
         }
     }
@@ -580,6 +583,7 @@ final class AppModel {
             self?.ingest(capture)
         }
         monitor.onPrivateModeCopy = { [weak self] in
+            self?.copyMerger.reset()
             self?.captureLifecycle.notePrivateModeCopy()
         }
         monitor.onIgnore = { [weak self] reason in
@@ -603,6 +607,10 @@ final class AppModel {
             Task { await self?.refreshMenuBarClipCount() }
         }
         captureLifecycle.activate()
+        observePrivacyTransitions()
+        #if GANCHO_DIRECT_DOWNLOAD
+            syncLicenseState()
+        #endif
         #if DEBUG
             if CommandLine.arguments.contains("-start-capture-paused") {
                 captureLifecycle.stopCapture()
@@ -816,25 +824,53 @@ final class AppModel {
             UITestWindowSnapshot.installIfRequested()
         #endif
 
-        // What a launch opens is one decision (`LaunchPresentation`), taken here
-        // and presented by the shell. The UI-test hooks that open a window
-        // directly live in `AppModel+UITestLaunch`.
+        self.uiTestSeedTasks = uiTestSeedTasks
+    }
+
+    /// Presents launch-time windows after `applicationDidFinishLaunching` has
+    /// set the activation policy, appearance, and menu-bar status item.
+    func presentLaunchWindows() {
+        guard !hasPresentedLaunchWindows else { return }
+        hasPresentedLaunchWindows = true
         switch LaunchPresentation.decide(
             opensPanel: CommandLine.arguments.contains("-open-panel-on-launch"),
             forcesWelcome: CommandLine.arguments.contains("-open-welcome-on-launch"),
-            hasSeenWelcome: defaults.bool(forKey: "has-seen-welcome"),
+            hasSeenWelcome: hasSeenWelcome,
             monitorStatus: monitor.status)
         {
         case .panel:
             showPanelOnLaunchForUITest(afterSeeds: uiTestSeedTasks)
         case .welcome:
-            Task { welcomeWindow.show(model: self) }
+            welcomeWindow.show(model: self)
         case .pasteboardPermission:
-            Task { permissionWindow.show(model: self) }
+            permissionWindow.show(model: self)
         case .menuBarOnly:
             break
         }
         openUITestWindowsIfRequested(afterSeeds: uiTestSeedTasks)
+    }
+
+    /// Re-checks macOS pasteboard access unless capture is intentionally paused
+    /// while the menu-bar icon is unavailable.
+    func recheckPasteboardAccess() {
+        guard !pausedForMenuBarUnavailable else { return }
+        monitor.recheckAccess()
+    }
+
+    /// Clears double-copy pairing state whenever Private Mode or screen sharing starts.
+    private func observePrivacyTransitions() {
+        withObservationTracking {
+            _ = preferences.isPrivateModePaused
+            _ = sharingAppName
+        } onChange: { [weak self] in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                if preferences.isPrivateModePaused || sharingAppName != nil {
+                    copyMerger.reset()
+                }
+                observePrivacyTransitions()
+            }
+        }
     }
 
     private func applyAppearance() {
@@ -865,8 +901,11 @@ final class AppModel {
 
     /// Stores one capture through the coordinator and refreshes the history;
     /// nil when the write failed.
-    func saveCapture(_ capture: PasteboardCapture) async -> ClipIngestionCoordinator.Outcome? {
-        let configuration = ingestionConfiguration()
+    func saveCapture(
+        _ capture: PasteboardCapture, forceSecretDetection: Bool = false
+    ) async -> ClipIngestionCoordinator.Outcome? {
+        var configuration = ingestionConfiguration()
+        if forceSecretDetection { configuration.detectSecrets = true }
         // Closed by the coordinator the moment the insert phase ends, on
         // success and on failure both — NOT when `ingest` returns. `ingest`
         // also awaits the sync enqueue, which builds `CKSyncEngine` on
@@ -1050,8 +1089,33 @@ final class AppModel {
                 noticeCopyOnly: { [weak self] in self?.showCopyOnlyToast() }))
     }
 
+    /// True when text matches secret detection or an always-masked kind.
+    func shouldConcealText(_ text: String) -> Bool {
+        SensitiveDataDetector().detect(text) != nil
+            || RuleClassifier().classify(text).prefersMaskedPreview
+    }
+
+    /// Writes plain text to the pasteboard, applying concealed/transient markers
+    /// and a timed clear when the text is or may be a secret.
+    func writeTextToPasteboard(_ text: String, concealed: Bool? = nil) {
+        #if DEBUG
+            // UI automation must never replace the user's clipboard.
+            if CommandLine.arguments.contains("-ui-test-paste-sink") { return }
+        #endif
+        let isConcealed = concealed ?? shouldConcealText(text)
+        let writer = SystemPasteboardWriter()
+        let written = writer.write(.text(text), asPlainText: true, concealed: isConcealed)
+        if isConcealed {
+            Task {
+                try? await Task.sleep(for: PasteBackService.defaultConcealedLifetime)
+                writer.clear(ifUnchangedSince: written)
+            }
+        }
+    }
+
     /// Paste a stored clip into the frontmost app (panel Enter / menu click).
     func paste(_ item: ClipItem, asPlainText: Bool = false) {
+        guard !pendingDeletionIDs.contains(item.id) else { return }
         let intendedTarget = currentReuseTargetBundleID()
         Task {
             // Paste action → event posted. The target app's behavior and the
@@ -1074,8 +1138,6 @@ final class AppModel {
             if outcome == .pasted, asPlainText {
                 toasts.show(GanchoToast(message: "Pasted as plain text"))
             }
-            defaults.set(
-                defaults.integer(forKey: "pasteback-count") + 1, forKey: "pasteback-count")
             if let suggestion = await reuseController.recordPaste(of: item),
                 shouldPresentReuseSuggestion(after: outcome)
             {
@@ -1168,8 +1230,12 @@ final class AppModel {
         let count = itemCount ?? items.count
         guard count > 0 else { return }
         // Local and content-free: the first paste-back ever, by any route.
-        if method.isPasteBack, defaults.object(forKey: PanelFirstRunStage.pasteBackKey) == nil {
-            defaults.set(Date().timeIntervalSince1970, forKey: PanelFirstRunStage.pasteBackKey)
+        if method.isPasteBack {
+            if defaults.object(forKey: PanelFirstRunStage.pasteBackKey) == nil {
+                defaults.set(Date().timeIntervalSince1970, forKey: PanelFirstRunStage.pasteBackKey)
+            }
+            defaults.set(
+                defaults.integer(forKey: "pasteback-count") + count, forKey: "pasteback-count")
         }
         try? await fullStore?.recordPrivateReuse(
             targetAppBundleID: targetBundleID, itemCount: count, at: .now)
@@ -1255,6 +1321,7 @@ final class AppModel {
 
     /// Paste with a pure transform applied at paste time.
     func paste(_ item: ClipItem, transform: PasteTransform) {
+        guard !pendingDeletionIDs.contains(item.id) else { return }
         let intendedTarget = currentReuseTargetBundleID()
         Task {
             // Rich text transforms through its words; images and files cannot.
@@ -1262,10 +1329,11 @@ final class AppModel {
                 paste(item, asPlainText: transform == .plainText)
                 return
             }
-            let delivery = await pasteBackWorkflow(
-                concealed: ClipSafePresentation.requiresMasking(item)
-            ).deliver(
-                .text(transform.apply(to: text)),
+            let transformed = transform.apply(to: text)
+            let isConcealed =
+                ClipSafePresentation.requiresMasking(item) || shouldConcealText(transformed)
+            let delivery = await pasteBackWorkflow(concealed: isConcealed).deliver(
+                .text(transformed),
                 asPlainText: true,
                 intendedTarget: intendedTarget,
                 recordReuse: { confirmedTarget in
@@ -1479,10 +1547,11 @@ final class AppModel {
 
     /// Pastes arbitrary text (a Smart Paste or filled-snippet result) into the
     /// frontmost app via the same paste-back path as a normal paste.
-    func pasteText(_ text: String) {
+    func pasteText(_ text: String, concealed: Bool? = nil) {
         let intendedTarget = currentReuseTargetBundleID()
+        let isConcealed = concealed ?? shouldConcealText(text)
         Task {
-            await pasteBackWorkflow.deliver(
+            await pasteBackWorkflow(concealed: isConcealed).deliver(
                 .text(text),
                 asPlainText: false,
                 intendedTarget: intendedTarget,
@@ -1534,12 +1603,20 @@ final class AppModel {
     }
 
     func pasteNextFromStack() {
-        guard let item = reuseController.popNextFromStack() else { return }
-        paste(item)
-        if pasteStackEntries.isEmpty {
-            toasts.show(GanchoToast(message: "Paste stack finished"))
+        Task {
+            while let item = reuseController.popNextFromStack() {
+                guard !pendingDeletionIDs.contains(item.id) else { continue }
+                guard (try? await store.content(for: item.id)) != nil else { continue }
+                guard !pendingDeletionIDs.contains(item.id) else { continue }
+                paste(item)
+                if pasteStackEntries.isEmpty {
+                    toasts.show(GanchoToast(message: "Paste stack finished"))
+                }
+                restartStackIdleTimer()
+                return
+            }
+            refreshStackStrip()
         }
-        restartStackIdleTimer()
     }
 
     func skipInStack() {
@@ -1596,6 +1673,7 @@ final class AppModel {
     /// one Undo action for the entire transaction.
     func delete(_ items: [ClipItem]) {
         guard !items.isEmpty else { return }
+        copyMerger.didDelete(Set(items.map(\.id)))
         let transaction = reuseController.delete(
             items,
             performDelete: { [weak self] ids in
@@ -1643,6 +1721,7 @@ final class AppModel {
 
     func togglePrivateMode() {
         captureLifecycle.togglePrivateMode()
+        if preferences.isPrivateModePaused { copyMerger.reset() }
     }
 
     func ignoreNextCopy() {
@@ -1925,10 +2004,9 @@ final class AppModel {
     #if GANCHO_DIRECT_DOWNLOAD
         /// What the stored Polar activation is worth right now, so the
         /// paywall can tell "never bought" apart from "bought, but not confirmed
-        /// lately" and offer the right way forward.
-        var licenseEntitlement: LicenseEntitlement {
-            (purchases as? LicenseKeyPurchaseHandler)?.entitlement ?? .none
-        }
+        /// lately" and offer the right way forward. Stored so SwiftUI observes
+        /// transitions (e.g. `.lapsed` → `.none` when `tier` stays `.free`).
+        private(set) var licenseEntitlement: LicenseEntitlement = .none
 
         /// Anonymous activation label stored for this Mac (`"Gancho Mac · XXXX"`).
         /// Stored so SwiftUI observes updates without hitting Keychain on every render.
@@ -1942,6 +2020,7 @@ final class AppModel {
 
         private func syncLicenseState() {
             let license = purchases as? LicenseKeyPurchaseHandler
+            licenseEntitlement = license?.entitlement ?? .none
             needsLicenseMigration = license?.needsMigration ?? false
             licenseInstanceName = license?.activatedInstanceName
         }

@@ -203,6 +203,7 @@
         /// visits System Settings from the Privacy Center). Restarts only a
         /// monitor the denial stopped, never one stopped on purpose.
         public func recheckAccess() {
+            guard status != .stopped else { return }
             let verdict = accessPolicy.currentVerdict()
             if verdict == .denied {
                 // Keeps polling, if it was, so capture still returns by itself.
@@ -298,9 +299,13 @@
 
             // Preference pre-filter: image-only / file-only changes the user
             // opted out of are skipped before any content read.
-            let hasText = types.contains("public.utf8-plain-text")
+            let hasText =
+                types.contains("public.utf8-plain-text") || types.contains("public.url")
             let isImageOnly =
-                !hasText && !types.isDisjoint(with: ["public.png", "public.tiff"])
+                !hasText
+                && !types.isDisjoint(with: [
+                    "public.png", "public.tiff", "public.jpeg", "public.heic"
+                ])
             let isFileOnly = !hasText && types.contains("public.file-url")
             if (isImageOnly && !preferences.captureImages)
                 || (isFileOnly && !preferences.captureFileReferences)

@@ -157,6 +157,18 @@ extension GRDBClipboardStore: MCPClipStore {
         }
     }
 
+    /// Single-clip metadata fetch restricted to active, non-archived, unexpired clips.
+    public func visibleItem(id: UUID, now: Date = .now) async throws -> ClipItem? {
+        try await writer.read { db in
+            try ClipRow.select(ClipRow.metadataColumns)
+                .filter(key: id.uuidString)
+                .filter(Column("isArchived") == false)
+                .filter(sql: Self.unexpiredPredicate, arguments: [now])
+                .fetchOne(db)?
+                .item
+        }
+    }
+
     // MARK: - MCP access log (Privacy Center)
 
     /// Appends one access record. Metadata only — the column set cannot hold

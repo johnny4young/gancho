@@ -129,6 +129,7 @@ final class IOSAppModel {
     /// the Pro screen instead of letting a transient note dead-end the user.
     var proGateTick = 0
     private let purchases = StoreKitPurchaseHandler()
+    @ObservationIgnored private var tierEnforcementTask: Task<Void, Never>?
     private let editingController = ClipEditingController()
 
     /// Per-device on-device intelligence toggles (the iOS Intelligence screen).
@@ -259,19 +260,20 @@ final class IOSAppModel {
         syncController.diagnostics = diagnostics
         purchases.onTierChange = { [weak self] tier in
             guard !forceFreeTier, let self else { return }
-            self.tier = tier
-            self.syncController.configure(tier: self.tier)
+            Task { await self.applyTier(tier) }
         }
         Task {
+            let resolved: UserTier
             if forceFreeTier {
-                tier = .free
+                resolved = .free
             } else {
-                tier = await purchases.currentTier()
+                var current = await purchases.currentTier()
                 #if DEBUG
-                    if DebugFlags.forcePro { tier = .pro }
+                    if DebugFlags.forcePro { current = .pro }
                 #endif
+                resolved = current
             }
-            syncController.configure(tier: tier)
+            await applyTier(resolved)
         }
         // Log a data-loss-level storage failure eagerly (before any view reads
         // the diagnostics log), so the Privacy Center shows it the moment it
@@ -311,6 +313,25 @@ final class IOSAppModel {
         }
     }
 
+    /// Applies a tier change and enforces free/Pro archiving rules so upgrading
+    /// to Pro immediately releases archived clips.
+    private func applyTier(_ newTier: UserTier) async {
+        tier = newTier
+        syncController.configure(tier: tier)
+        guard let grdb = grdbForEngines else { return }
+        let previous = tierEnforcementTask
+        let task = Task { @MainActor [weak self] in
+            await previous?.value
+            guard let self, self.tier == newTier else { return }
+            _ = try? await TierEnforcement(store: grdb).enforce(tier: newTier)
+            guard self.tier == newTier else { return }
+            await self.search()
+            WidgetCenter.shared.reloadAllTimelines()
+        }
+        tierEnforcementTask = task
+        await task.value
+    }
+
     /// Restores a prior Pro purchase (Universal Purchase on this Apple ID) and
     /// reconciles the tier + sync. Returns whether Pro is now active, so the Pro
     /// screen can confirm or explain "nothing to restore". A no-op for keys —
@@ -318,8 +339,7 @@ final class IOSAppModel {
     @discardableResult
     func restorePro() async -> Bool {
         let restored = (try? await purchases.restorePurchases()) ?? false
-        tier = await purchases.currentTier()
-        syncController.configure(tier: tier)
+        await applyTier(await purchases.currentTier())
         return restored
     }
 
@@ -330,8 +350,7 @@ final class IOSAppModel {
         func setDebugForcePro(_ on: Bool) {
             UserDefaults.standard.set(on, forKey: "gancho-force-pro")
             Task {
-                tier = on ? .pro : await purchases.currentTier()
-                syncController.configure(tier: tier)
+                await applyTier(on ? .pro : await purchases.currentTier())
             }
         }
 

@@ -38,8 +38,10 @@ struct ManualOCRReview: View {
                 VStack(spacing: 12) {
                     Text("Text contains a secret — review before copying")
                         .foregroundStyle(.secondary)
-                    Button("Reveal", systemImage: "eye", action: reveal)
-                        .accessibilityIdentifier("ocr-review-reveal")
+                    if model.secretRevealAllowed {
+                        Button("Reveal", systemImage: "eye", action: reveal)
+                            .accessibilityIdentifier("ocr-review-reveal")
+                    }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
@@ -86,7 +88,22 @@ struct ManualOCRReview: View {
         }
         .padding(20).frame(minWidth: 420, minHeight: 280)
         .onChange(of: model.preferences.isPrivateModePaused) { _, paused in
-            if paused { model.manualOCRWindow.close() }
+            if paused {
+                isRevealed = false
+                model.manualOCRWindow.close()
+            }
+        }
+        .onChange(of: model.sharingAppName) { _, sharing in
+            if sharing != nil {
+                isRevealed = false
+                model.manualOCRWindow.close()
+            }
+        }
+        .onChange(of: model.previewsHidden) { _, hidden in
+            if hidden {
+                isRevealed = false
+                model.manualOCRWindow.close()
+            }
         }
         .onDisappear {
             actionTask?.cancel()
@@ -95,7 +112,10 @@ struct ManualOCRReview: View {
         }
     }
 
-    private func reveal() { isRevealed = true }
+    private func reveal() {
+        guard model.secretRevealAllowed else { return }
+        isRevealed = true
+    }
     private func hide() { isRevealed = false }
 
     private func run(save: Bool) {
@@ -122,7 +142,7 @@ struct ManualOCRReview: View {
             } else {
                 let result = await model.manualOCR.copyReviewedText(
                     draft, clipboardRevision: { NSPasteboard.general.changeCount },
-                    copy: { model.writeManualText($0) })
+                    copy: { model.writeManualText($0, concealed: isSensitive ? true : nil) })
                 guard !Task.isCancelled else { return }
                 switch result {
                 case .copied: break
@@ -174,9 +194,10 @@ struct ManualOCRReview: View {
                 text: model.manualOCR.text, isSensitive: model.manualOCR.isSensitive
             ).environment(model).ganchoTinted())
         let created = NSWindow(contentViewController: hosting)
-        created.title = String(localized: "Review recognized text")
+        created.title = AppLanguage.localizedString("Review recognized text")
         created.styleMask = [.titled, .closable, .resizable]
         created.isReleasedWhenClosed = false
+        created.collectionBehavior = [.moveToActiveSpace]
         created.setContentSize(NSSize(width: 560, height: 400))
         created.contentMinSize = NSSize(width: 420, height: 280)
         created.center()

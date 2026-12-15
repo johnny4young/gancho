@@ -369,4 +369,26 @@ struct ReuseControllerTests {
         #expect(await store.deletionCount() == 0)
         #expect(controller.recentItems.map(\.id) == items.map(\.id))
     }
+
+    @Test("Committed deletions prune the paste stack while undone deletions keep it intact")
+    func deletionPrunesPasteStackOnCommitOnly() async {
+        let store = ReuseStoreSpy()
+        let first = clip("first")
+        let second = clip("second")
+        await store.seed([first, second])
+        let controller = makeController(store: store, deletionGrace: .milliseconds(20))
+        await controller.refreshRecents()
+        controller.pushToStack([first, second])
+
+        controller.delete(first) { id in try? await store.delete(id: id) }
+        await waitUntil { controller.pasteStackEntries.map(\.clip.id) == [second.id] }
+        #expect(controller.pasteStackEntries.map(\.clip.id) == [second.id])
+
+        // An undone deletion never drops the clip from the stack.
+        let slowController = makeController(store: store, deletionGrace: .seconds(60))
+        slowController.pushToStack([second])
+        slowController.delete(second) { id in try? await store.delete(id: id) }
+        slowController.undoDeletion(second.id)
+        #expect(slowController.pasteStackEntries.map(\.clip.id) == [second.id])
+    }
 }

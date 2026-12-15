@@ -47,6 +47,7 @@ struct LicenseActivationTests {
         #expect(PolarConfiguration.normalizedValue("") == nil)
         #expect(PolarConfiguration.normalizedValue("  \n ") == nil)
         #expect(PolarConfiguration.normalizedValue("$(GANCHO_POLAR_ORGANIZATION_ID)") == nil)
+        #expect(PolarConfiguration.normalizedValue("${GANCHO_POLAR_ORGANIZATION_ID}") == nil)
         #expect(PolarConfiguration.normalizedValue(" org-123 ") == "org-123")
     }
 

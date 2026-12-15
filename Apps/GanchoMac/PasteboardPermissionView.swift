@@ -1,6 +1,5 @@
 import AppKit
 import ClipboardCore
-import Combine
 import GanchoDesign
 import GanchoKit
 import SwiftUI
@@ -16,14 +15,13 @@ struct PasteboardPermissionView: View {
     @Environment(AppModel.self) private var model
     @State private var verdict: PasteboardAccessVerdict = .allowed
 
-    private let recheck = Timer.publish(every: 1.5, on: .main, in: .common).autoconnect()
-
     var body: some View {
         VStack(spacing: GanchoTokens.Spacing.md) {
             switch verdict {
             case .allowed:
                 Image(systemName: "checkmark.seal.fill")
                     .font(.system(size: 44)).foregroundStyle(GanchoTokens.Palette.ink2)
+                    .accessibilityHidden(true)
                 Text("Clipboard access is active")
                     .font(.title2.bold())
                 Text(
@@ -33,6 +31,7 @@ struct PasteboardPermissionView: View {
             case .ask:
                 Image(systemName: "questionmark.circle")
                     .font(.system(size: 44)).foregroundStyle(GanchoTokens.Palette.warningInk)
+                    .accessibilityHidden(true)
                 Text("macOS will ask before Gancho reads")
                     .font(.title2.bold())
                 Text(
@@ -44,6 +43,7 @@ struct PasteboardPermissionView: View {
             case .denied:
                 Image(systemName: "hand.raised.fill")
                     .font(.system(size: 44)).foregroundStyle(GanchoTokens.Palette.danger)
+                    .accessibilityHidden(true)
                 Text("Clipboard access is off")
                     .font(.title2.bold())
                 Text(
@@ -67,10 +67,14 @@ struct PasteboardPermissionView: View {
         .padding(GanchoTokens.Spacing.xl)
         .frame(width: 480)
         .accessibilityIdentifier("pasteboard-permission")
-        .onAppear { verdict = SystemPasteboardAccessPolicy().currentVerdict() }
-        .onReceive(recheck) { _ in
+        .task {
             verdict = SystemPasteboardAccessPolicy().currentVerdict()
-            model.monitor.recheckAccess()
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(1500))
+                guard !Task.isCancelled else { break }
+                verdict = SystemPasteboardAccessPolicy().currentVerdict()
+                model.recheckPasteboardAccess()
+            }
         }
     }
 
@@ -90,20 +94,39 @@ struct PasteboardPermissionView: View {
 }
 
 @MainActor
-final class PasteboardPermissionWindowController {
+final class PasteboardPermissionWindowController: NSObject, NSWindowDelegate {
     private var window: NSWindow?
 
     func show(model: AppModel) {
-        if window == nil {
-            let hosting = NSHostingController(
-                rootView: PasteboardPermissionView().environment(model).ganchoTinted())
+        if let window, window.isVisible {
+            window.bringToFront()
+            return
+        }
+        let hosting = NSHostingController(
+            rootView: PasteboardPermissionView().environment(model).ganchoTinted())
+        if let window {
+            window.title = AppLanguage.localizedString("Clipboard Access")
+            window.contentViewController = hosting
+            window.sizeToFitContentAndCenter()
+        } else {
             let created = NSWindow(contentViewController: hosting)
-            created.title = String(localized: "Clipboard Access")
+            created.title = AppLanguage.localizedString("Clipboard Access")
             created.styleMask = [.titled, .closable]
             created.isReleasedWhenClosed = false
+            created.collectionBehavior = [.moveToActiveSpace]
+            created.delegate = self
             created.sizeToFitContentAndCenter()
             window = created
         }
         window?.bringToFront()
+    }
+
+    func close() {
+        window?.orderOut(nil)
+        window?.contentViewController = nil
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        window?.contentViewController = nil
     }
 }

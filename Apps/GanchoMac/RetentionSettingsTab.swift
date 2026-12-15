@@ -138,6 +138,7 @@ struct RetentionSettingsTab: View {
 
 /// Every lifetime in one line, shortest first; a picker change moves its marker.
 private struct RetentionTimelineCard: View {
+    @Environment(\.locale) private var locale
     let policy: RetentionPolicy
 
     var body: some View {
@@ -201,7 +202,7 @@ private struct RetentionTimelineCard: View {
                 .frame(width: 16, height: 16)
                 .overlay(Circle().strokeBorder(.background, lineWidth: 3))
                 .overlay(Circle().strokeBorder(.separator, lineWidth: 1))
-            Text(label(marker))
+            Text(verbatim: label(marker))
                 .font(.caption2.weight(.bold))
                 .foregroundStyle(ink(marker))
                 .lineLimit(2)
@@ -217,25 +218,38 @@ private struct RetentionTimelineCard: View {
     private func label(_ marker: RetentionTimeline.Marker) -> String {
         let groups = marker.groups.map { group in
             switch group {
-            case .secrets: String(localized: "secrets")
-            case .images: String(localized: "images")
-            case .text: String(localized: "text")
-            case .everything: String(localized: "everything else")
-            case .keptForever: String(localized: "pins, boards")
+            case .secrets: String(localized: LocalizedStringResource("secrets", locale: locale))
+            case .images: String(localized: LocalizedStringResource("images", locale: locale))
+            case .text: String(localized: LocalizedStringResource("text", locale: locale))
+            case .everything:
+                String(localized: LocalizedStringResource("everything else", locale: locale))
+            case .keptForever:
+                String(localized: LocalizedStringResource("pins, boards", locale: locale))
             }
         }
-        return "\(Self.duration(marker.lifetime)) · \(groups.joined(separator: ", "))"
+        return
+            "\(Self.duration(marker.lifetime, locale: locale)) · \(groups.joined(separator: ", "))"
     }
 
-    static func duration(_ lifetime: TimeInterval?) -> String {
-        guard let lifetime else { return String(localized: "never") }
+    static func duration(_ lifetime: TimeInterval?, locale: Locale = .current) -> String {
+        guard let lifetime else {
+            return String(localized: LocalizedStringResource("never", locale: locale))
+        }
         let minutes = Int(lifetime / 60)
-        if minutes < 60 { return String(localized: "\(minutes) min") }
+        if minutes < 60 {
+            return String(localized: LocalizedStringResource("\(minutes) min", locale: locale))
+        }
         let days = Int(lifetime / 86_400)
-        if days < 1 { return String(localized: "\(minutes / 60) h") }
-        if days.isMultiple(of: 365) { return String(localized: "\(days / 365) y") }
-        if days >= 180, days.isMultiple(of: 30) { return String(localized: "\(days / 30) mo") }
-        return String(localized: "\(days) d")
+        if days < 1 {
+            return String(localized: LocalizedStringResource("\(minutes / 60) h", locale: locale))
+        }
+        if days.isMultiple(of: 365) {
+            return String(localized: LocalizedStringResource("\(days / 365) y", locale: locale))
+        }
+        if days >= 180, days.isMultiple(of: 30) {
+            return String(localized: LocalizedStringResource("\(days / 30) mo", locale: locale))
+        }
+        return String(localized: LocalizedStringResource("\(days) d", locale: locale))
     }
 
     private func color(_ marker: RetentionTimeline.Marker) -> Color {

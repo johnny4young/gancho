@@ -78,7 +78,10 @@ public struct MCPClientConnection: Sendable {
                 turnedServerOn: turnedServerOn)
         } catch {
             if wroteFile, let configURL {
-                try MCPClientConfigFile.restore(existing, to: configURL)
+                try? MCPClientConfigFile.restore(existing, to: configURL)
+                if let backup {
+                    try? FileManager.default.removeItem(at: backup)
+                }
             }
             throw error
         }
@@ -96,6 +99,7 @@ public struct MCPClientConnection: Sendable {
         grant.scope == scope && grant.accessMode == accessMode
             && grant.contextPack?.boardID == board.id
             && grant.contextPack?.timeScope == timeScope
+            && grant.contextPack?.clipIDs.isEmpty == true
     }
 }
 

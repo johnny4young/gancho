@@ -49,6 +49,25 @@ struct CLIFormattingTests {
         #expect(!CLIFormatting.oneLine(multiline).contains("\n"))
     }
 
+    @Test("Masked and sensitive clips are sanitized in oneLine and CLIClip JSON output")
+    func maskedClipsAreSanitizedInSearchOutput() throws {
+        let sensitive = ClipItem(
+            kind: .secret, title: "Leaked title", preview: "raw-secret-value",
+            contentHash: "h", isSensitive: true)
+        #expect(CLIFormatting.oneLine(sensitive) == ClipSafePresentation.masked)
+
+        let maskedTail = ClipItem(
+            kind: .jwt, title: "Token title", preview: "●●●● 4Q2v",
+            contentHash: "h", isSensitive: false)
+        #expect(CLIFormatting.oneLine(maskedTail) == "●●●● 4Q2v")
+
+        let encoded = try CLIFormatting.encodePretty(CLIClip(item: sensitive))
+        let json = try #require(String(data: encoded, encoding: .utf8))
+        #expect(!json.contains("Leaked title"))
+        #expect(!json.contains("raw-secret-value"))
+        #expect(json.contains(ClipSafePresentation.masked))
+    }
+
     @Test("Nothing in a summary can move the cursor or open a column")
     func summaryFlattensEveryRowBreakingCharacter() {
         // The row is `id \t kind \t summary`, so a stray TAB opens a phantom

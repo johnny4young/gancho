@@ -25,41 +25,24 @@ extension AppModel {
 
     /// UI-test hook: deterministic panel access without the global hotkey.
     ///
-    /// The panel opens from `didFinishLaunching` and is ordered front again a
-    /// beat later, because the first show can land before the app is frontmost,
-    /// with a one-second fallback for a runner that never posts the notification.
+    /// Called from `applicationDidFinishLaunching` and ordered front again a
+    /// beat later, because the first show can land before the app is frontmost.
     /// The second pass never places the panel again: its size settles after the
     /// first placement, so placing it twice moved it under a test's pointer.
     /// Every path waits for every requested seed first, so the panel renders a
     /// known list.
     func showPanelOnLaunchForUITest(afterSeeds seeds: [Task<Void, Never>]) {
         NSApplication.shared.setActivationPolicy(.regular)
-        uiTestPanelObserver = NotificationCenter.default.addObserver(
-            forName: NSApplication.didFinishLaunchingNotification,
-            object: nil,
-            queue: .main
-        ) { [weak self] _ in
-            Task { @MainActor [weak self] in
-                guard let self else { return }
-                for task in seeds { await task.value }
-                guard !uiTestPanelHasOpened, !uiTestLaunchPresentationIsSuppressed else { return }
-                uiTestPanelHasOpened = true
-                panel.show(model: self)
-                _ = NSRunningApplication.current.activate(options: [.activateAllWindows])
-                try? await Task.sleep(for: .milliseconds(250))
-                guard panel.isVisible, !uiTestLaunchPresentationIsSuppressed else { return }
-                panel.bringShownPanelToFront()
-                _ = NSRunningApplication.current.activate(options: [.activateAllWindows])
-            }
-        }
-        Task { @MainActor in
+        Task { @MainActor [weak self] in
+            guard let self else { return }
             for task in seeds { await task.value }
-            try? await Task.sleep(for: .seconds(1))
-            // A late launch fallback must not reopen a panel the user already
-            // dismissed, for example while moving into the Library.
             guard !uiTestPanelHasOpened, !uiTestLaunchPresentationIsSuppressed else { return }
             uiTestPanelHasOpened = true
             panel.show(model: self)
+            _ = NSRunningApplication.current.activate(options: [.activateAllWindows])
+            try? await Task.sleep(for: .milliseconds(250))
+            guard panel.isVisible, !uiTestLaunchPresentationIsSuppressed else { return }
+            panel.bringShownPanelToFront()
             _ = NSRunningApplication.current.activate(options: [.activateAllWindows])
         }
     }

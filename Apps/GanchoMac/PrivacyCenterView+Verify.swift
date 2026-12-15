@@ -144,13 +144,14 @@ extension PrivacyCenterView {
                 title: Text("Archived history found"),
                 detail: Text("\(archive.clipCount) clips in a preserved store can be restored."),
                 action: Button("Restore…") { pendingArchiveToRestore = archive }
+                    .disabled(archiveRestoreActionRunning)
                     .accessibilityIdentifier("privacy-restore-archive-button")
             )
             .accessibilityIdentifier("privacy-archive-recovery-card")
         }
     }
 
-    private func runArchiveRestoreAction(_ action: @escaping () async -> Void) {
+    func runArchiveRestoreAction(_ action: @escaping () async -> Void) {
         archiveRestoreActionRunning = true
         Task { @MainActor in
             await action()
@@ -164,6 +165,7 @@ extension PrivacyCenterView {
         HStack(spacing: GanchoTokens.Spacing.sm) {
             Image(systemName: "clock.arrow.circlepath")
                 .foregroundStyle(GanchoTokens.Palette.ink2)
+                .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 title
                     .font(.body.weight(.semibold))

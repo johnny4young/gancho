@@ -169,6 +169,10 @@ public final class ReuseController {
         stack.remove(entryID: entryID)
     }
 
+    public func removeFromStack(clipIDs: Set<UUID>) {
+        stack.remove(ids: clipIDs)
+    }
+
     public func moveInStack(fromOffsets source: IndexSet, toOffset destination: Int) {
         stack.move(fromOffsets: source, toOffset: destination)
     }
@@ -211,7 +215,10 @@ public final class ReuseController {
         return deletionCoordinator.beginDeletion(
             ids,
             performDelete: performDelete,
-            didFinish: { [weak self] _ in await self?.refreshRecents() })
+            didFinish: { [weak self] committedIDs in
+                self?.stack.remove(ids: Set(committedIDs))
+                await self?.refreshRecents()
+            })
     }
 
     public func undoDeletion(_ id: UUID) {

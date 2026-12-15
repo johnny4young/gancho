@@ -62,7 +62,19 @@ extension ArchivedStoreRecovery {
         }
 
         // A claim left by a crash before the swap began is still the schedule.
-        releaseClaimedJournal(in: directory)
+        // Hold the exclusive lease so an active restore cannot have its claim
+        // renamed back underneath it.
+        let claimedURL = directory.appendingPathComponent(claimedRestoreJournalName)
+        if manager.fileExists(atPath: claimedURL.path) {
+            let lease = try StoreGenerationLease(in: directory, exclusive: true)
+            defer { withExtendedLifetime(lease) {} }
+            if manager.fileExists(atPath: inProgressURL.path) {
+                try resumeInProgressRestore(in: directory)
+                removePendingJournals(in: directory)
+                return true
+            }
+            releaseClaimedJournal(in: directory)
+        }
         let journalURL = directory.appendingPathComponent(pendingRestoreJournalName)
         guard manager.fileExists(atPath: journalURL.path) else { return false }
         let archiveName: String

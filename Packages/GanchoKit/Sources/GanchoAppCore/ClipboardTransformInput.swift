@@ -15,6 +15,28 @@ public enum ClipboardTransformInput {
         case protectedType, noText, secret, tooLarge, changed
     }
 
+    /// Checks `captureVeto` before invoking `readString`, then re-checks
+    /// `changeCount` and `types` after reading so a concurrent swap never
+    /// reads a protected pasteboard or misattributes text.
+    public static func readText(
+        changeCount: () -> Int,
+        types: () -> Set<String>,
+        readString: () -> String?
+    ) -> Outcome {
+        let beforeCount = changeCount()
+        let beforeTypes = types()
+        guard beforeTypes.isDisjoint(with: SensitivePasteboardTypes.captureVeto) else {
+            return .refused(.protectedType)
+        }
+        let text = readString()
+        let afterCount = changeCount()
+        let afterTypes = types()
+        return evaluate(
+            types: beforeTypes.union(afterTypes),
+            text: text,
+            changed: afterCount != beforeCount)
+    }
+
     /// `changed` is true when the clipboard's change count moved while it was
     /// read: the types checked may not describe the text that came back.
     public static func evaluate(types: Set<String>, text: String?, changed: Bool = false) -> Outcome

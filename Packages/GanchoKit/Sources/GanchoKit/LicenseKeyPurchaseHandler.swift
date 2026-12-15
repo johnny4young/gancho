@@ -166,7 +166,7 @@ public final class LicenseKeyPurchaseHandler: PurchaseHandling {
         // deactivation response never clears a later verified activation.
         var storageFailure: String?
         do { try store.clear() } catch { storageFailure = error.localizedDescription }
-        guard let record else {
+        guard let record, record.provider == activation.provider else {
             return storageFailure.map { .storageUnavailable(reason: $0) } ?? .activated
         }
         let outcome = await activation.deactivate(record)
@@ -181,6 +181,7 @@ public final class LicenseKeyPurchaseHandler: PurchaseHandling {
     /// distinguishable outcome so the UI can guide the user. `activate(_:)` (the
     /// Bool convenience) is derived from this by the protocol default.
     public func activateResult(licenseKey: String) async -> LicenseActivationResult {
+        guard activation.isConfiguredForActivation else { return .notLicensable }
         let trimmed = licenseKey.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return .invalidKey(reason: "Empty key") }
         let priorRecord = storedRecord()
@@ -192,11 +193,11 @@ public final class LicenseKeyPurchaseHandler: PurchaseHandling {
                 return await releaseSuperseded(record)
             }
             // Persist, then confirm it reads back. A Keychain write can fail; if
-            // it does, the entitlement wouldn't survive a relaunch (currentTier
-            // reads from the store), so report it instead of a false success.
+            // it does, release the newly consumed Polar seat so it isn't leaked.
             do {
                 try persist(record)
             } catch {
+                _ = await activation.deactivate(record)
                 return .storageUnavailable(reason: error.localizedDescription)
             }
             // Compare identity, not the whole record: the stamps round-trip
@@ -207,6 +208,7 @@ public final class LicenseKeyPurchaseHandler: PurchaseHandling {
             guard stored?.licenseKey == record.licenseKey,
                 stored?.instanceID == record.instanceID
             else {
+                _ = await activation.deactivate(record)
                 return .storageUnavailable(reason: "The license did not persist on this device")
             }
             revokedThisSession = false

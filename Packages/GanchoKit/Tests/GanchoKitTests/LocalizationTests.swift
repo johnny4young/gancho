@@ -1,4 +1,5 @@
 import Foundation
+import GanchoKit
 import Testing
 
 /// Localization gate: bilingual from the
@@ -38,24 +39,55 @@ struct LocalizationTests {
         }
     }
 
-    /// The es string unit(s) for a key: either a single `stringUnit`, or every
-    /// category of a `variations.plural` (so pluralized keys validate too).
+    /// The es string unit(s) for a key: a single `stringUnit`, every category
+    /// of a `variations.plural`, and any nested `substitutions` plural units.
     static func esUnits(_ value: [String: Any]) -> [(state: String?, value: String)] {
         guard let es = (value["localizations"] as? [String: Any])?["es"] as? [String: Any] else {
             return []  // No es localization at all → let the emptiness be the failure.
         }
+        var units: [(state: String?, value: String)] = []
         if let unit = es["stringUnit"] as? [String: Any] {
-            return [(unit["state"] as? String, unit["value"] as? String ?? "")]
+            units.append((unit["state"] as? String, unit["value"] as? String ?? ""))
         }
         if let plural = (es["variations"] as? [String: Any])?["plural"] as? [String: Any] {
-            return plural.values
+            units += plural.values
                 .compactMap { ($0 as? [String: Any])?["stringUnit"] as? [String: Any] }
                 .map { ($0["state"] as? String, $0["value"] as? String ?? "") }
         }
-        // No es localization, or one with neither a stringUnit nor plural
-        // variations: return empty so `#expect(!units.isEmpty, "…no es value")`
-        // is the real guard, instead of a sentinel that silently passes it.
-        return []
+        if let subs = es["substitutions"] as? [String: Any] {
+            for sub in subs.values {
+                if let plural = ((sub as? [String: Any])?["variations"] as? [String: Any])?[
+                    "plural"
+                ] as? [String: Any] {
+                    units += plural.values
+                        .compactMap { ($0 as? [String: Any])?["stringUnit"] as? [String: Any] }
+                        .map { ($0["state"] as? String, $0["value"] as? String ?? "") }
+                }
+            }
+        }
+        return units
+    }
+
+    /// Top-level es values with `%#@name@` substitutions expanded to their
+    /// underlying `%<argNum>$<formatSpecifier>` placeholder for alignment checks.
+    static func esPlaceholderValues(_ value: [String: Any]) -> [String] {
+        guard let es = (value["localizations"] as? [String: Any])?["es"] as? [String: Any] else {
+            return []
+        }
+        if let subs = es["substitutions"] as? [String: Any],
+            let raw = (es["stringUnit"] as? [String: Any])?["value"] as? String
+        {
+            var expanded = raw
+            for (name, subAny) in subs {
+                guard let sub = subAny as? [String: Any],
+                    let fmt = sub["formatSpecifier"] as? String
+                else { continue }
+                let token = "%#@\(name)@"
+                expanded = expanded.replacingOccurrences(of: token, with: "%\(fmt)")
+            }
+            return [expanded]
+        }
+        return esUnits(value).map(\.value)
     }
 
     @Test("Every key carries a translated Spanish value")
@@ -81,10 +113,10 @@ struct LocalizationTests {
     func placeholdersAligned() throws {
         for catalog in try Self.loadCatalogs() {
             for (key, value) in catalog.strings {
-                for unit in Self.esUnits(value) {
+                for esValue in Self.esPlaceholderValues(value) {
                     #expect(
-                        Self.placeholders(in: key) == Self.placeholders(in: unit.value),
-                        "\(catalog.path): placeholder mismatch in '\(key)' → '\(unit.value)'")
+                        Self.placeholders(in: key) == Self.placeholders(in: esValue),
+                        "\(catalog.path): placeholder mismatch in '\(key)' → '\(esValue)'")
                 }
             }
         }
@@ -195,6 +227,8 @@ struct LocalizationTests {
             #"\.(?:navigationTitle|alert|confirmationDialog)\(\s*(?=")"#,
             #"LocalizedString(?:Resource|Key)\(\s*(?=")"#,
             #"LocalizedString(?:Resource|Key)\s*=\s*(?=")"#,
+            #"String\(\s*localized:\s*(?=")"#,
+            #"(?:AppLanguage|\blanguage)\s*\.\s*localizedString\(\s*(?=")"#,
             #"IntentDescription\(\s*(?=")"#,
             #"IntentDialog\(\s*(?=")"#,
             #"\bdialog:\s*(?=")"#,
@@ -306,11 +340,51 @@ struct LocalizationTests {
         return key.contains(" ") || key.first?.isUppercase == true
     }
 
+    @Test("Every ClipContentKind has human-readable English and Spanish labels")
+    func clipContentKindLabelsAreHumanReadable() throws {
+        let catalogs = try Self.loadCatalogs()
+        guard
+            let macCatalog = catalogs.first(where: {
+                $0.path == "Apps/GanchoMac/Localizable.xcstrings"
+            })
+        else {
+            Issue.record("Missing macOS String Catalog")
+            return
+        }
+        for kind in ClipContentKind.allCases {
+            guard let entry = macCatalog.strings[kind.rawValue] else {
+                Issue.record(
+                    "Apps/GanchoMac/Localizable.xcstrings is missing ClipContentKind '\(kind.rawValue)'"
+                )
+                continue
+            }
+            let esUnits = Self.esUnits(entry)
+            #expect(!esUnits.isEmpty, "'\(kind.rawValue)' is missing es label")
+            let enUnit =
+                ((entry["localizations"] as? [String: Any])?["en"] as? [String: Any])?[
+                    "stringUnit"
+                ] as? [String: Any]
+            let enValue = (enUnit?["value"] as? String) ?? kind.rawValue
+            let hasMidWordCamelCase = enValue.unicodeScalars.indices.dropFirst().contains { index in
+                let prev = enValue.unicodeScalars[enValue.unicodeScalars.index(before: index)]
+                let curr = enValue.unicodeScalars[index]
+                return CharacterSet.lowercaseLetters.contains(prev)
+                    && CharacterSet.uppercaseLetters.contains(curr)
+            }
+            #expect(
+                !hasMidWordCamelCase,
+                "ClipContentKind '\(kind.rawValue)' English label '\(enValue)' leaks camelCase")
+        }
+    }
+
     private static func placeholders(in text: String) -> [String] {
-        let pattern = #"%(\d+\$)?[@dDfFsScCuUxXo]"#
+        let pattern = #"%(\d+\$)?(?:ll|l|z|t)?[@dDfFsScCuUxXo]"#
         guard let regex = try? NSRegularExpression(pattern: pattern) else { return [] }
         return regex.matches(in: text, range: NSRange(text.startIndex..., in: text))
             .compactMap { Range($0.range, in: text).map { String(text[$0]) } }
+            .map {
+                $0.replacingOccurrences(of: #"^%\d+\$"#, with: "%", options: .regularExpression)
+            }
             .sorted()
     }
 }

@@ -409,4 +409,26 @@ struct ClipRecordMapperTests {
         let decoded = try #require(ClipRecordMapper.decode(legacy))
         #expect(decoded.item.contentHash == "legacy-plain-text-hash")
     }
+
+    @Test("Staged CKAssets live in a 0700 directory with 0600 file permissions and clean up")
+    func stagedAssetPermissionsAndCleanup() throws {
+        let item = ClipItem(kind: .image, preview: "Image", contentHash: "h-perm")
+        let record = try #require(
+            ClipRecordMapper.record(
+                for: item, content: .binary(data: png, typeIdentifier: "public.png"),
+                systemFields: nil, zoneID: zoneID))
+        defer { ClipRecordMapper.removeStagedAsset(for: record) }
+
+        let asset = try #require(record["contentAsset"] as? CKAsset)
+        let url = try #require(asset.fileURL)
+        let fileAttrs = try FileManager.default.attributesOfItem(atPath: url.path)
+        let dirAttrs = try FileManager.default.attributesOfItem(
+            atPath: ClipRecordMapper.assetStagingDirectory.path)
+
+        #expect((dirAttrs[.posixPermissions] as? NSNumber)?.intValue == 0o700)
+        #expect((fileAttrs[.posixPermissions] as? NSNumber)?.intValue == 0o600)
+
+        ClipRecordMapper.removeStagedAsset(for: record)
+        #expect(!FileManager.default.fileExists(atPath: url.path))
+    }
 }

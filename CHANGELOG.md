@@ -9,6 +9,35 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Pre-release QA hardening across macOS, iOS, extensions, CLI, sync, and
+  packaging: clean-install onboarding now pre-registers Gancho in Accessibility
+  Settings, opens cleanly after launch finishes, marks completion on window
+  close, and cleans up polling timers; `⌘,` reuses the single Settings window;
+  reopening from Spotlight/Finder surfaces onboarding or the panel; cursor
+  panel placement clamps to visible screen bounds; live language changes reach
+  AppKit chrome and Settings notes; and Wrapped reads durable activity totals
+  with localized clip kinds.
+- Privacy & capture hardening: snippet placeholders, text recipes, and
+  paste-back check concealed/transient/auto-generated pasteboard markers across
+  all items before reading; OCR and decoded recipe secrets write concealed and
+  auto-clear; OCR secret reveals hide on screen share; Notch Shelf re-checks
+  write eligibility after saving, reads `public.jpeg`/`public.heic`/`public.url`
+  drops, and forces secret detection on text extraction; double-copy merge and
+  paste stack skip clips pending deletion; multi-resolution 1x/2x/3x Retina
+  TIFFs transcode cleanly; and `CopyLastURLIntent` requires device
+  authentication while excluding sensitive URLs.
+- Sync, CLI, storage, iOS & release-gate hardening: CloudKit LWW local wins
+  stay marked for upload, retracted remote secrets enqueue CloudKit deletions,
+  failed saves clean up staged asset files, and retired sync engines drop stale
+  status updates; CLI `pin`/`copy`/`export` exclude expired clips and
+  `gancho search` hides sensitive bodies by default; archive recovery guards
+  claimed-journal release behind the exclusive generation lease and extensions
+  open the store in `.auxiliary` role; Share Extension pre-checks image file
+  size before loading bytes and avoids duplicate retries; Keyboard reloads on
+  reappear and widgets redact previews on lock screens; Polar production DMG
+  builds and QA fail closed without valid Polar configuration, release consumed
+  seats on Keychain write failure, and distinguish unconfigured builds from
+  invalid keys.
 - Pasting a secret from the history panel or the menu bar now marks it as
   concealed and transient, keeps it off Universal Clipboard, and clears it
   from the clipboard after a minute unless you have copied something else

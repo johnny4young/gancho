@@ -152,9 +152,13 @@ extension AppModel {
             copyHUD.show(CopyHUD(tile: .symbol("text.viewfinder"), title: "No text found"))
             return
         }
-        let isSecret = SensitiveDataDetector().detect(text) != nil
+        let isSecret = shouldConcealText(text)
         guard shelfMayWrite else { return }
-        if let outcome = await saveCapture(PasteboardCapture(text: text)) { enrich(outcome) }
+        if let outcome = await saveCapture(
+            PasteboardCapture(text: text), forceSecretDetection: true)
+        {
+            enrich(outcome)
+        }
         guard !isSecret else {
             copyHUD.show(
                 CopyHUD(
@@ -185,7 +189,9 @@ extension AppModel {
         guard shelfMayWrite else { return }
         let capture = PasteboardCapture(
             payload: .image(data: result.data, typeIdentifier: result.type))
-        if let saved = await saveCapture(capture) { enrich(saved) }
+        guard let saved = await saveCapture(capture) else { return }
+        enrich(saved)
+        guard shelfMayWrite else { return }
         #if DEBUG
             // UI automation must never replace the user's clipboard.
             let writes = !CommandLine.arguments.contains("-ui-test-paste-sink")

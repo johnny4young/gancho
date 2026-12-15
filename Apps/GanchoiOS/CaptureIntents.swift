@@ -66,15 +66,23 @@ struct CopyLastURLIntent: AppIntent {
     static let title: LocalizedStringResource = "Copy Last URL"
     static let description = IntentDescription(
         "Puts the most recent URL from your history back on the clipboard.")
+    /// Nothing reaches the pasteboard from a locked iPhone.
+    static let authenticationPolicy: IntentAuthenticationPolicy = .requiresLocalDeviceAuthentication
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
         let store = try IntentStore.open()
-        // A filter-only search reaches every URL, not just a recent window.
+        // A filter-only search reaches every non-sensitive URL, not just a recent window.
         let item = try await store.search(
-            ClipSearchQuery(text: "", kinds: [.url]), limit: 1
+            ClipSearchQuery(text: "", kinds: [.url], excludesSensitive: true), limit: 1
         ).first
-        guard let item, case .text(let url)? = try await store.content(for: item.id) else {
+        guard let item,
+            let payload = await ClipSafeDelivery.load(
+                id: item.id,
+                metadata: { try await store.item(id: $0) },
+                content: { try await store.content(for: $0) }),
+            case .text(let url) = payload.content
+        else {
             return .result(dialog: "No URLs in your history yet.")
         }
         UIPasteboard.general.string = url

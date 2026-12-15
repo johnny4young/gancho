@@ -341,16 +341,6 @@
         }
       }
     },
-    "Couldn't open Gancho.": {
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No se pudo abrir Gancho."
-          }
-        }
-      }
-    },
     "This clip is no longer available": {
       "localizations": {
         "es": {
@@ -383,6 +373,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Demasiado grande para guardar."
+          }
+        }
+      }
+    },
+    "Couldn’t open Gancho.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn’t open Gancho."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo abrir Gancho."
           }
         }
       }

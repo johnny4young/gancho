@@ -15,6 +15,25 @@ enum CLIPolicy {
             + "pass --allow-secret to save it anyway."
     }
 
+    /// Builds the CLI search query, excluding sensitive and masked-kind clips
+    /// unless the caller explicitly opts in with `--include-sensitive`.
+    static func searchQuery(
+        text: String, mode: ClipSearchQuery.Mode, includeSensitive: Bool
+    ) -> ClipSearchQuery {
+        if includeSensitive {
+            return ClipSearchQuery(text: text, mode: mode)
+        }
+        return ClipSearchQuery(
+            text: text, mode: mode, kinds: ClipContentKind.unmaskedKinds, excludesSensitive: true)
+    }
+
+    /// Why `gancho pin` / `unpin` refuses `item`, or nil when allowed.
+    static func pinRefusal(for item: ClipItem, pinned: Bool) -> String? {
+        guard ClipSafePresentation.requiresMasking(item) else { return nil }
+        let verb = pinned ? "pin" : "unpin"
+        return "Clip \(item.id.uuidString) is sensitive; the CLI does not \(verb) sensitive clips."
+    }
+
     /// Why `gancho copy` refuses `item`, or nil when it may be copied. Expiry
     /// is the store's call: `content(for:)` hides exactly the rows retention
     /// will purge, while pinned, board and snippet clips stay copyable.

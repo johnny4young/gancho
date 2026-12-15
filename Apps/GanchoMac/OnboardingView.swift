@@ -1,5 +1,4 @@
 import AppKit
-import Combine
 import GanchoAppCore
 import GanchoDesign
 import GanchoKit
@@ -11,13 +10,11 @@ import SwiftUI
 /// once (`has-seen-welcome`), skippable, reopenable from the menu.
 struct OnboardingView: View {
     @Environment(AppModel.self) var model
+    @Environment(\.locale) var locale
     @State var step = Self.initialStep
     @State var accessibilityGranted = Self.isAccessibilityTrusted()
     @State var showMigrationImporter = false
     @State var panelShortcut = KeyboardShortcuts.getShortcut(for: .togglePanel)
-
-    let accessibilityCheck = Timer.publish(every: 1, on: .main, in: .common)
-        .autoconnect()
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -98,11 +95,7 @@ struct OnboardingView: View {
         case .close:
             model.finishOnboarding(completed: false, openPanel: false)
         case .openAccessibilitySettings:
-            NSWorkspace.shared.open(
-                URL(
-                    string:
-                        "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
-                )!)
+            model.requestAccessibilityPrompt()
         case .openPanel:
             model.finishOnboarding(completed: true, openPanel: true)
         }
@@ -173,28 +166,33 @@ struct OnboardingStepHeader<Icon: View>: View {
 
 /// AppKit window host (the app has no WindowGroup — it's a menu-bar agent).
 @MainActor
-final class WelcomeWindowController {
+final class WelcomeWindowController: NSObject, NSWindowDelegate {
     private var window: NSWindow?
+    private weak var model: AppModel?
 
     func show(model: AppModel) {
         if let window, window.isVisible {
             window.bringToFront()
             return
         }
+        self.model = model
         // A fresh view each time it opens, so a reopened welcome starts at the promise.
         let hosting = NSHostingController(
             rootView: OnboardingView().environment(model).ganchoTinted())
         hosting.sizingOptions = []
         if let window {
+            window.title = AppLanguage.localizedString("Welcome to Gancho")
             window.contentViewController = hosting
         } else {
             let created = NSWindow(contentViewController: hosting)
             // Kept for the window menu and accessibility; the steps carry their own titles.
-            created.title = String(localized: "Welcome to Gancho")
+            created.title = AppLanguage.localizedString("Welcome to Gancho")
             created.styleMask = [.titled, .closable, .fullSizeContentView]
             created.titleVisibility = .hidden
             created.titlebarAppearsTransparent = true
             created.isReleasedWhenClosed = false
+            created.collectionBehavior = [.moveToActiveSpace]
+            created.delegate = self
             window = created
         }
         window?.setContentSize(NSSize(width: 520, height: 420))
@@ -204,5 +202,14 @@ final class WelcomeWindowController {
 
     func close() {
         window?.orderOut(nil)
+        window?.contentViewController = nil
+        model = nil
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        let model = self.model
+        self.model = nil
+        window?.contentViewController = nil
+        model?.finishOnboarding(completed: false, openPanel: false)
     }
 }

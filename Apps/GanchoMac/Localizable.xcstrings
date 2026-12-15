@@ -1125,6 +1125,12 @@
             "state": "translated",
             "value": "dirección"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "address"
+          }
         }
       }
     },
@@ -1391,6 +1397,12 @@
             "state": "translated",
             "value": "código"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "code"
+          }
         }
       }
     },
@@ -1398,6 +1410,12 @@
       "extractionState": "stale",
       "localizations": {
         "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "color"
+          }
+        },
+        "en": {
           "stringUnit": {
             "state": "translated",
             "value": "color"
@@ -1515,6 +1533,12 @@
             "state": "translated",
             "value": "tarjeta"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "credit card"
+          }
         }
       }
     },
@@ -1546,6 +1570,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "fecha"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "date"
           }
         }
       }
@@ -1623,6 +1653,12 @@
             "state": "translated",
             "value": "correo"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "email"
+          }
         }
       }
     },
@@ -1676,6 +1712,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "archivo"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "file"
           }
         }
       }
@@ -2002,6 +2044,12 @@
             "state": "translated",
             "value": "imagen"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "image"
+          }
         }
       }
     },
@@ -2078,6 +2126,12 @@
             "state": "translated",
             "value": "JSON"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "JSON"
+          }
         }
       }
     },
@@ -2085,6 +2139,12 @@
       "extractionState": "stale",
       "localizations": {
         "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "JWT"
+          }
+        },
+        "en": {
           "stringUnit": {
             "state": "translated",
             "value": "JWT"
@@ -2347,9 +2407,21 @@
           }
         },
         "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld clips expuestos"
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld clip expuesto"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld clips expuestos"
+                }
+              }
+            }
           }
         }
       }
@@ -2660,16 +2732,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Respuesta"
-          }
-        }
-      }
-    },
-    "Ask gancho": {
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Pregúntale a gancho"
           }
         }
       }
@@ -3809,6 +3871,12 @@
             "state": "translated",
             "value": "teléfono"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "phone number"
+          }
         }
       }
     },
@@ -4413,10 +4481,60 @@
     },
     "Restored %lld clips (%lld already here).": {
       "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restored %#@clips@ (%2$lld already here)."
+          },
+          "substitutions": {
+            "clips": {
+              "argNum": 1,
+              "formatSpecifier": "lld",
+              "variations": {
+                "plural": {
+                  "one": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg clip"
+                    }
+                  },
+                  "other": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg clips"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Restauré %lld clips (%lld ya estaban)."
+            "value": "%#@clips@ (%2$lld ya estaban)."
+          },
+          "substitutions": {
+            "clips": {
+              "argNum": 1,
+              "formatSpecifier": "lld",
+              "variations": {
+                "plural": {
+                  "one": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "Se restauró %arg clip"
+                    }
+                  },
+                  "other": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "Se restauraron %arg clips"
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -4501,6 +4619,12 @@
             "state": "translated",
             "value": "texto enriquecido"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "rich text"
+          }
         }
       }
     },
@@ -4566,6 +4690,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "secreto"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "secret"
           }
         }
       }
@@ -4761,6 +4891,12 @@
             "state": "translated",
             "value": "texto"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "text"
+          }
         }
       }
     },
@@ -4825,6 +4961,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "guía de envío"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "tracking number"
           }
         }
       }
@@ -4925,6 +5067,12 @@
             "state": "translated",
             "value": "enlace"
           }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "link"
+          }
         }
       }
     },
@@ -4942,6 +5090,12 @@
       "extractionState": "stale",
       "localizations": {
         "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "UUID"
+          }
+        },
+        "en": {
           "stringUnit": {
             "state": "translated",
             "value": "UUID"
@@ -5658,16 +5812,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Bienvenido a Pro"
-          }
-        }
-      }
-    },
-    "Everything is unlocked. Thanks for backing gancho.": {
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Todo está desbloqueado. Gracias por apoyar a gancho."
           }
         }
       }
@@ -11508,10 +11652,40 @@
     },
     "%lld skipped this week": {
       "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld skipped this week"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld skipped this week"
+                }
+              }
+            }
+          }
+        },
         "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld omitidas esta semana"
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld omitida esta semana"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld omitidas esta semana"
+                }
+              }
+            }
           }
         }
       }
@@ -12178,20 +12352,120 @@
     },
     "On · %lld calls this week · %lld denied": {
       "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "On · %#@calls@ this week · %2$lld denied"
+          },
+          "substitutions": {
+            "calls": {
+              "argNum": 1,
+              "formatSpecifier": "lld",
+              "variations": {
+                "plural": {
+                  "one": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg call"
+                    }
+                  },
+                  "other": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg calls"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Activo · %1$lld llamadas esta semana · %2$lld rechazadas"
+            "value": "Activo · %#@calls@ esta semana · %2$lld denegadas"
+          },
+          "substitutions": {
+            "calls": {
+              "argNum": 1,
+              "formatSpecifier": "lld",
+              "variations": {
+                "plural": {
+                  "one": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg llamada"
+                    }
+                  },
+                  "other": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg llamadas"
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       }
     },
     "Off · %lld calls this week · %lld denied": {
       "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Off · %#@calls@ this week · %2$lld denied"
+          },
+          "substitutions": {
+            "calls": {
+              "argNum": 1,
+              "formatSpecifier": "lld",
+              "variations": {
+                "plural": {
+                  "one": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg call"
+                    }
+                  },
+                  "other": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg calls"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Apagado · %1$lld llamadas esta semana · %2$lld rechazadas"
+            "value": "Inactivo · %#@calls@ esta semana · %2$lld denegadas"
+          },
+          "substitutions": {
+            "calls": {
+              "argNum": 1,
+              "formatSpecifier": "lld",
+              "variations": {
+                "plural": {
+                  "one": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg llamada"
+                    }
+                  },
+                  "other": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg llamadas"
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -13394,20 +13668,80 @@
     },
     "Split · %lld clips": {
       "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Split · %lld clip"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Split · %lld clips"
+                }
+              }
+            }
+          }
+        },
         "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dividido · %lld clips"
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Dividido · %lld clip"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Dividido · %lld clips"
+                }
+              }
+            }
           }
         }
       }
     },
     "Split into %lld clips": {
       "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Split into %lld clip"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Split into %lld clips"
+                }
+              }
+            }
+          }
+        },
         "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dividir en %lld clips"
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Dividir en %lld clip"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Dividir en %lld clips"
+                }
+              }
+            }
           }
         }
       }
@@ -15039,15 +15373,39 @@
     "%lld clips in a preserved store can be restored.": {
       "localizations": {
         "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld clips in a preserved store can be restored."
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld clip in a preserved store can be restored."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld clips in a preserved store can be restored."
+                }
+              }
+            }
           }
         },
         "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Se pueden restaurar %lld clips de una base conservada."
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Se puede restaurar %lld clip de una base conservada."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Se pueden restaurar %lld clips de una base conservada."
+                }
+              }
+            }
           }
         }
       }
@@ -15103,15 +15461,39 @@
     "Gancho will set aside the current database, restore %lld archived clips on restart, and keep a backup of the replaced store.": {
       "localizations": {
         "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Gancho will set aside the current database, restore %lld archived clips on restart, and keep a backup of the replaced store."
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Gancho will set aside the current database, restore %lld archived clip on restart, and keep a backup of the replaced store."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Gancho will set aside the current database, restore %lld archived clips on restart, and keep a backup of the replaced store."
+                }
+              }
+            }
           }
         },
         "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Gancho apartará la base de datos actual, restaurará %lld clips archivados al reiniciar y conservará una copia de la base reemplazada."
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Gancho apartará la base de datos actual, restaurará %lld clip archivado al reiniciar y conservará una copia de la base reemplazada."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Gancho apartará la base de datos actual, restaurará %lld clips archivados al reiniciar y conservará una copia de la base reemplazada."
+                }
+              }
+            }
           }
         }
       }
@@ -15290,6 +15672,102 @@
           "stringUnit": {
             "state": "translated",
             "value": "Precio regular $25"
+          }
+        }
+      }
+    },
+    "Everything is unlocked. Thanks for backing Gancho.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Everything is unlocked. Thanks for backing Gancho."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Todo está desbloqueado. Gracias por apoyar a Gancho."
+          }
+        }
+      }
+    },
+    "Ask Gancho": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ask Gancho"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pregúntale a Gancho"
+          }
+        }
+      }
+    },
+    "Couldn’t subscribe to iCloud change notifications; inbound sync may lag.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn’t subscribe to iCloud change notifications; inbound sync may lag."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo suscribir a las notificaciones de cambio de iCloud; la sincronización entrante podría retrasarse."
+          }
+        }
+      }
+    },
+    "clip captured": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "clip captured"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "clip capturado"
+          }
+        }
+      }
+    },
+    "secret protected": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "secret protected"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "secreto protegido"
+          }
+        }
+      }
+    },
+    "Your Pro license is no longer valid or was revoked. Enter a new key or purchase a license.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your Pro license is no longer valid or was revoked. Enter a new key or purchase a license."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tu licencia Pro ya no es válida o fue revocada. Ingresa una clave nueva o compra una licencia."
           }
         }
       }

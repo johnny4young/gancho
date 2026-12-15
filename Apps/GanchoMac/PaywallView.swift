@@ -40,6 +40,11 @@ struct PaywallView: View {
             let key = "paywall-shown-\(trigger.rawValue)"
             model.defaults.set(model.defaults.integer(forKey: key) + 1, forKey: key)
         }
+        #if !GANCHO_DIRECT_DOWNLOAD
+            .onChange(of: model.tier) { _, newTier in
+                if newTier == .pro { didActivate = true }
+            }
+        #endif
     }
 
     private var paywallBody: some View {
@@ -179,12 +184,24 @@ struct PaywallView: View {
                 Task {
                     licenseError = nil
                     await model.recheckLicense()
-                    if model.licenseEntitlement == .lapsed {
+                    switch model.licenseEntitlement {
+                    case .pro:
+                        NSAccessibility.post(
+                            element: NSApp as Any, notification: .announcementRequested,
+                            userInfo: [
+                                .announcement: AppLanguage.localizedString(
+                                    "Welcome to Pro. Everything is unlocked."),
+                                .priority: NSAccessibilityPriorityLevel.high.rawValue
+                            ])
+                        didActivate = true
+                    case .lapsed:
                         licenseError =
                             "Still couldn’t reach the license server. "
                             + "Check your connection and try again."
-                    } else {
-                        dismiss()
+                    case .none:
+                        licenseError =
+                            "Your Pro license is no longer valid or was revoked. "
+                            + "Enter a new key or purchase a license."
                     }
                 }
             }
@@ -202,7 +219,8 @@ struct PaywallView: View {
                 NSAccessibility.post(
                     element: NSApp as Any, notification: .announcementRequested,
                     userInfo: [
-                        .announcement: String(localized: "Welcome to Pro. Everything is unlocked."),
+                        .announcement: AppLanguage.localizedString(
+                            "Welcome to Pro. Everything is unlocked."),
                         .priority: NSAccessibilityPriorityLevel.high.rawValue
                     ])
                 didActivate = true
@@ -232,7 +250,7 @@ struct PaywallView: View {
                 .accessibilityHidden(true)
             Text("Welcome to Pro")
                 .font(.title2.bold())
-            Text("Everything is unlocked. Thanks for backing gancho.")
+            Text("Everything is unlocked. Thanks for backing Gancho.")
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
@@ -280,9 +298,10 @@ final class PaywallWindowController {
         let hosting = NSHostingController(
             rootView: PaywallView(trigger: trigger).environment(model).ganchoTinted())
         let created = NSWindow(contentViewController: hosting)
-        created.title = String(localized: "Gancho Pro")
+        created.title = AppLanguage.localizedString("Gancho Pro")
         created.styleMask = [.titled, .closable]
         created.isReleasedWhenClosed = false
+        created.collectionBehavior = [.moveToActiveSpace]
         created.sizeToFitContentAndCenter()
         window = created
         created.bringToFront()

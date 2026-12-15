@@ -672,4 +672,39 @@ struct SyncLocalStoreBatchTests {
         }
         #expect(survived == [1, 3], "the failed savepoint took its neighbours with it")
     }
+
+    @Test(
+        "Fresh clip winning LWW against older remote stays pending upload, while sync-skipped stays -1"
+    )
+    func freshClipLocalWinPreservesNeedsUploadAndSkipped() async throws {
+        let store = try makeStore()
+        let base = Date(timeIntervalSince1970: 1_000_000)
+
+        // Fresh clip starts with syncSystemFields == nil and needsUpload == 0.
+        let fresh = ClipItem(updatedAt: base, preview: "local newer", contentHash: "h-fresh")
+        try await store.insert(fresh, content: .text("local newer"))
+        #expect(try await store.systemFields(for: fresh.id) == nil)
+
+        let olderRemote = ClipItem(
+            id: fresh.id, updatedAt: base.addingTimeInterval(-60), preview: "stale remote",
+            contentHash: "h-fresh")
+        let applied = try await store.applyRemoteUpsert(
+            olderRemote, content: .text("stale remote"), systemFields: Data([7]))
+        #expect(!applied)
+        #expect(try await store.systemFields(for: fresh.id) == Data([7]))
+        #expect(
+            try await store.pendingUploadIDs() == [fresh.id],
+            "fresh local winner must stay pending upload after recording remote system fields")
+
+        // A sync-skipped clip (needsUpload == -1) winning LWW keeps -1 and does not re-queue.
+        let skipped = ClipItem(updatedAt: base, preview: "skipped local", contentHash: "h-skip")
+        try await store.insert(skipped, content: .text("skipped local"))
+        try await store.markSyncSkipped(id: skipped.id, editedAt: base)
+        let olderForSkipped = ClipItem(
+            id: skipped.id, updatedAt: base.addingTimeInterval(-60), preview: "stale",
+            contentHash: "h-skip")
+        _ = try await store.applyRemoteUpsert(
+            olderForSkipped, content: .text("stale"), systemFields: Data([9]))
+        #expect(try await store.pendingUploadIDs() == [fresh.id])
+    }
 }

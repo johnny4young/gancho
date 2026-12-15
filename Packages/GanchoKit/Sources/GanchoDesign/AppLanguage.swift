@@ -35,9 +35,34 @@ public enum AppLanguage: String, CaseIterable, Identifiable, Sendable {
         localeIdentifier.map(Locale.init(identifier:)) ?? Locale.autoupdatingCurrent
     }
 
+    /// The `.lproj` bundle matching this language override inside `bundle`, or
+    /// `bundle` itself when following `.system` or when no `.lproj` exists.
+    public func localizedBundle(in bundle: Bundle = .main) -> Bundle {
+        guard let id = localeIdentifier,
+            let path = bundle.path(forResource: id, ofType: "lproj"),
+            let localized = Bundle(path: path)
+        else { return bundle }
+        return localized
+    }
+
+    /// Looks up a localized string for `key` honoring this language override,
+    /// for AppKit menus, tooltips, status items, and non-SwiftUI callers.
+    public func localizedString(
+        _ key: String, table: String? = nil, in bundle: Bundle = .main
+    ) -> String {
+        localizedBundle(in: bundle).localizedString(forKey: key, value: nil, table: table)
+    }
+
     /// The current choice from standard defaults (`.system` when unset).
     public static var current: AppLanguage {
         AppLanguage(rawValue: UserDefaults.standard.string(forKey: storageKey) ?? "") ?? .system
+    }
+
+    /// Convenience using ``current`` for callers outside a SwiftUI view tree.
+    public static func localizedString(
+        _ key: String, table: String? = nil, in bundle: Bundle = .main
+    ) -> String {
+        current.localizedString(key, table: table, in: bundle)
     }
 }
 

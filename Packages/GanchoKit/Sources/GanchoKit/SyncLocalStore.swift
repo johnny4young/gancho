@@ -435,11 +435,17 @@ extension GRDBClipboardStore: SyncLocalStore {
             let localContentText = try String.fetchOne(
                 db, sql: "SELECT contentText FROM clip WHERE id = ?",
                 arguments: [item.id.uuidString])
-            // Last-writer-wins: skip if the local copy is newer, but still
-            // record the remote's system fields so we stop re-sending ours.
+            // Last-writer-wins: keep the newer local copy and record the
+            // remote's system fields so the retry uploads with a current
+            // change tag, preserving sync-skipped (-1) rows.
             if localUpdatedAt > item.updatedAt {
                 try db.execute(
-                    sql: "UPDATE clip SET syncSystemFields = ? WHERE id = ?",
+                    sql: """
+                        UPDATE clip
+                        SET syncSystemFields = ?,
+                            needsUpload = CASE WHEN needsUpload = -1 THEN -1 ELSE 1 END
+                        WHERE id = ?
+                        """,
                     arguments: [systemFields, item.id.uuidString])
                 return false
             }

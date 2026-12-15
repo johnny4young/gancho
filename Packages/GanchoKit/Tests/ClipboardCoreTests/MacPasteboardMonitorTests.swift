@@ -459,6 +459,36 @@
             #expect(monitor.tick() == monitor.policy.burstInterval)
             await monitor.drainPendingRead()
         }
+
+        @Test(
+            "recheckAccess never overwrites .stopped or restarts capture after stop() under denial")
+        func recheckAccessIgnoredWhileStopped() {
+            final class MutablePolicy: PasteboardAccessPolicy, @unchecked Sendable {
+                private let lock = NSLock()
+                private var verdict: PasteboardAccessVerdict
+                init(_ verdict: PasteboardAccessVerdict) { self.verdict = verdict }
+                func set(_ value: PasteboardAccessVerdict) { lock.withLock { verdict = value } }
+                func currentVerdict() -> PasteboardAccessVerdict { lock.withLock { verdict } }
+            }
+
+            let policy = MutablePolicy(.denied)
+            let monitor = MacPasteboardMonitor(
+                reader: FakePasteboard(),
+                activity: FakeActivity(),
+                accessPolicy: policy)
+            monitor.start()
+            #expect(monitor.status == .deniedByPrivacySettings)
+
+            monitor.stop()
+            #expect(monitor.status == .stopped)
+
+            monitor.recheckAccess()
+            #expect(monitor.status == .stopped)
+
+            policy.set(.allowed)
+            monitor.recheckAccess()
+            #expect(monitor.status == .stopped)
+        }
     }
 
 #endif

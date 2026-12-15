@@ -29,7 +29,9 @@ enum PeekImageText {
         let session = model.manualOCR
         guard session.lines.indices.contains(index) else { return }
         if isMasked(session, revealed: revealSecret.wrappedValue) {
-            revealSecret.wrappedValue = true
+            if model.secretRevealAllowed {
+                revealSecret.wrappedValue = true
+            }
             return
         }
         let text = session.lines[index].text
@@ -320,8 +322,10 @@ struct PeekImageTextSection: View {
     private var actions: some View {
         fitting {
             if masked {
-                ActionButton("Reveal", systemImage: "eye", identifier: "peek-ocr-reveal") {
-                    revealSecret = true
+                if model.secretRevealAllowed {
+                    ActionButton("Reveal", systemImage: "eye", identifier: "peek-ocr-reveal") {
+                        revealSecret = true
+                    }
                 }
             } else {
                 ActionButton("Copy all", systemImage: "doc.on.doc", identifier: "peek-ocr-copy") {

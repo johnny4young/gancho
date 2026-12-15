@@ -154,6 +154,7 @@ private struct SettingsSidebar: View {
                 Image(systemName: "lock.shield.fill")
                     .font(.title3)
                     .foregroundStyle(GanchoTokens.Palette.ink2)
+                    .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 1) {
                     Text("Privacy Center").font(.callout.weight(.semibold))
                     Text("No content analytics · receipt · agents")

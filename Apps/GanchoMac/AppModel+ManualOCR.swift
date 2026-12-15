@@ -75,12 +75,8 @@ extension AppModel {
             duration: Self.manualOCRRecognizingToastLifetime)
     }
 
-    func writeManualText(_ text: String) {
-        #if DEBUG
-            // UI automation must never replace the user's clipboard.
-            if CommandLine.arguments.contains("-ui-test-paste-sink") { return }
-        #endif
-        SystemPasteboardWriter().write(.text(text), asPlainText: true)
+    func writeManualText(_ text: String, concealed: Bool? = nil) {
+        writeTextToPasteboard(text, concealed: concealed)
     }
 
     /// Copies one recognized line, or an edited draft, after the same
@@ -88,7 +84,7 @@ extension AppModel {
     @discardableResult
     func copyManualText(_ text: String) async -> Bool {
         guard let validated = await manualOCR.reviewedText(text) else { return false }
-        writeManualText(validated)
+        writeManualText(validated, concealed: manualOCR.isSensitive ? true : nil)
         return true
     }
 
@@ -191,12 +187,13 @@ extension AppModel {
 
     func saveManualText(_ text: String) async -> Bool {
         guard !preferences.isPrivateModePaused else { return false }
+        var configuration = ingestionConfiguration()
+        configuration.detectSecrets = true
+        configuration.allowsFreeTitle = false
         do {
             _ = try await ClipIngestionCoordinator().ingest(
                 PasteboardCapture(text: text),
-                configuration: .init(
-                    sensitiveLifetime: retentionPolicy.sensitiveLifetime,
-                    detectSecrets: true, tier: tier, intelligence: intelligence),
+                configuration: configuration,
                 store: store, syncEngine: syncController.engine)
             await refreshRecents()
             notifyStoreChanged(for: .captured)

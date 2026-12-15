@@ -291,10 +291,17 @@ public enum ClipRecordMapper {
     }
 
     private static func makeAsset(_ data: Data) -> CKAsset? {
+        let manager = FileManager.default
         let directory = assetStagingDirectory
-        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try? manager.createDirectory(
+            at: directory, withIntermediateDirectories: true,
+            attributes: [.posixPermissions: 0o700])
+        try? manager.setAttributes([.posixPermissions: 0o700], ofItemAtPath: directory.path)
         let url = directory.appendingPathComponent("gancho-asset-\(UUID().uuidString)")
-        guard (try? data.write(to: url, options: .atomic)) != nil else { return nil }
+        guard
+            manager.createFile(
+                atPath: url.path, contents: data, attributes: [.posixPermissions: 0o600])
+        else { return nil }
         return CKAsset(fileURL: url)
     }
 

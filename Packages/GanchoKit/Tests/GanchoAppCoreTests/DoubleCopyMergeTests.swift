@@ -101,6 +101,36 @@ struct DoubleCopyMergeTests {
         #expect(merger.decide(copy("C", count: 3, after: 0.2)) == .ingest, "a third press")
     }
 
+    @Test("Deleting a remembered clip or resetting clears pending merge targets")
+    func mergerClearsDeletedOrResetState() {
+        var merger = DoubleCopyMerger()
+        let clipA = UUID()
+        let clipB = UUID()
+        merger.didIngest(copy("A", count: 1), clipID: clipA, isNew: true, canPair: true)
+        merger.didIngest(copy("B", count: 2, after: 5), clipID: clipB, isNew: true, canPair: true)
+        // Deleting the prior clip cancels the pending merge.
+        merger.didDelete([clipA])
+        #expect(merger.decide(copy("B", count: 3, after: 5.2)) == .ingest)
+
+        // Deleting the created clip also cancels the pending merge and newestClipID.
+        var merger2 = DoubleCopyMerger()
+        merger2.didIngest(copy("A", count: 1), clipID: clipA, isNew: true, canPair: true)
+        merger2.didIngest(copy("B", count: 2, after: 5), clipID: clipB, isNew: true, canPair: true)
+        merger2.didDelete([clipB])
+        #expect(merger2.decide(copy("B", count: 3, after: 5.2)) == .ingest)
+        let clipC = UUID()
+        merger2.didIngest(copy("C", count: 4, after: 6), clipID: clipC, isNew: true, canPair: true)
+        #expect(
+            merger2.decide(copy("C", count: 5, after: 6.2)) == .ingest, "newestClipID was cleared")
+
+        // reset() wipes both newestClipID and pending.
+        var merger3 = DoubleCopyMerger()
+        merger3.didIngest(copy("A", count: 1), clipID: clipA, isNew: true, canPair: true)
+        merger3.didIngest(copy("B", count: 2, after: 5), clipID: clipB, isNew: true, canPair: true)
+        merger3.reset()
+        #expect(merger3.decide(copy("B", count: 3, after: 5.2)) == .ingest)
+    }
+
     private func makeStore() throws -> GRDBClipboardStore {
         try GRDBClipboardStore(
             directory: FileManager.default.temporaryDirectory.appendingPathComponent(

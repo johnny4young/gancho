@@ -9,10 +9,14 @@ import GanchoKit
 extension AppModel {
     /// Merges when this capture completes a double copy; false means ingest it.
     func mergeDoubleCopyIfNeeded(_ capture: PasteboardCapture) async -> Bool {
-        guard preferences.mergeDoubleCopies, let fullStore,
+        guard preferences.mergeDoubleCopies,
+            !preferences.isPrivateModePaused,
+            sharingAppName == nil,
+            let fullStore,
             case .merge(let text, let target, let discard) = copyMerger.decide(
                 CopyObservation(capture))
         else { return false }
+        guard !pendingDeletionIDs.contains(target) else { return false }
         let deletion: @Sendable ([UUID]) async -> Void = { [weak self] ids in
             _ = await self?.discardMergedCopy(ids)
         }

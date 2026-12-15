@@ -29,17 +29,24 @@ extension GRDBClipboardStore {
     /// byte compatibility with existing exports.
     /// ``exportCSV(excludeSensitive:)`` is the fully streamed format.
     public func exportJSON(excludeSensitive: Bool) async throws -> Data {
+        let now = Date.now
         let rows = try await writer.read { db -> [ClipRow] in
+            // Keep archived clips exportable ("no data hostage"), while hiding
+            // expired rows that retention has not yet swept.
+            let request =
+                ClipRow
+                .filter(sql: Self.unexpiredPredicate, arguments: [now])
+                .order(Column("createdAt").asc)
             var rows: [ClipRow] = []
-            rows.reserveCapacity(try ClipRow.fetchCount(db))
-            let cursor = try ClipRow.order(Column("createdAt").asc).fetchCursor(db)
+            rows.reserveCapacity(try request.fetchCount(db))
+            let cursor = try request.fetchCursor(db)
             while let row = try cursor.next() {
                 if excludeSensitive && row.requiresProtectedExport { continue }
                 rows.append(row)
             }
             return rows
         }
-        return try ClipExporter.json(rows: rows, exportedAt: .now)
+        return try ClipExporter.json(rows: rows, exportedAt: now)
     }
 
     /// RFC-4180 CSV: metadata + text content (binaries listed by reference).
@@ -56,9 +63,14 @@ extension GRDBClipboardStore {
     public func exportCSV(excludeSensitive: Bool) async throws -> Data {
         // Field escaping/assembly is centralized in ``ClipExporter``; the cursor
         // walk stays here so streaming is preserved. Byte-identical to before.
-        try await writer.read { db -> Data in
+        let now = Date.now
+        return try await writer.read { db -> Data in
             var csv = ClipExporter.csvHeader
-            let cursor = try ClipRow.order(Column("createdAt").asc).fetchCursor(db)
+            let cursor =
+                try ClipRow
+                .filter(sql: Self.unexpiredPredicate, arguments: [now])
+                .order(Column("createdAt").asc)
+                .fetchCursor(db)
             while let row = try cursor.next() {
                 if excludeSensitive && row.requiresProtectedExport { continue }
                 csv += ClipExporter.csvLine(for: row)

@@ -8,46 +8,66 @@ struct ProSettingsTab: View {
     #if GANCHO_DIRECT_DOWNLOAD
         /// Result of the last deactivation, so a Polar outage is
         /// reported rather than swallowed — the slot may still be held.
-        @State private var deactivationNote: String?
+        @State private var deactivationNote: LicenseNote?
         /// Names the slot to free in the account when it couldn't be released.
         @State private var releasedInstanceName: String?
         @State private var isMigratingLicense = false
         @State private var isSubmittingMigration = false
         @State private var migrationKey = ""
-        @State private var migrationNote: String?
-        /// Localized where it is STORED, because the note renders verbatim: it
-        /// can also carry an arbitrary system error string, and feeding that to
-        /// LocalizedStringKey would both fail to localize and let stray format
-        /// tokens in the error be interpreted as placeholders.
-        private static let slotNotReleasedNote = String(
-            localized:
-                "Removed from this Mac, but the Polar slot couldn’t be released. Free it in your account."
-        )
-        private static let migrationSucceededNote = String(
-            localized: "License migrated to this Mac.")
-        private static let migrationOfflineNote = String(
-            localized:
-                "Could not reach the licensing service. Your current Pro license stays active.")
-        private static let migrationRejectedNote = String(
-            localized:
-                "That license key was rejected. Your current Pro license stays active.")
-        private static let migrationNotSavedNote = String(
-            localized:
-                "Your key is valid, but the license couldn’t be saved on this Mac. Check Keychain access and try again."
-        )
+        @State private var migrationNote: LicenseNote?
+
+        /// Uses `LocalizedStringKey` for app copy so live language switches
+        /// update on screen, and `Text(verbatim:)` for raw OS error messages.
+        private enum LicenseNote: Equatable {
+            case slotNotReleased
+            case migrationSucceeded
+            case migrationOffline
+            case migrationRejected
+            case migrationNotSaved
+            case systemError(String)
+
+            @ViewBuilder var textView: some View {
+                switch self {
+                case .slotNotReleased:
+                    Text(
+                        "Removed from this Mac, but the Polar slot couldn’t be released. Free it in your account."
+                    )
+                case .migrationSucceeded:
+                    Text("License migrated to this Mac.")
+                case .migrationOffline:
+                    Text(
+                        "Could not reach the licensing service. Your current Pro license stays active."
+                    )
+                case .migrationRejected:
+                    Text("That license key was rejected. Your current Pro license stays active.")
+                case .migrationNotSaved:
+                    Text(
+                        // swiftlint:disable:next line_length
+                        "Your key is valid, but the license couldn’t be saved on this Mac. Check Keychain access and try again."
+                    )
+                case .systemError(let message):
+                    Text(verbatim: message)
+                }
+            }
+        }
     #endif
 
     var body: some View {
         Form {
-            LabeledContent(
-                "Plan",
-                value: model.tier == .pro
-                    ? String(localized: "Pro") : String(localized: "Free"))
+            LabeledContent("Plan") {
+                if model.tier == .pro {
+                    Text("Pro")
+                } else {
+                    Text("Free")
+                }
+            }
             if let clipCount {
                 LabeledContent("Clips kept for you", value: clipCount.formatted())
             }
-            Button("See what Pro adds") {
-                model.paywallWindow.show(trigger: .settingsPro, model: model)
+            if model.tier != .pro {
+                Button("See what Pro adds") {
+                    model.paywallWindow.show(trigger: .settingsPro, model: model)
+                }
             }
             Text(
                 "Pro unlocks unlimited history, pins, boards, and encrypted iCloud sync across your devices."
@@ -69,7 +89,7 @@ struct ProSettingsTab: View {
                             migrationControls
                         }
                         if let migrationNote {
-                            Text(verbatim: migrationNote)
+                            migrationNote.textView
                                 .font(.footnote)
                                 .foregroundStyle(.secondary)
                         }
@@ -92,7 +112,7 @@ struct ProSettingsTab: View {
                     if let releasedInstanceName {
                         LabeledContent("This Mac", value: releasedInstanceName)
                     }
-                    Text(verbatim: deactivationNote)
+                    deactivationNote.textView
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                         .accessibilityIdentifier("deactivation-note")
@@ -171,13 +191,13 @@ struct ProSettingsTab: View {
             case .activated:
                 migrationKey = ""
                 isMigratingLicense = false
-                migrationNote = Self.migrationSucceededNote
+                migrationNote = .migrationSucceeded
             case .invalidKey, .notLicensable:
-                migrationNote = Self.migrationRejectedNote
+                migrationNote = .migrationRejected
             case .networkUnavailable:
-                migrationNote = Self.migrationOfflineNote
+                migrationNote = .migrationOffline
             case .storageUnavailable:
-                migrationNote = Self.migrationNotSavedNote
+                migrationNote = .migrationNotSaved
             }
         }
 
@@ -189,10 +209,10 @@ struct ProSettingsTab: View {
             releasedInstanceName = model.licenseInstanceName
             switch await model.deactivateLicense() {
             case .networkUnavailable:
-                deactivationNote = Self.slotNotReleasedNote
+                deactivationNote = .slotNotReleased
             case .storageUnavailable(let reason):
                 // System error text: already localized by the OS, shown as-is.
-                deactivationNote = reason
+                deactivationNote = .systemError(reason)
             default:
                 deactivationNote = nil
             }
