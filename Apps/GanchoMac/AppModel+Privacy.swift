@@ -121,16 +121,28 @@ extension AppModel {
                 seedUITestArchivedCopy()
             }
         #endif
-        archivedCopies = await Task.detached(priority: .utility) {
-            ArchivedStoreRecovery.archivedCopies(in: directory)
+        // Refreshes overlap (launch, Privacy Center, after an action): only the
+        // newest may publish, or a slow older scan brings back a deleted archive.
+        archiveRefreshGeneration += 1
+        let generation = archiveRefreshGeneration
+        guard isProductionStoreLaunch else {
+            let copies = await Task.detached(priority: .utility) {
+                ArchivedStoreRecovery.archivedCopies(in: directory)
+            }.value
+            if generation == archiveRefreshGeneration { archivedCopies = copies }
+            return
+        }
+        let (archives, copies) = await Task.detached(priority: .utility) {
+            (
+                ArchivedStoreRecovery.discover(in: directory),
+                ArchivedStoreRecovery.deletableArchivedCopies(in: directory)
+            )
         }.value
-        guard isProductionStoreLaunch else { return }
-        let archives = await Task.detached(priority: .utility) {
-            ArchivedStoreRecovery.discover(in: directory)
-        }.value
+        guard generation == archiveRefreshGeneration else { return }
         let stillPending = ArchivedStoreRecovery.hasPendingRestore(in: directory)
         let interrupted = ArchivedStoreRecovery.hasInterruptedRestore(in: directory)
         recoverableArchives = archives
+        archivedCopies = copies
         pendingArchiveRestore = stillPending
         interruptedArchiveRestore = interrupted
         if interrupted {
@@ -204,13 +216,17 @@ extension AppModel {
     /// while a restore is scheduled or under way.
     func deleteArchivedCopies() async {
         let directory = mcpConfigDirectory
-        let deleted = await Task.detached(priority: .userInitiated) {
-            (try? ArchivedStoreRecovery.deleteArchivedCopies(in: directory)) != nil
+        let result = await Task.detached(priority: .userInitiated) {
+            try? ArchivedStoreRecovery.deleteArchivedCopies(in: directory)
         }.value
-        if !deleted {
+        if result == nil {
             diagnostics.record(
                 String(localized: "Storage"),
                 String(localized: "Couldn’t delete the archived copies."))
+        } else if let result, result.failedFolders > 0 {
+            diagnostics.record(
+                String(localized: "Storage"),
+                String(localized: "Couldn’t delete some archived copies."))
         }
         await refreshRecoverableArchives()
     }

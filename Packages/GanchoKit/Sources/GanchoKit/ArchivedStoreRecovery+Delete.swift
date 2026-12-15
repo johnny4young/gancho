@@ -14,11 +14,21 @@ public struct ArchivedCopies: Sendable, Equatable {
     }
 }
 
+/// What a delete removed, and how many folders it could not.
+public struct ArchivedCopiesDeletion: Sendable, Equatable {
+    public var deleted = ArchivedCopies.none
+    public var failedFolders = 0
+}
+
 extension ArchivedStoreRecovery {
     static let unreadablePrefix = ".unreadable-"
     static let replacedPrefix = ".replaced-by-restore-"
     static let setAsidePrefix = ".set-aside-by-undo-"
-    static let archivedCopyPrefixes = [unreadablePrefix, replacedPrefix, setAsidePrefix]
+    /// A folder a delete renamed and had not finished removing.
+    static let deletingPrefix = ".deleting-"
+    static let archivedCopyPrefixes = [
+        unreadablePrefix, replacedPrefix, setAsidePrefix, deletingPrefix
+    ]
 
     /// Counts the archived copies without opening them.
     public static func archivedCopies(in directory: URL) -> ArchivedCopies {
@@ -28,10 +38,34 @@ extension ArchivedStoreRecovery {
             bytes: folders.reduce(0) { $0 + GRDBClipboardStore.allocatedSize(of: $1) })
     }
 
+    /// The copies to offer for deletion. None while an unreadable archive exists
+    /// and no key is reachable: discovery can't yet tell whether it is restorable.
+    public static func deletableArchivedCopies(
+        in directory: URL, keychain: KeychainPassphraseStore = KeychainPassphraseStore()
+    ) -> ArchivedCopies {
+        let folders = archivedCopyFolders(in: directory)
+        if folders.contains(where: { $0.lastPathComponent.hasPrefix(unreadablePrefix) }),
+            reachableKeys(from: keychain).isEmpty
+        {
+            return .none
+        }
+        return ArchivedCopies(
+            folders: folders.count,
+            bytes: folders.reduce(0) { $0 + GRDBClipboardStore.allocatedSize(of: $1) })
+    }
+
     /// Permanently deletes every archived copy. Refuses while a restore or an
     /// archive is scheduled or under way, since its journal names these folders.
     @discardableResult
-    public static func deleteArchivedCopies(in directory: URL) throws -> ArchivedCopies {
+    public static func deleteArchivedCopies(in directory: URL) throws -> ArchivedCopiesDeletion {
+        try deleteArchivedCopies(in: directory, afterRenaming: {})
+    }
+
+    /// Each folder is renamed out of every restorable name before its files
+    /// go, so an interrupted delete never leaves a partial archive to restore.
+    static func deleteArchivedCopies(
+        in directory: URL, afterRenaming: () throws -> Void
+    ) throws -> ArchivedCopiesDeletion {
         // Restore, undo and archive hold the lease exclusively; a shared one
         // shuts them out without waiting on open stores or MCP sessions.
         let lease: StoreGenerationLease
@@ -42,22 +76,49 @@ extension ArchivedStoreRecovery {
         }
         defer { lease.release() }
 
+        try refuseWhileRecoveryPending(in: directory)
         let manager = FileManager.default
+        var result = ArchivedCopiesDeletion()
+        defer {
+            if result.deleted.folders > 0 {
+                try? StoreGenerationRecovery.synchronizeDirectory(directory)
+            }
+        }
+        for folder in archivedCopyFolders(in: directory) {
+            // Scheduling a restore takes no lease: check before every folder.
+            try refuseWhileRecoveryPending(in: directory)
+            let bytes = GRDBClipboardStore.allocatedSize(of: folder)
+            var doomed = folder
+            if !folder.lastPathComponent.hasPrefix(deletingPrefix) {
+                doomed = directory.appendingPathComponent(
+                    deletingPrefix + uniqueSuffix(), isDirectory: true)
+                do {
+                    try AtomicFileReplace.renameItem(folder, to: doomed)
+                } catch {
+                    result.failedFolders += 1
+                    continue
+                }
+                try StoreGenerationRecovery.synchronizeDirectory(directory)
+                try afterRenaming()
+            }
+            do {
+                try manager.removeItem(at: doomed)
+                result.deleted.folders += 1
+                result.deleted.bytes += bytes
+            } catch {
+                result.failedFolders += 1
+            }
+        }
+        return result
+    }
+
+    private static func refuseWhileRecoveryPending(in directory: URL) throws {
         let archiving = directory.appendingPathComponent(StoreGenerationRecovery.journalName)
-        if hasPendingRestore(in: directory) || manager.fileExists(atPath: archiving.path) {
+        if hasPendingRestore(in: directory)
+            || FileManager.default.fileExists(atPath: archiving.path)
+        {
             throw Failure.recoveryInProgress
         }
-        var deleted = ArchivedCopies.none
-        for folder in archivedCopyFolders(in: directory) {
-            let bytes = GRDBClipboardStore.allocatedSize(of: folder)
-            try manager.removeItem(at: folder)
-            deleted.folders += 1
-            deleted.bytes += bytes
-        }
-        if deleted.folders > 0 {
-            try StoreGenerationRecovery.synchronizeDirectory(directory)
-        }
-        return deleted
     }
 
     /// Real directories directly inside `directory`; a prefixed file or link is skipped.

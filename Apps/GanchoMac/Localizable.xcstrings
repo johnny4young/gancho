@@ -15164,6 +15164,22 @@
         }
       }
     },
+    "Couldn’t delete some archived copies.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn’t delete some archived copies."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudieron eliminar algunas copias archivadas."
+          }
+        }
+      }
+    },
     "Restore and Relaunch": {
       "localizations": {
         "en": {

@@ -212,6 +212,7 @@ final class AppModel {
     var interruptedArchiveRestore = false
     /// Archived, replaced and set-aside store folders the Privacy Center can delete.
     var archivedCopies = ArchivedCopies.none
+    @ObservationIgnored var archiveRefreshGeneration = 0
 
     /// Entitlement — StoreKit is the source of truth; the persisted value is
     /// only the cached default used until StoreKit answers on launch.

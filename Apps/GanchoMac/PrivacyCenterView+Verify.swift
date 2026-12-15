@@ -161,6 +161,7 @@ extension PrivacyCenterView {
                 action: HStack(spacing: GanchoTokens.Spacing.xs) {
                     deleteArchivedCopiesButton
                     Button("Restore…") { pendingArchiveToRestore = archive }
+                        .disabled(archiveRestoreActionRunning)
                         .accessibilityIdentifier("privacy-restore-archive-button")
                 }
             )

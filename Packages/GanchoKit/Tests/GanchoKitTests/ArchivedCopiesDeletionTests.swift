@@ -13,7 +13,7 @@ struct ArchivedCopiesDeletionTests {
         "gancho.sqlite", "gancho.sqlite-wal", "gancho.sqlite-shm", "sync-state.plist"
     ]
 
-    private func makeStore() throws -> URL {
+    func makeStore() throws -> URL {
         let dir = FileManager.default.temporaryDirectory
             .appendingPathComponent("gancho-copies-\(UUID().uuidString)", isDirectory: true)
         let manager = FileManager.default
@@ -67,8 +67,9 @@ struct ArchivedCopiesDeletionTests {
         #expect(ArchivedStoreRecovery.archivedCopies(in: dir).folders == 3)
         let deleted = try ArchivedStoreRecovery.deleteArchivedCopies(in: dir)
 
-        #expect(deleted.folders == 3)
-        #expect(deleted.bytes >= 3 * 8192)
+        #expect(deleted.deleted.folders == 3)
+        #expect(deleted.deleted.bytes >= 3 * 8192)
+        #expect(deleted.failedFolders == 0)
         let left = try entries(in: dir)
         #expect(left.isDisjoint(with: Self.copyNames))
         #expect(left.isSuperset(of: Self.liveNames + ["blobs"] + unrelated))
@@ -117,7 +118,7 @@ struct ArchivedCopiesDeletionTests {
         let session = try StoreGenerationLease(in: dir, exclusive: false)
         defer { session.release() }
 
-        #expect(try ArchivedStoreRecovery.deleteArchivedCopies(in: dir).folders == 3)
+        #expect(try ArchivedStoreRecovery.deleteArchivedCopies(in: dir).deleted.folders == 3)
     }
 
     @Test("Deleting with nothing archived is a no-op, and so is a repeat")
@@ -127,8 +128,8 @@ struct ArchivedCopiesDeletionTests {
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: dir) }
 
-        #expect(try ArchivedStoreRecovery.deleteArchivedCopies(in: dir) == .none)
-        #expect(try ArchivedStoreRecovery.deleteArchivedCopies(in: dir) == .none)
+        #expect(try ArchivedStoreRecovery.deleteArchivedCopies(in: dir).deleted == .none)
+        #expect(try ArchivedStoreRecovery.deleteArchivedCopies(in: dir).deleted == .none)
         #expect(ArchivedStoreRecovery.archivedCopies(in: dir) == .none)
     }
 }

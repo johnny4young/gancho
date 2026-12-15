@@ -324,6 +324,8 @@ struct PrivacyCenterView: View {
         ) { archive in
             Button("Restore and Relaunch") {
                 pendingArchiveToRestore = nil
+                // A delete in flight would be cut off by the relaunch.
+                guard !archiveRestoreActionRunning else { return }
                 Task {
                     if await model.scheduleArchiveRestore(archive) {
                         model.relaunchAfterArchiveRestore()
