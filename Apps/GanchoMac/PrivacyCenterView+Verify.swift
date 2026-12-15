@@ -102,8 +102,23 @@ extension PrivacyCenterView {
         .accessibilityIdentifier("privacy-verify-result")
     }
 
-    @ViewBuilder
     var archivedHistoryRecoveryCard: some View {
+        archiveCardContent
+            .alert("Delete archived copies?", isPresented: $confirmsArchivedCopiesDeletion) {
+                Button("Delete", role: .destructive) {
+                    runArchiveRestoreAction { await model.deleteArchivedCopies() }
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text(
+                    // swiftlint:disable:next line_length
+                    "Archived and replaced histories on this Mac are permanently deleted and can’t be restored. Your current history stays."
+                )
+            }
+    }
+
+    @ViewBuilder
+    private var archiveCardContent: some View {
         if model.interruptedArchiveRestore {
             archiveRecoveryCard(
                 title: Text("Couldn’t finish restoring"),
@@ -143,11 +158,27 @@ extension PrivacyCenterView {
             archiveRecoveryCard(
                 title: Text("Archived history found"),
                 detail: Text("\(archive.clipCount) clips in a preserved store can be restored."),
-                action: Button("Restore…") { pendingArchiveToRestore = archive }
-                    .accessibilityIdentifier("privacy-restore-archive-button")
+                action: HStack(spacing: GanchoTokens.Spacing.xs) {
+                    deleteArchivedCopiesButton
+                    Button("Restore…") { pendingArchiveToRestore = archive }
+                        .accessibilityIdentifier("privacy-restore-archive-button")
+                }
             )
             .accessibilityIdentifier("privacy-archive-recovery-card")
+        } else if model.archivedCopies.folders > 0 {
+            archiveRecoveryCard(
+                title: Text("Archived copies"),
+                detail: Text(model.archivedCopies.bytes, format: .byteCount(style: .file)),
+                action: deleteArchivedCopiesButton
+            )
+            .accessibilityIdentifier("privacy-archived-copies-card")
         }
+    }
+
+    private var deleteArchivedCopiesButton: some View {
+        Button("Delete archived copies…") { confirmsArchivedCopiesDeletion = true }
+            .disabled(archiveRestoreActionRunning)
+            .accessibilityIdentifier("privacy-delete-archived-copies")
     }
 
     private func runArchiveRestoreAction(_ action: @escaping () async -> Void) {

@@ -48,12 +48,23 @@ extension AppModel {
 
     #if DEBUG
         /// `-ui-test-archive-restore scheduled|interrupted` pins the restore card;
-        /// a throwaway store has no archives.
+        /// `copies` seeds one archived folder into the throwaway store, once.
         private static var uiTestArchiveRestoreState: String? {
             guard let index = CommandLine.arguments.firstIndex(of: "-ui-test-archive-restore"),
                 CommandLine.arguments.indices.contains(index + 1)
             else { return nil }
             return CommandLine.arguments[index + 1]
+        }
+
+        private static var seededUITestArchivedCopy = false
+
+        private func seedUITestArchivedCopy() {
+            guard !isProductionStoreLaunch, !Self.seededUITestArchivedCopy else { return }
+            Self.seededUITestArchivedCopy = true
+            let folder = mcpConfigDirectory.appendingPathComponent(
+                ".replaced-by-restore-ui-test", isDirectory: true)
+            try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try? Data(count: 4096).write(to: folder.appendingPathComponent("gancho.sqlite"))
         }
     #endif
 
@@ -101,15 +112,19 @@ extension AppModel {
     /// Scans the store directory off the main actor for archived `.unreadable-*`
     /// generations that open with a currently reachable Keychain key.
     func refreshRecoverableArchives() async {
+        let directory = mcpConfigDirectory
         #if DEBUG
             if let state = Self.uiTestArchiveRestoreState {
                 pendingArchiveRestore = state == "scheduled"
                 interruptedArchiveRestore = state == "interrupted"
-                return
+                guard state == "copies" else { return }
+                seedUITestArchivedCopy()
             }
         #endif
+        archivedCopies = await Task.detached(priority: .utility) {
+            ArchivedStoreRecovery.archivedCopies(in: directory)
+        }.value
         guard isProductionStoreLaunch else { return }
-        let directory = mcpConfigDirectory
         let archives = await Task.detached(priority: .utility) {
             ArchivedStoreRecovery.discover(in: directory)
         }.value
@@ -181,6 +196,21 @@ extension AppModel {
             diagnostics.record(
                 String(localized: "Storage"),
                 String(localized: "Couldn’t cancel the archived history restore."))
+        }
+        await refreshRecoverableArchives()
+    }
+
+    /// Permanently deletes the archived copies, then refreshes the card. Refused
+    /// while a restore is scheduled or under way.
+    func deleteArchivedCopies() async {
+        let directory = mcpConfigDirectory
+        let deleted = await Task.detached(priority: .userInitiated) {
+            (try? ArchivedStoreRecovery.deleteArchivedCopies(in: directory)) != nil
+        }.value
+        if !deleted {
+            diagnostics.record(
+                String(localized: "Storage"),
+                String(localized: "Couldn’t delete the archived copies."))
         }
         await refreshRecoverableArchives()
     }

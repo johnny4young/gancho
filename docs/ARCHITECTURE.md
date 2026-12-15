@@ -480,7 +480,10 @@ inside the decrypted database.
   fails — never creating a competing local key or archiving history. Any
   previously archived `.unreadable-*` generation readable with a current
   Keychain key is surfaced by `ArchivedStoreRecovery` in Privacy Center for
-  atomic restore on next launch.
+  atomic restore on next launch. **Delete archived copies** there permanently
+  removes the `.unreadable-*`, `.replaced-by-restore-*` and
+  `.set-aside-by-undo-*` folders under a shared generation lease, and refuses
+  while a restore or an archive is scheduled or under way.
 - **Wiring.** `GRDBClipboardStore.encrypted(directory:role:)` loads the key
   (`.owner` for apps, `.auxiliary` fail-closed for CLI/MCP) and opens the pool
   with `SQLCipherKeying.configure(db, key: key)`, which checks the expected

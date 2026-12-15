@@ -19,8 +19,8 @@ extension ArchivedStoreRecovery {
         let data = try Data(contentsOf: directory.appendingPathComponent(inProgressJournalName))
         let journal = try JSONDecoder().decode(InProgressRestoreJournal.self, from: data)
         guard isSafeArchiveName(journal.archiveName),
-            isSafeSiblingName(journal.backupName, prefix: ".replaced-by-restore-"),
-            journal.setAsideName.map({ isSafeSiblingName($0, prefix: ".set-aside-by-undo-") })
+            isSafeSiblingName(journal.backupName, prefix: replacedPrefix),
+            journal.setAsideName.map({ isSafeSiblingName($0, prefix: setAsidePrefix) })
                 ?? true,
             journal.currentMembers.allSatisfy({ replacedMembers.contains($0) }),
             journal.archiveMembers.allSatisfy({ StoreGenerationRecovery.members.contains($0) }),
@@ -155,7 +155,7 @@ extension ArchivedStoreRecovery {
         if journal.undoing != true {
             journal.returnToArchive = try membersToReturn(journal, in: directory)
             journal.undoing = true
-            journal.setAsideName = ".set-aside-by-undo-\(uniqueSuffix())"
+            journal.setAsideName = setAsidePrefix + uniqueSuffix()
             try writeJournalAtomically(journal, named: inProgressJournalName, in: directory)
         }
         // Only now: a pending journal left behind would schedule the restore again.
@@ -306,7 +306,7 @@ extension ArchivedStoreRecovery {
         try StoreGenerationRecovery.synchronizeDirectory(url.deletingLastPathComponent())
     }
 
-    private static func isSafeSiblingName(_ name: String, prefix: String) -> Bool {
+    static func isSafeSiblingName(_ name: String, prefix: String) -> Bool {
         name.hasPrefix(prefix) && name.count > prefix.count && !name.contains("/")
             && !name.contains("..") && !name.contains("\0")
     }

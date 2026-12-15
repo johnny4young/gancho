@@ -29,9 +29,10 @@ public struct RecoverableStoreArchive: Sendable, Equatable, Identifiable {
 }
 
 /// Discovers and restores `.unreadable-*` store generations archived during
-/// earlier key mismatches. Never deletes user data: restoring uses a durable
-/// two-phase journal (`.store-restore-in-progress.json`) so an interrupted swap
-/// resumes cleanly without splitting SQLite/WAL/blob generations.
+/// earlier key mismatches. Only an explicit `deleteArchivedCopies` deletes
+/// them: restoring uses a durable two-phase journal
+/// (`.store-restore-in-progress.json`) so an interrupted swap resumes cleanly
+/// without splitting SQLite/WAL/blob generations.
 public enum ArchivedStoreRecovery {
     public enum Failure: Error, Sendable, Equatable {
         case invalidArchiveName
@@ -187,7 +188,7 @@ public enum ArchivedStoreRecovery {
             named: name, in: directory, keychain: keychain,
             expectedCipherMajor: expectedCipherMajor)
 
-        let backupName = ".replaced-by-restore-\(uniqueSuffix())"
+        let backupName = replacedPrefix + uniqueSuffix()
         let currentMembers = replacedMembers.filter {
             manager.fileExists(atPath: directory.appendingPathComponent($0).path)
         }
@@ -300,11 +301,7 @@ public enum ArchivedStoreRecovery {
     }
 
     static func isSafeArchiveName(_ name: String) -> Bool {
-        name.hasPrefix(".unreadable-")
-            && name.count > ".unreadable-".count
-            && !name.contains("/")
-            && !name.contains("..")
-            && !name.contains("\0")
+        isSafeSiblingName(name, prefix: unreadablePrefix)
     }
 
     @discardableResult
