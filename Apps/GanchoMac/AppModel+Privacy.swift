@@ -163,6 +163,9 @@ extension AppModel {
     /// launch before any database pool acquires a generation lease.
     @discardableResult
     func scheduleArchiveRestore(_ archive: RecoverableStoreArchive) async -> Bool {
+        guard !archiveActionInFlight else { return false }
+        archiveActionInFlight = true
+        defer { archiveActionInFlight = false }
         let directory = mcpConfigDirectory
         let scheduled = await Task.detached(priority: .userInitiated) {
             do {
@@ -185,6 +188,9 @@ extension AppModel {
     /// Rolls back a restore that could not finish; the caller relaunches so
     /// the previous history opens.
     func undoInterruptedArchiveRestore() async -> Bool {
+        guard !archiveActionInFlight else { return false }
+        archiveActionInFlight = true
+        defer { archiveActionInFlight = false }
         let directory = mcpConfigDirectory
         let undone = await Task.detached(priority: .userInitiated) {
             (try? ArchivedStoreRecovery.undoInterruptedRestore(in: directory)) != nil
@@ -200,6 +206,9 @@ extension AppModel {
     /// Drops a scheduled restore that has not started; CLI and MCP sessions
     /// holding the store keep running.
     func cancelScheduledArchiveRestore() async {
+        guard !archiveActionInFlight else { return }
+        archiveActionInFlight = true
+        defer { archiveActionInFlight = false }
         let directory = mcpConfigDirectory
         let cancelled = await Task.detached(priority: .userInitiated) {
             (try? ArchivedStoreRecovery.cancelPendingRestore(in: directory)) != nil
@@ -215,6 +224,9 @@ extension AppModel {
     /// Permanently deletes the archived copies, then refreshes the card. Refused
     /// while a restore is scheduled or under way.
     func deleteArchivedCopies() async {
+        guard !archiveActionInFlight else { return }
+        archiveActionInFlight = true
+        defer { archiveActionInFlight = false }
         let directory = mcpConfigDirectory
         let result = await Task.detached(priority: .userInitiated) {
             try? ArchivedStoreRecovery.deleteArchivedCopies(in: directory)

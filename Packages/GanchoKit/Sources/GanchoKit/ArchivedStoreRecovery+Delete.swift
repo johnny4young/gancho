@@ -58,13 +58,13 @@ extension ArchivedStoreRecovery {
     /// archive is scheduled or under way, since its journal names these folders.
     @discardableResult
     public static func deleteArchivedCopies(in directory: URL) throws -> ArchivedCopiesDeletion {
-        try deleteArchivedCopies(in: directory, afterRenaming: {})
+        try deleteArchivedCopies(in: directory, afterRenaming: { _ in })
     }
 
     /// Each folder is renamed out of every restorable name before its files
     /// go, so an interrupted delete never leaves a partial archive to restore.
     static func deleteArchivedCopies(
-        in directory: URL, afterRenaming: () throws -> Void
+        in directory: URL, afterRenaming: (String) throws -> Void
     ) throws -> ArchivedCopiesDeletion {
         // Restore, undo and archive hold the lease exclusively; a shared one
         // shuts them out without waiting on open stores or MCP sessions.
@@ -99,7 +99,14 @@ extension ArchivedStoreRecovery {
                     continue
                 }
                 try StoreGenerationRecovery.synchronizeDirectory(directory)
-                try afterRenaming()
+                try afterRenaming(folder.lastPathComponent)
+                // A restore scheduled between the recheck and the rename keeps
+                // its archive: it goes back under its name and the delete stops.
+                if scheduledRestoreNames(in: directory).contains(folder.lastPathComponent) {
+                    try AtomicFileReplace.renameItem(doomed, to: folder)
+                    try StoreGenerationRecovery.synchronizeDirectory(directory)
+                    throw Failure.recoveryInProgress
+                }
             }
             do {
                 try manager.removeItem(at: doomed)
@@ -110,6 +117,19 @@ extension ArchivedStoreRecovery {
             }
         }
         return result
+    }
+
+    /// Archives the pending or claimed restore journal names.
+    private static func scheduledRestoreNames(in directory: URL) -> Set<String> {
+        var names: Set<String> = []
+        for journal in [pendingRestoreJournalName, claimedRestoreJournalName] {
+            if let data = try? Data(contentsOf: directory.appendingPathComponent(journal)),
+                let decoded = try? JSONDecoder().decode(PendingRestoreJournal.self, from: data)
+            {
+                names.insert(decoded.archiveName)
+            }
+        }
+        return names
     }
 
     private static func refuseWhileRecoveryPending(in directory: URL) throws {

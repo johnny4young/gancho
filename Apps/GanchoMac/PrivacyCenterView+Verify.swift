@@ -136,7 +136,7 @@ extension PrivacyCenterView {
                     Button("Relaunch") { model.relaunchAfterArchiveRestore() }
                         .accessibilityIdentifier("privacy-relaunch-archive-restore")
                 }
-                .disabled(archiveRestoreActionRunning)
+                .disabled(model.archiveActionInFlight)
             )
             .accessibilityIdentifier("privacy-archive-restore-interrupted")
         } else if model.pendingArchiveRestore {
@@ -151,7 +151,7 @@ extension PrivacyCenterView {
                     Button("Relaunch") { model.relaunchAfterArchiveRestore() }
                         .accessibilityIdentifier("privacy-relaunch-archive-restore")
                 }
-                .disabled(archiveRestoreActionRunning)
+                .disabled(model.archiveActionInFlight)
             )
             .accessibilityIdentifier("privacy-archive-restore-scheduled")
         } else if let archive = model.recoverableArchives.first {
@@ -161,7 +161,7 @@ extension PrivacyCenterView {
                 action: HStack(spacing: GanchoTokens.Spacing.xs) {
                     deleteArchivedCopiesButton
                     Button("Restore…") { pendingArchiveToRestore = archive }
-                        .disabled(archiveRestoreActionRunning)
+                        .disabled(model.archiveActionInFlight)
                         .accessibilityIdentifier("privacy-restore-archive-button")
                 }
             )
@@ -178,16 +178,13 @@ extension PrivacyCenterView {
 
     private var deleteArchivedCopiesButton: some View {
         Button("Delete archived copies…") { confirmsArchivedCopiesDeletion = true }
-            .disabled(archiveRestoreActionRunning)
+            .disabled(model.archiveActionInFlight)
             .accessibilityIdentifier("privacy-delete-archived-copies")
     }
 
+    /// The model refuses a second archive action while one runs.
     private func runArchiveRestoreAction(_ action: @escaping () async -> Void) {
-        archiveRestoreActionRunning = true
-        Task { @MainActor in
-            await action()
-            archiveRestoreActionRunning = false
-        }
+        Task { @MainActor in await action() }
     }
 
     private func archiveRecoveryCard(

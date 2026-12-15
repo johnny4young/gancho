@@ -28,7 +28,7 @@ extension ArchivedCopiesDeletionTests {
 
         #expect(throws: InjectedCrash.self) {
             try ArchivedStoreRecovery.deleteArchivedCopies(
-                in: dir, afterRenaming: { throw InjectedCrash() })
+                in: dir, afterRenaming: { _ in throw InjectedCrash() })
         }
 
         #expect(ArchivedStoreRecovery.discover(in: dir, keychain: keychain).isEmpty)
@@ -70,7 +70,7 @@ extension ArchivedCopiesDeletionTests {
         #expect(throws: ArchivedStoreRecovery.Failure.recoveryInProgress) {
             try ArchivedStoreRecovery.deleteArchivedCopies(
                 in: dir,
-                afterRenaming: {
+                afterRenaming: { _ in
                     renamed += 1
                     try Data("{}".utf8).write(
                         to: dir.appendingPathComponent(
@@ -100,5 +100,35 @@ extension ArchivedCopiesDeletionTests {
         try FileManager.default.removeItem(at: dir.appendingPathComponent(Self.copyNames[0]))
         #expect(
             ArchivedStoreRecovery.deletableArchivedCopies(in: dir, keychain: noKey).folders == 2)
+    }
+
+    @Test("Renames an archive back and stops when a restore scheduled mid-delete names it")
+    func renamesBackAnArchiveARestoreNames() throws {
+        let manager = FileManager.default
+        let dir = try makeStore()
+        defer { try? manager.removeItem(at: dir) }
+        let archive = Self.copyNames[0]
+
+        #expect(throws: ArchivedStoreRecovery.Failure.recoveryInProgress) {
+            try ArchivedStoreRecovery.deleteArchivedCopies(
+                in: dir,
+                afterRenaming: { original in
+                    guard original == archive else { return }
+                    try ArchivedStoreRecovery.writeJournalAtomically(
+                        ArchivedStoreRecovery.PendingRestoreJournal(archiveName: archive),
+                        named: ArchivedStoreRecovery.pendingRestoreJournalName, in: dir)
+                })
+        }
+        let database = dir.appendingPathComponent(archive).appendingPathComponent("gancho.sqlite")
+        #expect(manager.fileExists(atPath: database.path))
+        #expect(
+            manager.fileExists(
+                atPath: dir.appendingPathComponent(archive).appendingPathComponent("blobs/sealed")
+                    .path))
+        #expect(ArchivedStoreRecovery.hasPendingRestore(in: dir))
+        #expect(
+            try !manager.contentsOfDirectory(atPath: dir.path).contains {
+                $0.hasPrefix(ArchivedStoreRecovery.deletingPrefix)
+            })
     }
 }
