@@ -45,18 +45,11 @@ public enum ArchivedStoreRecovery {
 
     /// The replaced generation plus its sync checkpoints: they describe the old
     /// store, so the restored one starts without them and refetches.
-    private static let replacedMembers =
+    static let replacedMembers =
         StoreGenerationRecovery.members + [SyncStateStore.filename, SyncStateStore.pollFilename]
 
     private struct PendingRestoreJournal: Codable {
         let archiveName: String
-    }
-
-    private struct InProgressRestoreJournal: Codable {
-        let archiveName: String
-        let backupName: String
-        let currentMembers: [String]
-        let archiveMembers: [String]
     }
 
     /// Scans `directory` for `.unreadable-*` archives that open read-only with
@@ -224,9 +217,7 @@ public enum ArchivedStoreRecovery {
             named: name, in: directory, keychain: keychain,
             expectedCipherMajor: expectedCipherMajor)
 
-        let suffix =
-            "\(Int(Date().timeIntervalSince1970))-\(UUID().uuidString.prefix(8).lowercased())"
-        let backupName = ".replaced-by-restore-\(suffix)"
+        let backupName = ".replaced-by-restore-\(uniqueSuffix())"
         let currentMembers = replacedMembers.filter {
             manager.fileExists(atPath: directory.appendingPathComponent($0).path)
         }
@@ -259,16 +250,10 @@ public enum ArchivedStoreRecovery {
         let manager = FileManager.default
         let journalURL = directory.appendingPathComponent(inProgressJournalName)
         guard manager.fileExists(atPath: journalURL.path) else { return }
-        let data = try Data(contentsOf: journalURL)
-        let journal = try JSONDecoder().decode(InProgressRestoreJournal.self, from: data)
-        guard isSafeArchiveName(journal.archiveName),
-            journal.backupName.hasPrefix(".replaced-by-restore-"),
-            !journal.backupName.contains("/"),
-            !journal.backupName.contains(".."),
-            journal.currentMembers.allSatisfy({ replacedMembers.contains($0) }),
-            journal.archiveMembers.allSatisfy({ StoreGenerationRecovery.members.contains($0) })
-        else {
-            throw CocoaError(.fileReadCorruptFile)
+        let journal = try readInProgressJournal(in: directory)
+        if journal.undoing == true {
+            try rollBack(journal, in: directory, afterMove: { _ in })
+            return
         }
 
         let archiveURL = directory.appendingPathComponent(journal.archiveName, isDirectory: true)
@@ -301,6 +286,10 @@ public enum ArchivedStoreRecovery {
 
     // MARK: - Helpers
 
+    static func uniqueSuffix() -> String {
+        "\(Int(Date().timeIntervalSince1970))-\(UUID().uuidString.prefix(8).lowercased())"
+    }
+
     /// A member is done once its destination exists. Phase 2 refills the store
     /// directory, so only phase 1 may find its source back; anything else on
     /// both or neither side means something wrote into the swap.
@@ -315,7 +304,7 @@ public enum ArchivedStoreRecovery {
         try manager.moveItem(at: source, to: destination)
     }
 
-    private static func writeJournalAtomically<T: Encodable>(
+    static func writeJournalAtomically<T: Encodable>(
         _ payload: T, named name: String, in directory: URL
     ) throws {
         let staged = directory.appendingPathComponent("\(name).\(UUID().uuidString).staged")
@@ -334,7 +323,7 @@ public enum ArchivedStoreRecovery {
         try StoreGenerationRecovery.synchronizeDirectory(directory)
     }
 
-    private static func isSafeArchiveName(_ name: String) -> Bool {
+    static func isSafeArchiveName(_ name: String) -> Bool {
         name.hasPrefix(".unreadable-")
             && name.count > ".unreadable-".count
             && !name.contains("/")

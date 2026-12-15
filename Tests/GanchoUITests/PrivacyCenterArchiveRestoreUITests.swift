@@ -1,0 +1,40 @@
+import XCTest
+
+/// The archived-history card offers the way out of each restore state.
+final class PrivacyCenterArchiveRestoreUITests: XCTestCase {
+    @MainActor
+    private func launch(state: String) -> GanchoUITestApplication {
+        let app = GanchoUITestApplication()
+        app.launchArguments = [
+            "-regular-activation-for-ui-tests",
+            "-use-temp-durable-store", "-open-privacy-center-on-launch", "-start-capture-paused",
+            "-has-seen-welcome", "YES",
+            "-ui-test-defaults-suite", "com.johnny4young.gancho.uitests.\(UUID().uuidString)",
+            "-AppleLanguages", "(en)", "-ui-test-archive-restore", state
+        ]
+        app.launch()
+        app.activate()
+        return app
+    }
+
+    @MainActor
+    func testInterruptedRestoreOffersUndo() throws {
+        let app = launch(state: "interrupted")
+        defer { app.terminate() }
+        let undo = app.buttons["privacy-restore-undo"].firstMatch
+        XCTAssertTrue(undo.appears(within: 10))
+        XCTAssertEqual(undo.label, "Undo restore")
+        XCTAssertFalse(app.buttons["privacy-relaunch-archive-restore"].firstMatch.exists)
+    }
+
+    @MainActor
+    func testScheduledRestoreOffersCancel() throws {
+        let app = launch(state: "scheduled")
+        defer { app.terminate() }
+        let cancel = app.buttons["privacy-restore-cancel"].firstMatch
+        XCTAssertTrue(cancel.appears(within: 10))
+        XCTAssertEqual(cancel.label, "Cancel restore")
+        XCTAssertTrue(app.buttons["privacy-relaunch-archive-restore"].firstMatch.exists)
+        XCTAssertFalse(app.buttons["privacy-restore-undo"].firstMatch.exists)
+    }
+}

@@ -104,12 +104,34 @@ extension PrivacyCenterView {
 
     @ViewBuilder
     var archivedHistoryRecoveryCard: some View {
-        if model.pendingArchiveRestore {
+        if model.interruptedArchiveRestore {
+            archiveRecoveryCard(
+                title: Text("Couldn’t finish restoring"),
+                detail: nil,
+                action: Button("Undo restore") {
+                    runArchiveRestoreAction {
+                        if await model.undoInterruptedArchiveRestore() {
+                            model.relaunchAfterArchiveRestore()
+                        }
+                    }
+                }
+                .disabled(archiveRestoreActionRunning)
+                .accessibilityIdentifier("privacy-restore-undo")
+            )
+            .accessibilityIdentifier("privacy-archive-restore-interrupted")
+        } else if model.pendingArchiveRestore {
             archiveRecoveryCard(
                 title: Text("Archived history restore scheduled"),
                 detail: Text("Restart Gancho to finish restoring your archived clips."),
-                action: Button("Relaunch") { model.relaunchAfterArchiveRestore() }
-                    .accessibilityIdentifier("privacy-relaunch-archive-restore")
+                action: HStack(spacing: GanchoTokens.Spacing.xs) {
+                    Button("Cancel restore") {
+                        runArchiveRestoreAction { await model.cancelScheduledArchiveRestore() }
+                    }
+                    .accessibilityIdentifier("privacy-restore-cancel")
+                    Button("Relaunch") { model.relaunchAfterArchiveRestore() }
+                        .accessibilityIdentifier("privacy-relaunch-archive-restore")
+                }
+                .disabled(archiveRestoreActionRunning)
             )
             .accessibilityIdentifier("privacy-archive-restore-scheduled")
         } else if let archive = model.recoverableArchives.first {
@@ -123,8 +145,16 @@ extension PrivacyCenterView {
         }
     }
 
+    private func runArchiveRestoreAction(_ action: @escaping () async -> Void) {
+        archiveRestoreActionRunning = true
+        Task { @MainActor in
+            await action()
+            archiveRestoreActionRunning = false
+        }
+    }
+
     private func archiveRecoveryCard(
-        title: Text, detail: Text, action: some View
+        title: Text, detail: Text?, action: some View
     ) -> some View {
         HStack(spacing: GanchoTokens.Spacing.sm) {
             Image(systemName: "clock.arrow.circlepath")
@@ -132,9 +162,11 @@ extension PrivacyCenterView {
             VStack(alignment: .leading, spacing: 2) {
                 title
                     .font(.body.weight(.semibold))
-                detail
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
+                if let detail {
+                    detail
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
             }
             Spacer(minLength: 0)
             action
@@ -149,5 +181,7 @@ extension PrivacyCenterView {
                 .strokeBorder(
                     GanchoTokens.Palette.hairline, lineWidth: GanchoTokens.Stroke.hairline)
         )
+        // The card's own id must not replace its buttons'.
+        .accessibilityElement(children: .contain)
     }
 }
