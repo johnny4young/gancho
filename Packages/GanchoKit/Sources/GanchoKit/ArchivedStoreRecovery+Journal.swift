@@ -28,6 +28,70 @@ extension ArchivedStoreRecovery {
         return journal
     }
 
+    /// Executes an interrupted or pending restore journal if present. Intended
+    /// to run inside `.owner` bootstrap before the active database is opened.
+    @discardableResult
+    public static func applyPendingRestoreIfNeeded(
+        in directory: URL,
+        keychain: KeychainPassphraseStore = KeychainPassphraseStore(),
+        expectedCipherMajor: Int = SQLCipherKeying.expectedMajorVersion
+    ) throws -> Bool {
+        try applyPendingRestoreIfNeeded(
+            in: directory, keychain: keychain, expectedCipherMajor: expectedCipherMajor,
+            afterReadingJournal: {})
+    }
+
+    static func applyPendingRestoreIfNeeded(
+        in directory: URL,
+        keychain: KeychainPassphraseStore = KeychainPassphraseStore(),
+        expectedCipherMajor: Int = SQLCipherKeying.expectedMajorVersion,
+        afterReadingJournal: () throws -> Void
+    ) throws -> Bool {
+        let manager = FileManager.default
+        let inProgressURL = directory.appendingPathComponent(inProgressJournalName)
+        if manager.fileExists(atPath: inProgressURL.path) {
+            let lease = try StoreGenerationLease(in: directory, exclusive: true)
+            defer { withExtendedLifetime(lease) {} }
+            try resumeInProgressRestore(in: directory)
+            try? manager.removeItem(at: directory.appendingPathComponent(pendingRestoreJournalName))
+            try? StoreGenerationRecovery.synchronizeDirectory(directory)
+            return true
+        }
+
+        let journalURL = directory.appendingPathComponent(pendingRestoreJournalName)
+        guard manager.fileExists(atPath: journalURL.path) else { return false }
+        let archiveName: String
+        do {
+            let data = try Data(contentsOf: journalURL)
+            archiveName = try JSONDecoder().decode(PendingRestoreJournal.self, from: data)
+                .archiveName
+        } catch is DecodingError {
+            try? manager.removeItem(at: journalURL)
+            return false
+        } catch let error as CocoaError where error.code == .fileReadCorruptFile {
+            try? manager.removeItem(at: journalURL)
+            return false
+        }
+        try afterReadingJournal()
+
+        do {
+            // A cancel can land before the lease; then nothing moves.
+            guard
+                try restore(
+                    archiveNamed: archiveName, into: directory, keychain: keychain,
+                    expectedCipherMajor: expectedCipherMajor, requiringPendingJournal: true)
+            else { return false }
+        } catch Failure.archiveUnreadable where reachableKeys(from: keychain).isEmpty {
+            return false  // Keychain not ready yet: retry on the next launch.
+        } catch Failure.invalidArchiveName, Failure.archiveMissing, Failure.archiveUnreadable {
+            try? manager.removeItem(at: journalURL)
+            return false
+        }
+        try? manager.removeItem(at: journalURL)
+        try? StoreGenerationRecovery.synchronizeDirectory(directory)
+        return true
+    }
+
     /// Rolls a restore that could not finish back to the generation it
     /// replaced; the archive keeps its members. The journal flips to undoing
     /// first, so a crash here is finished by the next try or owner open.

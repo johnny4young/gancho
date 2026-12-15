@@ -48,7 +48,7 @@ public enum ArchivedStoreRecovery {
     static let replacedMembers =
         StoreGenerationRecovery.members + [SyncStateStore.filename, SyncStateStore.pollFilename]
 
-    private struct PendingRestoreJournal: Codable {
+    struct PendingRestoreJournal: Codable {
         let archiveName: String
     }
 
@@ -143,63 +143,18 @@ public enum ArchivedStoreRecovery {
             atPath: directory.appendingPathComponent(inProgressJournalName).path)
     }
 
-    /// Executes an interrupted or pending restore journal if present. Intended
-    /// to run inside `.owner` bootstrap before the active database is opened.
-    @discardableResult
-    public static func applyPendingRestoreIfNeeded(
-        in directory: URL,
-        keychain: KeychainPassphraseStore = KeychainPassphraseStore(),
-        expectedCipherMajor: Int = SQLCipherKeying.expectedMajorVersion
-    ) throws -> Bool {
-        let manager = FileManager.default
-        let inProgressURL = directory.appendingPathComponent(inProgressJournalName)
-        if manager.fileExists(atPath: inProgressURL.path) {
-            let lease = try StoreGenerationLease(in: directory, exclusive: true)
-            defer { withExtendedLifetime(lease) {} }
-            try resumeInProgressRestore(in: directory)
-            try? manager.removeItem(at: directory.appendingPathComponent(pendingRestoreJournalName))
-            try? StoreGenerationRecovery.synchronizeDirectory(directory)
-            return true
-        }
-
-        let journalURL = directory.appendingPathComponent(pendingRestoreJournalName)
-        guard manager.fileExists(atPath: journalURL.path) else { return false }
-        let archiveName: String
-        do {
-            let data = try Data(contentsOf: journalURL)
-            archiveName = try JSONDecoder().decode(PendingRestoreJournal.self, from: data)
-                .archiveName
-        } catch is DecodingError {
-            try? manager.removeItem(at: journalURL)
-            return false
-        } catch let error as CocoaError where error.code == .fileReadCorruptFile {
-            try? manager.removeItem(at: journalURL)
-            return false
-        }
-
-        do {
-            try restore(
-                archiveNamed: archiveName, into: directory, keychain: keychain,
-                expectedCipherMajor: expectedCipherMajor)
-        } catch Failure.archiveUnreadable where reachableKeys(from: keychain).isEmpty {
-            return false  // Keychain not ready yet: retry on the next launch.
-        } catch Failure.invalidArchiveName, Failure.archiveMissing, Failure.archiveUnreadable {
-            try? manager.removeItem(at: journalURL)
-            return false
-        }
-        try? manager.removeItem(at: journalURL)
-        try? StoreGenerationRecovery.synchronizeDirectory(directory)
-        return true
-    }
-
     /// Restores an archive under an exclusive generation lease; callers must not
     /// hold an open store. The replaced generation goes to `.replaced-by-restore-*`.
+    /// With `requiringPendingJournal`, returns false without moving anything
+    /// unless the pending journal still names this archive once the lease is held.
+    @discardableResult
     static func restore(
         archiveNamed name: String,
         into directory: URL,
         keychain: KeychainPassphraseStore = KeychainPassphraseStore(),
-        expectedCipherMajor: Int = SQLCipherKeying.expectedMajorVersion
-    ) throws {
+        expectedCipherMajor: Int = SQLCipherKeying.expectedMajorVersion,
+        requiringPendingJournal: Bool = false
+    ) throws -> Bool {
         let lease = try StoreGenerationLease(in: directory, exclusive: true)
         defer { withExtendedLifetime(lease) {} }
 
@@ -212,7 +167,14 @@ public enum ArchivedStoreRecovery {
         if manager.fileExists(atPath: directory.appendingPathComponent(inProgressJournalName).path)
         {
             try resumeInProgressRestore(in: directory)
-            return
+            return true
+        }
+        if requiringPendingJournal {
+            let pending = directory.appendingPathComponent(pendingRestoreJournalName)
+            guard let data = try? Data(contentsOf: pending),
+                let journal = try? JSONDecoder().decode(PendingRestoreJournal.self, from: data),
+                journal.archiveName == name
+            else { return false }
         }
 
         let archiveURL = try validateArchive(
@@ -246,9 +208,10 @@ public enum ArchivedStoreRecovery {
             archiveMembers: archiveMembers)
         try writeJournalAtomically(journal, named: inProgressJournalName, in: directory)
         try resumeInProgressRestore(in: directory)
+        return true
     }
 
-    private static func resumeInProgressRestore(in directory: URL) throws {
+    static func resumeInProgressRestore(in directory: URL) throws {
         let manager = FileManager.default
         let journalURL = directory.appendingPathComponent(inProgressJournalName)
         guard manager.fileExists(atPath: journalURL.path) else { return }
@@ -361,7 +324,7 @@ public enum ArchivedStoreRecovery {
         return archiveURL
     }
 
-    private static func reachableKeys(
+    static func reachableKeys(
         from keychain: KeychainPassphraseStore
     ) -> [(RecoverableStoreArchive.KeySource, String)] {
         var result: [(RecoverableStoreArchive.KeySource, String)] = []

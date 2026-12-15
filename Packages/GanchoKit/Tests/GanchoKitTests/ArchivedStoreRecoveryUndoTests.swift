@@ -311,4 +311,42 @@ extension ArchivedStoreRecoveryTests {
         }
         #expect(ArchivedStoreRecovery.hasInterruptedRestore(in: dir))
     }
+
+    @Test("A cancel that lands after the journal is read stops the restore before any move")
+    func cancelBetweenJournalReadAndLeaseWins() async throws {
+        let dir = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let key = sampleKey(fill: 0xB6)
+        let archiveDir = dir.appendingPathComponent(
+            ".unreadable-1700000008-0def", isDirectory: true)
+        try FileManager.default.createDirectory(at: archiveDir, withIntermediateDirectories: true)
+        do {
+            let archived = try GRDBClipboardStore(directory: archiveDir, passphrase: key)
+            _ = try await archived.insert(
+                ClipItem(kind: .text, preview: "archived", contentHash: "arc"),
+                content: .text("archived"))
+        }
+        do {
+            let current = try GRDBClipboardStore(directory: dir, passphrase: key)
+            for index in 0..<2 {
+                _ = try await current.insert(
+                    ClipItem(kind: .text, preview: "now \(index)", contentHash: "n\(index)"),
+                    content: .text("now \(index)"))
+            }
+        }
+        for name in Self.syncStateNames {
+            try Data("checkpoint".utf8).write(to: dir.appendingPathComponent(name))
+        }
+        let keychain = KeychainPassphraseStore(
+            operations: RecoveryMemoryKeychain(local: key, sync: nil))
+        let archive = try #require(
+            ArchivedStoreRecovery.discover(in: dir, keychain: keychain).first)
+        try ArchivedStoreRecovery.scheduleRestore(archive, in: dir, keychain: keychain)
+
+        let applied = try ArchivedStoreRecovery.applyPendingRestoreIfNeeded(
+            in: dir, keychain: keychain,
+            afterReadingJournal: { try ArchivedStoreRecovery.cancelPendingRestore(in: dir) })
+        #expect(!applied)
+        try await expectReplacedStoreBack(in: dir, archiveDir: archiveDir, key: key, clips: 2)
+    }
 }
