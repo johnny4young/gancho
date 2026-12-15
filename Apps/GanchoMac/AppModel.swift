@@ -208,6 +208,8 @@ final class AppModel {
     var recoverableArchives: [RecoverableStoreArchive] = []
     /// Set once the user schedules an archive restore for the next launch.
     var pendingArchiveRestore = false
+    /// A restore started and could not finish; a relaunch retries it, undo rolls it back.
+    var interruptedArchiveRestore = false
 
     /// Entitlement — StoreKit is the source of truth; the persisted value is
     /// only the cached default used until StoreKit answers on launch.

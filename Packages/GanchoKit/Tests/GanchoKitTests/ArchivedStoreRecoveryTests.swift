@@ -5,14 +5,14 @@ import Testing
 
 @Suite("ArchivedStoreRecovery — discover and restore preserved .unreadable-* stores")
 struct ArchivedStoreRecoveryTests {
-    private func makeTempDirectory() throws -> URL {
+    func makeTempDirectory() throws -> URL {
         let dir = FileManager.default.temporaryDirectory
             .appendingPathComponent("gancho-recovery-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir
     }
 
-    private func sampleKey(fill: UInt8) -> String {
+    func sampleKey(fill: UInt8) -> String {
         String(repeating: String(format: "%02x", fill), count: 32)
     }
 
@@ -123,8 +123,10 @@ struct ArchivedStoreRecoveryTests {
 
     /// Leaves `dir` as a crash after phase 1 would: the replaced generation in
     /// its backup, the archive untouched, and the in-progress journal on disk.
-    private func makeInterruptedRestore(
-        in dir: URL, archiveKey: String, currentKey: String
+    /// `phaseOneMoves` stops phase 1 after that many members instead.
+    func makeInterruptedRestore(
+        in dir: URL, archiveKey: String, currentKey: String, currentClips: Int = 0,
+        phaseOneMoves: Int? = nil, syncState: Bool = false
     ) async throws -> URL {
         let manager = FileManager.default
         let archiveDir = dir.appendingPathComponent(
@@ -135,17 +137,29 @@ struct ArchivedStoreRecoveryTests {
             _ = try await archived.insert(
                 ClipItem(kind: .text, preview: "kept", contentHash: "kept"), content: .text("kept"))
         }
-        do { _ = try GRDBClipboardStore(directory: dir, passphrase: currentKey) }
+        do {
+            let current = try GRDBClipboardStore(directory: dir, passphrase: currentKey)
+            for index in 0..<currentClips {
+                _ = try await current.insert(
+                    ClipItem(kind: .text, preview: "original \(index)", contentHash: "o\(index)"),
+                    content: .text("original \(index)"))
+            }
+        }
+        if syncState {
+            for name in Self.syncStateNames {
+                try Data("checkpoint".utf8).write(to: dir.appendingPathComponent(name))
+            }
+        }
         let members = StoreGenerationRecovery.members
         let archiveMembers = members.filter {
             manager.fileExists(atPath: archiveDir.appendingPathComponent($0).path)
         }
-        let currentMembers = members.filter {
+        let currentMembers = (members + Self.syncStateNames).filter {
             manager.fileExists(atPath: dir.appendingPathComponent($0).path)
         }
         let backup = dir.appendingPathComponent(".replaced-by-restore-1-test", isDirectory: true)
         try manager.createDirectory(at: backup, withIntermediateDirectories: false)
-        for member in currentMembers {
+        for member in currentMembers.prefix(phaseOneMoves ?? currentMembers.count) {
             try manager.moveItem(
                 at: dir.appendingPathComponent(member), to: backup.appendingPathComponent(member))
         }
@@ -344,7 +358,7 @@ struct ArchivedStoreRecoveryTests {
     }
 }
 
-private final class RecoveryMemoryKeychain: PassphraseKeychainOperations, @unchecked Sendable {
+final class RecoveryMemoryKeychain: PassphraseKeychainOperations, @unchecked Sendable {
     private let local: Data?
     private let sync: Data?
 

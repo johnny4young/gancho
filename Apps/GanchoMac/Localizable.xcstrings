@@ -15148,6 +15148,86 @@
         }
       }
     },
+    "Couldn’t finish restoring": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn’t finish restoring"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo terminar de restaurar"
+          }
+        }
+      }
+    },
+    "Undo restore": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Undo restore"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deshacer restauración"
+          }
+        }
+      }
+    },
+    "Cancel restore": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cancel restore"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cancelar restauración"
+          }
+        }
+      }
+    },
+    "Couldn’t undo the archived history restore.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn’t undo the archived history restore."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo deshacer la restauración del historial archivado."
+          }
+        }
+      }
+    },
+    "Couldn’t cancel the archived history restore.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn’t cancel the archived history restore."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo cancelar la restauración del historial archivado."
+          }
+        }
+      }
+    },
     "Archived history restore is waiting for active CLI or MCP sessions to close before restarting.": {
       "localizations": {
         "en": {
