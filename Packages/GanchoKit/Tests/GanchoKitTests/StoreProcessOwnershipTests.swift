@@ -1,6 +1,5 @@
 import Foundation
 import GRDB
-import Synchronization
 import Testing
 
 @testable import GanchoKit
@@ -124,27 +123,6 @@ struct StoreProcessOwnershipTests {
             in: root, scope: .blob, exclusive: true, lifecycle: lifecycle)
         let next = try #require(nextClaim)
         next.release()
-    }
-
-    @Test("Suspension waits for an open probe and rejects later ones")
-    func suspensionWaitsForProbe() async throws {
-        let lifecycle = StoreOwnershipLifecycle()
-        let finished = Mutex(false)
-        let started = AsyncStream<Void>.makeStream()
-        let probe = Thread {
-            try? lifecycle.withProbe {
-                started.continuation.yield()
-                Thread.sleep(forTimeInterval: 0.2)
-                finished.withLock { $0 = true }
-            }
-        }
-        probe.start()
-        for await _ in started.stream { break }
-        lifecycle.suspend()
-        #expect(finished.withLock { $0 })
-        #expect(throws: StoreProcessOwnership.Failure.self) { try lifecycle.withProbe {} }
-        lifecycle.resume()
-        try lifecycle.withProbe {}
     }
 
     @Test("An interrupted release keeps its token until the next committed metadata write")

@@ -13,6 +13,7 @@ import WidgetKit
 /// works on iOS. Every number is computed locally.
 struct IOSPrivacyCenterView: View {
     @Environment(IOSAppModel.self) var model
+    @Environment(\.scenePhase) private var scenePhase
     @State private var receipt = PrivateActivityReceipt.empty()
     @State var masked = 0
     @State var verification: StoreEncryptionReport?
@@ -242,6 +243,11 @@ struct IOSPrivacyCenterView: View {
         .navigationTitle("Privacy Center")
         .accessibilityIdentifier("ios-privacy-center")
         .task { await refresh() }
+        // Apart from the counters, which must not wait on its probes, and again on
+        // every return: a key that could not be read may be readable now.
+        .task(id: scenePhase) {
+            if scenePhase == .active { await model.refreshArchivedCopies() }
+        }
         .alert("Clear activity receipt?", isPresented: $confirmsReceiptClear) {
             Button("Clear receipt", role: .destructive) {
                 Task {
@@ -283,7 +289,6 @@ struct IOSPrivacyCenterView: View {
     /// Every counter is a local query against the on-device store. No network.
     private func refresh() async {
         receipt = await model.privateActivityReceipt()
-        await model.refreshArchivedCopies()
         guard let full = model.full else { return }
         synced = (try? await full.syncedCount()) ?? 0
         masked = (try? await full.sensitiveCount()) ?? 0

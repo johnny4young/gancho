@@ -492,11 +492,15 @@ inside the decrypted database.
   Keychain group answered (a key or a definite item-not-found) and SQLCipher
   rejects the first page (`SQLITE_NOTADB`) under every key found. An archive a
   key opens is kept, and so is one left unchecked: no key, a failed Keychain
-  read, an I/O or temporary-copy failure, a linked SQLCipher major mismatch, or
-  an app being suspended. A database that is plaintext, empty or not whole
-  pages is kept too, and so is an archive where a key opens one of its eight
-  smallest sealed blobs, which proves the key right. The delete repeats the
-  check under its lease. What remains is ambiguous: a damaged first page, or a
+  read, an I/O or temporary-copy failure, or a linked SQLCipher major mismatch.
+  A database that is plaintext, empty or not whole pages is kept too, and so is
+  an archive where a key opens one of its eight smallest sealed blobs, which
+  proves the key right, or where reading them failed. The delete repeats the
+  check under its lease and reports the archives it kept unchecked; the size
+  stays on screen for them. Probes hold no SQLite lock in the App Group
+  container, so a suspended app is not killed for one: an archive opens with
+  `immutable=1`, and one with WAL frames is copied to the app's own temporary
+  folder first. What remains is ambiguous: a damaged first page, or a
   file in another SQLCipher format, reports the same `SQLITE_NOTADB` as a wrong
   key, so such an archive is offered when no sampled blob proves the key; the
   confirmation warns that it may become readable later.

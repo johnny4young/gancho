@@ -12,12 +12,37 @@ public struct ArchivedCopies: Sendable, Equatable {
         self.folders = folders
         self.bytes = bytes
     }
+
+    public func removing(_ deleted: ArchivedCopies) -> ArchivedCopies {
+        ArchivedCopies(
+            folders: max(0, folders - deleted.folders), bytes: max(0, bytes - deleted.bytes))
+    }
+
+    /// What to show after a new check. One that could not check every folder
+    /// never shrinks it: the folders it left out are still on disk.
+    public func refreshed(with check: ArchivedCopiesCheck) -> ArchivedCopies {
+        check.uncheckedFolders > 0 && check.offered.folders < folders ? self : check.offered
+    }
+}
+
+/// The copies to offer, and the unreadable archives left out only because no
+/// key could be checked against them.
+public struct ArchivedCopiesCheck: Sendable, Equatable {
+    public var offered: ArchivedCopies
+    public var uncheckedFolders = 0
+
+    public init(offered: ArchivedCopies, uncheckedFolders: Int = 0) {
+        self.offered = offered
+        self.uncheckedFolders = uncheckedFolders
+    }
 }
 
 /// What a delete removed, and how many folders it could not.
 public struct ArchivedCopiesDeletion: Sendable, Equatable {
     public var deleted = ArchivedCopies.none
     public var failedFolders = 0
+    /// Unreadable archives kept because no key could be checked against them.
+    public var uncheckedFolders = 0
 }
 
 extension ArchivedStoreRecovery {
@@ -54,23 +79,22 @@ extension ArchivedStoreRecovery {
             bytes: folders.reduce(0) { $0 + GRDBClipboardStore.allocatedSize(of: $1) })
     }
 
-    /// The copies to offer where no restore runs: as ``deletableArchivedCopies(in:keychain:)``
-    /// minus every unreadable archive a stored key opens or could not be checked against.
+    /// The copies to offer where no restore runs: every archived copy except the
+    /// unreadable archives a stored key opens or could not be checked against.
     public static func unrestorableArchivedCopies(
         in directory: URL, keychain: KeychainPassphraseStore = KeychainPassphraseStore(),
         expectedCipherMajor: Int = SQLCipherKeying.expectedMajorVersion
-    ) -> ArchivedCopies {
-        guard deletableArchivedCopies(in: directory, keychain: keychain).folders > 0 else {
-            return .none
-        }
+    ) -> ArchivedCopiesCheck {
         let found = archivedCopyFolders(in: directory)
         let kept = archivesAKeyMayOpen(
             among: found, in: directory, keychain: keychain,
             expectedCipherMajor: expectedCipherMajor)
-        let folders = found.filter { !kept.contains($0) }
-        return ArchivedCopies(
-            folders: folders.count,
-            bytes: folders.reduce(0) { $0 + GRDBClipboardStore.allocatedSize(of: $1) })
+        let folders = found.filter { !kept.folders.contains($0) }
+        return ArchivedCopiesCheck(
+            offered: ArchivedCopies(
+                folders: folders.count,
+                bytes: folders.reduce(0) { $0 + GRDBClipboardStore.allocatedSize(of: $1) }),
+            uncheckedFolders: kept.unchecked)
     }
 
     /// Permanently deletes every archived copy except the unreadable archives
@@ -101,7 +125,7 @@ extension ArchivedStoreRecovery {
     /// go, so an interrupted delete never leaves a partial archive to restore.
     static func deleteArchivedCopies(
         in directory: URL,
-        keeping: ([URL]) -> Set<URL> = { _ in [] },
+        keeping: ([URL]) -> KeptArchives = { _ in KeptArchives() },
         afterRenaming: (String) throws -> Void
     ) throws -> ArchivedCopiesDeletion {
         // Restore, undo and archive hold the lease exclusively; a shared one
@@ -120,13 +144,13 @@ extension ArchivedStoreRecovery {
         let folders = archivedCopyFolders(in: directory)
         let kept = keeping(folders)
         let manager = FileManager.default
-        var result = ArchivedCopiesDeletion()
+        var result = ArchivedCopiesDeletion(uncheckedFolders: kept.unchecked)
         defer {
             if result.deleted.folders > 0 {
                 try? StoreGenerationRecovery.synchronizeDirectory(directory)
             }
         }
-        for folder in folders where !kept.contains(folder) {
+        for folder in folders where !kept.folders.contains(folder) {
             // Scheduling a restore takes no lease: check before every folder.
             try refuseWhileRecoveryPending(in: directory)
             let bytes = GRDBClipboardStore.allocatedSize(of: folder)
@@ -174,34 +198,46 @@ extension ArchivedStoreRecovery {
         return names
     }
 
+    struct KeptArchives {
+        var folders: Set<URL> = []
+        var unchecked = 0
+    }
+
     /// The unreadable archives to keep: all but those where both Keychain scopes
-    /// answered and every key got ``KeyProbe/wrongKey`` and opens no sampled blob.
+    /// answered and every key is wrong.
     private static func archivesAKeyMayOpen(
         among folders: [URL], in directory: URL, keychain: KeychainPassphraseStore,
         expectedCipherMajor: Int
-    ) -> Set<URL> {
+    ) -> KeptArchives {
         let archives = folders.filter { $0.lastPathComponent.hasPrefix(unreadablePrefix) }
         // Probing an archive mid-swap could create sidecars a move then trips on.
         guard !archives.isEmpty, !isRecoveryPending(in: directory),
             let keys = try? storedKeys(in: keychain), !keys.isEmpty
-        else { return Set(archives) }
-        return Set(
-            archives.filter { archive in
-                !keys.allSatisfy { key in
-                    probeKey(
-                        key, in: archive, expectedCipherMajor: expectedCipherMajor,
-                        tryingRawForm: true) == .wrongKey
-                        && !opensSealedBlob(in: archive, key: key)
-                }
-            })
+        else { return KeptArchives(folders: Set(archives), unchecked: archives.count) }
+        var kept = KeptArchives()
+        for archive in archives {
+            let probes = keys.map { key in
+                probeKey(
+                    key, in: archive, expectedCipherMajor: expectedCipherMajor, tryingRawForm: true)
+            }
+            let opens = probes.contains { if case .opens = $0 { true } else { false } }
+            if probes.allSatisfy({ $0 == .wrongKey }),
+                keys.allSatisfy({ (try? opensSealedBlob(in: archive, key: $0)) == false })
+            {
+                continue
+            }
+            kept.folders.insert(archive)
+            if !opens { kept.unchecked += 1 }
+        }
+        return kept
     }
 
     /// A sealed blob the key opens proves the key right and the database damaged.
-    private static func opensSealedBlob(in archive: URL, key: String) -> Bool {
-        BlobStore(
+    private static func opensSealedBlob(in archive: URL, key: String) throws -> Bool {
+        try BlobStore(
             directory: archive.appendingPathComponent("blobs", isDirectory: true),
             encryptionKeyData: BlobStore.encryptionKeyData(for: key)
-        ).currentKeyOpensASealedFile()
+        ).currentKeyOpensASealedBlob()
     }
 
     /// Unlike ``reachableKeys(from:)``, throws unless each scope answered with

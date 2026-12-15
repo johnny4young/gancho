@@ -1,4 +1,5 @@
 import Foundation
+import GRDB
 import Security
 import Testing
 
@@ -47,7 +48,8 @@ struct UnrestorableArchivedCopiesTests {
         #expect(
             ArchivedStoreRecovery.deletableArchivedCopies(in: dir, keychain: keychain).folders == 3)
         let offered = ArchivedStoreRecovery.unrestorableArchivedCopies(in: dir, keychain: keychain)
-        #expect(offered.folders == 2)
+        #expect(offered.offered.folders == 2)
+        #expect(offered.uncheckedFolders == 0)
 
         let result = try ArchivedStoreRecovery.deleteUnrestorableArchivedCopies(
             in: dir, keychain: keychain)
@@ -62,7 +64,8 @@ struct UnrestorableArchivedCopiesTests {
                 Self.restorable
             ])
         #expect(
-            ArchivedStoreRecovery.unrestorableArchivedCopies(in: dir, keychain: keychain) == .none)
+            ArchivedStoreRecovery.unrestorableArchivedCopies(in: dir, keychain: keychain)
+                == ArchivedCopiesCheck(offered: .none))
     }
 
     @Test("Keeps every unreadable archive while no key can check it")
@@ -72,10 +75,13 @@ struct UnrestorableArchivedCopiesTests {
         let noKey = KeychainPassphraseStore(
             operations: RecoveryMemoryKeychain(local: nil, sync: nil))
 
-        #expect(ArchivedStoreRecovery.unrestorableArchivedCopies(in: dir, keychain: noKey) == .none)
+        let check = ArchivedStoreRecovery.unrestorableArchivedCopies(in: dir, keychain: noKey)
+        #expect(check.offered.folders == 1)
+        #expect(check.uncheckedFolders == 2)
         let result = try ArchivedStoreRecovery.deleteUnrestorableArchivedCopies(
             in: dir, keychain: noKey)
         #expect(result.deleted.folders == 1)
+        #expect(result.uncheckedFolders == 2)
         let left = try names(in: dir)
         #expect(left.isSuperset(of: [Self.restorable, Self.unopenable]))
         #expect(!left.contains(Self.replaced))
@@ -89,8 +95,8 @@ struct UnrestorableArchivedCopiesTests {
         offered: Int, sourceLocation: SourceLocation = #_sourceLocation
     ) throws {
         #expect(
-            ArchivedStoreRecovery.unrestorableArchivedCopies(in: dir, keychain: keychain).folders
-                == offered, sourceLocation: sourceLocation)
+            ArchivedStoreRecovery.unrestorableArchivedCopies(in: dir, keychain: keychain)
+                .offered.folders == offered, sourceLocation: sourceLocation)
         let result = try ArchivedStoreRecovery.deleteUnrestorableArchivedCopies(
             in: dir, keychain: keychain)
         #expect(result.deleted.folders == offered, sourceLocation: sourceLocation)
@@ -196,25 +202,67 @@ struct UnrestorableArchivedCopiesTests {
             offered: sealedByStoredKey ? 2 : 3)
     }
 
-    @Test("No probe starts while the app is suspended", arguments: [false, true])
-    func suspendedProbeIsUndetermined(throughTemporaryCopy: Bool) async throws {
+    @Test("A check that could not read a key never hides the copies already shown")
+    func uncheckedFoldersKeepTheShownSize() async throws {
         let dir = try await makeStore()
         defer { try? FileManager.default.removeItem(at: dir) }
-        let archive = dir.appendingPathComponent(Self.unopenable, isDirectory: true)
-        if throughTemporaryCopy {
-            try Data(count: 4096).write(to: archive.appendingPathComponent("gancho.sqlite-wal"))
-        }
-        let lifecycle = StoreOwnershipLifecycle()
-        func probe() -> ArchivedStoreRecovery.KeyProbe {
-            ArchivedStoreRecovery.probeKey(
-                Self.staleKey, in: archive, expectedCipherMajor: 4, lifecycle: lifecycle)
+        try FileManager.default.removeItem(at: dir.appendingPathComponent(Self.replaced))
+        let readable = KeychainPassphraseStore(
+            operations: RecoveryMemoryKeychain(local: Self.staleKey, sync: nil))
+        let locked = KeychainPassphraseStore(
+            operations: HalfFailingKeychain(
+                key: Self.staleKey, failure: errSecInteractionNotAllowed, failsSynchronizable: true)
+        )
+        func check(_ keychain: KeychainPassphraseStore) -> ArchivedCopiesCheck {
+            ArchivedStoreRecovery.unrestorableArchivedCopies(in: dir, keychain: keychain)
         }
 
-        #expect(probe() == .wrongKey)
-        lifecycle.suspend()
-        #expect(probe() == .undetermined)
-        lifecycle.resume()
-        #expect(probe() == .wrongKey)
+        let shown = ArchivedCopies.none.refreshed(with: check(readable))
+        #expect(shown.folders == 2)
+        let kept = try ArchivedStoreRecovery.deleteUnrestorableArchivedCopies(
+            in: dir, keychain: locked)
+        #expect(kept == ArchivedCopiesDeletion(uncheckedFolders: 2))
+        #expect(shown.removing(kept.deleted).refreshed(with: check(locked)) == shown)
+        // Nothing was offered yet, so an unchecked archive does not appear by itself.
+        #expect(ArchivedCopies.none.refreshed(with: check(locked)) == .none)
+
+        let deletion = try ArchivedStoreRecovery.deleteUnrestorableArchivedCopies(
+            in: dir, keychain: readable)
+        #expect(shown.removing(deletion.deleted).refreshed(with: check(readable)) == .none)
+    }
+
+    @Test("Keeps an archive whose sealed file could not be read")
+    func keepsArchiveWithAnUnreadableSealedFile() async throws {
+        let manager = FileManager.default
+        let dir = try await makeStore()
+        defer { try? manager.removeItem(at: dir) }
+        let blobs = dir.appendingPathComponent("\(Self.unopenable)/blobs", isDirectory: true)
+        let hash = try BlobStore(
+            directory: blobs, encryptionKeyData: BlobStore.encryptionKeyData(for: Self.syncKey)
+        ).write(Data("payload".utf8))
+        try manager.setAttributes(
+            [.posixPermissions: 0o000], ofItemAtPath: blobs.appendingPathComponent(hash).path)
+        let keychain = KeychainPassphraseStore(
+            operations: RecoveryMemoryKeychain(local: Self.staleKey, sync: nil))
+
+        try expectDeletes(in: dir, keychain: keychain, keeping: [Self.unopenable], offered: 2)
+    }
+
+    @Test("Unsealed files never crowd the sealed ones out of the sample")
+    func samplesOnlySealedFiles() async throws {
+        let dir = try await makeStore()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let blobs = dir.appendingPathComponent("\(Self.unopenable)/blobs", isDirectory: true)
+        try BlobStore(
+            directory: blobs, encryptionKeyData: BlobStore.encryptionKeyData(for: Self.staleKey)
+        ).write(Data("payload".utf8))
+        for index in 0..<8 {
+            try Data([UInt8(index)]).write(to: blobs.appendingPathComponent("plain-\(index)"))
+        }
+        let keychain = KeychainPassphraseStore(
+            operations: RecoveryMemoryKeychain(local: Self.staleKey, sync: nil))
+
+        try expectDeletes(in: dir, keychain: keychain, keeping: [Self.unopenable], offered: 2)
     }
 
     #if SQLITE_HAS_CODEC
@@ -228,10 +276,37 @@ struct UnrestorableArchivedCopiesTests {
             #expect(
                 ArchivedStoreRecovery.unrestorableArchivedCopies(
                     in: dir, keychain: keychain, expectedCipherMajor: 5
-                ).folders == 1)
+                ).offered.folders == 1)
             try ArchivedStoreRecovery.deleteUnrestorableArchivedCopies(
                 in: dir, keychain: keychain, expectedCipherMajor: 5)
             #expect(try names(in: dir).isSuperset(of: [Self.restorable, Self.unopenable]))
+        }
+
+        @Test("Probes an archive without taking a SQLite lock")
+        func probesWithoutLocking() async throws {
+            let dir = try await makeStore()
+            defer { try? FileManager.default.removeItem(at: dir) }
+            let archive = dir.appendingPathComponent(Self.restorable, isDirectory: true)
+            var configuration = Configuration()
+            configuration.allowsUnsafeTransactions = true
+            configuration.prepareDatabase { try SQLCipherKeying.configure($0, key: Self.syncKey) }
+            let path = archive.appendingPathComponent("gancho.sqlite").path
+            let holder = try DatabaseQueue(path: path, configuration: configuration)
+            try await holder.writeWithoutTransaction { db in
+                // Outside WAL, an exclusive transaction shuts every lock-taking reader out.
+                try db.execute(sql: "PRAGMA journal_mode = DELETE")
+                try db.execute(sql: "BEGIN EXCLUSIVE")
+            }
+            #expect(throws: DatabaseError.self) {
+                try DatabaseQueue(path: path, configuration: configuration)
+            }
+
+            func probe(_ key: String) -> ArchivedStoreRecovery.KeyProbe {
+                ArchivedStoreRecovery.probeKey(key, in: archive, expectedCipherMajor: 4)
+            }
+            #expect(probe(Self.syncKey) == .opens(clipCount: 1))
+            #expect(probe(Self.staleKey) == .wrongKey)
+            try await holder.writeWithoutTransaction { try $0.execute(sql: "ROLLBACK") }
         }
 
         @Test("Keeps an archive only the raw form of a stored key opens")

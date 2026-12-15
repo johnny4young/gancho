@@ -13,23 +13,25 @@ extension IOSAppModel {
         #endif
         archiveRefreshGeneration += 1
         let generation = archiveRefreshGeneration
-        let copies = await Task.detached(priority: .utility) {
+        let check = await Task.detached(priority: .utility) {
             // A throwaway store has no key in the App Group Keychain to probe.
             guard request == .production else {
-                return ArchivedStoreRecovery.archivedCopies(in: directory)
+                return ArchivedCopiesCheck(
+                    offered: ArchivedStoreRecovery.archivedCopies(in: directory))
             }
             // Nothing on iOS restores, so an archive a key may open is never offered.
             return ArchivedStoreRecovery.unrestorableArchivedCopies(
                 in: directory, keychain: Self.archiveKeychain)
         }.value
         guard generation == archiveRefreshGeneration else { return }
-        archivedCopies = copies
+        archivedCopies = archivedCopies.refreshed(with: check)
     }
 
     /// Permanently deletes the archived copies, then refreshes the count.
     func deleteArchivedCopies() async {
         guard !archiveActionInFlight, let directory = storeDirectory else { return }
         let production = StoreBootstrap.request() == .production
+        let offered = archivedCopies
         archiveActionInFlight = true
         defer { archiveActionInFlight = false }
         let result = await Task.detached(priority: .userInitiated) {
@@ -39,11 +41,15 @@ extension IOSAppModel {
             return try? ArchivedStoreRecovery.deleteUnrestorableArchivedCopies(
                 in: directory, keychain: Self.archiveKeychain)
         }.value
-        if result == nil {
+        if let result { archivedCopies = offered.removing(result.deleted) }
+        // Folders offered and then kept, because a key could no longer be checked.
+        let keptUnchecked =
+            result.map { $0.uncheckedFolders > 0 && $0.deleted.folders < offered.folders } ?? false
+        if result == nil || (keptUnchecked && result?.deleted.folders == 0) {
             diagnostics.record(
                 String(localized: "Storage"),
                 String(localized: "Couldn’t delete the archived copies."))
-        } else if let result, result.failedFolders > 0 {
+        } else if let result, result.failedFolders > 0 || keptUnchecked {
             diagnostics.record(
                 String(localized: "Storage"),
                 String(localized: "Couldn’t delete some archived copies."))

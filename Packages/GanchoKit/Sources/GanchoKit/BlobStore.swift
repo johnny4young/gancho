@@ -216,23 +216,37 @@ public struct BlobStore: Sendable {
         return (try? SealedEnvelope.open(stored, key: encryptionKeyData)) == nil
     }
 
-    /// Whether this store's key opens any of its smallest sealed blobs. Sampling
-    /// by size bounds how much is read; a keyless store opens none.
-    func currentKeyOpensASealedFile(sampling limit: Int = 8) -> Bool {
+    /// Whether this store's key opens any of its smallest sealed blobs; sampling by
+    /// size bounds how much is read. Throws when none opened and one was unreadable.
+    func currentKeyOpensASealedBlob(sampling limit: Int = 8) throws -> Bool {
+        guard let encryptionKeyData else { return false }
         let keys: Set<URLResourceKey> = [.isRegularFileKey, .fileSizeKey]
-        guard encryptionKeyData != nil,
-            let files = try? FileManager.default.contentsOfDirectory(
+        let files: [URL]
+        do {
+            files = try FileManager.default.contentsOfDirectory(
                 at: directory, includingPropertiesForKeys: Array(keys),
                 options: [.skipsHiddenFiles])
-        else { return false }
-        let sized = files.compactMap { file -> (url: URL, size: Int)? in
-            guard let values = try? file.resourceValues(forKeys: keys),
-                values.isRegularFile == true, let size = values.fileSize
-            else { return nil }
-            return (file, size)
+        } catch CocoaError.fileReadNoSuchFile {
+            return false
         }
-        return sized.sorted { $0.size < $1.size }.prefix(limit)
-            .contains { opensWithCurrentKey($0.url) }
+        let sized = try files.compactMap { file -> (url: URL, size: Int)? in
+            let values = try file.resourceValues(forKeys: keys)
+            return values.isRegularFile == true ? (file, values.fileSize ?? 0) : nil
+        }
+        var tried = 0
+        var unreadable: (any Error)?
+        for file in sized.sorted(by: { $0.size < $1.size }) where tried < limit {
+            do {
+                guard try Self.hasSealedHeader(file.url) else { continue }
+                let stored = try Data(contentsOf: file.url)
+                tried += 1
+                if (try? SealedEnvelope.open(stored, key: encryptionKeyData)) != nil { return true }
+            } catch {
+                unreadable = error
+            }
+        }
+        if let unreadable { throw unreadable }
+        return false
     }
 
     /// Whether an existing file can be kept as is. With a key, that means sealed
@@ -285,10 +299,13 @@ public struct BlobStore: Sendable {
     /// whole file. Matters at launch (the migration scan touches every blob) and
     /// in the memory-tight keyboard extension.
     private static func isEncryptedFileOnDisk(_ url: URL) -> Bool {
-        guard let handle = try? FileHandle(forReadingFrom: url) else { return false }
+        (try? hasSealedHeader(url)) ?? false
+    }
+
+    private static func hasSealedHeader(_ url: URL) throws -> Bool {
+        let handle = try FileHandle(forReadingFrom: url)
         defer { try? handle.close() }
-        let header = (try? handle.read(upToCount: encryptedMagic.count)) ?? Data()
-        return header.count == encryptedMagic.count && header.elementsEqual(encryptedMagic)
+        return try handle.read(upToCount: encryptedMagic.count) == encryptedMagic
     }
 
     private static func makeThumbnailData(from data: Data) -> Data? {

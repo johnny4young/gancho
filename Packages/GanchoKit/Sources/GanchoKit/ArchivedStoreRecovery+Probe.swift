@@ -7,10 +7,9 @@ extension ArchivedStoreRecovery {
         key: String,
         expectedCipherMajor: Int = SQLCipherKeying.expectedMajorVersion
     ) -> Bool {
-        // The live store's WAL belongs to the running app: never copy it.
         if case .opens = probeKey(
             key, in: directory, expectedCipherMajor: expectedCipherMajor,
-            copyingUncheckpointedWAL: false)
+            isLiveStore: true)
         {
             return true
         }
@@ -23,41 +22,43 @@ extension ArchivedStoreRecovery {
         /// SQLCipher rejected page 1 of a file shaped like an encrypted store. A
         /// damaged page 1 or another cipher format is reported the same way.
         case wrongKey
-        /// An I/O, copy, codec-version, file-shape or schema failure, or the app
-        /// is suspended: the key may still open it.
+        /// An I/O, copy, codec-version, file-shape or schema failure: the key may
+        /// still open it.
         case undetermined
     }
 
     /// `tryingRawForm` also tries the key's raw form when the next open would not.
-    /// Runs under `lifecycle`, so iOS suspension waits for an open probe to release
-    /// its lock in the shared container, and no later one starts.
+    /// An archive is probed without a SQLite lock in its folder, which iOS would
+    /// kill a suspended app for holding. `isLiveStore` locks and leaves the WAL to its owner.
     static func probeKey(
         _ key: String,
         in archiveDirectory: URL,
         expectedCipherMajor: Int,
-        copyingUncheckpointedWAL: Bool = true,
-        tryingRawForm: Bool = GRDBClipboardStore.rawKeyAdoptionEnabled(),
-        lifecycle: StoreOwnershipLifecycle = .shared
+        isLiveStore: Bool = false,
+        tryingRawForm: Bool = GRDBClipboardStore.rawKeyAdoptionEnabled()
     ) -> KeyProbe {
-        // Checked before the temporary copy too, which holds no SQLite lock.
-        guard (try? lifecycle.withProbe {}) != nil else { return .undetermined }
         let dbURL = archiveDirectory.appendingPathComponent(GRDBClipboardStore.databaseFilename)
         let walURL = archiveDirectory.appendingPathComponent("gancho.sqlite-wal")
         let walHasData =
             ((try? walURL.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) > 0
 
         let probe: KeyProbe
-        if walHasData, copyingUncheckpointedWAL {
+        if isLiveStore {
+            probe = queryClipCount(
+                at: dbURL.path, key: key, readonly: true,
+                expectedCipherMajor: expectedCipherMajor, tryingRawForm: tryingRawForm)
+        } else if walHasData {
             // When a non-empty WAL exists without a matching -shm, a read-only open
             // cannot recover uncheckpointed frames. Probe an isolated temp copy so
             // the archive on disk stays untouched.
             probe = queryClipCountViaTempCopy(
                 from: archiveDirectory, key: key, expectedCipherMajor: expectedCipherMajor,
-                tryingRawForm: tryingRawForm, lifecycle: lifecycle)
+                tryingRawForm: tryingRawForm)
         } else {
+            // Nothing writes to an archive, so SQLite may skip locking it.
             probe = queryClipCount(
-                at: dbURL, key: key, readonly: true, expectedCipherMajor: expectedCipherMajor,
-                tryingRawForm: tryingRawForm, lifecycle: lifecycle)
+                at: dbURL.absoluteString + "?immutable=1", key: key, readonly: true,
+                expectedCipherMajor: expectedCipherMajor, tryingRawForm: tryingRawForm)
         }
         return probe == .wrongKey && !isShapedLikeEncryptedStore(dbURL) ? .undetermined : probe
     }
@@ -78,9 +79,9 @@ extension ArchivedStoreRecovery {
         from archiveDirectory: URL,
         key: String,
         expectedCipherMajor: Int,
-        tryingRawForm: Bool,
-        lifecycle: StoreOwnershipLifecycle
+        tryingRawForm: Bool
     ) -> KeyProbe {
+        // The process's own temporary folder, never the shared container.
         let manager = FileManager.default
         let tempDir = manager.temporaryDirectory.appendingPathComponent(
             "gancho-probe-\(UUID().uuidString)", isDirectory: true)
@@ -99,17 +100,16 @@ extension ArchivedStoreRecovery {
         }
         let tempDB = tempDir.appendingPathComponent(GRDBClipboardStore.databaseFilename)
         return queryClipCount(
-            at: tempDB, key: key, readonly: false, expectedCipherMajor: expectedCipherMajor,
-            tryingRawForm: tryingRawForm, lifecycle: lifecycle)
+            at: tempDB.path, key: key, readonly: false,
+            expectedCipherMajor: expectedCipherMajor, tryingRawForm: tryingRawForm)
     }
 
     private static func queryClipCount(
-        at databaseURL: URL,
+        at path: String,
         key: String,
         readonly: Bool,
         expectedCipherMajor: Int,
-        tryingRawForm: Bool,
-        lifecycle: StoreOwnershipLifecycle
+        tryingRawForm: Bool
     ) -> KeyProbe {
         var candidates = [key]
         #if SQLITE_HAS_CODEC
@@ -121,32 +121,26 @@ extension ArchivedStoreRecovery {
         for candidate in candidates {
             var configuration = Configuration()
             configuration.readonly = readonly
-            #if os(iOS)
-                configuration.observesSuspensionNotifications = true
-            #endif
             #if SQLITE_HAS_CODEC
                 configuration.prepareDatabase { db in
                     try SQLCipherKeying.configure(
                         db, key: candidate, expectedMajor: expectedCipherMajor)
                 }
             #endif
-            // The connection opens, reads and closes inside the probe.
-            let count: Int?
+            let queue: DatabaseQueue
             do {
-                count = try lifecycle.withProbe {
-                    let queue = try DatabaseQueue(
-                        path: databaseURL.path, configuration: configuration)
-                    // Page 1 decrypted, so a later failure never means a wrong key.
-                    return try? queue.read { db in
-                        try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM clip") ?? 0
-                    }
-                }
+                queue = try DatabaseQueue(path: path, configuration: configuration)
             } catch {
                 if !GRDBClipboardStore.isDecryptionFailure(error) { everyFormIsWrong = false }
                 continue
             }
-            if let count { return .opens(clipCount: count) }
+            // Page 1 decrypted, so a later failure never means a wrong key.
             everyFormIsWrong = false
+            if let count = try? queue.read({ db in
+                try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM clip") ?? 0
+            }) {
+                return .opens(clipCount: count)
+            }
         }
         return everyFormIsWrong ? .wrongKey : .undetermined
     }
