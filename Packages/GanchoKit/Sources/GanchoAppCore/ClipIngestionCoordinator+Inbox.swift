@@ -27,16 +27,29 @@ extension ClipIngestionCoordinator {
                 store: ReceiptStore(store: store, deliveryID: delivery.id), syncEngine: syncEngine)
             return .inserted(outcome)
         } catch let oversized as OversizedCapture {
-            return .skippedOversized(oversized)
+            // A delivery committed before the cap existed still replays.
+            guard let item = try await store.itemForInboxDelivery(id: delivery.id) else {
+                return .skippedOversized(oversized)
+            }
+            return await replay(
+                item, delivery, configuration: configuration, syncEngine: syncEngine)
         } catch ReceiptStore.Replay.alreadyCommitted {
             guard let item = try await store.itemForInboxDelivery(id: delivery.id) else {
                 return .replayed(nil)
             }
-            await syncEngine.enqueue([item])
-            return .replayed(
-                replayOutcome(
-                    for: item, capture: delivery.prepared.capture, configuration: configuration))
+            return await replay(
+                item, delivery, configuration: configuration, syncEngine: syncEngine)
         }
+    }
+
+    private func replay(
+        _ item: ClipItem, _ delivery: SharedInbox.Delivery, configuration: Configuration,
+        syncEngine: any SyncEngine
+    ) async -> InboxResult {
+        await syncEngine.enqueue([item])
+        return .replayed(
+            replayOutcome(
+                for: item, capture: delivery.prepared.capture, configuration: configuration))
     }
 }
 

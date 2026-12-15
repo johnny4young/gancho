@@ -142,4 +142,38 @@ struct InboxIngestionTests {
         #expect(try await store.count() == 1)
         #expect(await sync.enqueued == 1)
     }
+
+    @Test("An oversized delivery committed before the cap replays instead of being skipped")
+    func oversizedCommittedDeliveryReplays() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(
+            "inbox-oversized-replay-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let inbox = SharedInbox(
+            directory: root.appendingPathComponent("inbox"), key: Data(repeating: 0xC3, count: 32))
+        let bigText = String(repeating: "a", count: 128)
+        try inbox.deposit(.init(capture: PasteboardCapture(text: bigText), kind: .text))
+        let delivery = try #require(inbox.readPending().deliveries.first)
+        let store = try GRDBClipboardStore(directory: root.appendingPathComponent("store"))
+        guard
+            case .inserted(let stored) = try await store.insertInboxDelivery(
+                id: delivery.id, item: ClipItem(contentHash: "pre-cap"), content: .text(bigText))
+        else {
+            Issue.record("initial transaction must insert")
+            return
+        }
+        let sync = InboxSyncSpy()
+        let result = try await ClipIngestionCoordinator().ingestInbox(
+            delivery,
+            configuration: .init(
+                tier: .pro, intelligence: .init(),
+                sizeLimits: CaptureSizeLimits(
+                    maxTextBytes: 32, maxRichPayloadBytes: 64, maxImageBytes: 64)),
+            store: store, syncEngine: sync)
+        guard case .replayed(let outcome?) = result else {
+            Issue.record("a committed row must replay, got \(result)")
+            return
+        }
+        #expect(outcome.item.id == stored.id)
+        #expect(await sync.enqueued == 1)
+    }
 }

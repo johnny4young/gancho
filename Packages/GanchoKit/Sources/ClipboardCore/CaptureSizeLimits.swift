@@ -54,11 +54,9 @@ public struct CaptureSizeLimits: Sendable, Equatable {
     private static let blankCompanionCharacters =
         CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "\u{FFFC}"))
 
-    private static func usablePlainCompanion(_ plain: String?) -> String? {
-        guard let plain,
-            !plain.trimmingCharacters(in: blankCompanionCharacters).isEmpty
-        else { return nil }
-        return plain
+    /// Scans in place: trimming would copy a companion that may be hundreds of MB.
+    private static func isBlank(_ text: String) -> Bool {
+        text.unicodeScalars.allSatisfy(blankCompanionCharacters.contains)
     }
 
     public func evaluate(_ payload: PasteboardCapture.Payload) -> CaptureSizeEvaluation {
@@ -103,10 +101,8 @@ public struct CaptureSizeLimits: Sendable, Equatable {
             }
             return .accept(original)
         }
-        if let usable = Self.usablePlainCompanion(plainCompanion),
-            usable.utf8.count <= maxTextBytes
-        {
-            return .accept(.text(usable))
+        if let plain = plainCompanion, plain.utf8.count <= maxTextBytes, !Self.isBlank(plain) {
+            return .accept(.text(plain))
         }
         return .skipOversized(
             OversizedCapture(

@@ -1261,14 +1261,16 @@ final class IOSAppModel {
                 keychainAccessGroup: KeychainPassphraseStore.iosSharedAccessGroup),
             let inbox = SharedInbox.inAppGroup(key: key)
         else { return }
+        let flags = InboxDrainFlags()
+        // Committed items are reported even when the drain stops early.
+        defer { flashInboxDrainNote(flags) }
         do {
-            let flags = InboxDrainFlags()
             let summary = try await inboxDrainer.drain(inbox) { [weak self] delivery in
                 guard let self else { throw CancellationError() }
                 let event = try await self.ingestInbox(delivery, store: inboxStore)
                 await MainActor.run { flags.record(event) }
             }
-            reportInboxDrain(flags: flags, summary: summary)
+            reportInboxDrain(summary)
             if !summary.isBusy, (try? inbox.hasPendingFiles()) == false {
                 _ = try? await inboxStore.pruneInboxReceipts(
                     committedBefore: Date(timeIntervalSinceNow: -InboxReceiptRetention.lifetime))
@@ -1282,9 +1284,7 @@ final class IOSAppModel {
         }
     }
 
-    private func reportInboxDrain(
-        flags: InboxDrainFlags, summary: SharedInboxDrainer.Report
-    ) {
+    private func flashInboxDrainNote(_ flags: InboxDrainFlags) {
         if flags.sawOversized {
             flashNote(String(localized: "Too large to save"), kind: .limit)
         } else if flags.sawNew {
@@ -1292,6 +1292,9 @@ final class IOSAppModel {
         } else if flags.sawExisting {
             flashNote(String(localized: "Already in your history"), kind: .success)
         }
+    }
+
+    private func reportInboxDrain(_ summary: SharedInboxDrainer.Report) {
         if summary.poisoned > 0 {
             diagnostics.record(
                 String(localized: "Sharing"),

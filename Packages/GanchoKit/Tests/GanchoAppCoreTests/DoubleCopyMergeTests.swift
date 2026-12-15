@@ -308,6 +308,18 @@ struct DoubleCopyMergeTests {
         #expect(
             await ClipMergeWorkflow().rejoin(merged.id, with: .space, store: store, engine: spy)
                 == .refused)
+
+        // A wider separator must not push a clip at the text cap past it.
+        let (atCap, parts) = try #require(
+            ClipParts.join(
+                [String(repeating: "a", count: CaptureSizeLimits.defaultMaxTextBytes - 2), "b"],
+                separator: .newline))
+        var atCapItem = ClipItem(contentHash: "at-cap")
+        atCapItem.parts = parts
+        let full = try await store.insert(atCapItem, content: .text(atCap))
+        #expect(
+            await ClipMergeWorkflow().rejoin(full.id, with: .comma, store: store, engine: spy)
+                == .refused)
     }
 
     @Test("Split saves each part in order, then drops the merged clip")
