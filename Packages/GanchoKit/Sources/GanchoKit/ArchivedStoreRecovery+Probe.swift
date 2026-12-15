@@ -20,11 +20,12 @@ extension ArchivedStoreRecovery {
     /// What trying one key on an archive proved.
     enum KeyProbe: Equatable {
         case opens(clipCount: Int)
+        /// The key decrypted page 1, but the clips could not be read.
+        case decryptsOnly
         /// SQLCipher rejected page 1 of a file shaped like an encrypted store. A
         /// damaged page 1 or another cipher format is reported the same way.
         case wrongKey
-        /// An I/O, copy, codec-version, file-shape or schema failure: the key may
-        /// still open it.
+        /// An I/O, copy, codec-version or file-shape failure: the key may still open it.
         case undetermined
     }
 
@@ -61,7 +62,8 @@ extension ArchivedStoreRecovery {
                 at: dbURL.absoluteString + "?immutable=1", key: key, readonly: true,
                 expectedCipherMajor: expectedCipherMajor, tryingRawForm: tryingRawForm)
         }
-        return probe == .wrongKey && !isShapedLikeEncryptedStore(dbURL) ? .undetermined : probe
+        if case .opens = probe { return probe }
+        return isShapedLikeEncryptedStore(dbURL) ? probe : .undetermined
     }
 
     /// Whole SQLCipher 4 pages without a plaintext header; false if unreadable.
@@ -158,7 +160,7 @@ extension ArchivedStoreRecovery {
                 candidates.append(raw)
             }
         #endif
-        var everyFormIsWrong = true
+        var failure = KeyProbe.wrongKey
         for candidate in candidates {
             var configuration = Configuration()
             configuration.readonly = readonly
@@ -172,17 +174,16 @@ extension ArchivedStoreRecovery {
             do {
                 queue = try DatabaseQueue(path: path, configuration: configuration)
             } catch {
-                if !GRDBClipboardStore.isDecryptionFailure(error) { everyFormIsWrong = false }
+                if !GRDBClipboardStore.isDecryptionFailure(error) { failure = .undetermined }
                 continue
             }
-            // Page 1 decrypted, so a later failure never means a wrong key.
-            everyFormIsWrong = false
             if let count = try? queue.read({ db in
                 try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM clip") ?? 0
             }) {
                 return .opens(clipCount: count)
             }
+            return .decryptsOnly
         }
-        return everyFormIsWrong ? .wrongKey : .undetermined
+        return failure
     }
 }

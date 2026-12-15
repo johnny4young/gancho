@@ -41,12 +41,12 @@ extension IOSAppModel {
             return try? ArchivedStoreRecovery.deleteUnrestorableArchivedCopies(
                 in: directory, offered: offered, keychain: Self.archiveKeychain)
         }.value
-        let missed = result.map { $0.failedFolders + $0.uncheckedFolders } ?? 0
-        if result == nil || (missed > 0 && result?.deleted.folders == 0) {
+        let deleted = result?.deleted.folders ?? 0
+        if deleted == 0 {
             diagnostics.record(
                 String(localized: "Storage"),
                 String(localized: "Couldn’t delete the archived copies."))
-        } else if missed > 0 {
+        } else if deleted < offered.count {
             diagnostics.record(
                 String(localized: "Storage"),
                 String(localized: "Couldn’t delete some archived copies."))

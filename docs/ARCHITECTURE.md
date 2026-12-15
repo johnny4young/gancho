@@ -496,16 +496,18 @@ inside the decrypted database.
   A database that is plaintext, empty or not whole pages is kept too, and so is
   an archive where a key opens one of its eight smallest sealed blobs, which
   proves the key right, or where reading them failed. The delete repeats the
-  check under its lease, only on the folders offered when the alert opened, and
-  reports the ones it kept unchecked; a folder already on screen stays there
-  while it can't be checked. Folder names are held in memory only. Probes hold no SQLite lock in the App Group
+  check under its lease, only on the folders offered when the alert opened;
+  deleting fewer than that is recorded in Recent issues. A folder already on
+  screen stays there only while no key is proven right or wrong for it. Folder
+  names are held in memory only. Probes hold no SQLite lock in the App Group
   container, so a suspended app is not killed for one: an archive opens with
   `immutable=1`, and one with WAL frames is copied to the app's own temporary
   folder first. That copy's folder is locked while in use, so the next such
-  probe or delete can sweep the copies a killed process left behind. What remains is ambiguous: a damaged first page, or a
-  file in another SQLCipher format, reports the same `SQLITE_NOTADB` as a wrong
-  key, so such an archive is offered when no sampled blob proves the key; the
-  confirmation warns that it may become readable later.
+  probe or delete can sweep the copies a killed process left behind. What
+  remains is ambiguous: a damaged first page, or a file in another SQLCipher
+  format, reports the same `SQLITE_NOTADB` as a wrong key, so such an archive
+  is offered when no sampled blob proves the key; the confirmation warns that
+  it may become readable later.
 - **Wiring.** `GRDBClipboardStore.encrypted(directory:role:)` loads the key
   (`.owner` for apps, `.auxiliary` fail-closed for CLI/MCP) and opens the pool
   with `SQLCipherKeying.configure(db, key: key)`, which checks the expected

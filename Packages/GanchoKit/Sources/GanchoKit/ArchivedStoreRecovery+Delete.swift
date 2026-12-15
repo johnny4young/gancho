@@ -37,8 +37,6 @@ public struct ArchivedCopiesCheck: Sendable, Equatable {
 public struct ArchivedCopiesDeletion: Sendable, Equatable {
     public var deleted = ArchivedCopies.none
     public var failedFolders = 0
-    /// Offered archives kept because no key could be checked against them.
-    public var uncheckedFolders = 0
 }
 
 extension ArchivedStoreRecovery {
@@ -150,7 +148,7 @@ extension ArchivedStoreRecovery {
         let folders = archivedCopyFolders(in: directory)
         let kept = keeping(folders)
         let manager = FileManager.default
-        var result = ArchivedCopiesDeletion(uncheckedFolders: kept.unchecked.count)
+        var result = ArchivedCopiesDeletion()
         defer {
             sweepAbandonedProbeCopies()
             if result.deleted.folders > 0 {
@@ -207,7 +205,7 @@ extension ArchivedStoreRecovery {
 
     struct KeptArchives {
         var folders: Set<String> = []
-        /// The kept folders that no key opened either.
+        /// The kept folders no key was proven right or wrong for.
         var unchecked: Set<String> = []
     }
 
@@ -231,14 +229,15 @@ extension ArchivedStoreRecovery {
                 probeKey(
                     key, in: archive, expectedCipherMajor: expectedCipherMajor, tryingRawForm: true)
             }
-            let opens = probes.contains { if case .opens = $0 { true } else { false } }
-            if probes.allSatisfy({ $0 == .wrongKey }),
-                keys.allSatisfy({ (try? opensSealedBlob(in: archive, key: $0)) == false })
-            {
+            // Opening the store, page 1 or a sealed blob proves a key right.
+            let decrypts = probes.contains { $0 != .wrongKey && $0 != .undetermined }
+            let blobs = decrypts ? [] : keys.map { try? opensSealedBlob(in: archive, key: $0) }
+            let proven = decrypts || blobs.contains(true)
+            if probes.allSatisfy({ $0 == .wrongKey }), blobs.allSatisfy({ $0 == false }) {
                 continue
             }
             kept.folders.insert(archive.lastPathComponent)
-            if !opens { kept.unchecked.insert(archive.lastPathComponent) }
+            if !proven { kept.unchecked.insert(archive.lastPathComponent) }
         }
         return kept
     }

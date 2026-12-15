@@ -81,7 +81,6 @@ struct UnrestorableArchivedCopiesTests {
         let result = try ArchivedStoreRecovery.deleteUnrestorableArchivedCopies(
             in: dir, offered: names(in: dir), keychain: noKey)
         #expect(result.deleted.folders == 1)
-        #expect(result.uncheckedFolders == 2)
         let left = try names(in: dir)
         #expect(left.isSuperset(of: [Self.restorable, Self.unopenable]))
         #expect(!left.contains(Self.replaced))
@@ -224,7 +223,7 @@ struct UnrestorableArchivedCopiesTests {
         #expect(Set(shown.keys) == [Self.restorable, Self.unopenable])
         let kept = try ArchivedStoreRecovery.deleteUnrestorableArchivedCopies(
             in: dir, offered: Set(shown.keys), keychain: locked)
-        #expect(kept == ArchivedCopiesDeletion(uncheckedFolders: 2))
+        #expect(kept == ArchivedCopiesDeletion())
         #expect(check(locked).offer(after: shown) == shown)
         // Nothing was offered yet, so an unchecked archive does not appear by itself.
         #expect(check(locked).offer(after: [:]).isEmpty)
@@ -258,11 +257,9 @@ struct UnrestorableArchivedCopiesTests {
         #expect(check.unchecked == [uncheckable])
         #expect(Set(check.offer(after: shown).keys) == [Self.unopenable, Self.replaced])
 
-        // The uncheckable archive was never offered, so keeping it is no failure.
         let result = try ArchivedStoreRecovery.deleteUnrestorableArchivedCopies(
             in: dir, offered: Set(shown.keys), keychain: synced)
         #expect(result.deleted.folders == 2)
-        #expect(result.uncheckedFolders == 0)
         #expect(try names(in: dir).isSuperset(of: [Self.restorable, uncheckable]))
     }
 
@@ -369,7 +366,9 @@ struct UnrestorableArchivedCopiesTests {
 
         try expectDeletes(in: dir, keychain: keychain, keeping: [Self.unopenable], offered: 2)
     }
+}
 
+extension UnrestorableArchivedCopiesTests {
     #if SQLITE_HAS_CODEC
         @Test("Keeps every unreadable archive when the linked SQLCipher major differs")
         func keepsArchivesOnACipherVersionMismatch() async throws {
@@ -385,6 +384,42 @@ struct UnrestorableArchivedCopiesTests {
             try ArchivedStoreRecovery.deleteUnrestorableArchivedCopies(
                 in: dir, offered: names(in: dir), keychain: keychain, expectedCipherMajor: 5)
             #expect(try names(in: dir).isSuperset(of: [Self.restorable, Self.unopenable]))
+        }
+
+        @Test(
+            "An archive whose key is proven right leaves the offer even if it can't be read",
+            arguments: [true, false])
+        func provenKeyLeavesTheOffer(bySealedBlob: Bool) async throws {
+            let dir = try await makeStore()
+            defer { try? FileManager.default.removeItem(at: dir) }
+            let archive = dir.appendingPathComponent(Self.restorable, isDirectory: true)
+            let database = archive.appendingPathComponent("gancho.sqlite")
+            if bySealedBlob {
+                var bytes = try Data(contentsOf: database)
+                bytes.replaceSubrange(0..<4096, with: Data(repeating: 0xA5, count: 4096))
+                try bytes.write(to: database)
+                try BlobStore(
+                    directory: archive.appendingPathComponent("blobs", isDirectory: true),
+                    encryptionKeyData: BlobStore.encryptionKeyData(for: Self.syncKey)
+                ).write(Data("payload".utf8))
+            } else {
+                var configuration = Configuration()
+                configuration.prepareDatabase {
+                    try SQLCipherKeying.configure($0, key: Self.syncKey)
+                }
+                let queue = try DatabaseQueue(path: database.path, configuration: configuration)
+                try await queue.write { try $0.execute(sql: "ALTER TABLE clip RENAME TO lost") }
+                try queue.close()
+            }
+            let shown = ArchivedStoreRecovery.unrestorableArchivedCopies(
+                in: dir, keychain: keychain(local: Self.staleKey, sync: nil)
+            ).offer(after: [:])
+            #expect(shown[Self.restorable] != nil)
+
+            let check = ArchivedStoreRecovery.unrestorableArchivedCopies(
+                in: dir, keychain: keychain(local: Self.staleKey, sync: Self.syncKey))
+            #expect(check.unchecked.isEmpty)
+            #expect(Set(check.offer(after: shown).keys) == [Self.unopenable, Self.replaced])
         }
 
         @Test("Probes an archive without taking a SQLite lock")
