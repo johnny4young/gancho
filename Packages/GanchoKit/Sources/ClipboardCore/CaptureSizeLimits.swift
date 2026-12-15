@@ -1,4 +1,6 @@
 import Foundation
+import GanchoKit
+import UniformTypeIdentifiers
 
 /// Content-free descriptor of a capture rejected by ``CaptureSizeLimits``.
 /// Carries kind and byte counts only — never clipboard content.
@@ -75,15 +77,29 @@ public struct CaptureSizeLimits: Sendable, Equatable {
             return evaluateRich(
                 richBytes: source.utf8.count, persistedText: plain ?? source,
                 plainCompanion: plain, original: payload)
-        case .image(let data, _):
-            return data.count <= maxImageBytes
-                ? .accept(payload)
-                : .skipOversized(
-                    OversizedCapture(
-                        kind: .image, byteCount: data.count, limitBytes: maxImageBytes))
+        case .image(let data, let typeIdentifier):
+            return evaluateImage(data, typeIdentifier: typeIdentifier)
         case .fileReferences:
             return .accept(payload)
         }
+    }
+
+    /// An uncompressed TIFF over the cap is measured, and kept, as PNG.
+    private func evaluateImage(_ data: Data, typeIdentifier: String) -> CaptureSizeEvaluation {
+        if data.count <= maxImageBytes {
+            return .accept(.image(data: data, typeIdentifier: typeIdentifier))
+        }
+        var byteCount = data.count
+        if UTType(typeIdentifier)?.conforms(to: .tiff) == true,
+            let png = ClipImageInfo.pngData(from: data, typeIdentifier: typeIdentifier)
+        {
+            if png.count <= maxImageBytes {
+                return .accept(.image(data: png, typeIdentifier: UTType.png.identifier))
+            }
+            byteCount = png.count
+        }
+        return .skipOversized(
+            OversizedCapture(kind: .image, byteCount: byteCount, limitBytes: maxImageBytes))
     }
 
     private func evaluateRich(

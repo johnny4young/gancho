@@ -30,6 +30,23 @@ public struct ClipImageInfo: Equatable, Sendable {
         return titled ? "\(formatName) · \(size)" : "\(size) · \(formatName)"
     }
 
+    /// PNG passes through; other image formats are transcoded. Nil when the
+    /// data is not an image ImageIO can decode.
+    public static func pngData(from data: Data, typeIdentifier: String) -> Data? {
+        guard let type = UTType(typeIdentifier), type.conforms(to: .image) else { return nil }
+        if type.conforms(to: .png) { return data }
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+            let image = CGImageSourceCreateImageAtIndex(source, 0, nil)
+        else { return nil }
+        let output = NSMutableData()
+        guard
+            let destination = CGImageDestinationCreateWithData(
+                output, UTType.png.identifier as CFString, 1, nil)
+        else { return nil }
+        CGImageDestinationAddImage(destination, image, nil)
+        return CGImageDestinationFinalize(destination) ? output as Data : nil
+    }
+
     /// The displayed size from the header alone (no pixel decode), with EXIF
     /// orientations 5–8 swapping width and height. Nil when the data is not an
     /// image ImageIO can read.

@@ -1,5 +1,8 @@
+import CoreGraphics
 import Foundation
+import ImageIO
 import Testing
+import UniformTypeIdentifiers
 
 @testable import ClipboardCore
 
@@ -85,5 +88,43 @@ struct CaptureSizeLimitsTests {
         #expect(
             limits.evaluate(.richText(rtf: hugeRTF, plainText: "  \n\u{FFFC} "))
                 == .skipOversized(OversizedCapture(kind: .richText, byteCount: 80, limitBytes: 64)))
+    }
+
+    @Test("An uncompressed TIFF over the image cap is measured and kept as PNG")
+    func oversizedTIFFIsKeptAsPNG() throws {
+        let tiff = try Self.solidTIFF(side: 128)
+        let limits = CaptureSizeLimits(maxImageBytes: tiff.count - 1)
+        guard
+            case .accept(.image(let png, let type)) = limits.evaluate(
+                .image(data: tiff, typeIdentifier: UTType.tiff.identifier))
+        else {
+            Issue.record("a TIFF whose PNG fits must be accepted")
+            return
+        }
+        #expect(type == UTType.png.identifier)
+        #expect(png.count < tiff.count)
+        #expect(png.starts(with: [0x89, 0x50, 0x4E, 0x47]))
+
+        let fits = CaptureSizeLimits(maxImageBytes: tiff.count)
+        #expect(
+            fits.evaluate(.image(data: tiff, typeIdentifier: UTType.tiff.identifier))
+                == .accept(.image(data: tiff, typeIdentifier: UTType.tiff.identifier)))
+    }
+
+    private static func solidTIFF(side: Int) throws -> Data {
+        let context = try #require(
+            CGContext(
+                data: nil, width: side, height: side, bitsPerComponent: 8, bytesPerRow: 0,
+                space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        context.setFillColor(red: 0.2, green: 0.6, blue: 0.3, alpha: 1)
+        context.fill(CGRect(x: 0, y: 0, width: side, height: side))
+        let image = try #require(context.makeImage())
+        let output = NSMutableData()
+        let destination = try #require(
+            CGImageDestinationCreateWithData(output, UTType.tiff.identifier as CFString, 1, nil))
+        CGImageDestinationAddImage(destination, image, nil)
+        #expect(CGImageDestinationFinalize(destination))
+        return output as Data
     }
 }

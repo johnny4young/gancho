@@ -31,7 +31,14 @@ final class ShareViewController: UIViewController {
                 keychainAccessGroup: KeychainPassphraseStore.iosSharedAccessGroup),
             let inbox = SharedInbox.inAppGroup(key: key)
         else { return finish(saved: false) }
-        let captures = await preparedCaptures()
+        // An item over the capture cap would be dropped by the app; never queue it.
+        let captures = await preparedCaptures().filter {
+            if case .accept = CaptureSizeLimits.default.evaluate($0.capture.payload) {
+                true
+            } else {
+                false
+            }
+        }
         guard !captures.isEmpty else { return finish(saved: false) }
         if ShareSheetPreference.savesInstantly() {
             let saved = captures.filter { (try? inbox.deposit($0)) != nil }.count

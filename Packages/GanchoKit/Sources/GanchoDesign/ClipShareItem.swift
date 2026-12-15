@@ -1,7 +1,6 @@
 import CoreTransferable
 import Foundation
 import GanchoKit
-import ImageIO
 import UniformTypeIdentifiers
 
 #if canImport(AppKit)
@@ -34,7 +33,7 @@ public struct ClipShareItem: Transferable {
         DataRepresentation(exportedContentType: .png) { item in
             let payload = try await item.load()
             guard case .binary(let data, let type) = payload.content,
-                let png = pngData(from: data, typeIdentifier: type)
+                let png = ClipImageInfo.pngData(from: data, typeIdentifier: type)
             else { throw CocoaError(.fileReadUnknown) }
             return png
         }
@@ -75,23 +74,6 @@ public struct ClipShareItem: Transferable {
             }
         }
         .exportingCondition { $0.kind != .image }
-    }
-
-    /// PNG passes through; other stored image formats are transcoded so the
-    /// share sheet always receives a concrete, declared type.
-    static func pngData(from data: Data, typeIdentifier: String) -> Data? {
-        guard let type = UTType(typeIdentifier), type.conforms(to: .image) else { return nil }
-        if type.conforms(to: .png) { return data }
-        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
-            let image = CGImageSourceCreateImageAtIndex(source, 0, nil)
-        else { return nil }
-        let output = NSMutableData()
-        guard
-            let destination = CGImageDestinationCreateWithData(
-                output, UTType.png.identifier as CFString, 1, nil)
-        else { return nil }
-        CGImageDestinationAddImage(destination, image, nil)
-        return CGImageDestinationFinalize(destination) ? output as Data : nil
     }
 
     private func load() async throws -> ClipSafeDelivery.Payload {

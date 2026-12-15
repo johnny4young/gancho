@@ -878,6 +878,7 @@ final class AppModel {
             diagnostics.record(
                 String(localized: "Capture"),
                 String(localized: "Skipped a copied clip larger than the capture limit."))
+            toasts.show(GanchoToast(message: "Too large to save", style: .warning))
             return nil
         } catch {
             diagnostics.record(
