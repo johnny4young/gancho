@@ -22,6 +22,7 @@ struct IOSPrivacyCenterView: View {
     @State private var unrecoverable = 0
     @State private var unrecoverableSynced = 0
     @State private var confirmsUnrecoverableRemoval = false
+    @State private var confirmsArchivedCopiesDeletion = false
 
     var body: some View {
         Form {
@@ -154,6 +155,22 @@ struct IOSPrivacyCenterView: View {
                 }
             }
 
+            if model.archivedCopies.folders > 0 {
+                Section {
+                    LabeledContent("Archived copies") {
+                        Text(model.archivedCopies.bytes, format: .byteCount(style: .file))
+                            .monospacedDigit()
+                    }
+                    .accessibilityIdentifier("privacy-archived-copies-size")
+                    Button("Delete archived copies…", role: .destructive) {
+                        confirmsArchivedCopiesDeletion = true
+                    }
+                    .tint(GanchoTokens.Palette.danger)
+                    .disabled(model.archiveActionInFlight)
+                    .accessibilityIdentifier("privacy-delete-archived-copies")
+                }
+            }
+
             Section("Capture on iPhone") {
                 Text(
                     // swiftlint:disable:next line_length
@@ -249,11 +266,24 @@ struct IOSPrivacyCenterView: View {
                 "They’re removed from this device only; iCloud and your other devices aren’t touched."
             )
         }
+        .alert("Delete archived copies?", isPresented: $confirmsArchivedCopiesDeletion) {
+            Button("Delete", role: .destructive) {
+                // The model refuses a second delete while one runs.
+                Task { @MainActor in await model.deleteArchivedCopies() }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text(
+                // swiftlint:disable:next line_length
+                "Archived histories on this device are permanently deleted and can’t be restored. Your current history stays."
+            )
+        }
     }
 
     /// Every counter is a local query against the on-device store. No network.
     private func refresh() async {
         receipt = await model.privateActivityReceipt()
+        await model.refreshArchivedCopies()
         guard let full = model.full else { return }
         synced = (try? await full.syncedCount()) ?? 0
         masked = (try? await full.sensitiveCount()) ?? 0

@@ -14,6 +14,9 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
   the history an archived-history restore replaced, and files an undo set
   aside. It asks first, and is unavailable while a restore is scheduled or
   under way.
+- **Delete archived copies** in Privacy Center on iPhone and iPad shows how
+  much space the stores this device's key could not open take, and deletes
+  them permanently after asking.
 
 ### Fixed
 

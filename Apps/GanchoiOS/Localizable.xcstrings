@@ -4212,6 +4212,66 @@
         }
       }
     },
+    "Archived copies": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copias archivadas"
+          }
+        }
+      }
+    },
+    "Delete archived copies…": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eliminar copias archivadas…"
+          }
+        }
+      }
+    },
+    "Delete archived copies?": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Eliminar las copias archivadas?"
+          }
+        }
+      }
+    },
+    "Archived histories on this device are permanently deleted and can’t be restored. Your current history stays.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Los historiales archivados de este dispositivo se eliminan para siempre y no se pueden restaurar. Tu historial actual se conserva."
+          }
+        }
+      }
+    },
+    "Couldn’t delete the archived copies.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudieron eliminar las copias archivadas."
+          }
+        }
+      }
+    },
+    "Couldn’t delete some archived copies.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudieron eliminar algunas copias archivadas."
+          }
+        }
+      }
+    },
     "Remove unreadable clips?": {
       "localizations": {
         "es": {

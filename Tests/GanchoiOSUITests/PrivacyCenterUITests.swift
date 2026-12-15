@@ -67,6 +67,41 @@ final class PrivacyCenterUITests: XCTestCase {
     }
 
     @MainActor
+    func testArchivedCopiesDeleteAfterConfirmation() {
+        let app = XCUIApplication()
+        app.launchArguments = [
+            "-use-temp-durable-store", "-ui-test-archived-copies",
+            "-open-privacy-center-on-launch", "-AppleLanguages", "(en)"
+        ]
+        app.launch()
+        defer { app.terminate() }
+
+        let privacyCenter = app.descendants(matching: .any)["ios-privacy-center"].firstMatch
+        XCTAssertTrue(privacyCenter.appears(within: 10))
+        let delete = app.buttons["privacy-delete-archived-copies"].firstMatch
+        for _ in 0..<8 where !delete.exists { privacyCenter.swipeUp(velocity: .slow) }
+        XCTAssertTrue(delete.appears(within: 5))
+        XCTAssertEqual(delete.label, "Delete archived copies…")
+        let size = app.descendants(matching: .any)["privacy-archived-copies-size"].firstMatch
+        XCTAssertTrue(size.exists)
+        if !delete.isHittable { privacyCenter.swipeUp(velocity: .slow) }
+        XCTAssertTrue(delete.waitForHittable(timeout: 3))
+
+        delete.tap()
+        let alert = app.alerts["Delete archived copies?"].firstMatch
+        XCTAssertTrue(alert.appears(within: 3))
+        alert.buttons["Cancel"].tap()
+        XCTAssertTrue(alert.waitForNonexistence(timeout: 3))
+        XCTAssertTrue(delete.exists)
+
+        delete.tap()
+        XCTAssertTrue(alert.appears(within: 3))
+        alert.buttons["Delete"].tap()
+        XCTAssertTrue(delete.waitForNonexistence(timeout: 5))
+        XCTAssertFalse(size.exists)
+    }
+
+    @MainActor
     private func value(of identifier: String, in app: XCUIApplication) -> String {
         let element = app.descendants(matching: .any)[identifier].firstMatch
         XCTAssertTrue(element.appears(within: 5), "Missing element: \(identifier)")
