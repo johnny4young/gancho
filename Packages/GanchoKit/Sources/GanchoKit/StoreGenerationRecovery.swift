@@ -38,6 +38,13 @@ enum StoreGenerationRecovery {
         in directory: URL, checkingPlaintextConversion: Bool = false
     ) throws -> StoreGenerationLease {
         var lease = try StoreGenerationLease(in: directory, exclusive: false)
+        // Only the owner's pre-open restore may touch a half-swapped generation.
+        let restoreJournal = directory.appendingPathComponent(
+            ArchivedStoreRecovery.inProgressJournalName)
+        if FileManager.default.fileExists(atPath: restoreJournal.path) {
+            lease.release()
+            throw ArchivedStoreRecovery.Failure.recoveryInProgress
+        }
         let journalURL = directory.appendingPathComponent(journalName)
         let pending = FileManager.default.fileExists(atPath: journalURL.path)
         let converting = try checkingPlaintextConversion && needsPlaintextConversion(in: directory)

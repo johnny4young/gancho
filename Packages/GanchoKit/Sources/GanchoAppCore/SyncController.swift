@@ -131,7 +131,7 @@ public final class SyncController {
         let previous = engine
         let stateStore = SyncStateStore.file(at: stateStoreURL)
         let pollStateStore = SyncStateStore.file(
-            at: stateStoreURL.appendingPathExtension("poll"))
+            at: SyncStateStore.pollURL(for: stateStoreURL))
         engine = makeEngine(
             store,
             tier,
@@ -166,7 +166,7 @@ public final class SyncController {
 
     nonisolated private static func removeStateFiles(at url: URL) {
         try? FileManager.default.removeItem(at: url)
-        try? FileManager.default.removeItem(at: url.appendingPathExtension("poll"))
+        try? FileManager.default.removeItem(at: SyncStateStore.pollURL(for: url))
     }
 
     /// Pull the latest from iCloud (and push pending) RIGHT NOW. The engine is

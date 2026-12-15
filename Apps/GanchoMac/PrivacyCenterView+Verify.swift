@@ -101,4 +101,53 @@ extension PrivacyCenterView {
         }
         .accessibilityIdentifier("privacy-verify-result")
     }
+
+    @ViewBuilder
+    var archivedHistoryRecoveryCard: some View {
+        if model.pendingArchiveRestore {
+            archiveRecoveryCard(
+                title: Text("Archived history restore scheduled"),
+                detail: Text("Restart Gancho to finish restoring your archived clips."),
+                action: Button("Relaunch") { model.relaunchAfterArchiveRestore() }
+                    .accessibilityIdentifier("privacy-relaunch-archive-restore")
+            )
+            .accessibilityIdentifier("privacy-archive-restore-scheduled")
+        } else if let archive = model.recoverableArchives.first {
+            archiveRecoveryCard(
+                title: Text("Archived history found"),
+                detail: Text("\(archive.clipCount) clips in a preserved store can be restored."),
+                action: Button("Restore…") { pendingArchiveToRestore = archive }
+                    .accessibilityIdentifier("privacy-restore-archive-button")
+            )
+            .accessibilityIdentifier("privacy-archive-recovery-card")
+        }
+    }
+
+    private func archiveRecoveryCard(
+        title: Text, detail: Text, action: some View
+    ) -> some View {
+        HStack(spacing: GanchoTokens.Spacing.sm) {
+            Image(systemName: "clock.arrow.circlepath")
+                .foregroundStyle(GanchoTokens.Palette.ink2)
+            VStack(alignment: .leading, spacing: 2) {
+                title
+                    .font(.body.weight(.semibold))
+                detail
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 0)
+            action
+        }
+        .padding(GanchoTokens.Spacing.sm)
+        .background(
+            GanchoTokens.Palette.controlFill,
+            in: RoundedRectangle(cornerRadius: GanchoTokens.Radius.md, style: .continuous)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: GanchoTokens.Radius.md, style: .continuous)
+                .strokeBorder(
+                    GanchoTokens.Palette.hairline, lineWidth: GanchoTokens.Stroke.hairline)
+        )
+    }
 }
