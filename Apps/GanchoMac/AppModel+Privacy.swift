@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import GanchoAppCore
 import GanchoKit
@@ -62,6 +63,95 @@ extension AppModel {
     /// undoable delete; a copy that landed after the count stays.
     func forget(_ clips: [ClipItem]) {
         delete(clips.filter { !pendingDeletionIDs.contains($0.id) })
+    }
+
+    /// Starts the local verified key broker for production launches so bundled
+    /// CLI and MCP processes can reach the store key while Gancho is running.
+    func startStoreKeyBrokerIfNeeded() {
+        guard isProductionStoreLaunch, fullStore != nil, storeKeyBroker == nil else { return }
+        let directory = mcpConfigDirectory
+        guard
+            let broker = try? StoreKeyBrokerServer(
+                directory: directory,
+                keyProvider: {
+                    KeychainPassphraseStore().loadReachableKeyForBroker(matching: directory)
+                })
+        else { return }
+        if (try? broker.start()) != nil {
+            storeKeyBroker = broker
+        }
+    }
+
+    func stopStoreKeyBroker() {
+        storeKeyBroker?.stop()
+        storeKeyBroker = nil
+    }
+
+    /// Scans the store directory off the main actor for archived `.unreadable-*`
+    /// generations that open with a currently reachable Keychain key.
+    func refreshRecoverableArchives() async {
+        guard isProductionStoreLaunch else { return }
+        let directory = mcpConfigDirectory
+        let archives = await Task.detached(priority: .utility) {
+            ArchivedStoreRecovery.discover(in: directory)
+        }.value
+        let stillPending = ArchivedStoreRecovery.hasPendingRestore(in: directory)
+        recoverableArchives = archives
+        pendingArchiveRestore = stillPending
+        if ArchivedStoreRecovery.hasInterruptedRestore(in: directory) {
+            diagnostics.record(
+                String(localized: "Storage"),
+                String(localized: "Couldn’t finish restoring archived history."))
+        } else if stillPending {
+            diagnostics.record(
+                String(localized: "Storage"),
+                String(
+                    localized:
+                        "Archived history restore is waiting for active CLI or MCP sessions to close before restarting."
+                ))
+        }
+    }
+
+    /// Schedules an archived history restore off the main actor for the next
+    /// launch before any database pool acquires a generation lease.
+    @discardableResult
+    func scheduleArchiveRestore(_ archive: RecoverableStoreArchive) async -> Bool {
+        let directory = mcpConfigDirectory
+        let scheduled = await Task.detached(priority: .userInitiated) {
+            do {
+                try ArchivedStoreRecovery.scheduleRestore(archive, in: directory)
+                return true
+            } catch {
+                return false
+            }
+        }.value
+        if scheduled {
+            pendingArchiveRestore = true
+            return true
+        }
+        diagnostics.record(
+            String(localized: "Storage"),
+            String(localized: "Couldn’t schedule the archived history restore."))
+        return false
+    }
+
+    /// Relaunches Gancho only after this process has exited and released its
+    /// single-instance responder and store generation lease.
+    func relaunchAfterArchiveRestore() {
+        stopStoreKeyBroker()
+        let pid = String(ProcessInfo.processInfo.processIdentifier)
+        let bundlePath = Bundle.main.bundleURL.path
+        let helper = Process()
+        helper.executableURL = URL(fileURLWithPath: "/bin/sh")
+        helper.arguments = [
+            "-c",
+            "while kill -0 \"$1\" 2>/dev/null; do sleep 0.05; done; exec /usr/bin/open \"$2\"",
+            "gancho-relaunch",
+            pid,
+            bundlePath
+        ]
+        try? helper.run()
+        NSApp.terminate(nil)
     }
 }
 

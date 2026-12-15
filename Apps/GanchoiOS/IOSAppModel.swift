@@ -228,7 +228,7 @@ final class IOSAppModel {
             store: store as? any SyncLocalStore,
             stateStoreURL: SharedStorageLocation.storeDirectory(
                 appGroupID: SharedInbox.appGroupID
-            ).appendingPathComponent("sync-state.plist"),
+            ).appendingPathComponent(SyncStateStore.filename),
             hasCloudKitEntitlement: {
                 StoreBootstrap.request().allowsCloudSync
                     && CloudKitEntitlements.currentTaskAllowsSync()

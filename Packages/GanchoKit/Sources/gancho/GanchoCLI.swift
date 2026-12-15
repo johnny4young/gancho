@@ -513,7 +513,7 @@ extension GanchoCLI {
     static func topLevelErrorMessage(for error: Error) -> String {
         if let failure = error as? KeychainPassphraseStore.Failure, failure == .keyUnreachable {
             return
-                "gancho: cannot access the encrypted store key. Open Gancho once or update the signed CLI."
+                "gancho: cannot access the encrypted store key. Make sure Gancho is running and the CLI is up to date."
         }
         return "gancho: \(error)"
     }
@@ -521,7 +521,7 @@ extension GanchoCLI {
     static func storeOpenErrorMessage(for error: Error, directory: URL) -> String {
         if let failure = error as? KeychainPassphraseStore.Failure, failure == .keyUnreachable {
             return
-                "gancho: cannot access the encrypted store key at \(directory.path). Open Gancho once or update the signed CLI."
+                "gancho: cannot access the encrypted store key at \(directory.path). Make sure Gancho is running and the CLI is up to date."
         }
         return "gancho: could not open the store at \(directory.path)."
     }

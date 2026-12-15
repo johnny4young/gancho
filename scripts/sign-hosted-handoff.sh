@@ -17,8 +17,12 @@ for target in \
 	"$app/Contents/MacOS/gancho-cli" \
 	"$app" \
 	"$products/GanchoPasteReceiver.app"; do
+	id_args=()
+	if [ "$(basename "$target")" = "gancho-cli" ]; then
+		id_args=(--identifier com.johnny4young.gancho.cli)
+	fi
 	codesign --force --keychain "$keychain" --sign "$MACOS_CODE_SIGN_IDENTITY" \
-		--timestamp --options runtime "$target"
+		--timestamp --options runtime ${id_args[@]+"${id_args[@]}"} "$target"
 done
 codesign --verify --deep --strict "$app"
 python3 - <<'PY'

@@ -14940,6 +14940,198 @@
         }
       }
     },
+    "Archived history restore scheduled": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Archived history restore scheduled"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restauración del historial archivado programada"
+          }
+        }
+      }
+    },
+    "Restart Gancho to finish restoring your archived clips.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restart Gancho to finish restoring your archived clips."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reinicia Gancho para terminar de restaurar tus clips archivados."
+          }
+        }
+      }
+    },
+    "Relaunch": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Relaunch"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reiniciar"
+          }
+        }
+      }
+    },
+    "Archived history found": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Archived history found"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Historial archivado encontrado"
+          }
+        }
+      }
+    },
+    "%lld clips in a preserved store can be restored.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld clips in a preserved store can be restored."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se pueden restaurar %lld clips de una base conservada."
+          }
+        }
+      }
+    },
+    "Restore…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restore…"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restaurar…"
+          }
+        }
+      }
+    },
+    "Restore archived history?": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restore archived history?"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Restaurar historial archivado?"
+          }
+        }
+      }
+    },
+    "Restore and Relaunch": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restore and Relaunch"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restaurar y reiniciar"
+          }
+        }
+      }
+    },
+    "Gancho will set aside the current database, restore %lld archived clips on restart, and keep a backup of the replaced store.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gancho will set aside the current database, restore %lld archived clips on restart, and keep a backup of the replaced store."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gancho apartará la base de datos actual, restaurará %lld clips archivados al reiniciar y conservará una copia de la base reemplazada."
+          }
+        }
+      }
+    },
+    "Couldn’t finish restoring archived history.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn’t finish restoring archived history."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo terminar de restaurar el historial archivado."
+          }
+        }
+      }
+    },
+    "Couldn’t schedule the archived history restore.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn’t schedule the archived history restore."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo programar la restauración del historial archivado."
+          }
+        }
+      }
+    },
+    "Archived history restore is waiting for active CLI or MCP sessions to close before restarting.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Archived history restore is waiting for active CLI or MCP sessions to close before restarting."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La restauración del historial archivado espera a que cierren las sesiones activas de CLI o MCP antes de reiniciar."
+          }
+        }
+      }
+    },
     "Early Adopter": {
       "localizations": {
         "es": {
