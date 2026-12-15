@@ -276,13 +276,9 @@ public enum ArchivedStoreRecovery {
 
         // Phase 1: finish moving any remaining original members into backup.
         for member in journal.currentMembers {
-            let source = directory.appendingPathComponent(member)
-            let destination = backupURL.appendingPathComponent(member)
-            if manager.fileExists(atPath: source.path),
-                !manager.fileExists(atPath: destination.path)
-            {
-                try manager.moveItem(at: source, to: destination)
-            }
+            try moveJournaledMember(
+                from: directory.appendingPathComponent(member),
+                to: backupURL.appendingPathComponent(member))
         }
         if !journal.currentMembers.isEmpty, manager.fileExists(atPath: backupURL.path) {
             try StoreGenerationRecovery.synchronizeDirectory(backupURL)
@@ -290,13 +286,9 @@ public enum ArchivedStoreRecovery {
 
         // Phase 2: move every archived member into the active store directory.
         for member in journal.archiveMembers {
-            let source = archiveURL.appendingPathComponent(member)
-            let destination = directory.appendingPathComponent(member)
-            if manager.fileExists(atPath: source.path),
-                !manager.fileExists(atPath: destination.path)
-            {
-                try manager.moveItem(at: source, to: destination)
-            }
+            try moveJournaledMember(
+                from: archiveURL.appendingPathComponent(member),
+                to: directory.appendingPathComponent(member))
         }
 
         try StoreGenerationRecovery.synchronizeDirectory(directory)
@@ -308,6 +300,17 @@ public enum ArchivedStoreRecovery {
     }
 
     // MARK: - Helpers
+
+    /// Exactly one side must exist: both or neither means something else wrote
+    /// into the swap, and guessing would hide one generation behind the other.
+    private static func moveJournaledMember(from source: URL, to destination: URL) throws {
+        let manager = FileManager.default
+        let pending = manager.fileExists(atPath: source.path)
+        guard pending != manager.fileExists(atPath: destination.path) else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        if pending { try manager.moveItem(at: source, to: destination) }
+    }
 
     private static func writeJournalAtomically<T: Encodable>(
         _ payload: T, named name: String, in directory: URL
@@ -402,24 +405,26 @@ public enum ArchivedStoreRecovery {
         key: String,
         expectedCipherMajor: Int = SQLCipherKeying.expectedMajorVersion
     ) -> Bool {
-        countClips(in: directory, key: key, expectedCipherMajor: expectedCipherMajor) != nil
+        // The live store's WAL belongs to the running app: never copy it.
+        countClips(
+            in: directory, key: key, expectedCipherMajor: expectedCipherMajor,
+            copyingUncheckpointedWAL: false) != nil
     }
 
     private static func countClips(
         in archiveDirectory: URL,
         key: String,
-        expectedCipherMajor: Int
+        expectedCipherMajor: Int,
+        copyingUncheckpointedWAL: Bool = true
     ) -> Int? {
         let dbURL = archiveDirectory.appendingPathComponent(GRDBClipboardStore.databaseFilename)
         let walURL = archiveDirectory.appendingPathComponent("gancho.sqlite-wal")
         let walHasData =
             ((try? walURL.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) > 0
 
-        if !walHasData,
-            let direct = queryClipCount(
+        guard walHasData, copyingUncheckpointedWAL else {
+            return queryClipCount(
                 at: dbURL, key: key, readonly: true, expectedCipherMajor: expectedCipherMajor)
-        {
-            return direct
         }
         // When a non-empty WAL exists without a matching -shm, a read-only open
         // cannot recover uncheckpointed frames. Probe an isolated temp copy so
@@ -462,7 +467,10 @@ public enum ArchivedStoreRecovery {
     ) -> Int? {
         var candidates = [key]
         #if SQLITE_HAS_CODEC
-            if let raw = GRDBClipboardStore.rawKeyLiteral(for: key) {
+            // Probe only the formats the next open will try.
+            if GRDBClipboardStore.rawKeyAdoptionEnabled(),
+                let raw = GRDBClipboardStore.rawKeyLiteral(for: key)
+            {
                 candidates.append(raw)
             }
         #endif

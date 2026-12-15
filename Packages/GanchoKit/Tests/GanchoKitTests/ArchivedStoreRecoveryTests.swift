@@ -109,6 +109,129 @@ struct ArchivedStoreRecoveryTests {
         #expect(!entries.contains(".unreadable-1700000001-cafe"))
     }
 
+    /// Leaves `dir` as a crash after phase 1 would: the replaced generation in
+    /// its backup, the archive untouched, and the in-progress journal on disk.
+    private func makeInterruptedRestore(
+        in dir: URL, archiveKey: String, currentKey: String
+    ) async throws -> URL {
+        let manager = FileManager.default
+        let archiveDir = dir.appendingPathComponent(
+            ".unreadable-1700000003-dead", isDirectory: true)
+        try manager.createDirectory(at: archiveDir, withIntermediateDirectories: true)
+        do {
+            let archived = try GRDBClipboardStore(directory: archiveDir, passphrase: archiveKey)
+            _ = try await archived.insert(
+                ClipItem(kind: .text, preview: "kept", contentHash: "kept"), content: .text("kept"))
+        }
+        do { _ = try GRDBClipboardStore(directory: dir, passphrase: currentKey) }
+        let members = StoreGenerationRecovery.members
+        let archiveMembers = members.filter {
+            manager.fileExists(atPath: archiveDir.appendingPathComponent($0).path)
+        }
+        let currentMembers = members.filter {
+            manager.fileExists(atPath: dir.appendingPathComponent($0).path)
+        }
+        let backup = dir.appendingPathComponent(".replaced-by-restore-1-test", isDirectory: true)
+        try manager.createDirectory(at: backup, withIntermediateDirectories: false)
+        for member in currentMembers {
+            try manager.moveItem(
+                at: dir.appendingPathComponent(member), to: backup.appendingPathComponent(member))
+        }
+        let journal: [String: Any] = [
+            "archiveName": archiveDir.lastPathComponent, "backupName": backup.lastPathComponent,
+            "currentMembers": currentMembers, "archiveMembers": archiveMembers
+        ]
+        try JSONSerialization.data(withJSONObject: journal).write(
+            to: dir.appendingPathComponent(ArchivedStoreRecovery.inProgressJournalName))
+        return archiveDir
+    }
+
+    @Test("A restore that cannot finish keeps every open away from the half-swapped store")
+    func unfinishedRestoreBlocksOpens() async throws {
+        let dir = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let key = sampleKey(fill: 0x51)
+        _ = try await makeInterruptedRestore(in: dir, archiveKey: key, currentKey: key)
+        let keychain = KeychainPassphraseStore(
+            operations: RecoveryMemoryKeychain(local: nil, sync: key))
+        // An empty file is a valid empty database: opening it would hide the archive.
+        try Data().write(to: dir.appendingPathComponent(GRDBClipboardStore.databaseFilename))
+
+        #expect(throws: (any Error).self) {
+            _ = try GRDBClipboardStore.encrypted(
+                directory: dir, keychain: keychain, role: .owner, rawKeyAdoption: false)
+        }
+        #expect(throws: (any Error).self) {
+            _ = try GRDBClipboardStore.encrypted(
+                directory: dir, keychain: keychain, role: .auxiliary, rawKeyAdoption: false,
+                brokerKeyProvider: { nil })
+        }
+        #expect(ArchivedStoreRecovery.hasPendingRestore(in: dir))
+    }
+
+    @Test("Resume refuses a member that appeared at its destination")
+    func resumeRejectsOccupiedDestination() async throws {
+        let dir = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let key = sampleKey(fill: 0x61)
+        let archiveDir = try await makeInterruptedRestore(in: dir, archiveKey: key, currentKey: key)
+        let keychain = KeychainPassphraseStore(
+            operations: RecoveryMemoryKeychain(local: nil, sync: key))
+        let database = dir.appendingPathComponent(GRDBClipboardStore.databaseFilename)
+        try Data().write(to: database)
+
+        #expect(throws: (any Error).self) {
+            try ArchivedStoreRecovery.applyPendingRestoreIfNeeded(in: dir, keychain: keychain)
+        }
+        #expect(ArchivedStoreRecovery.hasPendingRestore(in: dir))
+        #expect(
+            FileManager.default.fileExists(
+                atPath: archiveDir.appendingPathComponent(GRDBClipboardStore.databaseFilename).path)
+        )
+    }
+
+    #if SQLITE_HAS_CODEC
+        @Test("Discovery skips an archive only a raw-key open could read")
+        func discoverySkipsRawKeyArchiveWithoutAdoption() async throws {
+            let dir = try makeTempDirectory()
+            defer { try? FileManager.default.removeItem(at: dir) }
+            let key = sampleKey(fill: 0x71)
+            let raw = try #require(GRDBClipboardStore.rawKeyLiteral(for: key))
+            let archiveDir = dir.appendingPathComponent(
+                ".unreadable-1700000004-beef", isDirectory: true)
+            try FileManager.default.createDirectory(
+                at: archiveDir, withIntermediateDirectories: true)
+            do {
+                let archived = try GRDBClipboardStore(directory: archiveDir, passphrase: raw)
+                _ = try await archived.insert(
+                    ClipItem(kind: .text, preview: "raw", contentHash: "raw"),
+                    content: .text("raw"))
+            }
+            let keychain = KeychainPassphraseStore(
+                operations: RecoveryMemoryKeychain(local: nil, sync: key))
+            #expect(!GRDBClipboardStore.rawKeyAdoptionEnabled())
+            #expect(ArchivedStoreRecovery.discover(in: dir, keychain: keychain).isEmpty)
+        }
+
+        @Test("The broker picks the key that opens the live store while its WAL is busy")
+        func brokerMatchesLiveStoreKey() async throws {
+            let dir = try makeTempDirectory()
+            defer { try? FileManager.default.removeItem(at: dir) }
+            let syncKey = sampleKey(fill: 0x81)
+            let staleLocal = sampleKey(fill: 0x91)
+            let live = try GRDBClipboardStore(directory: dir, passphrase: syncKey)
+            _ = try await live.insert(
+                ClipItem(kind: .text, preview: "live", contentHash: "live"), content: .text("live"))
+            let wal = dir.appendingPathComponent("gancho.sqlite-wal")
+            #expect(((try? wal.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) > 0)
+
+            let keychain = KeychainPassphraseStore(
+                operations: RecoveryMemoryKeychain(local: staleLocal, sync: syncKey))
+            #expect(keychain.loadReachableKeyForBroker(matching: dir) == syncKey)
+            #expect(try await live.count() == 1)
+        }
+    #endif
+
     @Test("Rejects traversal or non-archive names")
     func rejectsUnsafeArchiveNames() throws {
         let dir = try makeTempDirectory()

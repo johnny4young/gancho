@@ -183,6 +183,7 @@ targets:
         # `Gancho` executable. The Homebrew cask symlinks it onto PATH as gancho.
         PRODUCT_NAME: gancho-cli
         PRODUCT_BUNDLE_IDENTIFIER: com.johnny4young.gancho.cli
+        GENERATE_INFOPLIST_FILE: YES
         CREATE_INFOPLIST_SECTION_IN_BINARY: YES
     sources:
       - path: Packages/GanchoKit/Sources/gancho
