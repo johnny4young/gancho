@@ -61,10 +61,8 @@ struct WrappedStats: Sendable, Equatable {
             .max { $0.value.count < $1.value.count }?.key.rawValue
         let counts = model.privacyEvents.countsByReason(
             since: Date(timeIntervalSinceNow: -365 * 86_400))
-        let secretsProtected =
-            (counts[.sensitiveType] ?? 0)
-            + (counts[.denylistedApp] ?? 0)
-            + (counts[.userIgnoredNext] ?? 0)
+        // A clip skipped for size protected no secret.
+        let secretsProtected = counts.filter { $0.key != .oversizedPayload }.values.reduce(0, +)
         return WrappedStats(
             totalCaptured: total,
             pastedBack: model.defaults.object(forKey: "first-pasteback-at") != nil

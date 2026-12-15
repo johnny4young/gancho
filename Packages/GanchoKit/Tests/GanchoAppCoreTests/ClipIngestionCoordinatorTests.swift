@@ -364,7 +364,7 @@ struct ClipIngestionCoordinatorTests {
         #expect(await sync.enqueuedItems.isEmpty)
     }
 
-    @Test("Oversized RTF degrades to its plain-text companion when plain text fits")
+    @Test("Oversized RTF degrades to its plain-text companion, on insert and on replay")
     func oversizedRichTextDegradesToPlainText() async throws {
         let store = IngestionStoreSpy()
         let sync = IngestionSyncSpy()
@@ -372,10 +372,11 @@ struct ClipIngestionCoordinatorTests {
         var config = configuration(tier: .pro, intelligence: .init())
         config.sizeLimits = CaptureSizeLimits(
             maxTextBytes: 32, maxRichPayloadBytes: 16, maxImageBytes: 32)
+        let capture = PasteboardCapture(
+            payload: .richText(rtf: Data(repeating: 0x7B, count: 64), plainText: "clean copy"))
 
         let outcome = try await coordinator.ingest(
-            PasteboardCapture(
-                payload: .richText(rtf: Data(repeating: 0x7B, count: 64), plainText: "clean copy")),
+            capture,
             configuration: config,
             store: store,
             syncEngine: sync)
@@ -383,6 +384,9 @@ struct ClipIngestionCoordinatorTests {
         #expect(outcome.item.kind == .text)
         #expect(outcome.content == .text("clean copy"))
         #expect(await sync.enqueuedItems == [[outcome.item]])
+        let replayed = coordinator.replayOutcome(
+            for: outcome.item, capture: capture, configuration: config)
+        #expect(replayed.content == .text("clean copy"))
     }
 }
 

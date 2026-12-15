@@ -58,12 +58,6 @@ struct CaptureSizeLimitsTests {
                         kind: .richText, byteCount: hugeHTML.utf8.count, limitBytes: 32)))
     }
 
-    @Test("Unlimited limits accept arbitrarily large payloads")
-    func unlimitedAcceptsAll() {
-        let bigText = String(repeating: "z", count: CaptureSizeLimits.defaultMaxTextBytes + 100)
-        #expect(CaptureSizeLimits.unlimited.evaluate(.text(bigText)) == .accept(.text(bigText)))
-    }
-
     @Test(
         "Rejects rich payloads whose plain companion exceeds maxTextBytes or is blank/attachment-only"
     )

@@ -40,10 +40,6 @@ public struct CaptureSizeLimits: Sendable, Equatable {
     public var maxImageBytes: Int
 
     public static let `default` = CaptureSizeLimits()
-    public static let unlimited = CaptureSizeLimits(
-        maxTextBytes: .max,
-        maxRichPayloadBytes: .max,
-        maxImageBytes: .max)
 
     public init(
         maxTextBytes: Int = CaptureSizeLimits.defaultMaxTextBytes,
@@ -58,7 +54,7 @@ public struct CaptureSizeLimits: Sendable, Equatable {
     private static let blankCompanionCharacters =
         CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "\u{FFFC}"))
 
-    private static func hasUsablePlainCompanion(_ plain: String?) -> String? {
+    private static func usablePlainCompanion(_ plain: String?) -> String? {
         guard let plain,
             !plain.trimmingCharacters(in: blankCompanionCharacters).isEmpty
         else { return nil }
@@ -107,7 +103,7 @@ public struct CaptureSizeLimits: Sendable, Equatable {
             }
             return .accept(original)
         }
-        if let usable = Self.hasUsablePlainCompanion(plainCompanion),
+        if let usable = Self.usablePlainCompanion(plainCompanion),
             usable.utf8.count <= maxTextBytes
         {
             return .accept(.text(usable))

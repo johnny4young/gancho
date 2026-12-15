@@ -99,15 +99,10 @@ public struct ClipIngestionCoordinator: Sendable {
         syncEngine: any SyncEngine,
         didFinishInsert: (@Sendable () -> Void)? = nil
     ) async throws -> Outcome {
-        let effectiveCapture: PasteboardCapture
+        var effectiveCapture = capture
         switch configuration.sizeLimits.evaluate(capture.payload) {
         case .accept(let payload):
-            effectiveCapture = PasteboardCapture(
-                payload: payload,
-                sourceAppBundleID: capture.sourceAppBundleID,
-                isFromUniversalClipboard: capture.isFromUniversalClipboard,
-                capturedAt: capture.capturedAt,
-                change: capture.change)
+            effectiveCapture.payload = payload
         case .skipOversized(let oversized):
             didFinishInsert?()
             throw oversized
@@ -141,16 +136,9 @@ public struct ClipIngestionCoordinator: Sendable {
     func replayOutcome(
         for stored: ClipItem, capture: PasteboardCapture, configuration: Configuration
     ) -> Outcome {
-        let effectiveCapture: PasteboardCapture
+        var effectiveCapture = capture
         if case .accept(let payload) = configuration.sizeLimits.evaluate(capture.payload) {
-            effectiveCapture = PasteboardCapture(
-                payload: payload,
-                sourceAppBundleID: capture.sourceAppBundleID,
-                isFromUniversalClipboard: capture.isFromUniversalClipboard,
-                capturedAt: capture.capturedAt,
-                change: capture.change)
-        } else {
-            effectiveCapture = capture
+            effectiveCapture.payload = payload
         }
         let (_, content) = ClipItemFactory.make(
             from: effectiveCapture,
