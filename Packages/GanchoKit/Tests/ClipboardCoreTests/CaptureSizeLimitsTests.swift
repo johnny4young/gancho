@@ -92,26 +92,44 @@ struct CaptureSizeLimitsTests {
 
     @Test("An uncompressed TIFF over the image cap is measured and kept as PNG")
     func oversizedTIFFIsKeptAsPNG() throws {
-        let tiff = try Self.solidTIFF(side: 128)
+        let tiff = try Self.solidTIFF(side: 128, orientation: 6)
+        let tiffType = UTType.tiff.identifier
         let limits = CaptureSizeLimits(maxImageBytes: tiff.count - 1)
         guard
             case .accept(.image(let png, let type)) = limits.evaluate(
-                .image(data: tiff, typeIdentifier: UTType.tiff.identifier))
+                .image(data: tiff, typeIdentifier: tiffType))
         else {
             Issue.record("a TIFF whose PNG fits must be accepted")
             return
         }
         #expect(type == UTType.png.identifier)
         #expect(png.count < tiff.count)
-        #expect(png.starts(with: [0x89, 0x50, 0x4E, 0x47]))
+        let source = try #require(CGImageSourceCreateWithData(png as CFData, nil))
+        let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
+        #expect(properties?[kCGImagePropertyOrientation] as? Int == 6)
 
+        // Measuring only never decodes: the TIFF passes through for a later conversion.
+        #expect(
+            limits.evaluate(.image(data: tiff, typeIdentifier: tiffType), convertsTIFF: false)
+                == .accept(.image(data: tiff, typeIdentifier: tiffType)))
         let fits = CaptureSizeLimits(maxImageBytes: tiff.count)
         #expect(
-            fits.evaluate(.image(data: tiff, typeIdentifier: UTType.tiff.identifier))
-                == .accept(.image(data: tiff, typeIdentifier: UTType.tiff.identifier)))
+            fits.evaluate(.image(data: tiff, typeIdentifier: tiffType))
+                == .accept(.image(data: tiff, typeIdentifier: tiffType)))
     }
 
-    private static func solidTIFF(side: Int) throws -> Data {
+    @Test("A multi-image TIFF over the cap is skipped, never cut to its first image")
+    func multiImageTIFFIsNotTruncated() throws {
+        let tiff = try Self.solidTIFF(side: 128, frames: 2)
+        let limits = CaptureSizeLimits(maxImageBytes: tiff.count - 1)
+        #expect(
+            limits.evaluate(.image(data: tiff, typeIdentifier: UTType.tiff.identifier))
+                == .skipOversized(
+                    OversizedCapture(
+                        kind: .image, byteCount: tiff.count, limitBytes: tiff.count - 1)))
+    }
+
+    private static func solidTIFF(side: Int, frames: Int = 1, orientation: Int = 1) throws -> Data {
         let context = try #require(
             CGContext(
                 data: nil, width: side, height: side, bitsPerComponent: 8, bytesPerRow: 0,
@@ -122,8 +140,10 @@ struct CaptureSizeLimitsTests {
         let image = try #require(context.makeImage())
         let output = NSMutableData()
         let destination = try #require(
-            CGImageDestinationCreateWithData(output, UTType.tiff.identifier as CFString, 1, nil))
-        CGImageDestinationAddImage(destination, image, nil)
+            CGImageDestinationCreateWithData(
+                output, UTType.tiff.identifier as CFString, frames, nil))
+        let properties = [kCGImagePropertyOrientation: orientation] as CFDictionary
+        for _ in 0..<frames { CGImageDestinationAddImage(destination, image, properties) }
         #expect(CGImageDestinationFinalize(destination))
         return output as Data
     }

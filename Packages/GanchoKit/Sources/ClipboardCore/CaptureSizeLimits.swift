@@ -1,5 +1,6 @@
 import Foundation
 import GanchoKit
+import ImageIO
 import UniformTypeIdentifiers
 
 /// Content-free descriptor of a capture rejected by ``CaptureSizeLimits``.
@@ -61,7 +62,11 @@ public struct CaptureSizeLimits: Sendable, Equatable {
         text.unicodeScalars.allSatisfy(blankCompanionCharacters.contains)
     }
 
-    public func evaluate(_ payload: PasteboardCapture.Payload) -> CaptureSizeEvaluation {
+    /// With `convertsTIFF` false nothing is decoded: an oversized TIFF is
+    /// accepted unchanged so a later evaluation can convert it.
+    public func evaluate(
+        _ payload: PasteboardCapture.Payload, convertsTIFF: Bool = true
+    ) -> CaptureSizeEvaluation {
         switch payload {
         case .text(let text):
             let bytes = text.utf8.count
@@ -78,19 +83,23 @@ public struct CaptureSizeLimits: Sendable, Equatable {
                 richBytes: source.utf8.count, persistedText: plain ?? source,
                 plainCompanion: plain, original: payload)
         case .image(let data, let typeIdentifier):
-            return evaluateImage(data, typeIdentifier: typeIdentifier)
+            return evaluateImage(data, typeIdentifier: typeIdentifier, convertsTIFF: convertsTIFF)
         case .fileReferences:
             return .accept(payload)
         }
     }
 
-    /// An uncompressed TIFF over the cap is measured, and kept, as PNG.
-    private func evaluateImage(_ data: Data, typeIdentifier: String) -> CaptureSizeEvaluation {
-        if data.count <= maxImageBytes {
+    /// An uncompressed single-image TIFF over the cap is measured, and kept, as
+    /// PNG. A multi-image TIFF is never cut down to its first image.
+    private func evaluateImage(
+        _ data: Data, typeIdentifier: String, convertsTIFF: Bool
+    ) -> CaptureSizeEvaluation {
+        let isTIFF = UTType(typeIdentifier)?.conforms(to: .tiff) == true
+        if data.count <= maxImageBytes || (isTIFF && !convertsTIFF) {
             return .accept(.image(data: data, typeIdentifier: typeIdentifier))
         }
         var byteCount = data.count
-        if UTType(typeIdentifier)?.conforms(to: .tiff) == true,
+        if isTIFF, Self.imageCount(of: data) == 1,
             let png = ClipImageInfo.pngData(from: data, typeIdentifier: typeIdentifier)
         {
             if png.count <= maxImageBytes {
@@ -100,6 +109,10 @@ public struct CaptureSizeLimits: Sendable, Equatable {
         }
         return .skipOversized(
             OversizedCapture(kind: .image, byteCount: byteCount, limitBytes: maxImageBytes))
+    }
+
+    private static func imageCount(of data: Data) -> Int {
+        CGImageSourceCreateWithData(data as CFData, nil).map(CGImageSourceGetCount) ?? 0
     }
 
     private func evaluateRich(

@@ -32,8 +32,11 @@ final class ShareViewController: UIViewController {
             let inbox = SharedInbox.inAppGroup(key: key)
         else { return finish(saved: false) }
         // An item over the capture cap would be dropped by the app; never queue it.
+        // Measure only: converting a large TIFF here could exceed the extension's memory.
         let captures = await preparedCaptures().filter {
-            if case .accept = CaptureSizeLimits.default.evaluate($0.capture.payload) {
+            if case .accept = CaptureSizeLimits.default.evaluate(
+                $0.capture.payload, convertsTIFF: false)
+            {
                 true
             } else {
                 false

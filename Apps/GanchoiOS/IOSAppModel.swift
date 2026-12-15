@@ -1227,7 +1227,6 @@ final class IOSAppModel {
         case insertedNew
         case insertedExisting
         case skippedOversized
-        case replayed
     }
 
     private enum PersistResult {
@@ -1247,7 +1246,6 @@ final class IOSAppModel {
             case .insertedNew: sawNew = true
             case .insertedExisting: sawExisting = true
             case .skippedOversized: sawOversized = true
-            case .replayed: break
             }
         }
     }
@@ -1262,13 +1260,10 @@ final class IOSAppModel {
             let inbox = SharedInbox.inAppGroup(key: key)
         else { return }
         let flags = InboxDrainFlags()
-        // Committed items are reported even when the drain stops early.
-        defer { flashInboxDrainNote(flags) }
         do {
             let summary = try await inboxDrainer.drain(inbox) { [weak self] delivery in
                 guard let self else { throw CancellationError() }
-                let event = try await self.ingestInbox(delivery, store: inboxStore)
-                await MainActor.run { flags.record(event) }
+                try await self.ingestInbox(delivery, store: inboxStore, flags: flags)
             }
             reportInboxDrain(summary)
             if !summary.isBusy, (try? inbox.hasPendingFiles()) == false {
@@ -1284,7 +1279,10 @@ final class IOSAppModel {
         }
     }
 
-    private func flashInboxDrainNote(_ flags: InboxDrainFlags) {
+    /// Flashes as each item lands, not after its enrichment; the flags only
+    /// keep a later "Saved" from replacing "Too large to save".
+    private func noteInboxDrain(_ event: InboxDrainEvent, flags: InboxDrainFlags) {
+        flags.record(event)
         if flags.sawOversized {
             flashNote(String(localized: "Too large to save"), kind: .limit)
         } else if flags.sawNew {
@@ -1318,8 +1316,8 @@ final class IOSAppModel {
     }
 
     private func ingestInbox(
-        _ delivery: SharedInbox.Delivery, store: any InboxClipIngesting
-    ) async throws -> InboxDrainEvent {
+        _ delivery: SharedInbox.Delivery, store: any InboxClipIngesting, flags: InboxDrainFlags
+    ) async throws {
         let configuration = ingestionConfiguration(precomputedKind: delivery.prepared.kind)
         let result = try await ingestionCoordinator.ingestInbox(
             delivery, configuration: configuration, store: store,
@@ -1331,21 +1329,20 @@ final class IOSAppModel {
             if let choices = delivery.prepared.choices {
                 await applyShareChoices(choices, to: outcome.item, isNew: outcome.isNew)
             }
+            noteInboxDrain(outcome.isNew ? .insertedNew : .insertedExisting, flags: flags)
             await enrichInbox(outcome)
-            return outcome.isNew ? .insertedNew : .insertedExisting
         case .replayed(let outcome):
             if let outcome, let choices = delivery.prepared.choices {
                 await applyShareChoices(choices, to: outcome.item, isNew: outcome.isNew)
             }
             if let outcome { await enrichInbox(outcome) }
-            return .replayed
         case .skippedOversized:
             try? await full?.recordPrivateSkippedCapture(
                 isProtected: false, count: 1, at: delivery.prepared.capture.capturedAt)
             diagnostics.record(
                 String(localized: "Sharing"),
                 String(localized: "Skipped a shared item larger than the capture limit."))
-            return .skippedOversized
+            noteInboxDrain(.skippedOversized, flags: flags)
         }
     }
 
