@@ -93,8 +93,9 @@ public struct CaptureSizeLimits: Sendable, Equatable {
         }
     }
 
-    /// An uncompressed single-image TIFF over the cap is measured, and kept, as
-    /// PNG. A multi-image TIFF is never cut down to its first image.
+    /// An uncompressed TIFF over the cap is measured, and kept, as PNG: a single
+    /// image, or one image stored at several resolutions (its largest). A
+    /// multi-page TIFF is never cut down to its first page.
     private func evaluateImage(
         _ data: Data, typeIdentifier: String, convertsTIFF: Bool
     ) -> CaptureSizeEvaluation {
@@ -103,8 +104,9 @@ public struct CaptureSizeLimits: Sendable, Equatable {
             return .accept(.image(data: data, typeIdentifier: typeIdentifier))
         }
         var byteCount = data.count
-        if isTIFF, Self.imageCount(of: data) == 1,
-            let png = ClipImageInfo.pngData(from: data, typeIdentifier: typeIdentifier)
+        if isTIFF, let index = Self.representativeIndex(of: data),
+            let png = ClipImageInfo.pngData(
+                from: data, typeIdentifier: typeIdentifier, index: index)
         {
             if png.count <= maxImageBytes {
                 return .accept(.image(data: png, typeIdentifier: UTType.png.identifier))
@@ -115,8 +117,78 @@ public struct CaptureSizeLimits: Sendable, Equatable {
             OversizedCapture(kind: .image, byteCount: byteCount, limitBytes: maxImageBytes))
     }
 
-    private static func imageCount(of data: Data) -> Int {
-        CGImageSourceCreateWithData(data as CFData, nil).map(CGImageSourceGetCount) ?? 0
+    /// The only image, or the largest of several that share one aspect ratio at
+    /// distinct whole-number scales and look the same when shrunk (1x/2x copies
+    /// of a single image; scanned pages at mixed DPI are fractional or differ). Nil for
+    /// anything else.
+    private static func representativeIndex(of data: Data) -> Int? {
+        let options = [kCGImageSourceShouldCache: false] as CFDictionary
+        guard let source = CGImageSourceCreateWithData(data as CFData, options) else { return nil }
+        let count = CGImageSourceGetCount(source)
+        let sizes = (0..<count).compactMap { index -> (width: Int, height: Int)? in
+            guard
+                let properties = CGImageSourceCopyPropertiesAtIndex(source, index, options)
+                    as? [CFString: Any],
+                let width = properties[kCGImagePropertyPixelWidth] as? Int,
+                let height = properties[kCGImagePropertyPixelHeight] as? Int,
+                width > 0, height > 0
+            else { return nil }
+            return (width, height)
+        }
+        guard sizes.count == count, count > 0 else { return nil }
+        if count == 1 { return 0 }
+        let ratios = sizes.map { Double($0.width) / Double($0.height) }
+        let sameAspect = ratios.allSatisfy { abs($0 / ratios[0] - 1) < 0.01 }
+        guard sameAspect, Set(sizes.map(\.width)).count == count else { return nil }
+        guard let largest = sizes.indices.max(by: { sizes[$0].width < sizes[$1].width }),
+            let reference = miniature(source, index: largest)
+        else { return nil }
+        let sameContent = sizes.indices.allSatisfy {
+            isIntegerFraction(sizes[$0], of: sizes[largest])
+                && (miniature(source, index: $0).map { distance($0, reference) < 8 } ?? false)
+        }
+        return sameContent ? largest : nil
+    }
+
+    /// 1x/2x/3x copies are whole fractions of the largest, within a pixel of rounding.
+    private static func isIntegerFraction(
+        _ size: (width: Int, height: Int), of largest: (width: Int, height: Int)
+    ) -> Bool {
+        let scale = max(1, Int((Double(largest.width) / Double(size.width)).rounded()))
+        return abs(largest.width - scale * size.width) <= 1
+            && abs(largest.height - scale * size.height) <= 1
+    }
+
+    private static let miniatureSide = 32
+
+    /// A tiny RGBA rendering used only to tell whether two images show the same content.
+    private static func miniature(_ source: CGImageSource, index: Int) -> [UInt8]? {
+        let options =
+            [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceThumbnailMaxPixelSize: miniatureSide
+            ] as CFDictionary
+        let side = miniatureSide
+        guard let thumbnail = CGImageSourceCreateThumbnailAtIndex(source, index, options)
+        else { return nil }
+        var pixels = [UInt8](repeating: 0, count: side * side * 4)
+        let drawn = pixels.withUnsafeMutableBytes { buffer -> Bool in
+            guard
+                let context = CGContext(
+                    data: buffer.baseAddress, width: side, height: side, bitsPerComponent: 8,
+                    bytesPerRow: side * 4, space: CGColorSpaceCreateDeviceRGB(),
+                    bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+            else { return false }
+            context.draw(thumbnail, in: CGRect(x: 0, y: 0, width: side, height: side))
+            return true
+        }
+        return drawn ? pixels : nil
+    }
+
+    /// Mean absolute difference per byte, on a 0...255 scale.
+    private static func distance(_ lhs: [UInt8], _ rhs: [UInt8]) -> Double {
+        zip(lhs, rhs).reduce(0) { $0 + abs(Double($1.0) - Double($1.1)) } / Double(lhs.count)
     }
 
     private func evaluateRich(

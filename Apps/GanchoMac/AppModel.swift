@@ -587,7 +587,7 @@ final class AppModel {
             privacyEvents.record(IgnoredCaptureEvent(reason: reason))
             Task {
                 try? await fullStore?.recordPrivateSkippedCapture(
-                    isProtected: reason == .sensitiveType, count: 1, at: .now)
+                    isProtected: reason.protectsSecrets, count: 1, at: .now)
             }
         }
         // Turning "remember searches" off promises the stored queries are
