@@ -118,8 +118,8 @@ public struct CaptureSizeLimits: Sendable, Equatable {
     }
 
     /// The only image, or the largest of several that share one aspect ratio at
-    /// distinct sizes and look the same when shrunk (1x/2x copies of a single
-    /// image; pages of one sheet size at mixed DPI differ in content). Nil for
+    /// distinct whole-number scales and look the same when shrunk (1x/2x copies
+    /// of a single image; scanned pages at mixed DPI are fractional or differ). Nil for
     /// anything else.
     private static func representativeIndex(of data: Data) -> Int? {
         let options = [kCGImageSourceShouldCache: false] as CFDictionary
@@ -144,9 +144,19 @@ public struct CaptureSizeLimits: Sendable, Equatable {
             let reference = miniature(source, index: largest)
         else { return nil }
         let sameContent = sizes.indices.allSatisfy {
-            miniature(source, index: $0).map { distance($0, reference) < 8 } ?? false
+            isIntegerFraction(sizes[$0], of: sizes[largest])
+                && (miniature(source, index: $0).map { distance($0, reference) < 8 } ?? false)
         }
         return sameContent ? largest : nil
+    }
+
+    /// 1x/2x/3x copies are whole fractions of the largest, within a pixel of rounding.
+    private static func isIntegerFraction(
+        _ size: (width: Int, height: Int), of largest: (width: Int, height: Int)
+    ) -> Bool {
+        let scale = max(1, Int((Double(largest.width) / Double(size.width)).rounded()))
+        return abs(largest.width - scale * size.width) <= 1
+            && abs(largest.height - scale * size.height) <= 1
     }
 
     private static let miniatureSide = 32

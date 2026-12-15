@@ -168,6 +168,16 @@ struct CaptureSizeLimitsTests {
         #expect(Self.isSkipped(tiff))
     }
 
+    @Test("Look-alike pages at a fractional scale are not resolutions of one image")
+    func fractionalScalePagesAreSkipped() throws {
+        let tiff = try Self.tiff(
+            frames: [
+                Frame(width: 300, height: 450, stripes: .vertical, dpi: 300),
+                Frame(width: 200, height: 300, stripes: .vertical, dpi: 200)
+            ])
+        #expect(Self.isSkipped(tiff))
+    }
+
     private static func isSkipped(_ tiff: Data) -> Bool {
         let limits = CaptureSizeLimits(maxImageBytes: tiff.count - 1)
         return limits.evaluate(.image(data: tiff, typeIdentifier: UTType.tiff.identifier))
