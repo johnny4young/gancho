@@ -88,8 +88,8 @@ struct CLIPolicyTests {
             for: KeychainPassphraseStore.Failure.keyUnreachable)
         let mcp = GanchoCLI.storeOpenErrorMessage(
             for: KeychainPassphraseStore.Failure.keyUnreachable, directory: dir)
-        #expect(top.contains("Open Gancho once"))
-        #expect(mcp.contains("Open Gancho once"))
+        #expect(top.contains("Make sure Gancho is running"))
+        #expect(mcp.contains("Make sure Gancho is running"))
         #expect(mcp.contains(dir.path))
 
         let cliSourcesDir = URL(fileURLWithPath: #filePath)
