@@ -5,6 +5,7 @@ import Testing
 import UniformTypeIdentifiers
 
 @testable import ClipboardCore
+@testable import GanchoKit
 
 @Suite("CaptureSizeLimits — per-type capture caps and rich-text fallback")
 struct CaptureSizeLimitsTests {
@@ -131,21 +132,58 @@ struct CaptureSizeLimitsTests {
                         kind: .image, byteCount: tiff.count, limitBytes: tiff.count - 1)))
     }
 
+    @Test("A multi-resolution TIFF of one image is kept as PNG of its largest representation")
+    func multiResolutionTIFFKeepsTheLargestRepresentation() throws {
+        let tiff = try Self.tiff(
+            frames: [(side: 64, red: 0.2), (side: 128, red: 0.2)])
+        let limits = CaptureSizeLimits(maxImageBytes: tiff.count - 1)
+        guard
+            case .accept(.image(let png, let type)) = limits.evaluate(
+                .image(data: tiff, typeIdentifier: UTType.tiff.identifier))
+        else {
+            Issue.record("a 1x/2x TIFF whose largest PNG fits must be accepted")
+            return
+        }
+        #expect(type == UTType.png.identifier)
+        #expect(ClipImageInfo.pixelSize(of: png).map { [$0.width, $0.height] } == [128, 128])
+    }
+
+    @Test("Equal-size TIFF pages with different content are still skipped")
+    func equalSizePagesAreNotMultiResolution() throws {
+        let tiff = try Self.tiff(frames: [(side: 128, red: 0.2), (side: 128, red: 0.9)])
+        let limits = CaptureSizeLimits(maxImageBytes: tiff.count - 1)
+        #expect(
+            limits.evaluate(.image(data: tiff, typeIdentifier: UTType.tiff.identifier))
+                == .skipOversized(
+                    OversizedCapture(
+                        kind: .image, byteCount: tiff.count, limitBytes: tiff.count - 1)))
+    }
+
     private static func solidTIFF(side: Int, frames: Int = 1, orientation: Int = 1) throws -> Data {
-        let context = try #require(
-            CGContext(
-                data: nil, width: side, height: side, bitsPerComponent: 8, bytesPerRow: 0,
-                space: CGColorSpaceCreateDeviceRGB(),
-                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
-        context.setFillColor(red: 0.2, green: 0.6, blue: 0.3, alpha: 1)
-        context.fill(CGRect(x: 0, y: 0, width: side, height: side))
-        let image = try #require(context.makeImage())
+        try tiff(
+            frames: Array(repeating: (side: side, red: 0.2), count: frames),
+            orientation: orientation)
+    }
+
+    private static func tiff(
+        frames: [(side: Int, red: CGFloat)], orientation: Int = 1
+    ) throws -> Data {
         let output = NSMutableData()
         let destination = try #require(
             CGImageDestinationCreateWithData(
-                output, UTType.tiff.identifier as CFString, frames, nil))
+                output, UTType.tiff.identifier as CFString, frames.count, nil))
         let properties = [kCGImagePropertyOrientation: orientation] as CFDictionary
-        for _ in 0..<frames { CGImageDestinationAddImage(destination, image, properties) }
+        for frame in frames {
+            let context = try #require(
+                CGContext(
+                    data: nil, width: frame.side, height: frame.side, bitsPerComponent: 8,
+                    bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                    bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+            context.setFillColor(red: frame.red, green: 0.6, blue: 0.3, alpha: 1)
+            context.fill(CGRect(x: 0, y: 0, width: frame.side, height: frame.side))
+            CGImageDestinationAddImage(
+                destination, try #require(context.makeImage()), properties)
+        }
         #expect(CGImageDestinationFinalize(destination))
         return output as Data
     }

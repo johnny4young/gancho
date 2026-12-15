@@ -93,8 +93,9 @@ public struct CaptureSizeLimits: Sendable, Equatable {
         }
     }
 
-    /// An uncompressed single-image TIFF over the cap is measured, and kept, as
-    /// PNG. A multi-image TIFF is never cut down to its first image.
+    /// An uncompressed TIFF over the cap is measured, and kept, as PNG: a single
+    /// image, or one image stored at several resolutions (its largest). A
+    /// multi-page TIFF is never cut down to its first page.
     private func evaluateImage(
         _ data: Data, typeIdentifier: String, convertsTIFF: Bool
     ) -> CaptureSizeEvaluation {
@@ -103,8 +104,9 @@ public struct CaptureSizeLimits: Sendable, Equatable {
             return .accept(.image(data: data, typeIdentifier: typeIdentifier))
         }
         var byteCount = data.count
-        if isTIFF, Self.imageCount(of: data) == 1,
-            let png = ClipImageInfo.pngData(from: data, typeIdentifier: typeIdentifier)
+        if isTIFF, let index = Self.representativeIndex(of: data),
+            let png = ClipImageInfo.pngData(
+                from: data, typeIdentifier: typeIdentifier, index: index)
         {
             if png.count <= maxImageBytes {
                 return .accept(.image(data: png, typeIdentifier: UTType.png.identifier))
@@ -115,8 +117,28 @@ public struct CaptureSizeLimits: Sendable, Equatable {
             OversizedCapture(kind: .image, byteCount: byteCount, limitBytes: maxImageBytes))
     }
 
-    private static func imageCount(of data: Data) -> Int {
-        CGImageSourceCreateWithData(data as CFData, nil).map(CGImageSourceGetCount) ?? 0
+    /// The only image, or the largest of several that share one aspect ratio at
+    /// distinct sizes (1x/2x copies of a single image). Nil for anything else.
+    private static func representativeIndex(of data: Data) -> Int? {
+        let options = [kCGImageSourceShouldCache: false] as CFDictionary
+        guard let source = CGImageSourceCreateWithData(data as CFData, options) else { return nil }
+        let count = CGImageSourceGetCount(source)
+        let sizes = (0..<count).compactMap { index -> (width: Int, height: Int)? in
+            guard
+                let properties = CGImageSourceCopyPropertiesAtIndex(source, index, options)
+                    as? [CFString: Any],
+                let width = properties[kCGImagePropertyPixelWidth] as? Int,
+                let height = properties[kCGImagePropertyPixelHeight] as? Int,
+                width > 0, height > 0
+            else { return nil }
+            return (width, height)
+        }
+        guard sizes.count == count, count > 0 else { return nil }
+        if count == 1 { return 0 }
+        let ratios = sizes.map { Double($0.width) / Double($0.height) }
+        let sameAspect = ratios.allSatisfy { abs($0 / ratios[0] - 1) < 0.01 }
+        guard sameAspect, Set(sizes.map(\.width)).count == count else { return nil }
+        return sizes.indices.max { sizes[$0].width < sizes[$1].width }
     }
 
     private func evaluateRich(
