@@ -25,6 +25,7 @@ for target in \
 		--timestamp --options runtime ${id_args[@]+"${id_args[@]}"} "$target"
 done
 codesign --verify --deep --strict "$app"
+python3 "$(dirname "$0")/check-cli-signature.py" "$app"
 python3 - <<'PY'
 import json
 import os
