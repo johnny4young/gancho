@@ -135,7 +135,10 @@ struct CaptureSizeLimitsTests {
     @Test("A multi-resolution TIFF of one image is kept as PNG of its largest representation")
     func multiResolutionTIFFKeepsTheLargestRepresentation() throws {
         let tiff = try Self.tiff(
-            frames: [(side: 64, red: 0.2), (side: 128, red: 0.2)])
+            frames: [
+                Frame(width: 150, height: 200, stripes: .vertical, dpi: 72),
+                Frame(width: 300, height: 400, stripes: .vertical, dpi: 144)
+            ])
         let limits = CaptureSizeLimits(maxImageBytes: tiff.count - 1)
         guard
             case .accept(.image(let png, let type)) = limits.evaluate(
@@ -145,44 +148,87 @@ struct CaptureSizeLimitsTests {
             return
         }
         #expect(type == UTType.png.identifier)
-        #expect(ClipImageInfo.pixelSize(of: png).map { [$0.width, $0.height] } == [128, 128])
+        #expect(ClipImageInfo.pixelSize(of: png).map { [$0.width, $0.height] } == [300, 400])
     }
 
     @Test("Equal-size TIFF pages with different content are still skipped")
     func equalSizePagesAreNotMultiResolution() throws {
-        let tiff = try Self.tiff(frames: [(side: 128, red: 0.2), (side: 128, red: 0.9)])
+        let tiff = try Self.tiff(
+            frames: [Frame(width: 128, height: 128), Frame(width: 128, height: 128, red: 0.9)])
+        #expect(Self.isSkipped(tiff))
+    }
+
+    @Test("Pages of one sheet at different DPI are not mistaken for resolutions of one image")
+    func mixedDPIPagesAreSkipped() throws {
+        let tiff = try Self.tiff(
+            frames: [
+                Frame(width: 300, height: 400, stripes: .vertical, dpi: 300),
+                Frame(width: 150, height: 200, stripes: .horizontal, dpi: 150)
+            ])
+        #expect(Self.isSkipped(tiff))
+    }
+
+    private static func isSkipped(_ tiff: Data) -> Bool {
         let limits = CaptureSizeLimits(maxImageBytes: tiff.count - 1)
-        #expect(
-            limits.evaluate(.image(data: tiff, typeIdentifier: UTType.tiff.identifier))
-                == .skipOversized(
-                    OversizedCapture(
-                        kind: .image, byteCount: tiff.count, limitBytes: tiff.count - 1)))
+        return limits.evaluate(.image(data: tiff, typeIdentifier: UTType.tiff.identifier))
+            == .skipOversized(
+                OversizedCapture(kind: .image, byteCount: tiff.count, limitBytes: tiff.count - 1))
+    }
+
+    private enum Stripes { case none, vertical, horizontal }
+
+    private struct Frame {
+        var width: Int
+        var height: Int
+        var red: CGFloat = 0.2
+        var stripes: Stripes = .none
+        var dpi: Int?
     }
 
     private static func solidTIFF(side: Int, frames: Int = 1, orientation: Int = 1) throws -> Data {
         try tiff(
-            frames: Array(repeating: (side: side, red: 0.2), count: frames),
+            frames: Array(repeating: Frame(width: side, height: side), count: frames),
             orientation: orientation)
     }
 
-    private static func tiff(
-        frames: [(side: Int, red: CGFloat)], orientation: Int = 1
-    ) throws -> Data {
+    private static func tiff(frames: [Frame], orientation: Int = 1) throws -> Data {
         let output = NSMutableData()
         let destination = try #require(
             CGImageDestinationCreateWithData(
                 output, UTType.tiff.identifier as CFString, frames.count, nil))
-        let properties = [kCGImagePropertyOrientation: orientation] as CFDictionary
         for frame in frames {
             let context = try #require(
                 CGContext(
-                    data: nil, width: frame.side, height: frame.side, bitsPerComponent: 8,
+                    data: nil, width: frame.width, height: frame.height, bitsPerComponent: 8,
                     bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
                     bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+            let bounds = CGRect(x: 0, y: 0, width: frame.width, height: frame.height)
             context.setFillColor(red: frame.red, green: 0.6, blue: 0.3, alpha: 1)
-            context.fill(CGRect(x: 0, y: 0, width: frame.side, height: frame.side))
+            context.fill(bounds)
+            context.setFillColor(red: 0, green: 0, blue: 0, alpha: 1)
+            for band in stride(from: 0, to: 8, by: 2) {
+                let step = CGFloat(band) / 8
+                switch frame.stripes {
+                case .none: break
+                case .vertical:
+                    context.fill(
+                        CGRect(
+                            x: step * bounds.width, y: 0, width: bounds.width / 8,
+                            height: bounds.height))
+                case .horizontal:
+                    context.fill(
+                        CGRect(
+                            x: 0, y: step * bounds.height, width: bounds.width,
+                            height: bounds.height / 8))
+                }
+            }
+            var properties: [CFString: Any] = [kCGImagePropertyOrientation: orientation]
+            if let dpi = frame.dpi {
+                properties[kCGImagePropertyDPIWidth] = dpi
+                properties[kCGImagePropertyDPIHeight] = dpi
+            }
             CGImageDestinationAddImage(
-                destination, try #require(context.makeImage()), properties)
+                destination, try #require(context.makeImage()), properties as CFDictionary)
         }
         #expect(CGImageDestinationFinalize(destination))
         return output as Data

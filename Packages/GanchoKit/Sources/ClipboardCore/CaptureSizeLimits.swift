@@ -118,7 +118,9 @@ public struct CaptureSizeLimits: Sendable, Equatable {
     }
 
     /// The only image, or the largest of several that share one aspect ratio at
-    /// distinct sizes (1x/2x copies of a single image). Nil for anything else.
+    /// distinct sizes and look the same when shrunk (1x/2x copies of a single
+    /// image; pages of one sheet size at mixed DPI differ in content). Nil for
+    /// anything else.
     private static func representativeIndex(of data: Data) -> Int? {
         let options = [kCGImageSourceShouldCache: false] as CFDictionary
         guard let source = CGImageSourceCreateWithData(data as CFData, options) else { return nil }
@@ -138,7 +140,45 @@ public struct CaptureSizeLimits: Sendable, Equatable {
         let ratios = sizes.map { Double($0.width) / Double($0.height) }
         let sameAspect = ratios.allSatisfy { abs($0 / ratios[0] - 1) < 0.01 }
         guard sameAspect, Set(sizes.map(\.width)).count == count else { return nil }
-        return sizes.indices.max { sizes[$0].width < sizes[$1].width }
+        guard let largest = sizes.indices.max(by: { sizes[$0].width < sizes[$1].width }),
+            let reference = miniature(source, index: largest)
+        else { return nil }
+        let sameContent = sizes.indices.allSatisfy {
+            miniature(source, index: $0).map { distance($0, reference) < 8 } ?? false
+        }
+        return sameContent ? largest : nil
+    }
+
+    private static let miniatureSide = 32
+
+    /// A tiny RGBA rendering used only to tell whether two images show the same content.
+    private static func miniature(_ source: CGImageSource, index: Int) -> [UInt8]? {
+        let options =
+            [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceThumbnailMaxPixelSize: miniatureSide
+            ] as CFDictionary
+        let side = miniatureSide
+        guard let thumbnail = CGImageSourceCreateThumbnailAtIndex(source, index, options)
+        else { return nil }
+        var pixels = [UInt8](repeating: 0, count: side * side * 4)
+        let drawn = pixels.withUnsafeMutableBytes { buffer -> Bool in
+            guard
+                let context = CGContext(
+                    data: buffer.baseAddress, width: side, height: side, bitsPerComponent: 8,
+                    bytesPerRow: side * 4, space: CGColorSpaceCreateDeviceRGB(),
+                    bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+            else { return false }
+            context.draw(thumbnail, in: CGRect(x: 0, y: 0, width: side, height: side))
+            return true
+        }
+        return drawn ? pixels : nil
+    }
+
+    /// Mean absolute difference per byte, on a 0...255 scale.
+    private static func distance(_ lhs: [UInt8], _ rhs: [UInt8]) -> Double {
+        zip(lhs, rhs).reduce(0) { $0 + abs(Double($1.0) - Double($1.1)) } / Double(lhs.count)
     }
 
     private func evaluateRich(
