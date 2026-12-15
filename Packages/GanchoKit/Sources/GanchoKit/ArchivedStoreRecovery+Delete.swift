@@ -54,6 +54,34 @@ extension ArchivedStoreRecovery {
             bytes: folders.reduce(0) { $0 + GRDBClipboardStore.allocatedSize(of: $1) })
     }
 
+    /// The copies to offer where no restore runs: as ``deletableArchivedCopies(in:keychain:)``
+    /// minus every archive a reachable key opens, since that one is the history itself.
+    public static func unrestorableArchivedCopies(
+        in directory: URL, keychain: KeychainPassphraseStore = KeychainPassphraseStore()
+    ) -> ArchivedCopies {
+        guard deletableArchivedCopies(in: directory, keychain: keychain).folders > 0 else {
+            return .none
+        }
+        let kept = restorableOrUnprobedArchives(in: directory, keychain: keychain)
+        let folders = archivedCopyFolders(in: directory)
+            .filter { !kept.contains($0.lastPathComponent) }
+        return ArchivedCopies(
+            folders: folders.count,
+            bytes: folders.reduce(0) { $0 + GRDBClipboardStore.allocatedSize(of: $1) })
+    }
+
+    /// Permanently deletes every archived copy except the archives a reachable
+    /// key opens, and every unreadable archive while no key is reachable.
+    @discardableResult
+    public static func deleteUnrestorableArchivedCopies(
+        in directory: URL, keychain: KeychainPassphraseStore = KeychainPassphraseStore()
+    ) throws -> ArchivedCopiesDeletion {
+        try deleteArchivedCopies(
+            in: directory,
+            keeping: { restorableOrUnprobedArchives(in: directory, keychain: keychain) },
+            afterRenaming: { _ in })
+    }
+
     /// Permanently deletes every archived copy. Refuses while a restore or an
     /// archive is scheduled or under way, since its journal names these folders.
     @discardableResult
@@ -64,7 +92,9 @@ extension ArchivedStoreRecovery {
     /// Each folder is renamed out of every restorable name before its files
     /// go, so an interrupted delete never leaves a partial archive to restore.
     static func deleteArchivedCopies(
-        in directory: URL, afterRenaming: (String) throws -> Void
+        in directory: URL,
+        keeping: () -> Set<String> = { [] },
+        afterRenaming: (String) throws -> Void
     ) throws -> ArchivedCopiesDeletion {
         // Restore, undo and archive hold the lease exclusively; a shared one
         // shuts them out without waiting on open stores or MCP sessions.
@@ -77,6 +107,8 @@ extension ArchivedStoreRecovery {
         defer { lease.release() }
 
         try refuseWhileRecoveryPending(in: directory)
+        // Probed under the lease, so no restore or archive changes the answer.
+        let kept = keeping()
         let manager = FileManager.default
         var result = ArchivedCopiesDeletion()
         defer {
@@ -84,7 +116,8 @@ extension ArchivedStoreRecovery {
                 try? StoreGenerationRecovery.synchronizeDirectory(directory)
             }
         }
-        for folder in archivedCopyFolders(in: directory) {
+        for folder in archivedCopyFolders(in: directory)
+        where !kept.contains(folder.lastPathComponent) {
             // Scheduling a restore takes no lease: check before every folder.
             try refuseWhileRecoveryPending(in: directory)
             let bytes = GRDBClipboardStore.allocatedSize(of: folder)
@@ -130,6 +163,19 @@ extension ArchivedStoreRecovery {
             }
         }
         return names
+    }
+
+    /// Archive names a reachable key opens; with no key reachable, every
+    /// unreadable archive, since none could be checked.
+    private static func restorableOrUnprobedArchives(
+        in directory: URL, keychain: KeychainPassphraseStore
+    ) -> Set<String> {
+        guard !reachableKeys(from: keychain).isEmpty else {
+            return Set(
+                archivedCopyFolders(in: directory).map(\.lastPathComponent)
+                    .filter { $0.hasPrefix(unreadablePrefix) })
+        }
+        return Set(discover(in: directory, keychain: keychain).map(\.id))
     }
 
     private static func refuseWhileRecoveryPending(in directory: URL) throws {

@@ -16,7 +16,8 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
   under way.
 - **Delete archived copies** in Privacy Center on iPhone and iPad shows how
   much space the stores this device's key could not open take, and deletes
-  them permanently after asking.
+  them permanently after asking. A store a key on the device can open again
+  is kept.
 
 ### Fixed
 

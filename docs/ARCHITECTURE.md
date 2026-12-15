@@ -486,8 +486,11 @@ inside the decrypted database.
   while a restore or an archive is scheduled or under way. Each folder is
   renamed to `.deleting-*` before its files go, so an interrupted delete never
   leaves a partial archive to restore; the next delete sweeps it. The iOS
-  Privacy Center offers the same delete (it has no restore), probing keys in
-  the shared App Group Keychain group.
+  Privacy Center has no restore, so it sizes and deletes through
+  `unrestorableArchivedCopies` / `deleteUnrestorableArchivedCopies`, which keep
+  any archive a reachable key in the shared App Group Keychain group opens
+  (probed under the delete's lease), and every unreadable archive while no key
+  is reachable.
 - **Wiring.** `GRDBClipboardStore.encrypted(directory:role:)` loads the key
   (`.owner` for apps, `.auxiliary` fail-closed for CLI/MCP) and opens the pool
   with `SQLCipherKeying.configure(db, key: key)`, which checks the expected

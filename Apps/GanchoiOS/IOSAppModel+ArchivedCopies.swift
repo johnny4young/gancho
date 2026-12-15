@@ -18,10 +18,9 @@ extension IOSAppModel {
             guard request == .production else {
                 return ArchivedStoreRecovery.archivedCopies(in: directory)
             }
-            return ArchivedStoreRecovery.deletableArchivedCopies(
-                in: directory,
-                keychain: KeychainPassphraseStore(
-                    accessGroup: KeychainPassphraseStore.iosSharedAccessGroup))
+            // Nothing on iOS restores, so an archive a key opens is never offered.
+            return ArchivedStoreRecovery.unrestorableArchivedCopies(
+                in: directory, keychain: Self.archiveKeychain)
         }.value
         guard generation == archiveRefreshGeneration else { return }
         archivedCopies = copies
@@ -30,10 +29,15 @@ extension IOSAppModel {
     /// Permanently deletes the archived copies, then refreshes the count.
     func deleteArchivedCopies() async {
         guard !archiveActionInFlight, let directory = storeDirectory else { return }
+        let production = StoreBootstrap.request() == .production
         archiveActionInFlight = true
         defer { archiveActionInFlight = false }
         let result = await Task.detached(priority: .userInitiated) {
-            try? ArchivedStoreRecovery.deleteArchivedCopies(in: directory)
+            guard production else {
+                return try? ArchivedStoreRecovery.deleteArchivedCopies(in: directory)
+            }
+            return try? ArchivedStoreRecovery.deleteUnrestorableArchivedCopies(
+                in: directory, keychain: Self.archiveKeychain)
         }.value
         if result == nil {
             diagnostics.record(
@@ -45,6 +49,10 @@ extension IOSAppModel {
                 String(localized: "Couldn’t delete some archived copies."))
         }
         await refreshArchivedCopies()
+    }
+
+    nonisolated private static var archiveKeychain: KeychainPassphraseStore {
+        KeychainPassphraseStore(accessGroup: KeychainPassphraseStore.iosSharedAccessGroup)
     }
 
     #if DEBUG
