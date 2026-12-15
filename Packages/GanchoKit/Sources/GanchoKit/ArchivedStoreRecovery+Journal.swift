@@ -11,6 +11,8 @@ extension ArchivedStoreRecovery {
         var undoing: Bool?
         /// Where undo moves anything found in a slot it must refill.
         var setAsideName: String?
+        /// Decided when undo starts: store files that are the archive's.
+        var returnToArchive: [String]?
     }
 
     static func readInProgressJournal(in directory: URL) throws -> InProgressRestoreJournal {
@@ -21,7 +23,8 @@ extension ArchivedStoreRecovery {
             journal.setAsideName.map({ isSafeSiblingName($0, prefix: ".set-aside-by-undo-") })
                 ?? true,
             journal.currentMembers.allSatisfy({ replacedMembers.contains($0) }),
-            journal.archiveMembers.allSatisfy({ StoreGenerationRecovery.members.contains($0) })
+            journal.archiveMembers.allSatisfy({ StoreGenerationRecovery.members.contains($0) }),
+            (journal.returnToArchive ?? []).allSatisfy({ journal.archiveMembers.contains($0) })
         else {
             throw CocoaError(.fileReadCorruptFile)
         }
@@ -45,7 +48,8 @@ extension ArchivedStoreRecovery {
         in directory: URL,
         keychain: KeychainPassphraseStore = KeychainPassphraseStore(),
         expectedCipherMajor: Int = SQLCipherKeying.expectedMajorVersion,
-        afterReadingJournal: () throws -> Void
+        afterReadingJournal: () throws -> Void,
+        afterClaimingJournal: () throws -> Void = {}
     ) throws -> Bool {
         let manager = FileManager.default
         let inProgressURL = directory.appendingPathComponent(inProgressJournalName)
@@ -53,11 +57,12 @@ extension ArchivedStoreRecovery {
             let lease = try StoreGenerationLease(in: directory, exclusive: true)
             defer { withExtendedLifetime(lease) {} }
             try resumeInProgressRestore(in: directory)
-            try? manager.removeItem(at: directory.appendingPathComponent(pendingRestoreJournalName))
-            try? StoreGenerationRecovery.synchronizeDirectory(directory)
+            removePendingJournals(in: directory)
             return true
         }
 
+        // A claim left by a crash before the swap began is still the schedule.
+        releaseClaimedJournal(in: directory)
         let journalURL = directory.appendingPathComponent(pendingRestoreJournalName)
         guard manager.fileExists(atPath: journalURL.path) else { return false }
         let archiveName: String
@@ -66,30 +71,67 @@ extension ArchivedStoreRecovery {
             archiveName = try JSONDecoder().decode(PendingRestoreJournal.self, from: data)
                 .archiveName
         } catch is DecodingError {
-            try? manager.removeItem(at: journalURL)
+            removePendingJournals(in: directory)
             return false
         } catch let error as CocoaError where error.code == .fileReadCorruptFile {
-            try? manager.removeItem(at: journalURL)
+            removePendingJournals(in: directory)
             return false
         }
         try afterReadingJournal()
 
         do {
-            // A cancel can land before the lease; then nothing moves.
+            // A cancel before the claim wins; nothing moves.
             guard
                 try restore(
                     archiveNamed: archiveName, into: directory, keychain: keychain,
-                    expectedCipherMajor: expectedCipherMajor, requiringPendingJournal: true)
+                    expectedCipherMajor: expectedCipherMajor, requiringPendingJournal: true,
+                    afterClaimingJournal: afterClaimingJournal)
             else { return false }
         } catch Failure.archiveUnreadable where reachableKeys(from: keychain).isEmpty {
             return false  // Keychain not ready yet: retry on the next launch.
         } catch Failure.invalidArchiveName, Failure.archiveMissing, Failure.archiveUnreadable {
-            try? manager.removeItem(at: journalURL)
+            removePendingJournals(in: directory)
             return false
         }
-        try? manager.removeItem(at: journalURL)
-        try? StoreGenerationRecovery.synchronizeDirectory(directory)
+        removePendingJournals(in: directory)
         return true
+    }
+
+    /// Takes the schedule with one rename, so exactly one of this and a
+    /// cancel's delete succeeds. False when cancelled or naming another archive.
+    static func claimPendingJournal(naming name: String, in directory: URL) -> Bool {
+        let pending = directory.appendingPathComponent(pendingRestoreJournalName)
+        let claimed = directory.appendingPathComponent(claimedRestoreJournalName)
+        guard (try? AtomicFileReplace.renameItem(pending, to: claimed)) != nil else { return false }
+        guard let data = try? Data(contentsOf: claimed),
+            let journal = try? JSONDecoder().decode(PendingRestoreJournal.self, from: data),
+            journal.archiveName == name
+        else {
+            releaseClaimedJournal(in: directory)
+            return false
+        }
+        return true
+    }
+
+    /// Puts a claim back as the schedule unless a newer schedule exists.
+    static func releaseClaimedJournal(in directory: URL) {
+        let manager = FileManager.default
+        let pending = directory.appendingPathComponent(pendingRestoreJournalName)
+        let claimed = directory.appendingPathComponent(claimedRestoreJournalName)
+        guard manager.fileExists(atPath: claimed.path) else { return }
+        if manager.fileExists(atPath: pending.path) {
+            try? manager.removeItem(at: claimed)
+        } else {
+            try? AtomicFileReplace.renameItem(claimed, to: pending)
+        }
+        try? StoreGenerationRecovery.synchronizeDirectory(directory)
+    }
+
+    private static func removePendingJournals(in directory: URL) {
+        for name in [pendingRestoreJournalName, claimedRestoreJournalName] {
+            try? FileManager.default.removeItem(at: directory.appendingPathComponent(name))
+        }
+        try? StoreGenerationRecovery.synchronizeDirectory(directory)
     }
 
     /// Rolls a restore that could not finish back to the generation it
@@ -111,32 +153,73 @@ extension ArchivedStoreRecovery {
         else { return }
         var journal = try readInProgressJournal(in: directory)
         if journal.undoing != true {
+            journal.returnToArchive = try membersToReturn(journal, in: directory)
             journal.undoing = true
             journal.setAsideName = ".set-aside-by-undo-\(uniqueSuffix())"
             try writeJournalAtomically(journal, named: inProgressJournalName, in: directory)
         }
         // Only now: a pending journal left behind would schedule the restore again.
-        let pending = directory.appendingPathComponent(pendingRestoreJournalName)
-        if manager.fileExists(atPath: pending.path) {
-            try manager.removeItem(at: pending)
-            try StoreGenerationRecovery.synchronizeDirectory(directory)
-        }
+        removePendingJournals(in: directory)
         try rollBack(journal, in: directory, afterMove: afterMove)
+    }
+
+    /// Store files the swap already brought in from the archive. The swap's
+    /// first phase moves replaced members in journal order, so a later member
+    /// found in the backup proves an earlier one had left. Refuses, before
+    /// anything moves, when that can't be told or the replaced database is gone.
+    private static func membersToReturn(
+        _ journal: InProgressRestoreJournal, in directory: URL
+    ) throws -> [String] {
+        let manager = FileManager.default
+        let archiveURL = directory.appendingPathComponent(journal.archiveName, isDirectory: true)
+        let backupURL = directory.appendingPathComponent(journal.backupName, isDirectory: true)
+        func exists(_ url: URL, _ member: String) -> Bool {
+            manager.fileExists(atPath: url.appendingPathComponent(member).path)
+        }
+        let current = journal.currentMembers
+        var result: [String] = []
+        for (index, member) in current.enumerated()
+        where journal.archiveMembers.contains(member) && !exists(archiveURL, member)
+            && exists(directory, member)
+        {
+            let left = current[index...].contains { exists(backupURL, $0) }
+            if left {
+                result.append(member)
+            } else if index == current.count - 1 {
+                throw CocoaError(.fileReadCorruptFile)
+            }
+        }
+        let database = GRDBClipboardStore.databaseFilename
+        if current.contains(database), !exists(backupURL, database),
+            !exists(directory, database) || result.contains(database)
+        {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        return result
     }
 
     /// Drops a restore that is scheduled but has not started. Sessions holding
     /// the store stay open; an interrupted restore is undone instead.
     public static func cancelPendingRestore(in directory: URL) throws {
         guard !hasInterruptedRestore(in: directory) else { throw Failure.recoveryInProgress }
-        let pending = directory.appendingPathComponent(pendingRestoreJournalName)
-        guard FileManager.default.fileExists(atPath: pending.path) else { return }
-        try FileManager.default.removeItem(at: pending)
+        let manager = FileManager.default
+        do {
+            try manager.removeItem(at: directory.appendingPathComponent(pendingRestoreJournalName))
+        } catch let error as CocoaError where error.code == .fileNoSuchFile {
+            // A restore that claimed the schedule has started; report it.
+            let started =
+                manager.fileExists(
+                    atPath: directory.appendingPathComponent(claimedRestoreJournalName).path)
+                || hasInterruptedRestore(in: directory)
+            if started { throw Failure.recoveryInProgress }
+            return
+        }
         try StoreGenerationRecovery.synchronizeDirectory(directory)
     }
 
-    /// Undo's two phases mirror the swap's in reverse. An archive member is
-    /// taken back only while its replaced namesake is still in the backup, so
-    /// a re-run never mistakes a member undo already returned for the archive's.
+    /// Undo's two phases mirror the swap's in reverse. Which store files are
+    /// the archive's is decided once when undo starts, so a re-run never
+    /// mistakes a member undo already returned for the archive's.
     static func rollBack(
         _ journal: InProgressRestoreJournal, in directory: URL,
         afterMove: (String) throws -> Void
@@ -149,9 +232,10 @@ extension ArchivedStoreRecovery {
         }
 
         // Phase 1: archive members the swap already moved go back to the archive.
+        let returning = journal.returnToArchive ?? []
         for member in journal.archiveMembers
         where !exists(archiveURL, member) && exists(directory, member)
-            && (!journal.currentMembers.contains(member) || exists(backupURL, member))
+            && (!journal.currentMembers.contains(member) || returning.contains(member))
         {
             try createPrivateDirectoryIfMissing(archiveURL)
             try manager.moveItem(

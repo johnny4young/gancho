@@ -42,6 +42,7 @@ public enum ArchivedStoreRecovery {
 
     static let pendingRestoreJournalName = ".pending-restore.json"
     static let inProgressJournalName = ".store-restore-in-progress.json"
+    static let claimedRestoreJournalName = ".pending-restore.claimed.json"
 
     /// The replaced generation plus its sync checkpoints: they describe the old
     /// store, so the restored one starts without them and refetches.
@@ -134,6 +135,8 @@ public enum ArchivedStoreRecovery {
         return manager.fileExists(
             atPath: directory.appendingPathComponent(pendingRestoreJournalName).path)
             || manager.fileExists(
+                atPath: directory.appendingPathComponent(claimedRestoreJournalName).path)
+            || manager.fileExists(
                 atPath: directory.appendingPathComponent(inProgressJournalName).path)
     }
 
@@ -153,7 +156,8 @@ public enum ArchivedStoreRecovery {
         into directory: URL,
         keychain: KeychainPassphraseStore = KeychainPassphraseStore(),
         expectedCipherMajor: Int = SQLCipherKeying.expectedMajorVersion,
-        requiringPendingJournal: Bool = false
+        requiringPendingJournal: Bool = false,
+        afterClaimingJournal: () throws -> Void = {}
     ) throws -> Bool {
         let lease = try StoreGenerationLease(in: directory, exclusive: true)
         defer { withExtendedLifetime(lease) {} }
@@ -169,12 +173,14 @@ public enum ArchivedStoreRecovery {
             try resumeInProgressRestore(in: directory)
             return true
         }
+        // Until the in-progress journal exists nothing has moved: a failure
+        // hands the claim back so the restore stays scheduled.
+        var claimed = false
+        defer { if claimed { releaseClaimedJournal(in: directory) } }
         if requiringPendingJournal {
-            let pending = directory.appendingPathComponent(pendingRestoreJournalName)
-            guard let data = try? Data(contentsOf: pending),
-                let journal = try? JSONDecoder().decode(PendingRestoreJournal.self, from: data),
-                journal.archiveName == name
-            else { return false }
+            guard claimPendingJournal(naming: name, in: directory) else { return false }
+            claimed = true
+            try afterClaimingJournal()
         }
 
         let archiveURL = try validateArchive(
@@ -207,6 +213,11 @@ public enum ArchivedStoreRecovery {
             currentMembers: currentMembers,
             archiveMembers: archiveMembers)
         try writeJournalAtomically(journal, named: inProgressJournalName, in: directory)
+        if claimed {
+            claimed = false
+            try? manager.removeItem(
+                at: directory.appendingPathComponent(claimedRestoreJournalName))
+        }
         try resumeInProgressRestore(in: directory)
         return true
     }

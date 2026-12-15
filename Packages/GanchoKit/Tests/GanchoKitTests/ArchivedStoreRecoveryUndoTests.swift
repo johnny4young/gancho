@@ -120,7 +120,8 @@ extension ArchivedStoreRecoveryTests {
         defer { try? FileManager.default.removeItem(at: dir) }
         let key = sampleKey(fill: 0xA8)
         let archiveDir = try await makeInterruptedRestore(
-            in: dir, archiveKey: key, currentKey: key, currentClips: 2, phaseOneMoves: 0)
+            in: dir, archiveKey: key, currentKey: key, currentClips: 2, phaseOneMoves: 0,
+            syncState: true)
         try FileManager.default.removeItem(at: archiveDir)
 
         try ArchivedStoreRecovery.undoInterruptedRestore(in: dir)
@@ -348,5 +349,65 @@ extension ArchivedStoreRecoveryTests {
             afterReadingJournal: { try ArchivedStoreRecovery.cancelPendingRestore(in: dir) })
         #expect(!applied)
         try await expectReplacedStoreBack(in: dir, archiveDir: archiveDir, key: key, clips: 2)
+    }
+
+    @Test("Undo refuses, moving nothing, when the swapped-in database's original is gone")
+    func undoRefusesWhenReplacedDatabaseLeftBackup() async throws {
+        let dir = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let key = sampleKey(fill: 0xB7)
+        let archiveDir = try await makeInterruptedRestore(
+            in: dir, archiveKey: key, currentKey: key, currentClips: 2, syncState: true)
+        try advanceIntoSecondPhase(archiveDir, in: dir)
+        let database = GRDBClipboardStore.databaseFilename
+        let backup = dir.appendingPathComponent(".replaced-by-restore-1-test", isDirectory: true)
+        try FileManager.default.removeItem(at: backup.appendingPathComponent(database))
+        let before = try FileManager.default.contentsOfDirectory(atPath: dir.path).sorted()
+
+        #expect(throws: (any Error).self) {
+            try ArchivedStoreRecovery.undoInterruptedRestore(in: dir)
+        }
+        #expect(ArchivedStoreRecovery.hasInterruptedRestore(in: dir))
+        #expect(FileManager.default.fileExists(atPath: dir.appendingPathComponent(database).path))
+        #expect(try FileManager.default.contentsOfDirectory(atPath: dir.path).sorted() == before)
+    }
+
+    @Test("A cancel after the restore claimed its journal reports failure and the restore runs")
+    func cancelAfterClaimLoses() async throws {
+        let dir = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let key = sampleKey(fill: 0xB8)
+        let archiveDir = dir.appendingPathComponent(
+            ".unreadable-1700000009-0fed", isDirectory: true)
+        try FileManager.default.createDirectory(at: archiveDir, withIntermediateDirectories: true)
+        do {
+            let archived = try GRDBClipboardStore(directory: archiveDir, passphrase: key)
+            _ = try await archived.insert(
+                ClipItem(kind: .text, preview: "archived", contentHash: "arc"),
+                content: .text("archived"))
+        }
+        do { _ = try GRDBClipboardStore(directory: dir, passphrase: key) }
+        let keychain = KeychainPassphraseStore(
+            operations: RecoveryMemoryKeychain(local: key, sync: nil))
+        let archive = try #require(
+            ArchivedStoreRecovery.discover(in: dir, keychain: keychain).first)
+        try ArchivedStoreRecovery.scheduleRestore(archive, in: dir, keychain: keychain)
+
+        var cancelError: (any Error)?
+        let applied = try ArchivedStoreRecovery.applyPendingRestoreIfNeeded(
+            in: dir, keychain: keychain, afterReadingJournal: {},
+            afterClaimingJournal: {
+                do { try ArchivedStoreRecovery.cancelPendingRestore(in: dir) } catch {
+                    cancelError = error
+                }
+            })
+        #expect(applied)
+        #expect(
+            (cancelError as? ArchivedStoreRecovery.Failure)
+                == ArchivedStoreRecovery.Failure.recoveryInProgress)
+        #expect(!ArchivedStoreRecovery.hasPendingRestore(in: dir))
+        let reopened = try GRDBClipboardStore.encrypted(
+            directory: dir, keychain: keychain, role: .owner, rawKeyAdoption: false)
+        #expect(try await reopened.count() == 1)
     }
 }
