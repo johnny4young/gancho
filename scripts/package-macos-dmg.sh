@@ -201,6 +201,9 @@ finalize_app_signing() {
 
 if [ -n "${CODE_SIGN_IDENTITY:-}" ]; then
 	finalize_app_signing
+	cli_check_args=()
+	[ "$REQUIRE_PRODUCTION_RELEASE" = "1" ] && cli_check_args=(--release)
+	python3 scripts/check-cli-signature.py ${cli_check_args[@]+"${cli_check_args[@]}"} "$APP_PATH"
 fi
 
 notary_args=()
