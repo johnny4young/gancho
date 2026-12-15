@@ -141,7 +141,8 @@ struct DoubleCopyMergeTests {
         #expect(three == "Ana\nCra. 43A\n+57 300")
     }
 
-    @Test("A merge that would form a secret, or into a masked clip, is refused")
+    @Test(
+        "A merge that would form a secret, pass the text cap, or land in a masked clip is refused")
     func workflowRefuses() async throws {
         let store = try makeStore()
         let spy = MergeSyncSpy()
@@ -158,6 +159,12 @@ struct DoubleCopyMergeTests {
         let masked = await ClipMergeWorkflow().merge(
             "more", into: card.id, discarding: nil, store: store, deletion: deletion, engine: spy)
         #expect(masked == .refused)
+
+        let long = String(repeating: "a", count: CaptureSizeLimits.defaultMaxTextBytes - 1)
+        let full = try await store.insert(ClipItem(contentHash: "l"), content: .text(long))
+        let oversized = await ClipMergeWorkflow().merge(
+            "b", into: full.id, discarding: nil, store: store, deletion: deletion, engine: spy)
+        #expect(oversized == .refused)
         #expect(await spy.enqueued.isEmpty)
     }
 
@@ -300,6 +307,18 @@ struct DoubleCopyMergeTests {
         try await store.updateClipText(id: merged.id, text: "edited")
         #expect(
             await ClipMergeWorkflow().rejoin(merged.id, with: .space, store: store, engine: spy)
+                == .refused)
+
+        // A wider separator must not push a clip at the text cap past it.
+        let (atCap, parts) = try #require(
+            ClipParts.join(
+                [String(repeating: "a", count: CaptureSizeLimits.defaultMaxTextBytes - 2), "b"],
+                separator: .newline))
+        var atCapItem = ClipItem(contentHash: "at-cap")
+        atCapItem.parts = parts
+        let full = try await store.insert(atCapItem, content: .text(atCap))
+        #expect(
+            await ClipMergeWorkflow().rejoin(full.id, with: .comma, store: store, engine: spy)
                 == .refused)
     }
 

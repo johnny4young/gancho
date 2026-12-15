@@ -6,6 +6,10 @@ extension ClipIngestionCoordinator {
         case inserted(Outcome)
         /// The row may be gone after a user deletion; never recreate it.
         case replayed(Outcome?)
+        /// Skipped because the payload exceeded capture size limits. Returned
+        /// instead of thrown so the inbox drainer acknowledges and removes the
+        /// queued file rather than retrying it forever.
+        case skippedOversized(OversizedCapture)
     }
 
     /// A receipt replay never reinserts or bumps recency. It does retry sync
@@ -22,15 +26,30 @@ extension ClipIngestionCoordinator {
                 delivery.prepared.capture, configuration: configuration,
                 store: ReceiptStore(store: store, deliveryID: delivery.id), syncEngine: syncEngine)
             return .inserted(outcome)
-        } catch ReceiptStore.Replay.alreadyCommitted {
-            guard let item = try await store.itemForInboxDelivery(id: delivery.id) else {
-                return .replayed(nil)
+        } catch let oversized as OversizedCapture {
+            // A delivery committed before the cap existed replays; it is not a size skip.
+            guard try await store.hasInboxDelivery(id: delivery.id) else {
+                return .skippedOversized(oversized)
             }
-            await syncEngine.enqueue([item])
-            return .replayed(
-                replayOutcome(
-                    for: item, capture: delivery.prepared.capture, configuration: configuration))
+            return try await replay(
+                delivery, configuration: configuration, store: store, syncEngine: syncEngine)
+        } catch ReceiptStore.Replay.alreadyCommitted {
+            return try await replay(
+                delivery, configuration: configuration, store: store, syncEngine: syncEngine)
         }
+    }
+
+    private func replay(
+        _ delivery: SharedInbox.Delivery, configuration: Configuration,
+        store: any InboxClipIngesting, syncEngine: any SyncEngine
+    ) async throws -> InboxResult {
+        guard let item = try await store.itemForInboxDelivery(id: delivery.id) else {
+            return .replayed(nil)
+        }
+        await syncEngine.enqueue([item])
+        return .replayed(
+            replayOutcome(
+                for: item, capture: delivery.prepared.capture, configuration: configuration))
     }
 }
 

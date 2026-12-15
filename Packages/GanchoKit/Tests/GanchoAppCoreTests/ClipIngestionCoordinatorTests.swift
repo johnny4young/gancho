@@ -1,6 +1,7 @@
 import ClipboardCore
 import Foundation
 import GanchoKit
+import Synchronization
 import Testing
 
 @testable import GanchoAppCore
@@ -332,6 +333,60 @@ struct ClipIngestionCoordinatorTests {
         // The initial capture enqueue stands; the embedding-only enrichment
         // must NOT add a second upload (embeddings never sync).
         #expect(await sync.enqueuedItems == [[outcome.item]])
+    }
+
+    @Test("Oversized capture skips persistence, closes didFinishInsert, and never enqueues sync")
+    func oversizedCaptureSkipsInsertAndClosesSignpost() async {
+        let store = IngestionStoreSpy()
+        let sync = IngestionSyncSpy()
+        let coordinator = ClipIngestionCoordinator()
+        var config = configuration(tier: .pro, intelligence: .init())
+        config.sizeLimits = CaptureSizeLimits(
+            maxTextBytes: 16, maxRichPayloadBytes: 32, maxImageBytes: 32)
+
+        let finishCount = Mutex(0)
+        do {
+            _ = try await coordinator.ingest(
+                PasteboardCapture(text: String(repeating: "x", count: 40)),
+                configuration: config,
+                store: store,
+                syncEngine: sync,
+                didFinishInsert: { finishCount.withLock { $0 += 1 } })
+            Issue.record("expected OversizedCapture error")
+        } catch let error as OversizedCapture {
+            #expect(error == OversizedCapture(kind: .text, byteCount: 40, limitBytes: 16))
+        } catch {
+            Issue.record("unexpected error: \(error)")
+        }
+
+        #expect(finishCount.withLock { $0 } == 1)
+        #expect(await store.insertedItem == nil)
+        #expect(await sync.enqueuedItems.isEmpty)
+    }
+
+    @Test("Oversized RTF degrades to its plain-text companion, on insert and on replay")
+    func oversizedRichTextDegradesToPlainText() async throws {
+        let store = IngestionStoreSpy()
+        let sync = IngestionSyncSpy()
+        let coordinator = ClipIngestionCoordinator()
+        var config = configuration(tier: .pro, intelligence: .init())
+        config.sizeLimits = CaptureSizeLimits(
+            maxTextBytes: 32, maxRichPayloadBytes: 16, maxImageBytes: 32)
+        let capture = PasteboardCapture(
+            payload: .richText(rtf: Data(repeating: 0x7B, count: 64), plainText: "clean copy"))
+
+        let outcome = try await coordinator.ingest(
+            capture,
+            configuration: config,
+            store: store,
+            syncEngine: sync)
+
+        #expect(outcome.item.kind == .text)
+        #expect(outcome.content == .text("clean copy"))
+        #expect(await sync.enqueuedItems == [[outcome.item]])
+        let replayed = coordinator.replayOutcome(
+            for: outcome.item, capture: capture, configuration: config)
+        #expect(replayed.content == .text("clean copy"))
     }
 }
 

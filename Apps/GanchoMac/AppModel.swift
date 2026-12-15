@@ -880,6 +880,15 @@ final class AppModel {
                 store: store,
                 syncEngine: syncController.engine,
                 didFinishInsert: { Signpost.captureToInsert.end(ingestInterval) })
+        } catch is OversizedCapture {
+            privacyEvents.record(IgnoredCaptureEvent(reason: .oversizedPayload))
+            try? await fullStore?.recordPrivateSkippedCapture(
+                isProtected: false, count: 1, at: capture.capturedAt)
+            diagnostics.record(
+                String(localized: "Capture"),
+                String(localized: "Skipped a copied clip larger than the capture limit."))
+            toasts.show(GanchoToast(message: "Too large to save", style: .warning))
+            return nil
         } catch {
             diagnostics.record(
                 String(localized: "Capture"), String(localized: "Couldn’t save a copied clip."))

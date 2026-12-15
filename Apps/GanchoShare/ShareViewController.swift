@@ -31,9 +31,15 @@ final class ShareViewController: UIViewController {
                 keychainAccessGroup: KeychainPassphraseStore.iosSharedAccessGroup),
             let inbox = SharedInbox.inAppGroup(key: key)
         else { return finish(saved: false) }
-        let captures = await preparedCaptures()
-        guard !captures.isEmpty else { return finish(saved: false) }
-        if ShareSheetPreference.savesInstantly() {
+        let prepared = await preparedCaptures()
+        guard !prepared.isEmpty else { return finish(saved: false) }
+        // An item over the capture cap would be dropped by the app; never queue it.
+        // Measure only: converting a large TIFF here could exceed the extension's memory.
+        let captures = prepared.filter {
+            CaptureSizeLimits.default.evaluate($0.capture.payload, convertsTIFF: false).isAccepted
+        }
+        let leftOutForSize = captures.count < prepared.count
+        if ShareSheetPreference.savesInstantly(), !leftOutForSize {
             let saved = captures.filter { (try? inbox.deposit($0)) != nil }.count
             return finish(saved: saved > 0)
         }
@@ -41,7 +47,7 @@ final class ShareViewController: UIViewController {
         present(
             ShareSheetModel(
                 captures: captures, suggestedTitle: suggestedTitle(for: captures), boards: boards,
-                inbox: inbox))
+                leftOutForSize: leftOutForSize, inbox: inbox))
     }
 
     private func present(_ model: ShareSheetModel) {
@@ -54,7 +60,8 @@ final class ShareViewController: UIViewController {
                 onCancel: { [weak self] in
                     self?.extensionContext?.cancelRequest(
                         withError: NSError(domain: NSCocoaErrorDomain, code: NSUserCancelledError))
-                }))
+                },
+                onNothingToSave: { [weak self] in self?.finish(saved: false) }))
         addChild(sheet)
         sheet.view.frame = view.bounds
         sheet.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]

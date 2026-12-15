@@ -24,6 +24,8 @@ public struct ClipIngestionCoordinator: Sendable {
         /// store's dedupe key `(contentHash, sourceDeviceName)`. Nil leaves the
         /// column NULL, the pre-stamp behavior.
         public var sourceDeviceName: String?
+        /// Per-type size caps applied before persistence.
+        public var sizeLimits: CaptureSizeLimits
 
         public init(
             sensitiveLifetime: TimeInterval = 600,
@@ -32,7 +34,8 @@ public struct ClipIngestionCoordinator: Sendable {
             tier: UserTier,
             intelligence: IntelligencePreferences,
             allowsFreeTitle: Bool = false,
-            sourceDeviceName: String? = nil
+            sourceDeviceName: String? = nil,
+            sizeLimits: CaptureSizeLimits = .default
         ) {
             self.sensitiveLifetime = sensitiveLifetime
             self.detectSecrets = detectSecrets
@@ -41,6 +44,7 @@ public struct ClipIngestionCoordinator: Sendable {
             self.intelligence = intelligence
             self.allowsFreeTitle = allowsFreeTitle
             self.sourceDeviceName = sourceDeviceName
+            self.sizeLimits = sizeLimits
         }
     }
 
@@ -95,8 +99,16 @@ public struct ClipIngestionCoordinator: Sendable {
         syncEngine: any SyncEngine,
         didFinishInsert: (@Sendable () -> Void)? = nil
     ) async throws -> Outcome {
+        var effectiveCapture = capture
+        switch configuration.sizeLimits.evaluate(capture.payload) {
+        case .accept(let payload):
+            effectiveCapture.payload = payload
+        case .skipOversized(let oversized):
+            didFinishInsert?()
+            throw oversized
+        }
         let (proposed, content) = ClipItemFactory.make(
-            from: capture,
+            from: effectiveCapture,
             classifier: classifier,
             detector: detector,
             sensitiveLifetime: configuration.sensitiveLifetime,
@@ -124,8 +136,12 @@ public struct ClipIngestionCoordinator: Sendable {
     func replayOutcome(
         for stored: ClipItem, capture: PasteboardCapture, configuration: Configuration
     ) -> Outcome {
+        var effectiveCapture = capture
+        if case .accept(let payload) = configuration.sizeLimits.evaluate(capture.payload) {
+            effectiveCapture.payload = payload
+        }
         let (_, content) = ClipItemFactory.make(
-            from: capture,
+            from: effectiveCapture,
             classifier: classifier,
             detector: detector,
             sensitiveLifetime: configuration.sensitiveLifetime,

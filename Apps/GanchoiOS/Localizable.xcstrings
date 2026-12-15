@@ -5653,6 +5653,70 @@
           }
         }
       }
+    },
+    "Skipped a copied clip larger than the capture limit.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Skipped a copied clip larger than the capture limit."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se omitió un clip copiado que supera el límite de captura."
+          }
+        }
+      }
+    },
+    "Skipped a shared item larger than the capture limit.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Skipped a shared item larger than the capture limit."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se omitió un elemento compartido que supera el límite de captura."
+          }
+        }
+      }
+    },
+    "Too large to save": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Too large to save"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Demasiado grande para guardar"
+          }
+        }
+      }
+    },
+    "Too large to save.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Too large to save."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Demasiado grande para guardar."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

@@ -133,6 +133,10 @@ public struct ClipMergeWorkflow: Sendable {
         self.detector = detector
     }
 
+    private static func fitsTextCap(_ text: String) -> Bool {
+        text.utf8.count <= CaptureSizeLimits.default.maxTextBytes
+    }
+
     public func merge(
         _ text: String, into target: UUID, discarding discard: UUID?,
         store: any ClipReading & ClipMerging, deletion: @Sendable ([UUID]) async -> Void,
@@ -143,7 +147,9 @@ public struct ClipMergeWorkflow: Sendable {
         }
         let existing = item.parts?.split(current) ?? [current]
         let separator = item.parts?.separator ?? .newline
-        guard let joined = ClipParts.join(existing + [text], separator: separator) else {
+        guard let joined = ClipParts.join(existing + [text], separator: separator),
+            Self.fitsTextCap(joined.0)
+        else {
             return .refused
         }
         let outcome = await write(
@@ -159,7 +165,7 @@ public struct ClipMergeWorkflow: Sendable {
     ) async -> Outcome {
         guard let (item, current) = await editableText(target, store: store),
             let parts = item.parts, parts.separator != separator,
-            let rejoined = parts.rejoined(current, with: separator)
+            let rejoined = parts.rejoined(current, with: separator), Self.fitsTextCap(rejoined.0)
         else { return .refused }
         return await write(
             target, expecting: .text(current), rejoined, movesToTop: false, store: store,

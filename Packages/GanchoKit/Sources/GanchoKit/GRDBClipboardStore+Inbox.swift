@@ -41,6 +41,10 @@ extension GRDBClipboardStore: InboxClipIngesting {
         }
     }
 
+    public func hasInboxDelivery(id: String) async throws -> Bool {
+        try await writer.read { db in try Self.hasInboxReceipt(id, in: db) }
+    }
+
     @discardableResult
     public func pruneInboxReceipts(committedBefore date: Date) async throws -> Int {
         try await writer.write { db in

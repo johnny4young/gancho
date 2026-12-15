@@ -16,6 +16,8 @@ import SwiftUI
     var isPinned = false
     var isSaving = false
     var saveFailed = false
+    /// Some shared items were over the capture cap and won't be saved.
+    var leftOutForSize: Bool
     /// A small decode of the first image, so the preview never holds the full
     /// bitmap inside the extension's memory ceiling.
     let thumbnail: Image?
@@ -24,9 +26,10 @@ import SwiftUI
 
     init(
         captures: [SharedInbox.PreparedCapture], suggestedTitle: String?, boards: [Pinboard],
-        inbox: SharedInbox
+        leftOutForSize: Bool = false, inbox: SharedInbox
     ) {
         self.captures = captures
+        self.leftOutForSize = leftOutForSize
         self.boards = boards
         self.inbox = inbox
         title = suggestedTitle ?? ""

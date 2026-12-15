@@ -510,6 +510,22 @@
           }
         }
       }
+    },
+    "Too large to save.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Too large to save."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Demasiado grande para guardar."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

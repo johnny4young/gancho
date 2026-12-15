@@ -8,6 +8,7 @@ struct ShareSheetView: View {
     @Bindable var model: ShareSheetModel
     let onSave: () -> Void
     let onCancel: () -> Void
+    let onNothingToSave: () -> Void
     @State private var naming = false
     @State private var draftName = ""
 
@@ -62,6 +63,11 @@ struct ShareSheetView: View {
             }
             .alert("Couldn’t save to Gancho.", isPresented: $model.saveFailed) {
                 Button("OK", role: .cancel) {}
+            }
+            .alert("Too large to save.", isPresented: $model.leftOutForSize) {
+                Button("OK", role: .cancel) {
+                    if model.captures.isEmpty { onNothingToSave() }
+                }
             }
         }
         // The extension runs outside the app, so it doesn't inherit the app's tint.
@@ -155,7 +161,7 @@ struct ShareSheetView: View {
                     in: RoundedRectangle(cornerRadius: GanchoTokens.Radius.lg, style: .continuous))
         }
         .buttonStyle(.plain)
-        .disabled(model.isSaving)
+        .disabled(model.isSaving || model.captures.isEmpty)
         .accessibilityIdentifier("share-save-button")
     }
 
