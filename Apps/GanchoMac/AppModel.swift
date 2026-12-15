@@ -210,6 +210,12 @@ final class AppModel {
     var pendingArchiveRestore = false
     /// A restore started and could not finish; a relaunch retries it, undo rolls it back.
     var interruptedArchiveRestore = false
+    /// Archived, replaced and set-aside store folders the Privacy Center can delete.
+    var archivedCopies = ArchivedCopies.none
+    @ObservationIgnored var archiveRefreshGeneration = 0
+    /// One archive action (schedule, undo, cancel, delete) at a time, across
+    /// every Privacy Center window this process opens.
+    var archiveActionInFlight = false
 
     /// Entitlement — StoreKit is the source of truth; the persisted value is
     /// only the cached default used until StoreKit answers on launch.

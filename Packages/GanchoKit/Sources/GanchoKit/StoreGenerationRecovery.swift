@@ -88,7 +88,7 @@ enum StoreGenerationRecovery {
             manager.fileExists(atPath: directory.appendingPathComponent($0).path)
         }
         guard present.contains("gancho.sqlite") else { throw CocoaError(.fileReadNoSuchFile) }
-        let archiveName = ".unreadable-\(suffix)"
+        let archiveName = ArchivedStoreRecovery.unreadablePrefix + suffix
         let archive = directory.appendingPathComponent(archiveName, isDirectory: true)
         try manager.createDirectory(
             at: archive, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
@@ -114,7 +114,7 @@ enum StoreGenerationRecovery {
         let journalURL = directory.appendingPathComponent(journalName)
         guard manager.fileExists(atPath: journalURL.path) else { return }
         let journal = try JSONDecoder().decode(Journal.self, from: Data(contentsOf: journalURL))
-        guard journal.archive.hasPrefix(".unreadable-"),
+        guard journal.archive.hasPrefix(ArchivedStoreRecovery.unreadablePrefix),
             !journal.archive.contains("/"), !journal.archive.contains(".."),
             Set(journal.members).count == journal.members.count,
             journal.members.contains("gancho.sqlite"),
