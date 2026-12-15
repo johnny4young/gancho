@@ -54,7 +54,19 @@ require_literal site/index.html 'March 15, 2027'
 require_literal site/index.html 'Licencia Pro perpetua + 1 año de actualizaciones incluidas'
 require_literal site/index.html 'Perpetual Pro license + 1 year of included updates'
 require_literal Apps/GanchoMac/PaywallView.swift 'Perpetual Pro license + 1 year of included updates.'
-require_literal Apps/GanchoMac/PaywallView.swift 'March 15, 2027'
+require_literal Apps/GanchoMac/PaywallView.swift 'Renewing after 12 months is optional; Pro and iCloud sync keep working.'
+require_literal Apps/GanchoMac/PaywallView.swift 'Early Adopter price through March 15, 2027.'
+require_literal site/index.html 'Renovar después de 12 meses es opcional: Pro y la sincronización iCloud siguen funcionando sin renovar.'
+require_literal site/index.html 'Renewing after 12 months is optional: Pro and iCloud sync keep working without it.'
+require_literal site/index.html 'las apps de iOS/iPadOS sin costo extra al salir'
+require_literal site/index.html 'upcoming iOS/iPadOS apps at no extra cost'
+# The offer copy must come down once the Early Adopter window has closed.
+require_literal Packages/GanchoKit/Sources/GanchoKit/EarlyAdopterOffer.swift 'year: 2027, month: 3, day: 15'
+offer_last_day="2027-03-15"
+today="${GANCHO_TODAY:-$(date -u +%F)}"
+if [[ "$today" > "$offer_last_day" ]] && grep -Fq 'data-i18n="pro.badge"' site/index.html; then
+	fail "site/index.html still shows the Early Adopter offer after $offer_last_day"
+fi
 require_literal site/index.html 'data-i18n="pro.cta">Obtener Gancho Pro en Polar'
 require_literal site/index.html 'data-polar-checkout href='
 forbid_regex site/index.html 'lemonsqueezy\.com'

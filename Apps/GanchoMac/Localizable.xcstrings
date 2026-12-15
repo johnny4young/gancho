@@ -14950,12 +14950,22 @@
         }
       }
     },
-    "Optional renewal after 12 months · Early Adopter through March 15, 2027.": {
+    "Early Adopter price through March 15, 2027.": {
       "localizations": {
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Renovación opcional después de 12 meses · Early Adopter hasta el 15 de marzo de 2027."
+            "value": "Precio Early Adopter hasta el 15 de marzo de 2027."
+          }
+        }
+      }
+    },
+    "Renewing after 12 months is optional; Pro and iCloud sync keep working.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Renovar después de 12 meses es opcional; Pro y la sincronización iCloud siguen funcionando."
           }
         }
       }
