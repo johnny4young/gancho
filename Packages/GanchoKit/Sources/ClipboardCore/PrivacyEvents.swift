@@ -18,6 +18,17 @@ public enum CaptureIgnoreReason: String, Sendable, Codable, CaseIterable {
     case oversizedPayload
 }
 
+extension CaptureIgnoreReason {
+    /// Whether the skip kept a secret out of history. Only the pasteboard
+    /// privacy markers qualify; filters, size caps and user choices do not.
+    public var protectsSecrets: Bool { self == .sensitiveType }
+
+    /// Number of skips in a per-reason breakdown that protected a secret.
+    public static func secretsProtected(in counts: [CaptureIgnoreReason: Int]) -> Int {
+        counts.reduce(0) { $0 + ($1.key.protectsSecrets ? $1.value : 0) }
+    }
+}
+
 /// One ignored-capture event: reason + timestamp, nothing else.
 public struct IgnoredCaptureEvent: Sendable, Equatable, Codable {
     public var reason: CaptureIgnoreReason
