@@ -24,6 +24,8 @@ struct IOSPrivacyCenterView: View {
     @State private var unrecoverableSynced = 0
     @State private var confirmsUnrecoverableRemoval = false
     @State private var confirmsArchivedCopiesDeletion = false
+    /// The folders whose size was on screen when the alert opened.
+    @State private var archivesToDelete: Set<String> = []
 
     var body: some View {
         Form {
@@ -156,14 +158,18 @@ struct IOSPrivacyCenterView: View {
                 }
             }
 
-            if model.archivedCopies.folders > 0 {
+            if !model.offeredArchives.isEmpty {
                 Section {
                     LabeledContent("Archived copies") {
-                        Text(model.archivedCopies.bytes, format: .byteCount(style: .file))
-                            .monospacedDigit()
+                        Text(
+                            model.offeredArchives.values.reduce(0, +),
+                            format: .byteCount(style: .file)
+                        )
+                        .monospacedDigit()
                     }
                     .accessibilityIdentifier("privacy-archived-copies-size")
                     Button("Delete archived copies…", role: .destructive) {
+                        archivesToDelete = Set(model.offeredArchives.keys)
                         confirmsArchivedCopiesDeletion = true
                     }
                     .tint(GanchoTokens.Palette.danger)
@@ -275,7 +281,7 @@ struct IOSPrivacyCenterView: View {
         .alert("Delete archived copies?", isPresented: $confirmsArchivedCopiesDeletion) {
             Button("Delete", role: .destructive) {
                 // The model refuses a second delete while one runs.
-                Task { @MainActor in await model.deleteArchivedCopies() }
+                Task { @MainActor in await model.deleteArchivedCopies(offered: archivesToDelete) }
             }
             Button("Cancel", role: .cancel) {}
         } message: {

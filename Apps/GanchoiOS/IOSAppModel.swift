@@ -1094,8 +1094,9 @@ final class IOSAppModel {
     /// Content-free log of recent operational issues, shown in the Privacy
     /// Center for support — never any clip text.
     let diagnostics = DiagnosticLog()
-    /// Archived store folders beside the store that the Privacy Center can delete.
-    var archivedCopies = ArchivedCopies.none
+    /// Bytes by folder name of the archived stores the Privacy Center can delete.
+    /// The names stay in memory: never log or show them.
+    var offeredArchives: [String: Int64] = [:]
     @ObservationIgnored var archiveRefreshGeneration = 0
     /// One archived-copies delete at a time, however often it is tapped.
     var archiveActionInFlight = false

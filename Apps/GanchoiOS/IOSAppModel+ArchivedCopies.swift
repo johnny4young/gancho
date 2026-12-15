@@ -17,21 +17,21 @@ extension IOSAppModel {
             // A throwaway store has no key in the App Group Keychain to probe.
             guard request == .production else {
                 return ArchivedCopiesCheck(
-                    offered: ArchivedStoreRecovery.archivedCopies(in: directory))
+                    offered: ArchivedStoreRecovery.archivedCopySizes(in: directory))
             }
             // Nothing on iOS restores, so an archive a key may open is never offered.
             return ArchivedStoreRecovery.unrestorableArchivedCopies(
                 in: directory, keychain: Self.archiveKeychain)
         }.value
         guard generation == archiveRefreshGeneration else { return }
-        archivedCopies = archivedCopies.refreshed(with: check)
+        offeredArchives = check.offer(after: offeredArchives)
     }
 
-    /// Permanently deletes the archived copies, then refreshes the count.
-    func deleteArchivedCopies() async {
+    /// Permanently deletes the archived copies named in `offered`, then
+    /// refreshes the count.
+    func deleteArchivedCopies(offered: Set<String>) async {
         guard !archiveActionInFlight, let directory = storeDirectory else { return }
         let production = StoreBootstrap.request() == .production
-        let offered = archivedCopies
         archiveActionInFlight = true
         defer { archiveActionInFlight = false }
         let result = await Task.detached(priority: .userInitiated) {
@@ -39,17 +39,14 @@ extension IOSAppModel {
                 return try? ArchivedStoreRecovery.deleteArchivedCopies(in: directory)
             }
             return try? ArchivedStoreRecovery.deleteUnrestorableArchivedCopies(
-                in: directory, keychain: Self.archiveKeychain)
+                in: directory, offered: offered, keychain: Self.archiveKeychain)
         }.value
-        if let result { archivedCopies = offered.removing(result.deleted) }
-        // Folders offered and then kept, because a key could no longer be checked.
-        let keptUnchecked =
-            result.map { $0.uncheckedFolders > 0 && $0.deleted.folders < offered.folders } ?? false
-        if result == nil || (keptUnchecked && result?.deleted.folders == 0) {
+        let missed = result.map { $0.failedFolders + $0.uncheckedFolders } ?? 0
+        if result == nil || (missed > 0 && result?.deleted.folders == 0) {
             diagnostics.record(
                 String(localized: "Storage"),
                 String(localized: "Couldn’t delete the archived copies."))
-        } else if let result, result.failedFolders > 0 || keptUnchecked {
+        } else if missed > 0 {
             diagnostics.record(
                 String(localized: "Storage"),
                 String(localized: "Couldn’t delete some archived copies."))

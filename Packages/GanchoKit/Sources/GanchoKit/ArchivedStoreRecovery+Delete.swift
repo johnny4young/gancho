@@ -12,28 +12,24 @@ public struct ArchivedCopies: Sendable, Equatable {
         self.folders = folders
         self.bytes = bytes
     }
-
-    public func removing(_ deleted: ArchivedCopies) -> ArchivedCopies {
-        ArchivedCopies(
-            folders: max(0, folders - deleted.folders), bytes: max(0, bytes - deleted.bytes))
-    }
-
-    /// What to show after a new check. One that could not check every folder
-    /// never shrinks it: the folders it left out are still on disk.
-    public func refreshed(with check: ArchivedCopiesCheck) -> ArchivedCopies {
-        check.uncheckedFolders > 0 && check.offered.folders < folders ? self : check.offered
-    }
 }
 
-/// The copies to offer, and the unreadable archives left out only because no
-/// key could be checked against them.
+/// The copies to offer, and the unreadable archives left out only because no key
+/// could be checked against them. Folder names stay in memory: never log or show them.
 public struct ArchivedCopiesCheck: Sendable, Equatable {
-    public var offered: ArchivedCopies
-    public var uncheckedFolders = 0
+    /// Allocated bytes by folder name.
+    public var offered: [String: Int64]
+    public var unchecked: Set<String>
 
-    public init(offered: ArchivedCopies, uncheckedFolders: Int = 0) {
+    public init(offered: [String: Int64], unchecked: Set<String> = []) {
         self.offered = offered
-        self.uncheckedFolders = uncheckedFolders
+        self.unchecked = unchecked
+    }
+
+    /// What to show after this check: its offer, plus each folder already in
+    /// `shown` that it could not check.
+    public func offer(after shown: [String: Int64]) -> [String: Int64] {
+        offered.merging(shown.filter { unchecked.contains($0.key) }) { current, _ in current }
     }
 }
 
@@ -41,7 +37,7 @@ public struct ArchivedCopiesCheck: Sendable, Equatable {
 public struct ArchivedCopiesDeletion: Sendable, Equatable {
     public var deleted = ArchivedCopies.none
     public var failedFolders = 0
-    /// Unreadable archives kept because no key could be checked against them.
+    /// Offered archives kept because no key could be checked against them.
     public var uncheckedFolders = 0
 }
 
@@ -57,10 +53,20 @@ extension ArchivedStoreRecovery {
 
     /// Counts the archived copies without opening them.
     public static func archivedCopies(in directory: URL) -> ArchivedCopies {
-        let folders = archivedCopyFolders(in: directory)
-        return ArchivedCopies(
-            folders: folders.count,
-            bytes: folders.reduce(0) { $0 + GRDBClipboardStore.allocatedSize(of: $1) })
+        let sizes = archivedCopySizes(in: directory)
+        return ArchivedCopies(folders: sizes.count, bytes: sizes.values.reduce(0, +))
+    }
+
+    /// Allocated bytes of every archived copy by folder name, without opening them.
+    public static func archivedCopySizes(in directory: URL) -> [String: Int64] {
+        sizes(of: archivedCopyFolders(in: directory))
+    }
+
+    private static func sizes(of folders: [URL]) -> [String: Int64] {
+        Dictionary(
+            uniqueKeysWithValues: folders.map {
+                ($0.lastPathComponent, GRDBClipboardStore.allocatedSize(of: $0))
+            })
     }
 
     /// The copies to offer for deletion. None while an unreadable archive exists
@@ -89,27 +95,27 @@ extension ArchivedStoreRecovery {
         let kept = archivesAKeyMayOpen(
             among: found, in: directory, keychain: keychain,
             expectedCipherMajor: expectedCipherMajor)
-        let folders = found.filter { !kept.folders.contains($0) }
         return ArchivedCopiesCheck(
-            offered: ArchivedCopies(
-                folders: folders.count,
-                bytes: folders.reduce(0) { $0 + GRDBClipboardStore.allocatedSize(of: $1) }),
-            uncheckedFolders: kept.unchecked)
+            offered: sizes(of: found.filter { !kept.folders.contains($0.lastPathComponent) }),
+            unchecked: kept.unchecked)
     }
 
-    /// Permanently deletes every archived copy except the unreadable archives
-    /// a stored key opens or could not be checked against.
+    /// Permanently deletes the archived copies named in `offered`, except the
+    /// unreadable archives a stored key opens or could not be checked against.
     @discardableResult
     public static func deleteUnrestorableArchivedCopies(
-        in directory: URL, keychain: KeychainPassphraseStore = KeychainPassphraseStore(),
+        in directory: URL, offered: Set<String>,
+        keychain: KeychainPassphraseStore = KeychainPassphraseStore(),
         expectedCipherMajor: Int = SQLCipherKeying.expectedMajorVersion
     ) throws -> ArchivedCopiesDeletion {
         try deleteArchivedCopies(
             in: directory,
-            keeping: {
-                archivesAKeyMayOpen(
-                    among: $0, in: directory, keychain: keychain,
-                    expectedCipherMajor: expectedCipherMajor)
+            keeping: { folders in
+                var kept = archivesAKeyMayOpen(
+                    among: folders.filter { offered.contains($0.lastPathComponent) },
+                    in: directory, keychain: keychain, expectedCipherMajor: expectedCipherMajor)
+                kept.folders.formUnion(Set(folders.map(\.lastPathComponent)).subtracting(offered))
+                return kept
             },
             afterRenaming: { _ in })
     }
@@ -144,13 +150,14 @@ extension ArchivedStoreRecovery {
         let folders = archivedCopyFolders(in: directory)
         let kept = keeping(folders)
         let manager = FileManager.default
-        var result = ArchivedCopiesDeletion(uncheckedFolders: kept.unchecked)
+        var result = ArchivedCopiesDeletion(uncheckedFolders: kept.unchecked.count)
         defer {
+            sweepAbandonedProbeCopies()
             if result.deleted.folders > 0 {
                 try? StoreGenerationRecovery.synchronizeDirectory(directory)
             }
         }
-        for folder in folders where !kept.folders.contains(folder) {
+        for folder in folders where !kept.folders.contains(folder.lastPathComponent) {
             // Scheduling a restore takes no lease: check before every folder.
             try refuseWhileRecoveryPending(in: directory)
             let bytes = GRDBClipboardStore.allocatedSize(of: folder)
@@ -199,8 +206,9 @@ extension ArchivedStoreRecovery {
     }
 
     struct KeptArchives {
-        var folders: Set<URL> = []
-        var unchecked = 0
+        var folders: Set<String> = []
+        /// The kept folders that no key opened either.
+        var unchecked: Set<String> = []
     }
 
     /// The unreadable archives to keep: all but those where both Keychain scopes
@@ -213,7 +221,10 @@ extension ArchivedStoreRecovery {
         // Probing an archive mid-swap could create sidecars a move then trips on.
         guard !archives.isEmpty, !isRecoveryPending(in: directory),
             let keys = try? storedKeys(in: keychain), !keys.isEmpty
-        else { return KeptArchives(folders: Set(archives), unchecked: archives.count) }
+        else {
+            let names = Set(archives.map(\.lastPathComponent))
+            return KeptArchives(folders: names, unchecked: names)
+        }
         var kept = KeptArchives()
         for archive in archives {
             let probes = keys.map { key in
@@ -226,8 +237,8 @@ extension ArchivedStoreRecovery {
             {
                 continue
             }
-            kept.folders.insert(archive)
-            if !opens { kept.unchecked += 1 }
+            kept.folders.insert(archive.lastPathComponent)
+            if !opens { kept.unchecked.insert(archive.lastPathComponent) }
         }
         return kept
     }

@@ -48,11 +48,11 @@ struct UnrestorableArchivedCopiesTests {
         #expect(
             ArchivedStoreRecovery.deletableArchivedCopies(in: dir, keychain: keychain).folders == 3)
         let offered = ArchivedStoreRecovery.unrestorableArchivedCopies(in: dir, keychain: keychain)
-        #expect(offered.offered.folders == 2)
-        #expect(offered.uncheckedFolders == 0)
+        #expect(Set(offered.offered.keys) == [Self.unopenable, Self.replaced])
+        #expect(offered.unchecked.isEmpty)
 
         let result = try ArchivedStoreRecovery.deleteUnrestorableArchivedCopies(
-            in: dir, keychain: keychain)
+            in: dir, offered: names(in: dir), keychain: keychain)
         #expect(result.deleted.folders == 2)
         #expect(result.failedFolders == 0)
         let left = try names(in: dir)
@@ -65,7 +65,7 @@ struct UnrestorableArchivedCopiesTests {
             ])
         #expect(
             ArchivedStoreRecovery.unrestorableArchivedCopies(in: dir, keychain: keychain)
-                == ArchivedCopiesCheck(offered: .none))
+                == ArchivedCopiesCheck(offered: [:]))
     }
 
     @Test("Keeps every unreadable archive while no key can check it")
@@ -76,10 +76,10 @@ struct UnrestorableArchivedCopiesTests {
             operations: RecoveryMemoryKeychain(local: nil, sync: nil))
 
         let check = ArchivedStoreRecovery.unrestorableArchivedCopies(in: dir, keychain: noKey)
-        #expect(check.offered.folders == 1)
-        #expect(check.uncheckedFolders == 2)
+        #expect(Set(check.offered.keys) == [Self.replaced])
+        #expect(check.unchecked == [Self.restorable, Self.unopenable])
         let result = try ArchivedStoreRecovery.deleteUnrestorableArchivedCopies(
-            in: dir, keychain: noKey)
+            in: dir, offered: names(in: dir), keychain: noKey)
         #expect(result.deleted.folders == 1)
         #expect(result.uncheckedFolders == 2)
         let left = try names(in: dir)
@@ -96,9 +96,9 @@ struct UnrestorableArchivedCopiesTests {
     ) throws {
         #expect(
             ArchivedStoreRecovery.unrestorableArchivedCopies(in: dir, keychain: keychain)
-                .offered.folders == offered, sourceLocation: sourceLocation)
+                .offered.count == offered, sourceLocation: sourceLocation)
         let result = try ArchivedStoreRecovery.deleteUnrestorableArchivedCopies(
-            in: dir, keychain: keychain)
+            in: dir, offered: names(in: dir), keychain: keychain)
         #expect(result.deleted.folders == offered, sourceLocation: sourceLocation)
         #expect(try names(in: dir).isSuperset(of: kept), sourceLocation: sourceLocation)
     }
@@ -202,13 +202,16 @@ struct UnrestorableArchivedCopiesTests {
             offered: sealedByStoredKey ? 2 : 3)
     }
 
+    private func keychain(local: String?, sync: String?) -> KeychainPassphraseStore {
+        KeychainPassphraseStore(operations: RecoveryMemoryKeychain(local: local, sync: sync))
+    }
+
     @Test("A check that could not read a key never hides the copies already shown")
-    func uncheckedFoldersKeepTheShownSize() async throws {
+    func uncheckedFoldersStayShown() async throws {
         let dir = try await makeStore()
         defer { try? FileManager.default.removeItem(at: dir) }
         try FileManager.default.removeItem(at: dir.appendingPathComponent(Self.replaced))
-        let readable = KeychainPassphraseStore(
-            operations: RecoveryMemoryKeychain(local: Self.staleKey, sync: nil))
+        let readable = keychain(local: Self.staleKey, sync: nil)
         let locked = KeychainPassphraseStore(
             operations: HalfFailingKeychain(
                 key: Self.staleKey, failure: errSecInteractionNotAllowed, failsSynchronizable: true)
@@ -217,18 +220,120 @@ struct UnrestorableArchivedCopiesTests {
             ArchivedStoreRecovery.unrestorableArchivedCopies(in: dir, keychain: keychain)
         }
 
-        let shown = ArchivedCopies.none.refreshed(with: check(readable))
-        #expect(shown.folders == 2)
+        let shown = check(readable).offer(after: [:])
+        #expect(Set(shown.keys) == [Self.restorable, Self.unopenable])
         let kept = try ArchivedStoreRecovery.deleteUnrestorableArchivedCopies(
-            in: dir, keychain: locked)
+            in: dir, offered: Set(shown.keys), keychain: locked)
         #expect(kept == ArchivedCopiesDeletion(uncheckedFolders: 2))
-        #expect(shown.removing(kept.deleted).refreshed(with: check(locked)) == shown)
+        #expect(check(locked).offer(after: shown) == shown)
         // Nothing was offered yet, so an unchecked archive does not appear by itself.
-        #expect(ArchivedCopies.none.refreshed(with: check(locked)) == .none)
+        #expect(check(locked).offer(after: [:]).isEmpty)
 
-        let deletion = try ArchivedStoreRecovery.deleteUnrestorableArchivedCopies(
-            in: dir, keychain: readable)
-        #expect(shown.removing(deletion.deleted).refreshed(with: check(readable)) == .none)
+        try ArchivedStoreRecovery.deleteUnrestorableArchivedCopies(
+            in: dir, offered: Set(shown.keys), keychain: readable)
+        #expect(check(locked).offer(after: shown).isEmpty)
+    }
+
+    /// Adds an archive no key can be checked against: its database is empty.
+    private func addUncheckableArchive(to dir: URL) throws -> String {
+        let name = ".unreadable-1500000000-dddd"
+        let archive = dir.appendingPathComponent(name, isDirectory: true)
+        try FileManager.default.createDirectory(at: archive, withIntermediateDirectories: true)
+        try Data().write(to: archive.appendingPathComponent("gancho.sqlite"))
+        return name
+    }
+
+    @Test("An offered archive a new key opens leaves the offer beside an uncheckable one")
+    func readableArchiveLeavesTheOffer() async throws {
+        let dir = try await makeStore()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let uncheckable = try addUncheckableArchive(to: dir)
+        let shown = ArchivedStoreRecovery.unrestorableArchivedCopies(
+            in: dir, keychain: keychain(local: Self.staleKey, sync: nil)
+        ).offer(after: [:])
+        #expect(Set(shown.keys) == [Self.restorable, Self.unopenable, Self.replaced])
+
+        let synced = keychain(local: Self.staleKey, sync: Self.syncKey)
+        let check = ArchivedStoreRecovery.unrestorableArchivedCopies(in: dir, keychain: synced)
+        #expect(check.unchecked == [uncheckable])
+        #expect(Set(check.offer(after: shown).keys) == [Self.unopenable, Self.replaced])
+
+        // The uncheckable archive was never offered, so keeping it is no failure.
+        let result = try ArchivedStoreRecovery.deleteUnrestorableArchivedCopies(
+            in: dir, offered: Set(shown.keys), keychain: synced)
+        #expect(result.deleted.folders == 2)
+        #expect(result.uncheckedFolders == 0)
+        #expect(try names(in: dir).isSuperset(of: [Self.restorable, uncheckable]))
+    }
+
+    @Test("The delete leaves a qualifying archive that was not offered")
+    func deletesOnlyWhatWasOffered() async throws {
+        let dir = try await makeStore()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let shown = ArchivedStoreRecovery.unrestorableArchivedCopies(
+            in: dir, keychain: keychain(local: Self.staleKey, sync: Self.syncKey)
+        ).offer(after: [:])
+
+        // The key that opened the other archive goes away while the alert is open.
+        let keyGone = keychain(local: Self.staleKey, sync: nil)
+        let check = ArchivedStoreRecovery.unrestorableArchivedCopies(in: dir, keychain: keyGone)
+        #expect(check.offered[Self.restorable] != nil)
+        let result = try ArchivedStoreRecovery.deleteUnrestorableArchivedCopies(
+            in: dir, offered: Set(shown.keys), keychain: keyGone)
+        #expect(result.deleted.folders == 2)
+        #expect(try names(in: dir).contains(Self.restorable))
+    }
+
+    @Test("Sweeps an abandoned probe copy and leaves running probes and other folders")
+    func sweepsAbandonedProbeCopies() throws {
+        let manager = FileManager.default
+        let temporary = manager.temporaryDirectory
+            .appendingPathComponent("gancho-sweep-\(UUID().uuidString)", isDirectory: true)
+        defer { try? manager.removeItem(at: temporary) }
+        func folder(_ name: String, empty: Bool = false) throws -> URL {
+            let url = temporary.appendingPathComponent(name, isDirectory: true)
+            try manager.createDirectory(at: url, withIntermediateDirectories: true)
+            if !empty { try Data([1]).write(to: url.appendingPathComponent("gancho.sqlite")) }
+            return url
+        }
+        let abandoned = try folder("gancho-probe-\(UUID().uuidString)")
+        let starting = try folder("gancho-probe-\(UUID().uuidString)", empty: true)
+        let unrelated = try folder("gancho-probe-notes")
+
+        let probe = ArchivedStoreRecovery.withProbeFolder(in: temporary) { running in
+            let copy = running.appendingPathComponent("gancho.sqlite")
+            manager.createFile(atPath: copy.path, contents: Data([1]))
+            ArchivedStoreRecovery.sweepAbandonedProbeCopies(in: temporary)
+            return manager.fileExists(atPath: copy.path) ? .wrongKey : .undetermined
+        }
+        #expect(probe == .wrongKey)
+        #expect(
+            Set(try manager.contentsOfDirectory(atPath: temporary.path))
+                == [starting.lastPathComponent, unrelated.lastPathComponent])
+        #expect(!manager.fileExists(atPath: abandoned.path))
+    }
+
+    @Test("A probe and a delete each sweep abandoned copies", arguments: [true, false])
+    func sweepRuns(onProbe: Bool) async throws {
+        let manager = FileManager.default
+        let dir = try await makeStore()
+        defer { try? manager.removeItem(at: dir) }
+        let abandoned = manager.temporaryDirectory
+            .appendingPathComponent("gancho-probe-\(UUID().uuidString)", isDirectory: true)
+        try manager.createDirectory(at: abandoned, withIntermediateDirectories: true)
+        defer { try? manager.removeItem(at: abandoned) }
+        try Data([1]).write(to: abandoned.appendingPathComponent("gancho.sqlite"))
+
+        if onProbe {
+            let archive = dir.appendingPathComponent(Self.unopenable, isDirectory: true)
+            try Data(count: 4096).write(to: archive.appendingPathComponent("gancho.sqlite-wal"))
+            #expect(
+                ArchivedStoreRecovery.probeKey(Self.staleKey, in: archive, expectedCipherMajor: 4)
+                    == .wrongKey)
+        } else {
+            try ArchivedStoreRecovery.deleteArchivedCopies(in: dir)
+        }
+        #expect(!manager.fileExists(atPath: abandoned.path))
     }
 
     @Test("Keeps an archive whose sealed file could not be read")
@@ -276,9 +381,9 @@ struct UnrestorableArchivedCopiesTests {
             #expect(
                 ArchivedStoreRecovery.unrestorableArchivedCopies(
                     in: dir, keychain: keychain, expectedCipherMajor: 5
-                ).offered.folders == 1)
+                ).offered.count == 1)
             try ArchivedStoreRecovery.deleteUnrestorableArchivedCopies(
-                in: dir, keychain: keychain, expectedCipherMajor: 5)
+                in: dir, offered: names(in: dir), keychain: keychain, expectedCipherMajor: 5)
             #expect(try names(in: dir).isSuperset(of: [Self.restorable, Self.unopenable]))
         }
 
