@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 
 /// Publishes a fully written staged file at its final path, atomically.
@@ -17,6 +18,17 @@ import Foundation
 /// On failure the staged file is removed, so a failed publish leaves exactly
 /// what was there before and nothing else.
 enum AtomicFileReplace {
+    /// `rename(2)`: atomic, replaces `destination`, throws when `source` is missing.
+    static func renameItem(_ source: URL, to destination: URL) throws {
+        let renamed = source.withUnsafeFileSystemRepresentation { from in
+            destination.withUnsafeFileSystemRepresentation { to in
+                guard let from, let to else { return false }
+                return Darwin.rename(from, to) == 0
+            }
+        }
+        guard renamed else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+    }
+
     static func publish(staged: URL, as destination: URL) throws {
         let renamed = staged.withUnsafeFileSystemRepresentation { source in
             destination.withUnsafeFileSystemRepresentation { target in

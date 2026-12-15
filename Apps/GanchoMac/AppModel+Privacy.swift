@@ -46,6 +46,17 @@ extension AppModel {
         }
     #endif
 
+    #if DEBUG
+        /// `-ui-test-archive-restore scheduled|interrupted` pins the restore card;
+        /// a throwaway store has no archives.
+        private static var uiTestArchiveRestoreState: String? {
+            guard let index = CommandLine.arguments.firstIndex(of: "-ui-test-archive-restore"),
+                CommandLine.arguments.indices.contains(index + 1)
+            else { return nil }
+            return CommandLine.arguments[index + 1]
+        }
+    #endif
+
     /// The Privacy Center's Verify: re-reads the store on this Mac, no network.
     func verifyEncryption() async -> StoreEncryptionReport? {
         await fullStore?.encryptionReport()
@@ -90,15 +101,24 @@ extension AppModel {
     /// Scans the store directory off the main actor for archived `.unreadable-*`
     /// generations that open with a currently reachable Keychain key.
     func refreshRecoverableArchives() async {
+        #if DEBUG
+            if let state = Self.uiTestArchiveRestoreState {
+                pendingArchiveRestore = state == "scheduled"
+                interruptedArchiveRestore = state == "interrupted"
+                return
+            }
+        #endif
         guard isProductionStoreLaunch else { return }
         let directory = mcpConfigDirectory
         let archives = await Task.detached(priority: .utility) {
             ArchivedStoreRecovery.discover(in: directory)
         }.value
         let stillPending = ArchivedStoreRecovery.hasPendingRestore(in: directory)
+        let interrupted = ArchivedStoreRecovery.hasInterruptedRestore(in: directory)
         recoverableArchives = archives
         pendingArchiveRestore = stillPending
-        if ArchivedStoreRecovery.hasInterruptedRestore(in: directory) {
+        interruptedArchiveRestore = interrupted
+        if interrupted {
             diagnostics.record(
                 String(localized: "Storage"),
                 String(localized: "Couldn’t finish restoring archived history."))
@@ -133,6 +153,36 @@ extension AppModel {
             String(localized: "Storage"),
             String(localized: "Couldn’t schedule the archived history restore."))
         return false
+    }
+
+    /// Rolls back a restore that could not finish; the caller relaunches so
+    /// the previous history opens.
+    func undoInterruptedArchiveRestore() async -> Bool {
+        let directory = mcpConfigDirectory
+        let undone = await Task.detached(priority: .userInitiated) {
+            (try? ArchivedStoreRecovery.undoInterruptedRestore(in: directory)) != nil
+        }.value
+        if !undone {
+            diagnostics.record(
+                String(localized: "Storage"),
+                String(localized: "Couldn’t undo the archived history restore."))
+        }
+        return undone
+    }
+
+    /// Drops a scheduled restore that has not started; CLI and MCP sessions
+    /// holding the store keep running.
+    func cancelScheduledArchiveRestore() async {
+        let directory = mcpConfigDirectory
+        let cancelled = await Task.detached(priority: .userInitiated) {
+            (try? ArchivedStoreRecovery.cancelPendingRestore(in: directory)) != nil
+        }.value
+        if !cancelled {
+            diagnostics.record(
+                String(localized: "Storage"),
+                String(localized: "Couldn’t cancel the archived history restore."))
+        }
+        await refreshRecoverableArchives()
     }
 
     /// Relaunches Gancho only after this process has exited and released its
