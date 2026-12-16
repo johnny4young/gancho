@@ -191,6 +191,9 @@ final class IOSAppModel {
 
     // swiftlint:disable:next function_body_length
     init() {
+        let opened = Self.openStore()
+        store = opened.durable ?? InMemoryClipboardStore()
+        storeDirectory = opened.durable == nil ? nil : opened.directory
         let forceFreeTier = CommandLine.arguments.contains("-force-free-tier")
         SharedCapture.adoptLegacyPreferences(from: defaults)
         intelligence = IntelligencePreferences.load(from: SharedCapture.preferences)
@@ -1050,7 +1053,11 @@ final class IOSAppModel {
     private let enrichmentScheduler = EnrichmentScheduler()
     /// Durable store in the App Group container (shared family location);
     /// in-memory fallback keeps the app usable if the container is missing.
-    let store: any ClipboardStore = {
+    let store: any ClipboardStore
+    /// Where the durable store lives; nil on the in-memory fallback.
+    let storeDirectory: URL?
+
+    private static func openStore() -> StoreBootstrap.Opened {
         // Both UI-test hooks and the real open live in `StoreBootstrap`. The
         // throwaway store is deliberately NOT encrypted here: that is what
         // keeps a simulator run away from the user's App Group Keychain. The
@@ -1058,7 +1065,7 @@ final class IOSAppModel {
         // the container on a throwaway launch — the initializer still resolves
         // it further down for `syncController.stateStoreURL`, so the saving is
         // local to the store open, not to the launch.
-        let opened = StoreBootstrap.open(
+        StoreBootstrap.open(
             StoreBootstrap.request(),
             configuration: StoreBootstrap.Configuration(
                 productionDirectory: {
@@ -1067,8 +1074,7 @@ final class IOSAppModel {
                 keychainAccessGroup: KeychainPassphraseStore.iosSharedAccessGroup,
                 throwawayIsEncrypted: false,
                 throwawayDirectoryPrefix: "gancho-ios-uitest-store"))
-        return opened.durable ?? InMemoryClipboardStore()
-    }()
+    }
 
     /// Full first-party store surface, downcast once from `store`; nil on the
     /// in-memory fallback, in which case boards/search/snippets degrade to
@@ -1088,6 +1094,12 @@ final class IOSAppModel {
     /// Content-free log of recent operational issues, shown in the Privacy
     /// Center for support — never any clip text.
     let diagnostics = DiagnosticLog()
+    /// Bytes by folder name of the archived stores the Privacy Center can delete.
+    /// The names stay in memory: never log or show them.
+    var offeredArchives: [String: Int64] = [:]
+    @ObservationIgnored var archiveRefreshGeneration = 0
+    /// One archived-copies delete at a time, however often it is tapped.
+    var archiveActionInFlight = false
     private var recordedStorageHealth = false
     private var recordedKeychainGroupContradiction = false
 
