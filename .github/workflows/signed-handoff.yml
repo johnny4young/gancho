@@ -53,8 +53,8 @@ permissions:
 
 # A newer push supersedes a pull request's or dispatch's run; each merge to main keeps its own.
 concurrency:
-  group: signed-handoff-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: signed-handoff-${{ github.event_name == 'push' && github.run_id || github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 jobs:
   signed-handoff:
