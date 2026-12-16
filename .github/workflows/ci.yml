@@ -93,7 +93,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: Packages/GanchoKit/.build
-          key: spm-${{ runner.os }}-${{ hashFiles('Packages/GanchoKit/Package.swift', 'Packages/GanchoKit/Package.resolved') }}
+          key: spm-${{ runner.os }}-${{ runner.environment }}-${{ hashFiles('Packages/GanchoKit/Package.swift', 'Packages/GanchoKit/Package.resolved') }}
 
       - name: Release metadata sync
         run: make release-check
@@ -162,7 +162,7 @@ jobs:
         uses: actions/cache/restore@v6
         with:
           path: build/xcode-packages
-          key: xcode-spm-${{ runner.os }}-${{ hashFiles('Dependencies/Package.resolved') }}
+          key: xcode-spm-${{ runner.os }}-${{ runner.environment }}-${{ hashFiles('Dependencies/Package.resolved') }}
           lookup-only: true
 
       - name: Resolve app packages for pull requests
@@ -182,7 +182,7 @@ jobs:
         uses: actions/cache/save@v6
         with:
           path: build/xcode-packages
-          key: xcode-spm-${{ runner.os }}-${{ hashFiles('Dependencies/Package.resolved') }}
+          key: xcode-spm-${{ runner.os }}-${{ runner.environment }}-${{ hashFiles('Dependencies/Package.resolved') }}
 
   build-apps:
     name: Build macOS + iOS apps
@@ -214,7 +214,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: build/xcode-packages
-          key: xcode-spm-${{ runner.os }}-${{ hashFiles('Dependencies/Package.resolved') }}
+          key: xcode-spm-${{ runner.os }}-${{ runner.environment }}-${{ hashFiles('Dependencies/Package.resolved') }}
 
       - name: Generate project
         run: |
@@ -337,7 +337,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: build/xcode-packages
-          key: xcode-spm-${{ runner.os }}-${{ hashFiles('Dependencies/Package.resolved') }}
+          key: xcode-spm-${{ runner.os }}-${{ runner.environment }}-${{ hashFiles('Dependencies/Package.resolved') }}
 
       # Booting takes about two minutes; it overlaps the build instead.
       - name: Start an available iPhone simulator
