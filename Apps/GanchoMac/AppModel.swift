@@ -670,6 +670,9 @@ final class AppModel {
                 MainActor.assumeIsolated { self?.refreshStackStrip() }
             }
         }
+        monitor.recheckAccessOnActivation { [weak self] in
+            self?.pausedForMenuBarUnavailable == false
+        }
 
         // Sync status/idle mapping stays here (the views observe `syncStatus`);
         // the controller only drives the engine lifecycle and calls back.

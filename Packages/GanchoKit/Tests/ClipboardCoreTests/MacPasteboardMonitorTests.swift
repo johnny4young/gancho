@@ -1,4 +1,5 @@
 #if os(macOS)
+    import AppKit
     import Foundation
     import Testing
 
@@ -488,6 +489,33 @@
             policy.set(.allowed)
             monitor.recheckAccess()
             #expect(monitor.status == .stopped)
+        }
+
+        @Test("Access granted while denied at launch resumes capture when the app activates")
+        func activationResumesDeniedCapture() async {
+            final class MutablePolicy: PasteboardAccessPolicy, @unchecked Sendable {
+                private let lock = NSLock()
+                private var verdict: PasteboardAccessVerdict
+                init(_ verdict: PasteboardAccessVerdict) { self.verdict = verdict }
+                func set(_ value: PasteboardAccessVerdict) { lock.withLock { verdict = value } }
+                func currentVerdict() -> PasteboardAccessVerdict { lock.withLock { verdict } }
+            }
+
+            let policy = MutablePolicy(.denied)
+            let center = NotificationCenter()
+            let monitor = MacPasteboardMonitor(
+                reader: FakePasteboard(), activity: FakeActivity(), accessPolicy: policy)
+            monitor.recheckAccessOnActivation(center: center)
+            monitor.start()
+            #expect(monitor.status == .deniedByPrivacySettings)
+
+            policy.set(.allowed)
+            center.post(name: NSApplication.didBecomeActiveNotification, object: nil)
+            for _ in 0..<50 where monitor.status != .running {
+                try? await Task.sleep(for: .milliseconds(10))
+            }
+            #expect(monitor.status == .running)
+            monitor.stop()
         }
     }
 

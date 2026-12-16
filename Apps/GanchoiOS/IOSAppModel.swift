@@ -326,13 +326,20 @@ final class IOSAppModel {
         let task = Task { @MainActor [weak self] in
             await previous?.value
             guard let self, self.tier == newTier else { return }
-            _ = try? await TierEnforcement(store: grdb).enforce(tier: newTier)
+            _ = try? await TierEnforcement(store: grdb)
+                .enforce(tier: newTier, confirmedTier: Self.confirmedTier)
             guard self.tier == newTier else { return }
             await self.search()
             WidgetCenter.shared.reloadAllTimelines()
         }
         tierEnforcementTask = task
         await task.value
+    }
+
+    /// UI tests force a free tier that StoreKit can't confirm.
+    private static func confirmedTier() async -> UserTier? {
+        if CommandLine.arguments.contains("-force-free-tier") { return .free }
+        return await StoreKitEntitlement.confirmedTier()
     }
 
     /// Restores a prior Pro purchase (Universal Purchase on this Apple ID) and
@@ -429,8 +436,12 @@ final class IOSAppModel {
             return false
         }
         let policy = RetentionPolicy.load(from: SharedCapture.preferences)
-        await RetentionPass(steps: .live(store: grdb, sync: syncController))
-            .run(policy: policy, tier: { self.tier }, now: Date())
+        var steps = RetentionPass.Steps.live(store: grdb, sync: syncController)
+        steps.enforceTier = { tier in
+            try await TierEnforcement(store: grdb)
+                .enforce(tier: tier, confirmedTier: Self.confirmedTier)
+        }
+        await RetentionPass(steps: steps).run(policy: policy, tier: { self.tier }, now: Date())
         defaults.set(Date(), forKey: Self.lastMaintenanceKey)
         // Also catches an insert the keyboard logged just as the switch went off.
         if !KeyboardUpNextPreference.isEnabled() { try? await grdb.clearPasteEvents() }
