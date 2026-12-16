@@ -3,6 +3,8 @@ import GanchoAppCore
 import GanchoKit
 
 extension IOSAppModel {
+    var offeredArchiveBytes: Int64 { offeredArchives.values.reduce(0, +) }
+
     /// Sizes the archived copies off the main actor. Refreshes can overlap, so
     /// only the newest publishes: a slow older scan would bring back a deleted copy.
     func refreshArchivedCopies() async {
