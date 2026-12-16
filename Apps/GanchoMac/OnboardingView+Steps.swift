@@ -6,7 +6,8 @@ import SwiftUI
 extension OnboardingView {
     /// Step 1: where clips live, how long secrets last, what is never read.
     var promiseStep: some View {
-        let lifetime = OnboardingCopy.secretLifetime(model.retentionPolicy.sensitiveLifetime)
+        let lifetime = OnboardingCopy.secretLifetime(
+            model.retentionPolicy.sensitiveLifetime, locale: locale)
         return VStack(alignment: .leading, spacing: GanchoTokens.Spacing.xs) {
             OnboardingStepHeader(
                 title: "Your clipboard, private by design",
@@ -86,10 +87,14 @@ extension OnboardingView {
             }
             permissionStatus
         }
-        // Polled only here: the other steps never read it.
-        .onAppear { accessibilityGranted = Self.isAccessibilityTrusted() }
-        .onReceive(accessibilityCheck) { _ in
+        // Polled only while this step is visible; cancels automatically on leave or close.
+        .task {
             accessibilityGranted = Self.isAccessibilityTrusted()
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(1))
+                guard !Task.isCancelled else { break }
+                accessibilityGranted = Self.isAccessibilityTrusted()
+            }
         }
     }
 
@@ -180,8 +185,12 @@ extension OnboardingView {
         let isCapturing = if case .capturing = chip { true } else { false }
         Group {
             if !isCapturing {
-                Label(MenuBarMenu.stateTitle(chip), systemImage: "pause.circle")
-                    .foregroundStyle(GanchoTokens.Palette.warningInk)
+                Label {
+                    MenuBarMenu.stateTitleText(chip)
+                } icon: {
+                    Image(systemName: "pause.circle")
+                }
+                .foregroundStyle(GanchoTokens.Palette.warningInk)
             } else {
                 // No title claim: nothing records whether auto-titling or the user wrote it.
                 Label("Capturing", systemImage: "checkmark")

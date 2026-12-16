@@ -8,7 +8,7 @@ import SwiftUI
 /// What the share sheet will save and the choices made on it. The deposit is
 /// the same sealed inbox file as an instant save, carrying the choices.
 @MainActor @Observable final class ShareSheetModel {
-    let captures: [SharedInbox.PreparedCapture]
+    private(set) var captures: [SharedInbox.PreparedCapture]
     let boards: [Pinboard]
     var title: String
     var selectedBoardIDs: Set<UUID> = []
@@ -20,7 +20,7 @@ import SwiftUI
     var leftOutForSize: Bool
     /// A small decode of the first image, so the preview never holds the full
     /// bitmap inside the extension's memory ceiling.
-    let thumbnail: Image?
+    private(set) var thumbnail: Image?
 
     private let inbox: SharedInbox
 
@@ -63,7 +63,7 @@ import SwiftUI
 
     /// A secret the extension can see: masked kinds, and text the detector
     /// flags. It previews masked and takes no title.
-    let isProtected: Bool
+    private(set) var isProtected: Bool
 
     /// The title applies to a single capture; several share one set of boards.
     var offersTitle: Bool { captures.count == 1 && !isProtected }
@@ -81,21 +81,26 @@ import SwiftUI
     }
 
     /// True when every capture landed in the inbox. Sealing and writing run
-    /// off the main thread, so a large image never freezes the sheet.
+    /// off the main thread, so a large image never freezes the sheet. Items that
+    /// already landed are dropped so retrying never duplicates them.
     func save() async -> Bool {
-        guard !isSaving else { return false }
+        guard !isSaving, !captures.isEmpty else { return false }
         isSaving = true
         defer { isSaving = false }
         let inbox = inbox
-        let prepared = captures.map { capture in
-            var prepared = capture
-            prepared.choices = choices
-            return prepared
-        }
-        let saved = await Task.detached {
-            prepared.filter { (try? inbox.deposit($0)) != nil }.count
+        let currentChoices = choices
+        let pending = captures
+        let remaining = await Task.detached {
+            pending.filter { capture in
+                var prepared = capture
+                prepared.choices = currentChoices
+                return (try? inbox.deposit(prepared)) == nil
+            }
         }.value
-        saveFailed = saved < captures.count
-        return !saveFailed
+        captures = remaining
+        thumbnail = remaining.first.flatMap(Self.thumbnail(for:))
+        isProtected = remaining.first.map(Self.isProtected) ?? false
+        saveFailed = !remaining.isEmpty
+        return remaining.isEmpty
     }
 }

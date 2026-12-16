@@ -52,7 +52,7 @@ enum SharedCapture {
         case .oversized: "Too large to save."
         case .saveFailed: "Couldn’t save the clipboard. Try again."
         case .empty: "The clipboard is empty."
-        case .storeUnavailable: "Couldn't open Gancho."
+        case .storeUnavailable: "Couldn’t open Gancho."
         }
     }
 }

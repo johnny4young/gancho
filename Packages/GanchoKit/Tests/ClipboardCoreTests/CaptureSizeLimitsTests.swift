@@ -111,9 +111,17 @@ struct CaptureSizeLimitsTests {
         let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
         #expect(properties?[kCGImagePropertyOrientation] as? Int == 6)
 
-        // Measuring only never decodes: the TIFF passes through for a later conversion.
+        // Measuring only never decodes: over the default ceiling it skips without decoding,
+        // while an explicit raw ceiling allows pass-through for later conversion.
         #expect(
             limits.evaluate(.image(data: tiff, typeIdentifier: tiffType), convertsTIFF: false)
+                == .skipOversized(
+                    OversizedCapture(
+                        kind: .image, byteCount: tiff.count, limitBytes: tiff.count - 1)))
+        #expect(
+            limits.evaluate(
+                .image(data: tiff, typeIdentifier: tiffType), convertsTIFF: false,
+                maxUnconvertedTIFFBytes: tiff.count)
                 == .accept(.image(data: tiff, typeIdentifier: tiffType)))
         let fits = CaptureSizeLimits(maxImageBytes: tiff.count)
         #expect(
@@ -166,6 +174,26 @@ struct CaptureSizeLimitsTests {
                 Frame(width: 150, height: 200, stripes: .horizontal, dpi: 150)
             ])
         #expect(Self.isSkipped(tiff))
+    }
+
+    @Test("A 1x/2x/3x Retina multi-resolution TIFF converts its 3x representation to PNG")
+    func threeScaleRetinaTIFFKeepsLargestRepresentation() throws {
+        let tiff = try Self.tiff(
+            frames: [
+                Frame(width: 100, height: 150, stripes: .vertical, dpi: 72),
+                Frame(width: 200, height: 300, stripes: .vertical, dpi: 144),
+                Frame(width: 300, height: 450, stripes: .vertical, dpi: 216)
+            ])
+        let limits = CaptureSizeLimits(maxImageBytes: tiff.count - 1)
+        guard
+            case .accept(.image(let png, let type)) = limits.evaluate(
+                .image(data: tiff, typeIdentifier: UTType.tiff.identifier))
+        else {
+            Issue.record("a 1x/2x/3x TIFF whose largest PNG fits must be accepted")
+            return
+        }
+        #expect(type == UTType.png.identifier)
+        #expect(ClipImageInfo.pixelSize(of: png).map { [$0.width, $0.height] } == [300, 450])
     }
 
     @Test("Look-alike pages at a fractional scale are not resolutions of one image")

@@ -110,6 +110,9 @@ public final class SyncController {
     /// Serializes engine handoffs: the previous engine stops and persisted state
     /// is removed (when asked) before the new engine starts.
     private var lifecycle: Task<Void, Never>?
+    /// Monotonic token incremented on every engine swap so late status callbacks
+    /// or deferred starts from retired engines are ignored.
+    private var generation = 0
 
     /// Awaits every handoff scheduled so far.
     func settle() async {
@@ -121,12 +124,16 @@ public final class SyncController {
             if removingState { Self.removeStateFiles(at: stateStoreURL) }
             return
         }
+        let iCloud = iCloudAvailable()
+        let entitled = hasCloudKitEntitlement()
         let enable = SyncEnablement.shouldEnable(
             tier: tier,
-            iCloudAvailable: iCloudAvailable(),
-            hasCloudKitEntitlement: hasCloudKitEntitlement())
+            iCloudAvailable: iCloud,
+            hasCloudKitEntitlement: entitled)
         guard enable != enabled || removingState else { return }
         enabled = enable
+        generation += 1
+        let currentGeneration = generation
 
         let previous = engine
         let stateStore = SyncStateStore.file(at: stateStoreURL)
@@ -135,11 +142,14 @@ public final class SyncController {
         engine = makeEngine(
             store,
             tier,
-            iCloudAvailable(),
-            hasCloudKitEntitlement(),
+            iCloud,
+            entitled,
             stateStore,
             { [weak self] status in
-                Task { @MainActor in await self?.onStatus?(status) }
+                Task { @MainActor in
+                    guard let self, self.generation == currentGeneration else { return }
+                    await self.onStatus?(status)
+                }
             },
             diagnostics,
             // The explicit pull's change tokens live beside the engine blob
@@ -157,6 +167,7 @@ public final class SyncController {
         if enable {
             Task {
                 await handoff.value
+                guard self.generation == currentGeneration else { return }
                 try? await next.start()
             }
         } else {

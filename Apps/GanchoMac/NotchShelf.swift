@@ -251,7 +251,7 @@ final class NotchShelfZone: NSPanel {
     }
 
     private static func types(of pasteboard: NSPasteboard) -> Set<String> {
-        Set((pasteboard.types ?? []).map(\.rawValue))
+        NSPasteboardReader.allTypes(on: pasteboard)
     }
 }
 

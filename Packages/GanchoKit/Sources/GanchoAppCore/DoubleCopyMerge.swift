@@ -96,6 +96,27 @@ public struct DoubleCopyMerger: Sendable {
     public mutating func didMerge(into target: UUID) {
         newestClipID = target
     }
+
+    /// Drops references to deleted clips so a subsequent double copy never
+    /// targets or discards a clip that is already gone.
+    public mutating func didDelete(_ ids: Set<UUID>) {
+        guard !ids.isEmpty else { return }
+        if let newest = newestClipID, ids.contains(newest) {
+            newestClipID = nil
+        }
+        if let current = pending,
+            current.priorClipID.map(ids.contains) == true
+                || current.createdClipID.map(ids.contains) == true
+        {
+            pending = nil
+        }
+    }
+
+    /// Clears remembered merge state after a bulk history clear or store reset.
+    public mutating func reset() {
+        newestClipID = nil
+        pending = nil
+    }
 }
 
 /// Appends a double copy to the clip before it, re-checking the merged text

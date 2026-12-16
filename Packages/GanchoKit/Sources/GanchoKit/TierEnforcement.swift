@@ -22,6 +22,16 @@ public struct TierEnforcement: Sendable {
         self.store = store
     }
 
+    /// Pro always releases. Free archives only once `confirmedTier` vouches
+    /// for it, so a transient free answer never hides a Pro user's history.
+    @discardableResult
+    public func enforce(
+        tier: UserTier, confirmedTier: () async -> UserTier?, now: Date = .now
+    ) async throws -> Summary {
+        if tier == .free, await confirmedTier() != .free { return Summary() }
+        return try await enforce(tier: tier, now: now)
+    }
+
     /// One enforcement pass. Pro releases everything; Free archives rows
     /// beyond the newest `historyItems` OR older than `historyDays`.
     @discardableResult

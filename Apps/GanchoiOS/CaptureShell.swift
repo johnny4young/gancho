@@ -57,8 +57,12 @@ struct CaptureShell: ViewModifier {
                 NotificationCenter.default.publisher(
                     for: UIApplication.didBecomeActiveNotification)
             ) { _ in
+                StoreSuspension.appDidBecomeActive()
                 model.clipActivity.endIfPasteboardChanged()
-                Task { await model.refreshHints() }
+                Task {
+                    await model.refreshHints()
+                    await model.drainSharedInbox()
+                }
             }
             .onReceive(
                 NotificationCenter.default.publisher(for: UIPasteboard.changedNotification)

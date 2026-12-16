@@ -16,6 +16,7 @@ struct GanchoMacApp: App {
     // when the last auxiliary window closes, instead of quitting.
     @NSApplicationDelegateAdaptor(GanchoAppDelegate.self) private var appDelegate
     @State private var model: AppModel
+    @AppStorage(AppLanguage.storageKey) private var languageRaw = AppLanguage.system.rawValue
 
     init() {
         GanchoSingleInstance.deferOrReplaceExisting()
@@ -28,9 +29,16 @@ struct GanchoMacApp: App {
 
     var body: some Scene {
         Settings {
-            SettingsView()
-                .environment(model)
-                .ganchoTinted()
+            EmptyView()
+        }
+        .commands {
+            CommandGroup(replacing: .appSettings) {
+                let language = AppLanguage(rawValue: languageRaw) ?? .system
+                Button(language.localizedString("Settings…")) {
+                    model.settingsWindow.show(model: model)
+                }
+                .keyboardShortcut(",", modifiers: .command)
+            }
         }
     }
 }
@@ -342,6 +350,7 @@ final class GanchoAppDelegate: NSObject, NSApplicationDelegate {
             startMenuBarCommandChannelForUITests()
         #endif
         establishMenuBarPresence()
+        GanchoRuntime.model?.presentLaunchWindows()
 
         #if DEBUG
             if let deepLink = GanchoRuntime.deepLinkForUITests {
@@ -364,7 +373,11 @@ final class GanchoAppDelegate: NSObject, NSApplicationDelegate {
             hasVisibleWindows: flag),
             let model = GanchoRuntime.model
         {
-            model.panel.show(model: model)
+            if !model.hasSeenWelcome {
+                model.welcomeWindow.show(model: model)
+            } else {
+                model.panel.show(model: model)
+            }
             return false
         }
         return true
@@ -379,7 +392,7 @@ final class GanchoAppDelegate: NSObject, NSApplicationDelegate {
             switch command {
             case .showMenuBarIcon:
                 let item = NSMenuItem(
-                    title: String(localized: "Show Menu-Bar Icon"),
+                    title: AppLanguage.localizedString("Show Menu-Bar Icon"),
                     action: #selector(showMenuBarIcon), keyEquivalent: "")
                 item.target = self
                 menu.addItem(item)

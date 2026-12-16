@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import GanchoDesign
 import GanchoKit
 
 /// Shared command metadata for Gancho's menu-bar menu.
@@ -36,18 +37,18 @@ enum GanchoMenuBarCommand: String, CaseIterable {
 
     var title: String {
         switch self {
-        case .copyScreenText: String(localized: "Copy text from screen")
-        case .library: String(localized: "Library")
-        case .openPanel: String(localized: "Open panel")
-        case .toggleCapture: String(localized: "Pause or resume capture")
-        case .togglePrivateMode: String(localized: "Private mode")
-        case .ignoreNextCopy: String(localized: "Ignore next copy")
-        case .settings: String(localized: "Settings…")
-        case .welcome: String(localized: "Welcome to Gancho")
-        case .privacyCenter: String(localized: "Privacy Center")
-        case .wrapped: String(localized: "My Clipboard, Wrapped…")
-        case .fixClipboardAccess: String(localized: "Fix clipboard access…")
-        case .quit: String(localized: "Quit Gancho")
+        case .copyScreenText: AppLanguage.localizedString("Copy text from screen")
+        case .library: AppLanguage.localizedString("Library")
+        case .openPanel: AppLanguage.localizedString("Open panel")
+        case .toggleCapture: AppLanguage.localizedString("Pause or resume capture")
+        case .togglePrivateMode: AppLanguage.localizedString("Private mode")
+        case .ignoreNextCopy: AppLanguage.localizedString("Ignore next copy")
+        case .settings: AppLanguage.localizedString("Settings…")
+        case .welcome: AppLanguage.localizedString("Welcome to Gancho")
+        case .privacyCenter: AppLanguage.localizedString("Privacy Center")
+        case .wrapped: AppLanguage.localizedString("My Clipboard, Wrapped…")
+        case .fixClipboardAccess: AppLanguage.localizedString("Fix clipboard access…")
+        case .quit: AppLanguage.localizedString("Quit Gancho")
         }
     }
 
@@ -73,18 +74,18 @@ enum GanchoMenuBarCommand: String, CaseIterable {
 
     var accessibilityLabel: String {
         switch self {
-        case .copyScreenText: String(localized: "Copy text from screen")
-        case .library: String(localized: "Open clipboard library")
-        case .openPanel: String(localized: "Open clipboard panel")
-        case .toggleCapture: String(localized: "Pause or resume clipboard capture")
-        case .togglePrivateMode: String(localized: "Toggle private mode")
-        case .ignoreNextCopy: String(localized: "Ignore the next clipboard copy")
-        case .settings: String(localized: "Open settings")
-        case .welcome: String(localized: "Open welcome")
-        case .privacyCenter: String(localized: "Open privacy center")
-        case .wrapped: String(localized: "Export clipboard wrapped")
-        case .fixClipboardAccess: String(localized: "Open clipboard access settings")
-        case .quit: String(localized: "Quit Gancho")
+        case .copyScreenText: AppLanguage.localizedString("Copy text from screen")
+        case .library: AppLanguage.localizedString("Open clipboard library")
+        case .openPanel: AppLanguage.localizedString("Open clipboard panel")
+        case .toggleCapture: AppLanguage.localizedString("Pause or resume clipboard capture")
+        case .togglePrivateMode: AppLanguage.localizedString("Toggle private mode")
+        case .ignoreNextCopy: AppLanguage.localizedString("Ignore the next clipboard copy")
+        case .settings: AppLanguage.localizedString("Open settings")
+        case .welcome: AppLanguage.localizedString("Open welcome")
+        case .privacyCenter: AppLanguage.localizedString("Open privacy center")
+        case .wrapped: AppLanguage.localizedString("Export clipboard wrapped")
+        case .fixClipboardAccess: AppLanguage.localizedString("Open clipboard access settings")
+        case .quit: AppLanguage.localizedString("Quit Gancho")
         }
     }
 
@@ -113,8 +114,8 @@ enum GanchoMenuBarCommand: String, CaseIterable {
             return title
         }
         return captureIsRunning
-            ? String(localized: "Pause capture")
-            : String(localized: "Resume capture")
+            ? AppLanguage.localizedString("Pause capture")
+            : AppLanguage.localizedString("Resume capture")
     }
 }
 

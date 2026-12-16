@@ -133,6 +133,65 @@ struct LicensePurchaseHandlerTests {
         #expect(await UnavailablePurchaseHandler().activate(licenseKey: "X") == false)
     }
 
+    @Test("An unconfigured Polar validator reports .notLicensable instead of .invalidKey")
+    func unconfiguredPolarReportsNotLicensable() async {
+        let handler = LicenseKeyPurchaseHandler(
+            store: InMemoryLicenseTokenStore(),
+            activation: LicenseActivationService(
+                validator: PolarValidator(
+                    organizationID: nil,
+                    expectedBenefitID: nil,
+                    transport: { _ in
+                        Issue.record("unconfigured Polar must not perform network calls")
+                        throw URLError(.notConnectedToInternet)
+                    })),
+            instanceName: "Test Mac")
+
+        #expect(await handler.activateResult(licenseKey: "VALID-KEY") == .notLicensable)
+    }
+
+    @Test("A valid key whose record can't persist or read back releases the Polar seat")
+    func resultStorageUnavailableReleasesConsumedSeat() async {
+        // 1. Throwing save releases the newly activated slot.
+        let throwingAuthority = StubLicenseAuthority(
+            provider: .polar, validateResult: .confirmed(instanceID: "stub-inst"))
+        let throwingHandler = LicenseKeyPurchaseHandler(
+            store: FailingLicenseTokenStore(),
+            authority: throwingAuthority,
+            instanceName: "Test Mac")
+        guard
+            case .storageUnavailable = await throwingHandler.activateResult(
+                licenseKey: "NEW-POLAR-KEY")
+        else {
+            Issue.record("expected .storageUnavailable when save throws")
+            return
+        }
+        #expect(throwingAuthority.deactivatedInstanceIDs == ["polar-inst-1"])
+        #expect(await throwingHandler.currentTier() == .free)
+
+        // 2. Silent-drop readback failure also releases the newly activated slot.
+        final class SilentDropLicenseTokenStore: LicenseTokenStore, @unchecked Sendable {
+            func load() -> String? { nil }
+            func save(_ token: String) throws {}
+            func clear() throws {}
+        }
+        let readbackAuthority = StubLicenseAuthority(
+            provider: .polar, validateResult: .confirmed(instanceID: "stub-inst"))
+        let readbackHandler = LicenseKeyPurchaseHandler(
+            store: SilentDropLicenseTokenStore(),
+            authority: readbackAuthority,
+            instanceName: "Test Mac")
+        guard
+            case .storageUnavailable = await readbackHandler.activateResult(
+                licenseKey: "NEW-POLAR-KEY")
+        else {
+            Issue.record("expected .storageUnavailable when readback fails")
+            return
+        }
+        #expect(readbackAuthority.deactivatedInstanceIDs == ["polar-inst-1"])
+        #expect(await readbackHandler.currentTier() == .free)
+    }
+
     @Test("A valid key whose record can't persist reports storage failure")
     func resultStorageUnavailable() async {
         let handler = LicenseKeyPurchaseHandler(
@@ -580,8 +639,10 @@ struct LicenseAuthorityMigrationTests {
         #expect(authority.deactivatedInstanceIDs == ["polar-old"])
     }
 
-    @Test("Deactivating a mismatched-provider record drops local Pro and reports slot not released")
-    func deactivateMismatchedProviderReportsUnreachable() async throws {
+    @Test(
+        "Deactivating a mismatched-provider record clears local Pro without calling remote deactivate"
+    )
+    func deactivateMismatchedProviderClearsLocallyAndReturnsActivated() async throws {
         let legacy = LicenseActivationRecord(
             licenseKey: "OLD-KEY", instanceID: "i-legacy",
             activatedAt: Date(timeIntervalSince1970: 1_000),
@@ -594,11 +655,7 @@ struct LicenseAuthorityMigrationTests {
             store: store, authority: authority, instanceName: "Test Mac")
 
         let result = await handler.deactivate()
-        guard case .networkUnavailable = result else {
-            Issue.record(
-                "expected .networkUnavailable when active authority cannot release old slot")
-            return
-        }
+        #expect(result == .activated)
         #expect(store.load() == nil)
         #expect(await handler.currentTier() == .free)
         #expect(authority.deactivatedInstanceIDs.isEmpty)

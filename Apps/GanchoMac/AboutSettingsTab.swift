@@ -103,11 +103,13 @@ struct AboutSettingsTab: View {
                 Image(systemName: systemImage)
                     .foregroundStyle(GanchoTokens.Palette.ink2)
                     .frame(width: 18)
+                    .accessibilityHidden(true)
                 Text(title)
                 Spacer(minLength: 0)
                 Image(systemName: "arrow.up.right")
                     .font(.caption)
                     .foregroundStyle(.tertiary)
+                    .accessibilityHidden(true)
             }
             .font(.callout)
             .padding(.horizontal, GanchoTokens.Spacing.md)

@@ -356,6 +356,54 @@ struct ArchivedStoreRecoveryTests {
         try ArchivedStoreRecovery.restore(archiveNamed: archive.id, into: dir, keychain: keychain)
         #expect(FileManager.default.fileExists(atPath: extraFile.path))
     }
+
+    @Test(
+        "applyPendingRestoreIfNeeded does not release a claimed journal while an exclusive lease is held"
+    )
+    func releaseClaimedJournalRequiresExclusiveLease() async throws {
+        let dir = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let key = sampleKey(fill: 0x55)
+        let archiveDir = dir.appendingPathComponent(
+            ".unreadable-1700000010-claim", isDirectory: true)
+        try FileManager.default.createDirectory(at: archiveDir, withIntermediateDirectories: true)
+        do {
+            let archived = try GRDBClipboardStore(directory: archiveDir, passphrase: key)
+            _ = try await archived.insert(
+                ClipItem(kind: .text, preview: "claimed", contentHash: "c"),
+                content: .text("claimed"))
+        }
+        let keychain = KeychainPassphraseStore(
+            operations: RecoveryMemoryKeychain(local: key, sync: nil))
+        let archive = try #require(
+            ArchivedStoreRecovery.discover(in: dir, keychain: keychain).first)
+        try ArchivedStoreRecovery.scheduleRestore(archive, in: dir, keychain: keychain)
+
+        let claimedURL = dir.appendingPathComponent(ArchivedStoreRecovery.claimedRestoreJournalName)
+        let pendingURL = dir.appendingPathComponent(ArchivedStoreRecovery.pendingRestoreJournalName)
+
+        // Simulate an active restore holding the exclusive lease after claiming the journal.
+        do {
+            let activeLease = try StoreGenerationLease(in: dir, exclusive: true)
+            defer { activeLease.release() }
+            #expect(ArchivedStoreRecovery.claimPendingJournal(naming: archive.id, in: dir))
+            #expect(FileManager.default.fileExists(atPath: claimedURL.path))
+            #expect(!FileManager.default.fileExists(atPath: pendingURL.path))
+
+            #expect(throws: StoreProcessOwnership.Failure.busy) {
+                try ArchivedStoreRecovery.applyPendingRestoreIfNeeded(in: dir, keychain: keychain)
+            }
+            // The active restore's claimed journal must remain untouched.
+            #expect(FileManager.default.fileExists(atPath: claimedURL.path))
+            #expect(!FileManager.default.fileExists(atPath: pendingURL.path))
+        }
+
+        // Once the lease is gone (e.g. crashed restore), reclaiming succeeds and restores.
+        #expect(try ArchivedStoreRecovery.applyPendingRestoreIfNeeded(in: dir, keychain: keychain))
+        #expect(!FileManager.default.fileExists(atPath: claimedURL.path))
+        #expect(!FileManager.default.fileExists(atPath: pendingURL.path))
+    }
 }
 
 final class RecoveryMemoryKeychain: PassphraseKeychainOperations, @unchecked Sendable {

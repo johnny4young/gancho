@@ -80,6 +80,8 @@ extension AppModel {
     /// Deletes the code's clip at once, with its sync tombstone; the copy on
     /// the clipboard stays, so it can still be pasted.
     private func forgetCopiedCode(_ item: ClipItem) {
+        copyMerger.didDelete([item.id])
+        reuseController.removeFromStack(clipIDs: [item.id])
         Task { @MainActor in
             let outcome = await ClipDeletionWorkflow().delete(
                 ids: [item.id], store: store, syncStore: fullStore, engine: syncController.engine,

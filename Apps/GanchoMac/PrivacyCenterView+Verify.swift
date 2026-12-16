@@ -183,7 +183,7 @@ extension PrivacyCenterView {
     }
 
     /// The model refuses a second archive action while one runs.
-    private func runArchiveRestoreAction(_ action: @escaping () async -> Void) {
+    func runArchiveRestoreAction(_ action: @escaping () async -> Void) {
         Task { @MainActor in await action() }
     }
 
@@ -193,6 +193,7 @@ extension PrivacyCenterView {
         HStack(spacing: GanchoTokens.Spacing.sm) {
             Image(systemName: "clock.arrow.circlepath")
                 .foregroundStyle(GanchoTokens.Palette.ink2)
+                .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 title
                     .font(.body.weight(.semibold))

@@ -18,6 +18,7 @@
         private let lock = NSLock()
         private var _writes: [Write] = []
         private var _clears: [Int] = []
+        private var _changeCount = 0
         var current: String?
 
         var writes: [Write] {
@@ -29,11 +30,28 @@
             lock.withLock { _clears }
         }
 
-        /// Each write answers its 1-based position as the change count.
+        /// Simulates another app copying onto the pasteboard between writes.
+        func simulateExternalCopy() {
+            lock.withLock { _changeCount += 1 }
+        }
+
+        /// Each write bumps and returns the simulated pasteboard change count.
         func write(_ content: ClipContent, asPlainText: Bool, concealed: Bool) -> Int {
             lock.withLock {
                 _writes.append(Write(content: content, plain: asPlainText, concealed: concealed))
-                return _writes.count
+                _changeCount += 1
+                return _changeCount
+            }
+        }
+
+        func writeIfUnchanged(
+            _ content: ClipContent, asPlainText: Bool, concealed: Bool, since changeCount: Int
+        ) -> Int? {
+            lock.withLock {
+                guard _changeCount == changeCount else { return nil }
+                _writes.append(Write(content: content, plain: asPlainText, concealed: concealed))
+                _changeCount += 1
+                return _changeCount
             }
         }
 
@@ -232,13 +250,50 @@
             #expect(writer.clears == [1])
         }
 
+        @Test("Restore-previous skips restoring if another clipboard write landed during the delay")
+        func restorePreviousDoesNotOverwriteConcurrentCopy() async {
+            let writer = SpyWriter()
+            writer.current = "what was there before"
+            let poster = SpyPoster()
+            let service = makeService(writer: writer, poster: poster, trusted: true)
+
+            service.paste(.text("new content"), restorePrevious: true)
+            writer.simulateExternalCopy()
+
+            try? await Task.sleep(for: .milliseconds(400))
+            #expect(writer.writes.map(\.content) == [.text("new content")])
+        }
+
         @Test("Prior concealed or transient clipboard text is never snapshotted for restore")
         func vetoedPriorTextNotRestored() {
             for veto in SensitivePasteboardTypes.captureVeto {
                 #expect(
                     SystemPasteboardWriter.restorableText(
                         "s3cr3t", types: ["public.utf8-plain-text", veto]) == nil)
+
+                var readCalls = 0
+                let result = SystemPasteboardWriter.readRestorableText(
+                    changeCount: { 1 },
+                    types: { ["public.utf8-plain-text", veto] },
+                    readString: {
+                        readCalls += 1
+                        return "s3cr3t"
+                    })
+                #expect(result == nil)
+                #expect(readCalls == 0, "vetoed pasteboard must never invoke readString (\(veto))")
             }
+
+            // A concurrent swap during readString returns nil.
+            var count = 1
+            let swapped = SystemPasteboardWriter.readRestorableText(
+                changeCount: { count },
+                types: { ["public.utf8-plain-text"] },
+                readString: {
+                    count += 1
+                    return "swapped"
+                })
+            #expect(swapped == nil)
+
             #expect(
                 SystemPasteboardWriter.restorableText(
                     "ordinary", types: ["public.utf8-plain-text"]) == "ordinary")

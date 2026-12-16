@@ -29,6 +29,16 @@ extension StoreKitEntitlement {
         }
         return tier(forEntitledProductIDs: entitledIDs)
     }
+
+    /// The current tier, or nil when StoreKit can't vouch for a free answer:
+    /// with no verified app transaction (offline first launch, a cache still
+    /// recovering), an empty entitlement list proves nothing.
+    public static func confirmedTier() async -> UserTier? {
+        let tier = await currentTier()
+        guard tier == .free else { return tier }
+        guard case .verified? = try? await AppTransaction.shared else { return nil }
+        return .free
+    }
 }
 
 /// Native StoreKit 2 purchase handler — no third-party SDK. Loads products

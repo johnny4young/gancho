@@ -575,16 +575,23 @@ extension CKSyncEngineAdapter {
                 changes, pendingChanges: engine.state.pendingRecordZoneChanges))
     }
 
-    /// Re-adds saves whose rows the local store still considers dirty after an
-    /// acknowledgement or an applied fetch. A replaced engine is not a failure:
-    /// the next start re-enqueues every dirty row into its successor.
+    /// Re-adds saves whose rows the local store still considers dirty and
+    /// deletions for any retracted records (e.g. remote secrets). A replaced
+    /// engine is not a failure: the next start re-enqueues everything.
     private func requeueStillDirty(
         _ recordIDs: Set<CKRecord.ID>, into engine: CKSyncEngine
     ) async throws {
         guard !recordIDs.isEmpty, self.engine === engine else { return }
         let dirty = try await outbound.stillDirty(recordIDs)
+        let deletions = try await outbound.stillPendingDeletions(recordIDs)
         guard self.engine === engine else { return }
-        addRetries(dirty.map { .saveRecord($0) }, to: engine)
+        let saves = dirty.subtracting(deletions).map {
+            CKSyncEngine.PendingRecordZoneChange.saveRecord($0)
+        }
+        let deletes = deletions.map {
+            CKSyncEngine.PendingRecordZoneChange.deleteRecord($0)
+        }
+        addRetries(saves + deletes, to: engine)
     }
 
     /// Drop pending `.saveRecord` changes the store no longer wants uploaded. A
@@ -1002,6 +1009,8 @@ extension CKSyncEngineAdapter: CKSyncEngineDelegate {
         _ failure: CKSyncEngine.Event.SentRecordZoneChanges.FailedRecordSave,
         syncEngine: CKSyncEngine
     ) async {
+        // CloudKit has finished this save attempt; remove any staged asset file.
+        defer { ClipRecordMapper.removeStagedAsset(for: failure.record) }
         let recordID = failure.record.recordID
         switch CloudKitSyncPolicy.failedSaveRecovery(for: failure.error.code) {
         case .resolveConflict:
@@ -1011,9 +1020,14 @@ extension CKSyncEngineAdapter: CKSyncEngineDelegate {
                     throw SyncOutboundFailure.invalidRecord
                 }
                 let needsSend = try await outbound.resolveConflict(record)
+                let pendingDeletions = try await outbound.stillPendingDeletions([recordID])
                 outboundFailures.remove(operation)
                 outboundFailures.remove(.acknowledgement(recordID))
-                if needsSend { addRetries([.saveRecord(recordID)], to: syncEngine) }
+                if !pendingDeletions.isEmpty {
+                    addRetries(pendingDeletions.map { .deleteRecord($0) }, to: syncEngine)
+                } else if needsSend {
+                    addRetries([.saveRecord(recordID)], to: syncEngine)
+                }
             } catch {
                 failOutbound(operation)
                 // The durable row retries on the next explicit start, not an

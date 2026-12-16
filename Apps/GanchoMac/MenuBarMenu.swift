@@ -63,6 +63,7 @@ final class MenuBarMenu: NSObject, NSMenuDelegate {
     private func rebuild() {
         menu.removeAllItems()
         guard let model else { return }
+        model.refreshPasteTarget()
         let plan = MenuBarMenuPlan(
             recents: model.recentItems,
             stack: model.pasteStackWaiting,
@@ -78,7 +79,7 @@ final class MenuBarMenu: NSObject, NSMenuDelegate {
                 menu.addItem(recentItem(recent, image: image, plain: true))
             case .noRecents:
                 let item = NSMenuItem(
-                    title: String(localized: "Copy something — it will appear here."),
+                    title: AppLanguage.localizedString("Copy something — it will appear here."),
                     action: nil, keyEquivalent: "")
                 item.isEnabled = false
                 menu.addItem(item)
@@ -94,10 +95,15 @@ final class MenuBarMenu: NSObject, NSMenuDelegate {
 
     /// "Capturing · 128 clips · Keynote in front", with the state's dot.
     private func header(_ model: AppModel) -> NSMenuItem {
+        let bundle = AppLanguage.current.localizedBundle(in: .main)
         let chip = model.captureChip(frontApp: model.pasteTarget.appName)
         var parts = [Self.stateTitle(chip)]
-        if let count = model.menuBarClipCount { parts.append(String(localized: "\(count) clips")) }
-        if case .capturing(let app?) = chip { parts.append(String(localized: "\(app) in front")) }
+        if let count = model.menuBarClipCount {
+            parts.append(String(localized: "\(count) clips", bundle: bundle))
+        }
+        if case .capturing(let app?) = chip {
+            parts.append(String(localized: "\(app) in front", bundle: bundle))
+        }
         let item = NSMenuItem(title: "", action: nil, keyEquivalent: "")
         item.attributedTitle = NSAttributedString(
             string: parts.joined(separator: " · "),
@@ -111,8 +117,8 @@ final class MenuBarMenu: NSObject, NSMenuDelegate {
     private func recentsLabel() -> NSMenuItem {
         let item = NSMenuItem(title: "", action: nil, keyEquivalent: "")
         item.attributedTitle = NSAttributedString(
-            string: String(localized: "Recent · click pastes · ⌥ pastes plain")
-                .uppercased(with: .current),
+            string: AppLanguage.localizedString("Recent · click pastes · ⌥ pastes plain")
+                .uppercased(with: AppLanguage.current.resolvedLocale),
             attributes: [
                 .font: GanchoType.nsFont(.data, size: 9.5, weight: .medium)
                     ?? .monospacedSystemFont(ofSize: 9.5, weight: .medium),
@@ -140,16 +146,19 @@ final class MenuBarMenu: NSObject, NSMenuDelegate {
     }
 
     private func stackItem(_ stack: MenuBarMenuPlan.Stack, model: AppModel) -> NSMenuItem {
+        let bundle = AppLanguage.current.localizedBundle(in: .main)
         let item = NSMenuItem(
             title: "", action: #selector(pasteNextFromStack), keyEquivalent: "")
         item.target = self
         let title = NSMutableAttributedString(
-            string: String(localized: "Paste stack · \(stack.waiting) waiting") + "\n",
+            string: String(localized: "Paste stack · \(stack.waiting) waiting", bundle: bundle)
+                + "\n",
             attributes: [.font: NSFont.menuFont(ofSize: 0)])
         title.append(
             NSAttributedString(
                 string: String(
-                    localized: "next: \(Self.title(for: stack.next, masked: stack.nextMasked))"),
+                    localized: "next: \(Self.title(for: stack.next, masked: stack.nextMasked))",
+                    bundle: bundle),
                 attributes: [
                     .font: NSFont.menuFont(ofSize: NSFont.smallSystemFontSize),
                     .foregroundColor: NSColor.secondaryLabelColor
@@ -224,7 +233,9 @@ final class MenuBarMenu: NSObject, NSMenuDelegate {
     private static func title(for clip: ClipItem, masked: Bool) -> String {
         guard !masked else {
             let kind = clip.kind.localizedName
-            return String(localized: "\(kind) · masked")
+            return String(
+                localized: "\(kind) · masked",
+                bundle: AppLanguage.current.localizedBundle(in: .main))
         }
         let headline = ClipRowContent(item: clip).headline.withoutLinkQuery.line
         let line = headline.isEmpty ? clip.kind.localizedName : headline
@@ -259,18 +270,34 @@ final class MenuBarMenu: NSObject, NSMenuDelegate {
 
     static func stateTitle(_ chip: PanelCaptureChip) -> String {
         switch chip {
-        case .capturing: String(localized: "Capturing")
+        case .capturing: AppLanguage.localizedString("Capturing")
         case .privateMode(let end?):
             String(
                 localized:
-                    "Private mode · \(PanelCaptureChip.minutesLeft(until: end, now: .now)) min left"
+                    "Private mode · \(PanelCaptureChip.minutesLeft(until: end, now: .now)) min left",
+                bundle: AppLanguage.current.localizedBundle(in: .main)
             )
-        case .privateMode: String(localized: "Private mode")
-        case .paused(.screenShare): String(localized: "Paused · screen sharing")
-        case .paused(.screenLock): String(localized: "Paused · screen locked")
-        case .paused(.user): String(localized: "Paused")
-        case .denied: String(localized: "Access denied")
-        case .waitingForConsent: String(localized: "Waiting for macOS")
+        case .privateMode: AppLanguage.localizedString("Private mode")
+        case .paused(.screenShare): AppLanguage.localizedString("Paused · screen sharing")
+        case .paused(.screenLock): AppLanguage.localizedString("Paused · screen locked")
+        case .paused(.user): AppLanguage.localizedString("Paused")
+        case .denied: AppLanguage.localizedString("Access denied")
+        case .waitingForConsent: AppLanguage.localizedString("Waiting for macOS")
+        }
+    }
+
+    /// SwiftUI twin of ``stateTitle(_:)`` so views update live with `\.locale`.
+    static func stateTitleText(_ chip: PanelCaptureChip) -> Text {
+        switch chip {
+        case .capturing: Text("Capturing")
+        case .privateMode(let end?):
+            Text("Private mode · \(PanelCaptureChip.minutesLeft(until: end, now: .now)) min left")
+        case .privateMode: Text("Private mode")
+        case .paused(.screenShare): Text("Paused · screen sharing")
+        case .paused(.screenLock): Text("Paused · screen locked")
+        case .paused(.user): Text("Paused")
+        case .denied: Text("Access denied")
+        case .waitingForConsent: Text("Waiting for macOS")
         }
     }
 
@@ -326,6 +353,6 @@ extension ClipRowContent.Headline {
 extension ClipContentKind {
     /// The kind's name as the app's catalog spells it: what a masked clip shows.
     var localizedName: String {
-        Bundle.main.localizedString(forKey: rawValue, value: nil, table: nil)
+        AppLanguage.localizedString(rawValue)
     }
 }

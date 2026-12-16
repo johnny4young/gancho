@@ -2,13 +2,13 @@ import GanchoDesign
 import GanchoKit
 import SwiftUI
 
-extension CaptureView {
-    /// iCloud sync indicator. The steady states (off, synced) show nothing —
-    /// the "ready to paste" Live Activity carries sync status now, so the
-    /// history doesn't spend a card on a "Synced" that's almost always
-    /// true. Only the transient and the actionable states surface here.
-    @ViewBuilder
-    var syncStatusSection: some View {
+/// iCloud sync indicator shared by iPhone and iPad history lists. The steady
+/// states (off, synced) show nothing; only transient and actionable states
+/// surface here.
+struct SyncStatusSection: View {
+    @Environment(IOSAppModel.self) private var model
+
+    var body: some View {
         switch model.syncStatus {
         case .idle, .upToDate:
             EmptyView()
@@ -63,4 +63,8 @@ extension CaptureView {
         case .unknown: "Sync error"
         }
     }
+}
+
+extension CaptureView {
+    var syncStatusSection: some View { SyncStatusSection() }
 }

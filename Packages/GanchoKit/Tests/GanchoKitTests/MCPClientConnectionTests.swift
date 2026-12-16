@@ -113,7 +113,51 @@ final class MCPClientConnectionTests {
 
         #expect(throws: (any Error).self) { try connect(scope: .all, after: 60) }
         #expect(try Data(contentsOf: file) == before)
+        #expect(try backups().isEmpty, "rollback must remove the orphaned backup file")
         #expect(MCPServerConfig.load(fromStoreDirectory: store) == first.config)
+    }
+
+    @Test("When the file can't be put back either, its backup is kept")
+    func failedRestoreKeepsTheBackup() throws {
+        _ = try connect()
+        let manager = FileManager.default
+        try manager.setAttributes([.posixPermissions: 0o500], ofItemAtPath: store.path)
+        defer { try? manager.setAttributes([.posixPermissions: 0o700], ofItemAtPath: store.path) }
+        struct RestoreFailed: Error {}
+
+        #expect(throws: (any Error).self) {
+            try MCPClientConnection(client: .cursor, board: board, scope: .all, lifetime: 3_600)
+                .connect(
+                    configURL: file, command: "/usr/local/bin/gancho", storeDirectory: store,
+                    now: now.addingTimeInterval(60), restore: { _, _ in throw RestoreFailed() })
+        }
+        #expect(try backups().count == 1)
+    }
+
+    @Test("A reviewed-selection grant with clipIDs is never reused in place as a board grant")
+    func reviewedSelectionGrantIsNotReused() throws {
+        let reviewed = MCPClientGrant(
+            clientName: MCPClientKind.cursor.displayName,
+            scope: .metadata,
+            accessMode: .readOnly,
+            contextPack: MCPContextPack(
+                name: board.name, boardID: board.id, boardName: board.name,
+                clipIDs: [UUID()], timeScope: .lastWeek),
+            createdAt: now,
+            expiresAt: now.addingTimeInterval(3_600))
+        try MCPServerConfig.update(in: store) { config in
+            config.isEnabled = true
+            config.grants = [reviewed]
+        }
+        let entry = MCPClientEntry(
+            command: "/usr/local/bin/gancho", grant: reviewed.id.uuidString, storeDirectory: store)
+        _ = try MCPClientConfigFile.write(entry, to: file, now: now)
+
+        let result = try connect(scope: .metadata, after: 60)
+        #expect(result.grant.id != reviewed.id)
+        let savedReviewed = try #require(result.config.grants.first { $0.id == reviewed.id })
+        #expect(savedReviewed.revokedAt != nil)
+        #expect(result.grant.contextPack?.clipIDs.isEmpty == true)
     }
 
     @Test(

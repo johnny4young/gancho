@@ -93,7 +93,7 @@ struct ClipPeek: View {
     /// of a recognized secret, and whether the inline editor has the keyboard.
     @State private var ocrHoveredLine: Int?
     @State private var ocrCopiedLine: Int?
-    @State private var ocrRevealSecret = false
+    @State var ocrRevealSecret = false
     @State private var isEditingOCR = false
     @State private var isPickingColor = false
     @State var secretReveal = SecretReveal()

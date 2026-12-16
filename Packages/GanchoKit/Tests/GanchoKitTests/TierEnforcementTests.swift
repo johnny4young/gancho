@@ -46,6 +46,24 @@ struct TierEnforcementTests {
         #expect((object?["clips"] as? [[String: Any]])?.count == total)
     }
 
+    @Test("A free answer StoreKit can't confirm archives nothing; Pro still releases")
+    func unconfirmedFreeArchivesNothing() async throws {
+        let store = try makeStore()
+        try await seed(store, count: FreeTierLimits.historyItems + 20)
+        let enforcement = TierEnforcement(store: store)
+
+        let transient = try await enforcement.enforce(
+            tier: .free, confirmedTier: { nil }, now: now)
+        #expect(transient.archived == 0)
+        #expect(try await store.archivedCount() == 0)
+
+        try await enforcement.enforce(tier: .free, confirmedTier: { .free }, now: now)
+        #expect(try await store.archivedCount() == 20)
+
+        let upgrade = try await enforcement.enforce(tier: .pro, confirmedTier: { nil }, now: now)
+        #expect(upgrade.released == 20)
+    }
+
     @Test("Items older than the free history window archive")
     func ageOverflowArchives() async throws {
         let store = try makeStore()

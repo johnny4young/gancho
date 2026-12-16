@@ -51,7 +51,7 @@ private struct OnboardingShortcutRow: View {
                 Spacer(minLength: 0)
                 if isEditing {
                     ShortcutRecorder(
-                        "", name: name,
+                        title, name: name,
                         accessibilityIdentifier: "onboarding-shortcut-recorder-\(id)"
                     ) { recorded in
                         shortcut = recorded

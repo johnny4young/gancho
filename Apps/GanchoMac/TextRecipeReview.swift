@@ -409,13 +409,7 @@ extension TextRecipeReview {
                             model.pasteText(text)
                             return
                         }
-                        #if DEBUG
-                            if !CommandLine.arguments.contains("-ui-test-paste-sink") {
-                                SystemPasteboardWriter().write(.text(text), asPlainText: true)
-                            }
-                        #else
-                            SystemPasteboardWriter().write(.text(text), asPlainText: true)
-                        #endif
+                        model.writeTextToPasteboard(text)
                     })
                 try Task.checkCancellation()
                 operation = nil

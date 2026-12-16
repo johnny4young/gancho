@@ -28,7 +28,7 @@ struct PrivacyStatusTiles: View {
         let size = overview.bytesOnDisk.formatted(.byteCount(style: .file))
         return tile(
             id: "privacy-status-capturing", dot: dotColor, ring: privateModeRing, ink: .primary,
-            value: Text(verbatim: MenuBarMenu.stateTitle(chip)),
+            value: MenuBarMenu.stateTitleText(chip),
             detail: model.storageIsEphemeral
                 ? Text("\(overview.clips) clips · not saved")
                 : Text("\(overview.clips) clips · \(size) on this Mac"))

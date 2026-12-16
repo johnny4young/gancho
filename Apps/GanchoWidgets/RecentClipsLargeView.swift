@@ -94,7 +94,9 @@ struct RecentClipsLargeView: View {
                         .font(.caption.monospaced())
                         .foregroundStyle(.secondary)
                 } else {
-                    Text(verbatim: clip.displayText).font(.caption)
+                    Text(verbatim: clip.displayText)
+                        .privacySensitive()
+                        .font(.caption)
                 }
                 Spacer(minLength: 4)
                 meta(clip)

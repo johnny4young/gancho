@@ -71,7 +71,8 @@ struct GanchoCLI {
         let query = options.positionals.joined(separator: " ")
         guard !query.isEmpty else {
             printErr(
-                "usage: gancho search <query> [--limit N] [--mode exact|fuzzy|regex] [--json]")
+                "usage: gancho search <query> [--limit N] [--mode exact|fuzzy|regex] "
+                    + "[--include-sensitive] [--json]")
             exit(2)
         }
         guard let limit = options.int("limit", in: 1...200, default: 25) else {
@@ -79,7 +80,9 @@ struct GanchoCLI {
             exit(2)
         }
         let store = try openStore()
-        let q = ClipSearchQuery(text: query, mode: mode(options.value("mode")))
+        let q = CLIPolicy.searchQuery(
+            text: query, mode: mode(options.value("mode")),
+            includeSensitive: options.flag("include-sensitive"))
         let hits = try await store.search(q, limit: limit)
 
         if options.flag("json") {
@@ -103,7 +106,7 @@ struct GanchoCLI {
             exit(2)
         }
         let store = try openStore()
-        guard let item = try await store.item(id: id) else {
+        guard let item = try await store.visibleItem(id: id) else {
             printErr("No clip with id \(raw).")
             exit(1)
         }
@@ -228,12 +231,12 @@ struct GanchoCLI {
             exit(2)
         }
         let store = try openStore()
-        guard let item = try await store.item(id: id) else {
+        guard let item = try await store.visibleItem(id: id) else {
             printErr("No clip with id \(raw).")
             exit(1)
         }
-        if item.isSensitive {
-            printErr("Clip \(raw) is sensitive; the CLI does not \(verb) sensitive clips.")
+        if let refusal = CLIPolicy.pinRefusal(for: item, pinned: pinned) {
+            printErr(refusal)
             exit(1)
         }
         try await signalledWrite { try await store.setPinned(id: id, pinned) }
@@ -468,19 +471,22 @@ struct GanchoCLI {
     static func printErr(_ message: String) {
         FileHandle.standardError.write(Data(CLIFormatting.diagnostic(message).utf8))
     }
+}
 
+extension GanchoCLI {
     /// The only multi-line output the CLI produces on purpose, so it goes out
     /// as bytes rather than through ``printRow(_:)`` — flattening it would
     /// collapse the whole help screen onto one line. It is a fixed literal
     /// with nothing interpolated, so there is nothing here to sanitize.
-    private static func printUsage() {
+    static func printUsage() {
         printData(
             Data(
                 """
                 gancho — the Gancho clipboard CLI
 
                 USAGE:
-                  gancho search <query> [--limit N] [--mode exact|fuzzy|regex] [--json]
+                  gancho search <query> [--limit N] [--mode exact|fuzzy|regex]
+                                [--include-sensitive] [--json]
                   gancho copy <clip-id> [--reveal]
                   gancho save [--title <t>] [--language <id>] [--content-base64 <b64>]
                               [--allow-secret]
@@ -507,9 +513,7 @@ struct GanchoCLI {
                 Settings or with `gancho grant`; revoke applies to its next call.
                 """.utf8))
     }
-}
 
-extension GanchoCLI {
     static func topLevelErrorMessage(for error: Error) -> String {
         if let failure = error as? KeychainPassphraseStore.Failure, failure == .keyUnreachable {
             return
@@ -528,7 +532,7 @@ extension GanchoCLI {
 }
 
 /// Wire shape for `gancho search --json` (the human format is tab-separated).
-private struct CLIClip: Encodable {
+struct CLIClip: Encodable {
     let id: String
     let kind: String
     let title: String
@@ -537,10 +541,11 @@ private struct CLIClip: Encodable {
     let createdAt: Date
 
     init(item: ClipItem) {
+        let masked = ClipSafePresentation.requiresMasking(item)
         id = item.id.uuidString
         kind = item.kind.rawValue
-        title = item.title
-        preview = item.preview
+        title = masked ? "" : item.title
+        preview = masked ? ClipSafePresentation.maskedTail(for: item) : item.preview
         isPinned = item.isPinned
         createdAt = item.createdAt
     }

@@ -1304,7 +1304,7 @@ struct PanelView: View {
             Button {
                 runAsk()
             } label: {
-                Label("Ask gancho", systemImage: "sparkles")
+                Label("Ask Gancho", systemImage: "sparkles")
                     .panelFont(.caption, .medium)
                     .padding(.horizontal, GanchoTokens.Spacing.sm)
                     .padding(.vertical, 5)

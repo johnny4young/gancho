@@ -35,6 +35,51 @@ if [ -z "$VERSION" ]; then
 	exit 1
 fi
 
+trim_whitespace() {
+	local value="$1"
+	value="${value#"${value%%[![:space:]]*}"}"
+	value="${value%"${value##*[![:space:]]}"}"
+	printf '%s' "$value"
+}
+
+validate_polar_value() {
+	local name="$1"
+	local trimmed
+	trimmed="$(trim_whitespace "$2")"
+	if [ -z "$trimmed" ]; then
+		echo "error: production release requires $name" >&2
+		exit 1
+	fi
+	case "$trimmed" in
+		*"\$("*|*"\${"*)
+			echo "error: production release $name contains unexpanded build setting syntax" >&2
+			exit 1
+			;;
+	esac
+}
+
+validate_polar_checkout_url() {
+	local trimmed
+	trimmed="$(trim_whitespace "$1")"
+	validate_polar_value GANCHO_POLAR_CHECKOUT_URL "$trimmed"
+	case "$trimmed" in
+		*[[:space:]]*)
+			echo "error: production release GANCHO_POLAR_CHECKOUT_URL must not contain whitespace" >&2
+			exit 1
+			;;
+		https:///*|https://)
+			echo "error: production release GANCHO_POLAR_CHECKOUT_URL must include a host" >&2
+			exit 1
+			;;
+		https://*)
+			;;
+		*)
+			echo "error: production release GANCHO_POLAR_CHECKOUT_URL must start with https://" >&2
+			exit 1
+			;;
+	esac
+}
+
 if [ "$REQUIRE_PRODUCTION_RELEASE" = "1" ]; then
 	[ -n "${CODE_SIGN_IDENTITY:-}" ] \
 		|| { echo "error: production release requires CODE_SIGN_IDENTITY" >&2; exit 1; }
@@ -45,6 +90,9 @@ if [ "$REQUIRE_PRODUCTION_RELEASE" = "1" ]; then
 	# Fail release if an embedded signing key is reintroduced; Polar owns entitlements.
 	[ -z "${GANCHO_LICENSE_SIGNING_KEY:-}" ] \
 		|| { echo "error: public releases must not embed a license signing key" >&2; exit 1; }
+	validate_polar_value GANCHO_POLAR_ORGANIZATION_ID "${GANCHO_POLAR_ORGANIZATION_ID:-}"
+	validate_polar_value GANCHO_POLAR_BENEFIT_ID "${GANCHO_POLAR_BENEFIT_ID:-}"
+	validate_polar_checkout_url "${GANCHO_POLAR_CHECKOUT_URL:-}"
 fi
 
 if [ -n "${CODE_SIGN_IDENTITY:-}" ] && [ "$ENTITLEMENTS" = "$repo_root/Apps/GanchoMac/Gancho-DirectDownload.entitlements" ]; then

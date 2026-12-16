@@ -211,6 +211,7 @@ warnings-check: ## Self-test the strict build-warning classifier
 release-check: warnings-check ## Verify release metadata/version sync before tagging
 	./scripts/check-version-sync.sh
 	./scripts/check-product-truth.sh
+	./scripts/test-release-polar-guards.sh
 
 package-macos: release-check project ## Build and package the macOS Release app as dist/Gancho-<version>.zip
 	./scripts/package-macos-zip.sh

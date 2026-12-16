@@ -162,6 +162,67 @@ if [[ "$artifact" = *.dmg ]] && [ "$SIGNED" -eq 1 ]; then
 	if spctl -a -t open --context context:primary-signature -vv "$artifact" >/dev/null 2>&1; then pass "Gatekeeper accepts the DMG"; else fail_signing "Gatekeeper rejected the DMG"; fi
 fi
 
+trim_whitespace() {
+	local value="$1"
+	value="${value#"${value%%[![:space:]]*}"}"
+	value="${value%"${value##*[![:space:]]}"}"
+	printf '%s' "$value"
+}
+
+check_polar_key() {
+	local key="$1"
+	local require_https="$2"
+	local require_polar="$3"
+	local raw trimmed issue=""
+	raw="$(plist_value "$key")"
+	trimmed="$(trim_whitespace "$raw")"
+
+	if [ -z "$trimmed" ]; then
+		issue="$key is missing or empty in Info.plist"
+	else
+		case "$trimmed" in
+			*"\$("*|*"\${"*)
+				issue="$key contains unexpanded build setting syntax"
+				;;
+		esac
+	fi
+
+	if [ -z "$issue" ] && [ "$require_https" = "1" ]; then
+		case "$trimmed" in
+			*[[:space:]]*)
+				issue="$key must not contain whitespace"
+				;;
+			https:///*|https://)
+				issue="$key must include a host"
+				;;
+			https://*)
+				;;
+			*)
+				issue="$key must start with https://"
+				;;
+		esac
+	fi
+
+	if [ -z "$issue" ]; then
+		pass "$key is configured"
+	elif [ "$require_polar" -eq 1 ]; then
+		fail_app "$issue"
+	else
+		warn "$issue (development artifact only)"
+	fi
+}
+
+section "Direct-download licensing (Polar)"
+REQUIRE_POLAR=0
+if [ "$SIGNED" -eq 1 ] \
+	|| [ "${REQUIRE_PRODUCTION_RELEASE:-0}" = "1" ] \
+	|| [ "${REQUIRE_POLAR_CONFIG:-0}" = "1" ]; then
+	REQUIRE_POLAR=1
+fi
+check_polar_key GanchoPolarOrganizationID 0 "$REQUIRE_POLAR"
+check_polar_key GanchoPolarBenefitID 0 "$REQUIRE_POLAR"
+check_polar_key GanchoPolarCheckoutURL 1 "$REQUIRE_POLAR"
+
 section "Manual release smoke"
 note "1. Launch Gancho and confirm no Dock icon appears."
 note "2. Confirm the menu-bar item appears and the history panel opens with the configured shortcut."

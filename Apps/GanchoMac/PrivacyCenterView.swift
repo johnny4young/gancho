@@ -324,7 +324,7 @@ struct PrivacyCenterView: View {
             Button("Restore and Relaunch") {
                 pendingArchiveToRestore = nil
                 // Refused, without a relaunch, while another archive action runs.
-                Task {
+                runArchiveRestoreAction {
                     if await model.scheduleArchiveRestore(archive) {
                         model.relaunchAfterArchiveRestore()
                     }
@@ -362,6 +362,7 @@ struct PrivacyCenterView: View {
         HStack(spacing: GanchoTokens.Spacing.md) {
             Image(systemName: "lock.shield.fill")
                 .font(.largeTitle)
+                .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(verbatim: "0").font(.system(size: 30, weight: .bold))
                 Text("clipboard-content analytics requests").font(.headline)
@@ -409,13 +410,16 @@ final class PrivacyCenterWindowController {
     private var window: NSWindow?
 
     func show(model: AppModel) {
-        if window == nil {
+        if let window {
+            window.title = AppLanguage.localizedString("Privacy Center")
+        } else {
             let hosting = NSHostingController(
                 rootView: PrivacyCenterView().environment(model).ganchoTinted())
             let created = NSWindow(contentViewController: hosting)
-            created.title = String(localized: "Privacy Center")
+            created.title = AppLanguage.localizedString("Privacy Center")
             created.styleMask = [.titled, .closable]
             created.isReleasedWhenClosed = false
+            created.collectionBehavior = [.moveToActiveSpace]
             created.sizeToFitContentAndCenter()
             window = created
         }

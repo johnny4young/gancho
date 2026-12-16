@@ -1,16 +1,6 @@
 {
   "sourceLanguage": "en",
   "strings": {
-    "Couldn't open Gancho.": {
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No se pudo abrir Gancho."
-          }
-        }
-      }
-    },
     "Nothing yet": {
       "localizations": {
         "es": {
@@ -523,6 +513,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Demasiado grande para guardar."
+          }
+        }
+      }
+    },
+    "Couldn’t open Gancho.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn’t open Gancho."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo abrir Gancho."
           }
         }
       }

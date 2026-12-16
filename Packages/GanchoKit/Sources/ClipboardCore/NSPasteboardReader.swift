@@ -18,7 +18,18 @@
         }
 
         public func currentTypes() -> Set<String> {
-            Set((NSPasteboard.general.types ?? []).map(\.rawValue))
+            Self.allTypes(on: .general)
+        }
+
+        /// All type identifiers declared on the pasteboard or any of its items.
+        public static func allTypes(on pasteboard: NSPasteboard) -> Set<String> {
+            var types = Set((pasteboard.types ?? []).map(\.rawValue))
+            for item in pasteboard.pasteboardItems ?? [] {
+                for type in item.types {
+                    types.insert(type.rawValue)
+                }
+            }
+            return types
         }
 
         /// Reads by descending fidelity: file references > image > RTF >
@@ -38,6 +49,9 @@
             readPayload(from: NSPasteboardSource(pasteboard: pasteboard))
         }
 
+        private static let jpegType = NSPasteboard.PasteboardType(UTType.jpeg.identifier)
+        private static let heicType = NSPasteboard.PasteboardType(UTType.heic.identifier)
+
         /// Reads only the winning representation (plus plain text for rich
         /// payloads) from `source`, preserving the exact fidelity order pinned
         /// by `selectPayload`. If a higher-priority type returns nil or empty
@@ -55,17 +69,8 @@
                     return payload
                 }
             }
-            if types.contains(.png), let png = source.data(forType: .png), !png.isEmpty,
-                let payload = selectPayload(
-                    fileURLs: [], png: png, tiff: nil, rtf: nil, html: nil, plain: nil)
-            {
-                return payload
-            }
-            if types.contains(.tiff), let tiff = source.data(forType: .tiff), !tiff.isEmpty,
-                let payload = selectPayload(
-                    fileURLs: [], png: nil, tiff: tiff, rtf: nil, html: nil, plain: nil)
-            {
-                return payload
+            if let image = readImagePayload(from: source, types: types) {
+                return image
             }
             if types.contains(.rtf), let rtf = source.data(forType: .rtf), !rtf.isEmpty {
                 let plain = types.contains(.string) ? source.string(forType: .string) : nil
@@ -89,6 +94,45 @@
             {
                 return payload
             }
+            if types.contains(.URL), let url = source.string(forType: .URL), !url.isEmpty,
+                let payload = selectPayload(
+                    fileURLs: [], png: nil, tiff: nil, rtf: nil, html: nil, plain: nil, url: url)
+            {
+                return payload
+            }
+            return nil
+        }
+
+        private static func readImagePayload(
+            from source: some PasteboardRepresentationSource,
+            types: Set<NSPasteboard.PasteboardType>
+        ) -> PasteboardCapture.Payload? {
+            if types.contains(.png), let png = source.data(forType: .png), !png.isEmpty,
+                let payload = selectPayload(
+                    fileURLs: [], png: png, tiff: nil, rtf: nil, html: nil, plain: nil)
+            {
+                return payload
+            }
+            if types.contains(.tiff), let tiff = source.data(forType: .tiff), !tiff.isEmpty,
+                let payload = selectPayload(
+                    fileURLs: [], png: nil, tiff: tiff, rtf: nil, html: nil, plain: nil)
+            {
+                return payload
+            }
+            if types.contains(Self.jpegType), let jpeg = source.data(forType: Self.jpegType),
+                !jpeg.isEmpty,
+                let payload = selectPayload(
+                    fileURLs: [], png: nil, tiff: nil, jpeg: jpeg, rtf: nil, html: nil, plain: nil)
+            {
+                return payload
+            }
+            if types.contains(Self.heicType), let heic = source.data(forType: Self.heicType),
+                !heic.isEmpty,
+                let payload = selectPayload(
+                    fileURLs: [], png: nil, tiff: nil, heic: heic, rtf: nil, html: nil, plain: nil)
+            {
+                return payload
+            }
             return nil
         }
 
@@ -100,7 +144,8 @@
         /// it may be `nil`/empty, and downstream tolerates that (`plainText ?? ""`)
         /// rather than ever parsing the RTF/HTML source.
         static func selectPayload(
-            fileURLs: [URL], png: Data?, tiff: Data?, rtf: Data?, html: String?, plain: String?
+            fileURLs: [URL], png: Data?, tiff: Data?, jpeg: Data? = nil, heic: Data? = nil,
+            rtf: Data?, html: String?, plain: String?, url: String? = nil
         ) -> PasteboardCapture.Payload? {
             if !fileURLs.isEmpty {
                 // A single image file under the ceiling is inlined as bytes so
@@ -118,6 +163,12 @@
             if let tiff {
                 return .image(data: tiff, typeIdentifier: "public.tiff")
             }
+            if let jpeg {
+                return .image(data: jpeg, typeIdentifier: UTType.jpeg.identifier)
+            }
+            if let heic {
+                return .image(data: heic, typeIdentifier: UTType.heic.identifier)
+            }
             if let rtf {
                 return .richText(rtf: rtf, plainText: plain)
             }
@@ -126,6 +177,9 @@
             }
             if let plain, !plain.isEmpty {
                 return .text(plain)
+            }
+            if let url, !url.isEmpty {
+                return .text(url)
             }
             return nil
         }

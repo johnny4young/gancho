@@ -1,4 +1,5 @@
 import Foundation
+import GRDB
 import Testing
 
 @testable import GanchoKit
@@ -140,5 +141,56 @@ struct ClipExporterTests {
                 ClipImporter.Candidate(text: "=SUM(A1:A2)", title: "Sum", isPinned: true),
                 ClipImporter.Candidate(text: "'=literal", title: "Quoted")
             ])
+    }
+
+    @Test(
+        "Store exportJSON and exportCSV skip expired clips while keeping archived clips, and visibleItem hides both"
+    )
+    func storeExportAndVisibleItemRespectRetention() async throws {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("export-retention-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = try GRDBClipboardStore(directory: dir)
+        let now = Date.now
+
+        let active = ClipItem(preview: "active", contentHash: "h-active")
+        let expired = ClipItem(
+            preview: "expired", contentHash: "h-expired",
+            expiresAt: now.addingTimeInterval(-60))
+        let expiredSecret = ClipItem(
+            kind: .secret, preview: "●●●● 1234", contentHash: "h-exp-sec",
+            isSensitive: true, expiresAt: now.addingTimeInterval(-60))
+        let archived = ClipItem(preview: "archived", contentHash: "h-archived")
+
+        try await store.insert(active, content: .text("active body"))
+        try await store.insert(expired, content: .text("expired body"))
+        try await store.insert(expiredSecret, content: .text("expired secret"))
+        try await store.insert(archived, content: .text("archived body"))
+        try await store.writer.write { db in
+            try db.execute(
+                sql: "UPDATE clip SET isArchived = 1 WHERE id = ?",
+                arguments: [archived.id.uuidString])
+        }
+
+        // visibleItem hides both archived and expired clips.
+        #expect(try await store.visibleItem(id: active.id, now: now)?.id == active.id)
+        #expect(try await store.visibleItem(id: expired.id, now: now) == nil)
+        #expect(try await store.visibleItem(id: expiredSecret.id, now: now) == nil)
+        #expect(try await store.visibleItem(id: archived.id, now: now) == nil)
+
+        // JSON and CSV exports drop expired clips (even with excludeSensitive: false)
+        // while keeping archived clips ("no data hostage").
+        let jsonData = try await store.exportJSON(excludeSensitive: false)
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let doc = try decoder.decode(ExportDocument.self, from: jsonData)
+        #expect(Set(doc.clips.map(\.id)) == [active.id.uuidString, archived.id.uuidString])
+
+        let csvData = try await store.exportCSV(excludeSensitive: false)
+        let csv = try #require(String(data: csvData, encoding: .utf8))
+        #expect(csv.contains(active.id.uuidString))
+        #expect(csv.contains(archived.id.uuidString))
+        #expect(!csv.contains(expired.id.uuidString))
+        #expect(!csv.contains(expiredSecret.id.uuidString))
     }
 }
