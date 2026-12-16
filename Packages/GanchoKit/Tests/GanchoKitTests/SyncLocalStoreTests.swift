@@ -708,3 +708,38 @@ struct SyncLocalStoreBatchTests {
         #expect(try await store.pendingUploadIDs() == [fresh.id])
     }
 }
+
+extension SyncLocalStoreTests {
+    @Test("A snippet or keyword edit never beats an older synced pin, and isn't re-uploaded")
+    func localOnlyEditTakesTheRemotePin() async throws {
+        let store = try makeStore()
+        let base = Date(timeIntervalSince1970: 1_000_000)
+        let item = ClipItem(id: UUID(), updatedAt: base, preview: "body", contentHash: "h")
+        try await store.insert(item, content: .text("body"))
+        try await store.markUploaded(id: item.id, systemFields: Data([1]))
+        try await store.promoteToSnippet(id: item.id)
+        try await store.setKeyword(id: item.id, keyword: "sig")
+        let promotedAt = try #require(try await store.item(id: item.id)?.updatedAt)
+        #expect(promotedAt > base)
+
+        let pinned = ClipItem(
+            id: item.id, updatedAt: base.addingTimeInterval(1), preview: "body",
+            contentHash: "h", isPinned: true)
+        let applied = try await store.applyRemoteUpsert(
+            pinned, content: .text("body"), systemFields: Data([9]))
+
+        #expect(applied)
+        let local = try #require(try await store.item(id: item.id))
+        #expect(local.isPinned)
+        #expect(local.keyword == "sig")
+        #expect(local.updatedAt == promotedAt, "the snippet keeps its place in the list")
+        let (isSnippet, needsUpload) = try await store.writer.read { db in
+            let row = try Row.fetchOne(
+                db, sql: "SELECT isSnippet, needsUpload FROM clip WHERE id = ?",
+                arguments: [item.id.uuidString])
+            return (row?["isSnippet"] as Bool?, row?["needsUpload"] as Int?)
+        }
+        #expect(isSnippet == true)
+        #expect(needsUpload == 0)
+    }
+}

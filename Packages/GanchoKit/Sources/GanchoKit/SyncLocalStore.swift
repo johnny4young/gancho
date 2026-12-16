@@ -435,10 +435,18 @@ extension GRDBClipboardStore: SyncLocalStore {
             let localContentText = try String.fetchOne(
                 db, sql: "SELECT contentText FROM clip WHERE id = ?",
                 arguments: [item.id.uuidString])
+            // Only a synced edit still waiting to upload makes the local copy
+            // newer: local-only edits (snippet, keyword) also bump updatedAt.
+            let hasPendingSyncedEdit =
+                try Bool.fetchOne(
+                    db,
+                    sql:
+                        "SELECT needsUpload != 0 OR syncSystemFields IS NULL FROM clip WHERE id = ?",
+                    arguments: [item.id.uuidString]) ?? false
             // Last-writer-wins: keep the newer local copy and record the
             // remote's system fields so the retry uploads with a current
             // change tag, preserving sync-skipped (-1) rows.
-            if localUpdatedAt > item.updatedAt {
+            if localUpdatedAt > item.updatedAt, hasPendingSyncedEdit {
                 try db.execute(
                     sql: """
                         UPDATE clip
@@ -471,7 +479,9 @@ extension GRDBClipboardStore: SyncLocalStore {
                     WHERE id = ?
                     """,
                 arguments: [
-                    finalRow.createdAt, finalRow.updatedAt, finalRow.lastUsedAt,
+                    // A local-only edit's later stamp keeps the snippet order.
+                    finalRow.createdAt, max(localUpdatedAt, finalRow.updatedAt),
+                    finalRow.lastUsedAt,
                     finalRow.kind, finalRow.title, finalRow.preview,
                     finalRow.contentHash, finalRow.sourceAppBundleID,
                     finalRow.sourceDeviceName, finalRow.isPinned,
