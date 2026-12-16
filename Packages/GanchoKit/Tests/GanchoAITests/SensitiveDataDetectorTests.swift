@@ -56,6 +56,7 @@ struct SensitiveDataDetectorTests {
         // Split mid-literal so no contiguous key sits in the source.
         ("sk-proj-abc123DEF456" + "ghi789JKL012mno345PQR678", .openAIKey),
         ("OPENAI_API_KEY=sk-abcdefghijkl" + "mnopqrstuvwxyz123456", .openAIKey),
+        ("sk-ant-api03-AbCdEfGhIjKl" + "MnOpQrStUvWx-Yz0123456789_AbCd", .openAIKey),
         // npm automation token (split mid-literal)
         ("npm_AbCdEfGhIjKlMnOp" + "QrStUvWxYz0123456789", .npmToken),
         // Azure connection strings (AccountKey / SharedAccessKey values)
@@ -102,6 +103,7 @@ struct SensitiveDataDetectorTests {
         ("contraseña: MiClave#2026", .probablePassword),
         ("passphrase = correct-horse-battery", .probablePassword),
         ("DB_PASSWORD=Sup3r$ecret!", .probablePassword),
+        ("dbPassword: Sup3r$ecret!", .probablePassword),
         ("https://admin:Sup3r$ecret1@example.com/api", .probablePassword),
         // Passwords by shape (4 char classes + entropy)
         ("Xk9#mP2$vL5@qR8w", .probablePassword),
@@ -139,8 +141,8 @@ struct SensitiveDataDetectorTests {
         "aaaabbbbccccddddeeeeffffgggg",  // long single-class token, low entropy
         // Shell/sudoers/env/code false-positive regressions
         "echo \"${USER} ALL=(ALL) NOPASSWD: /sbin/shutdown\" | sudo tee /etc/sudoers.d/runner",
-        "PWD=/Users/johnny4young/Personal/github/gancho",
-        "OLDPWD=/Users/johnny4young/Personal",
+        "PWD=/Users/alex/Personal/github/gancho",
+        "OLDPWD=/Users/alex/Personal",
         "passwd: /etc/passwd",
         "password=${DB_PASS}",
         "password: ${{ secrets.NPM_TOKEN }}",
@@ -154,15 +156,17 @@ struct SensitiveDataDetectorTests {
         "https://youtu.be/dQw4w9WgXcQ",
         "https://github.com/Johnny4Young/gancho/pull/437",
         "https://company.atlassian.net/browse/PLAT-1234",
-        "/Users/johnny4young/Personal/Xcode_26.6.xip",
-        "Johnny4Young@gmail.com",
+        "/Users/Alex/Downloads/Xcode_26.6.xip",
+        "Alex4Doe@example.com",
         "ghcr.io/CirrusLabs/macos-tahoe:26.6",
         "AppModel+UITestSeeds2.swift",
         // Luhn-valid Unix ms timestamps and identifier-embedded digits
-        "1700000000005",
-        "media_1700000000005_a0594457.jpg",
+        "1700000000004",
+        "media_1700000000004_a0594457.jpg",
+        "build_4170000000000006_arm64.log",
         // Kebab-case identifiers starting with sk-
-        "sk-authentication-middleware-v2"
+        "sk-authentication-middleware-v2",
+        "sk-proj-feature-branch-cleanup-v2"
     ]
 
     @Test("Everyday clips stay clean", arguments: Self.cleanInputs)
@@ -237,7 +241,7 @@ struct SensitiveDataDetectorTests {
     func rejectedContextDoesNotHideLaterSecret() {
         let script = """
             echo "${USER} ALL=(ALL) NOPASSWD: /sbin/shutdown"
-            PWD=/Users/johnny4young/Personal/github/gancho
+            PWD=/Users/alex/Personal/github/gancho
             DB_PASSWORD=Sup3r$ecret!
             """
         #expect(detector.detect(script) == .probablePassword)

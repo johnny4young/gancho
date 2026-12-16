@@ -57,6 +57,11 @@ struct RuleClassifierTests {
         #expect(classifier.classify("ana@example.com") == .email)
     }
 
+    @Test("A Luhn-valid millisecond timestamp is not a credit card")
+    func luhnValidTimestampIsNotCard() {
+        #expect(classifier.classify("1700000000004") != .creditCard)
+    }
+
     @Test("Empty and whitespace input is plain text")
     func emptyIsText() {
         #expect(classifier.classify("   ") == .text)

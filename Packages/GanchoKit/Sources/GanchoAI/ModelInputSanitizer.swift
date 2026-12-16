@@ -56,11 +56,11 @@ public enum ModelInputSanitizer {
     }
 
     /// `API_KEY=…` / `password: …` assignments — the VALUE is redacted, the
-    /// name survives so the sentence still reads. Compound prefixes must use
-    /// `_` or `-` so `keyword:`, `monkey:`, and `NOPASSWD:` never match.
+    /// name survives so the sentence still reads. Compound names follow
+    /// `SecretNamePattern`, so `keyword:`, `monkey:`, and `NOPASSWD:` never match.
     private static let assignmentPattern: NSRegularExpression = {
         let name =
-            "(?:[A-Za-z0-9_-]+[_-])?(?:api[_-]?key|secret|token|password|passwd)"
+            SecretNamePattern.compoundPrefix + "(?:api[_-]?key|secret|token|password|passwd)"
             + "|[A-Za-z0-9_-]+[_-]key|key"
         // swiftlint:disable:next force_try
         return try! NSRegularExpression(

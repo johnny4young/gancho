@@ -223,10 +223,10 @@ extension SensitiveDataDetector {
         options: .caseInsensitive)
     private static let bareBearerPattern = compile(
         #"\bbearer\s+([A-Za-z0-9\-._~+/]{20,}=*)"#, options: .caseInsensitive)
-    // Context password assignment: requires non-alnum boundary (or `_`/`-`
-    // prefix like `DB_PASSWORD`) so `NOPASSWD:` and `OLDPWD=` never match.
+    // Context password assignment: the keyword starts a word or a compound
+    // name (`DB_PASSWORD`, `dbPassword`) so `NOPASSWD:` and `OLDPWD=` never match.
     private static let passwordContextPattern = compile(
-        #"(?:^|[^A-Za-z0-9])((?:[A-Za-z0-9_-]+[_-])?"#
+        #"(?:^|[^A-Za-z0-9])("# + SecretNamePattern.compoundPrefix
             + #"(?:password|passwd|pwd|contraseña|passphrase))"#
             + #"\s*[:=]\s*("[^"\n]{8,}"|'[^'\n]{8,}'|\S{8,})"#,
         options: .caseInsensitive)
@@ -284,25 +284,20 @@ extension SensitiveDataDetector {
     }
 
     /// Rejects kebab/snake slugs like `sk-authentication-middleware-v2` while
-    /// keeping real OpenAI tokens (legacy `sk-` keys are alphanumeric; scoped
-    /// `sk-proj-`/`sk-svcacct-`/`sk-admin-` keys carry mixed-case/digit entropy).
+    /// keeping real keys (legacy `sk-`, scoped `sk-proj-`, `sk-ant-`): a slug is
+    /// lowercase words, a key body is random mixed-case base62.
     private func openAIKeyMatches(in text: String) -> [String] {
         let full = NSRange(text.startIndex..., in: text)
         return Self.openAIKeyPattern.matches(in: text, range: full).compactMap { match in
             guard let wholeRange = Range(match.range, in: text),
                 let bodyRange = Range(match.range(at: 2), in: text)
             else { return nil }
-            let hasScopePrefix = match.range(at: 1).location != NSNotFound
             let body = text[bodyRange]
-            if !hasScopePrefix {
-                guard !body.contains("-"),
-                    body.contains(where: { $0.isNumber || $0.isUppercase })
-                else { return nil }
-            } else {
-                let hasMixedCase =
-                    body.contains(where: \.isUppercase) && body.contains(where: \.isLowercase)
-                guard hasMixedCase || body.contains(where: \.isNumber) else { return nil }
-            }
+            let looksRandom =
+                body.contains("-")
+                ? body.contains(where: \.isUppercase) && body.contains(where: \.isLowercase)
+                : body.contains(where: { $0.isNumber || $0.isUppercase })
+            guard looksRandom else { return nil }
             return String(text[wholeRange])
         }
     }
@@ -544,6 +539,13 @@ extension SensitiveDataDetector {
             return entropy - p * log2(p)
         }
     }
+}
+
+/// Regex prefix for a compound secret name (`DB_PASSWORD`, `db-password`,
+/// `dbPassword`), shared by detection and model-input redaction. A glued
+/// all-caps or lowercase run (`NOPASSWD`, `OLDPWD`, `monkey`) never qualifies.
+enum SecretNamePattern {
+    static let compoundPrefix = #"(?:[A-Za-z0-9_-]+[_-]|(?-i:[A-Za-z0-9_-]*[a-z0-9](?=[A-Z])))?"#
 }
 
 /// Shared payment-card validation (ISO/IEC 7812 IIN/BIN prefix + length +
