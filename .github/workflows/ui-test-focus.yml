@@ -39,7 +39,7 @@ jobs:
   macos:
     name: macOS focused UI tests
     if: ${{ github.event_name == 'pull_request' || inputs.platform == 'macos' }}
-    runs-on: macos-26
+    runs-on: ${{ vars.USE_LOCAL_MACOS_RUNNER == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'tart-macos-26' || 'macos-26' }}
     timeout-minutes: 45
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
@@ -59,7 +59,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: build/xcode-packages
-          key: xcode-spm-${{ runner.os }}-${{ hashFiles('Dependencies/Package.resolved') }}
+          key: xcode-spm-${{ runner.os }}-${{ runner.environment }}-${{ hashFiles('Dependencies/Package.resolved') }}
 
       - name: Generate project
         run: |
@@ -114,7 +114,7 @@ jobs:
   ios:
     name: iOS focused UI tests
     if: ${{ github.event_name == 'pull_request' || inputs.platform == 'ios' }}
-    runs-on: macos-26
+    runs-on: ${{ vars.USE_LOCAL_MACOS_RUNNER == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'tart-macos-26' || 'macos-26' }}
     timeout-minutes: 45
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
@@ -134,7 +134,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: build/xcode-packages
-          key: xcode-spm-${{ runner.os }}-${{ hashFiles('Dependencies/Package.resolved') }}
+          key: xcode-spm-${{ runner.os }}-${{ runner.environment }}-${{ hashFiles('Dependencies/Package.resolved') }}
 
       # Before the boot: starting a simulator stalls Homebrew for about three minutes.
       - name: Generate project
