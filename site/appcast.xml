@@ -3,6 +3,16 @@
     <channel>
         <title>Gancho</title>
         <item>
+            <title>0.13.0</title>
+            <pubDate>Wed, 16 Dec 2026 15:30:58 +0000</pubDate>
+            <link>https://johnny4young.github.io/gancho/</link>
+            <sparkle:version>25</sparkle:version>
+            <sparkle:shortVersionString>0.13.0</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+            <enclosure url="https://github.com/johnny4young/gancho/releases/download/v0.13.0/Gancho-0.13.0.dmg" length="15103247" type="application/octet-stream" sparkle:edSignature="g8YTPeiUO5S3fQCNmLKxZ8K4bsCY1j+oa2laEGbktP3y3wfIMCuTKU7yUQOEEWvf5iJFPhVi3SIb1xShrzzOBw=="/>
+        </item>
+        <item>
             <title>0.12.0</title>
             <pubDate>Sat, 21 Nov 2026 21:43:52 +0000</pubDate>
             <link>https://johnny4young.github.io/gancho/</link>
@@ -21,16 +31,6 @@
             <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
             <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
             <enclosure url="https://github.com/johnny4young/gancho/releases/download/v0.11.1/Gancho-0.11.1.dmg" length="13978896" type="application/octet-stream" sparkle:edSignature="y9Vp2oj+fG+ytzfRZqAj45+rrGY6fsUWb/pk6urHFo45wRl4w+el9IVyqTejhwIMgPjOiziqz+watAUrYWT7Bg=="/>
-        </item>
-        <item>
-            <title>0.11.0</title>
-            <pubDate>Wed, 04 Nov 2026 00:32:48 +0000</pubDate>
-            <link>https://johnny4young.github.io/gancho/</link>
-            <sparkle:version>22</sparkle:version>
-            <sparkle:shortVersionString>0.11.0</sparkle:shortVersionString>
-            <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
-            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
-            <enclosure url="https://github.com/johnny4young/gancho/releases/download/v0.11.0/Gancho-0.11.0.dmg" length="13955343" type="application/octet-stream" sparkle:edSignature="vqSjJ29hJJZOliho6odbWCirXVMX/Q7ukJTCxakABrStYEKu9vX2JwYzEL/rKUXkEGkWIuq1bWJ55ZI/SglWDQ=="/>
         </item>
         <item>
             <title>0.10.2</title>

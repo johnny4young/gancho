@@ -12,7 +12,7 @@ Mac (iPhone and iPad apps in the repository, not distributed yet). Free and
 FSL-1.1-MIT source-available; Pro is a perpetual direct purchase via Polar with
 1 year of included updates. Site: https://gancho.app.
 
-## v0.13.0 — Unreleased (do not post before publication)
+## v0.13.0 — 2026-12-16
 
 Direct-download Pro via Polar (perpetual license + 1 year of updates), verified local CLI key broker, archived history recovery and cleanup on Mac and iOS, one-step MCP client setup, and deep privacy and capture hardening.
 
