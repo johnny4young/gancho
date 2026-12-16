@@ -17,14 +17,14 @@
 ![Swift 6.2](https://img.shields.io/badge/Swift-6.2-orange)
 
 **Status: public v0.12.0; in active development toward 1.0.**
-**Source version: v0.12.0.** The published direct download requires an Apple
+**Source version: v0.13.0 (unreleased).** The published direct download requires an Apple
 Silicon Mac with macOS 26 (build 24); Macs on Intel or macOS 15 keep v0.10.2.
 Local history and manual OCR are Free; Pro activation through Polar is
-included.
+included in the v0.13.0 source.
 
-![The Gancho panel in its graphite look: rows that show each clip, the selected row's lime Return key, and a link preview that lists what each key pastes](site/assets/v0.12.0-release.png)
+![The Gancho panel in its graphite look: rows that show each clip, the selected row's lime Return key, and a link preview that lists what each key pastes](site/assets/v0.13.0-release.png)
 
-*v0.12.0 with synthetic fixtures.*
+*v0.13.0 source with synthetic fixtures (unreleased).*
 
 [Download v0.12.0](https://github.com/johnny4young/gancho/releases/tag/v0.12.0)
 for a calm graphite look where a single lime accent marks what Return does,

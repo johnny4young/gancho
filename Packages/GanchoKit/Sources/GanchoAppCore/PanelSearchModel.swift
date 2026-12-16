@@ -168,9 +168,13 @@ public struct PanelDateGroup: Identifiable, Sendable {
     private let core: ClipListCore
     private let selectionModel = PanelSelectionModel()
 
-    public init(source: any PanelSearchSource) {
+    public init(source: any PanelSearchSource, initialResults: [ClipItem] = []) {
         self.source = source
         core = ClipListCore(source: source, configuration: .macOSPanel)
+        if !initialResults.isEmpty {
+            results = initialResults
+            rebuildGroups()
+        }
     }
 
     /// Requeries the active scope after a store mutation, independently of the
