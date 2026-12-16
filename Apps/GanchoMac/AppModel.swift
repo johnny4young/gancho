@@ -259,6 +259,9 @@ final class AppModel {
     private let curationController = ClipCurationController()
     private let deletionWorkflow = ClipDeletionWorkflow()
     private let editingController = ClipEditingController()
+    private let secretDemotionController = ClipSecretDemotionController()
+    /// The clip awaiting the "Not a secret" confirmation.
+    var clipPendingNotSecret: ClipItem?
     let ingestionCoordinator = ClipIngestionCoordinator()
     private let enrichmentScheduler = EnrichmentScheduler()
     let defaults: UserDefaults
@@ -316,6 +319,8 @@ final class AppModel {
             if shelfChanged { notchShelf.setEnabled(newValue.notchShelf) }
         }
     }
+
+    @ObservationIgnored private var secretExceptionKeyLoad: SecretExceptionKeyStore.KeyLoad
 
     /// On-device intelligence toggles (the Intelligence screen). Each gates a
     /// real enrichment stage in `enrich`/`ClipItemFactory.make`.
@@ -492,7 +497,10 @@ final class AppModel {
                 loadedPreferences.isPrivateModePaused = false
             }
         #endif
-        intelligence = IntelligencePreferences.load(from: appDefaults)
+        var loadedIntelligence = IntelligencePreferences.load(from: appDefaults)
+        secretExceptionKeyLoad = Self.loadSecretExceptionKey()
+        loadedIntelligence.secretDetection.exceptionKey = secretExceptionKeyLoad.key
+        intelligence = loadedIntelligence
         spotlightIndexing = appDefaults.object(forKey: "spotlightIndexing") as? Bool ?? true
         privateModeAutoOff = PrivateModeAutoOff.load(from: appDefaults)
         retentionPolicy = RetentionPolicy.load(from: appDefaults)
@@ -960,7 +968,8 @@ final class AppModel {
     }
 
     func ingestionConfiguration() -> ClipIngestionCoordinator.Configuration {
-        ClipIngestionCoordinator.Configuration(
+        retrySecretExceptionKeyIfLocked()
+        return ClipIngestionCoordinator.Configuration(
             sensitiveLifetime: retentionPolicy.sensitiveLifetime,
             detectSecrets: intelligence.detectSecrets,
             tier: tier,
@@ -1100,8 +1109,7 @@ final class AppModel {
 
     /// True when text matches secret detection or an always-masked kind.
     func shouldConcealText(_ text: String) -> Bool {
-        SensitiveDataDetector().detect(text) != nil
-            || RuleClassifier().classify(text).prefersMaskedPreview
+        SensitiveDataDetector().shouldConceal(text, policy: intelligence.secretDetection)
     }
 
     /// Writes plain text to the pasteboard, applying concealed/transient markers
@@ -2151,6 +2159,103 @@ final class AppModel {
                 String(localized: "Editing"), String(localized: "Couldn’t save the content."))
             return false
         }
+    }
+
+    /// Identifies the detector rule that matched a sensitive clip (content-free).
+    func detectedSecretCategory(for item: ClipItem) async -> SensitiveDataDetector.Category? {
+        guard let fullStore else { return nil }
+        return await secretDemotionController.detectedCategory(
+            for: item, policy: intelligence.secretDetection, store: fullStore)
+    }
+
+    /// Demotes a false-positive sensitive clip back to normal history, remembers
+    /// its exception hash for future copies, and queues it for sync.
+    func markNotSecret(_ item: ClipItem) {
+        guard let fullStore else { return }
+        retrySecretExceptionKeyIfLocked()
+        Task { @MainActor in
+            switch await secretDemotionController.markNotSecret(
+                item,
+                policy: intelligence.secretDetection,
+                store: fullStore,
+                syncEngine: syncController.engine)
+            {
+            case .demoted(let updated, let content, let exception):
+                if let exception { intelligence.secretDetection.allow(exception) }
+                await refreshRecents()
+                notifyStoreChanged(for: .clips)
+                let outcome = ingestionCoordinator.enrichmentOutcome(
+                    for: updated, content: content, configuration: ingestionConfiguration())
+                enrich(outcome)
+            case .alreadyNotSensitive:
+                await refreshRecents()
+            case .clipUnavailable:
+                await refreshRecents()
+                notifyStoreChanged(for: .clips)
+            case .failed:
+                diagnostics.record(
+                    String(localized: "Secrets"),
+                    String(localized: "Couldn’t update this clip."))
+            }
+        }
+    }
+
+    /// "Mark as secret": masks the clip again, retracts it from iCloud, and
+    /// forgets the exception it created.
+    func markSecret(_ item: ClipItem) {
+        guard let fullStore else { return }
+        Task { @MainActor in
+            switch await secretDemotionController.markSecret(
+                item,
+                policy: intelligence.secretDetection,
+                store: fullStore,
+                syncEngine: syncController.engine,
+                sensitiveLifetime: retentionPolicy.sensitiveLifetime)
+            {
+            case .marked(let updated, let text):
+                intelligence.secretDetection.revoke(clipID: updated.id, fullText: text)
+                await refreshRecents()
+                notifyStoreChanged(for: .clips)
+            case .alreadySensitive:
+                intelligence.secretDetection.revoke(clipID: item.id, fullText: nil)
+                await refreshRecents()
+            case .clipUnavailable:
+                await refreshRecents()
+                notifyStoreChanged(for: .clips)
+            case .failed:
+                diagnostics.record(
+                    String(localized: "Secrets"),
+                    String(localized: "Couldn’t update this clip."))
+            }
+        }
+    }
+
+    /// Whether "Mark as secret" applies: a clip demoted on this device.
+    func canMarkSecret(_ item: ClipItem) -> Bool {
+        !item.isSensitive && item.kind != .image
+            && intelligence.secretDetection.wasDemoted(clipID: item.id)
+    }
+
+    private static func loadSecretExceptionKey() -> SecretExceptionKeyStore.KeyLoad {
+        #if DEBUG
+            // UI tests run ad-hoc signed rebuilds on throwaway defaults; a Keychain
+            // item would prompt for access after every rebuild.
+            if CommandLine.arguments.contains("-ui-test-defaults-suite") {
+                return SecretExceptionKey.random().map { .loaded($0) } ?? .unavailable
+            }
+        #endif
+        return SecretExceptionKeyStore.platformDefault.loadKey()
+    }
+
+    /// A Keychain locked at launch is asked again; a denied or broken one is not.
+    private func retrySecretExceptionKeyIfLocked() {
+        guard secretExceptionKeyLoad == .locked else { return }
+        secretExceptionKeyLoad = SecretExceptionKeyStore.platformDefault.loadKey()
+        if let key = secretExceptionKeyLoad.key { intelligence.secretDetection.exceptionKey = key }
+    }
+
+    func clearSecretExceptions() {
+        intelligence.secretDetection.clearExceptions()
     }
 
     /// Content-free note when a delete did not fully land. `refreshRecents`

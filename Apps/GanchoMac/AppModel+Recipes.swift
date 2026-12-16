@@ -36,7 +36,8 @@ extension AppModel {
         switch ClipboardTransformInput.readText(
             changeCount: { pasteboard.changeCount },
             types: { NSPasteboardReader.allTypes(on: pasteboard) },
-            readString: { pasteboard.string(forType: .string) })
+            readString: { pasteboard.string(forType: .string) },
+            exceptions: intelligence.secretDetection.exceptionsOnly)
         {
         case .text(let text): input = text
         case .refused(let refusal):

@@ -1,3 +1,4 @@
+import GanchoAI
 import GanchoAppCore
 import GanchoDesign
 import GanchoKit
@@ -14,9 +15,11 @@ struct PeekSecretHero<Actions: View>: View {
     let countdown: Countdown?
     let revealedText: String?
     let reveal: SecretReveal
+    var loadCategory: (() async -> SensitiveDataDetector.Category?)?
     @ViewBuilder let actions: Actions
     @Environment(\.panelTypeScale) private var typeScale
     @State private var isWide = true
+    @State private var detectedCategory: SensitiveDataDetector.Category?
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: GanchoTokens.Radius.lg, style: .continuous)
@@ -40,11 +43,29 @@ struct PeekSecretHero<Actions: View>: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("peek-secret-hero")
+        .task(id: ClipContentVersion(item)) {
+            guard item.isSensitive, let loadCategory else {
+                detectedCategory = nil
+                return
+            }
+            let category = await loadCategory()
+            guard !Task.isCancelled else { return }
+            detectedCategory = category
+        }
     }
 
     private var details: some View {
         VStack(alignment: .leading, spacing: 0) {
             token
+            if let detectedCategory {
+                Text(
+                    "Detected as \(String(localized: String.LocalizationValue(detectedCategory.title)))"
+                )
+                .panelFont(.caption)
+                .foregroundStyle(GanchoTokens.Palette.ink2)
+                .padding(.top, GanchoTokens.Spacing.xxs * typeScale)
+                .accessibilityIdentifier("peek-secret-reason")
+            }
             actions.padding(.top, GanchoTokens.Spacing.md * typeScale)
             // Sync, the semantic index and agent reads all skip sensitive clips.
             if item.isSensitive {

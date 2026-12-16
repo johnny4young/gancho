@@ -28,6 +28,7 @@ public enum ClipItemFactory {
         detector: SensitiveDataDetector,
         sensitiveLifetime: TimeInterval,
         detectSecrets: Bool = true,
+        secretPolicy: SecretDetectionPolicy = .default,
         precomputedKind: ClipContentKind? = nil,
         sourceDeviceName: String?
     ) -> (ClipItem, ClipContent?) {
@@ -54,7 +55,8 @@ public enum ClipItemFactory {
             let item = decoratedTextItem(
                 text: text, capture: capture, classifier: classifier, detector: detector,
                 sensitiveLifetime: sensitiveLifetime, detectSecrets: detectSecrets,
-                precomputedKind: precomputedKind, sourceDeviceName: sourceDeviceName)
+                secretPolicy: secretPolicy, precomputedKind: precomputedKind,
+                sourceDeviceName: sourceDeviceName)
             return (
                 item,
                 item.isSensitive ? .text(text) : .binary(data: rtf, typeIdentifier: "public.rtf")
@@ -64,7 +66,8 @@ public enum ClipItemFactory {
             let item = decoratedTextItem(
                 text: text, capture: capture, classifier: classifier, detector: detector,
                 sensitiveLifetime: sensitiveLifetime, detectSecrets: detectSecrets,
-                precomputedKind: precomputedKind, sourceDeviceName: sourceDeviceName)
+                secretPolicy: secretPolicy, precomputedKind: precomputedKind,
+                sourceDeviceName: sourceDeviceName)
             return (item, .text(ContentNormalizer.canonicalText(text, kind: item.kind)))
         }
     }
@@ -72,11 +75,18 @@ public enum ClipItemFactory {
     private static func decoratedTextItem(
         text: String, capture: PasteboardCapture, classifier: RuleClassifier,
         detector: SensitiveDataDetector, sensitiveLifetime: TimeInterval,
-        detectSecrets: Bool = true, precomputedKind: ClipContentKind? = nil,
+        detectSecrets: Bool = true, secretPolicy: SecretDetectionPolicy = .default,
+        precomputedKind: ClipContentKind? = nil,
         sourceDeviceName: String?
     ) -> ClipItem {
-        let kind = precomputedKind ?? classifier.classify(text)
-        let canonical = ContentNormalizer.canonicalText(text, kind: kind)
+        var kind = precomputedKind ?? classifier.classify(text)
+        var canonical = ContentNormalizer.canonicalText(text, kind: kind)
+        // Cards mask whatever the capture toggle says; only the card toggle or
+        // an explicit exception keeps a card-shaped ID as plain text.
+        if kind == .creditCard, !secretPolicy.masksCard(canonical) {
+            kind = .text
+            canonical = ContentNormalizer.canonicalText(text, kind: kind)
+        }
         var item = ClipItem(
             kind: kind,
             preview: String(canonical.prefix(120)),
@@ -101,7 +111,7 @@ public enum ClipItemFactory {
         // veto (ConcealedType, pre-read) is separate and stays.
         guard detectSecrets else { return item }
         return SensitiveIngestionPolicy.decorate(
-            item, finding: detector.detect(canonical), originalText: canonical,
-            sensitiveLifetime: sensitiveLifetime)
+            item, finding: detector.detect(canonical, policy: secretPolicy),
+            originalText: canonical, sensitiveLifetime: sensitiveLifetime)
     }
 }

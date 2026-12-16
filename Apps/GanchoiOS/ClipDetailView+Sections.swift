@@ -7,7 +7,7 @@ import UIKit
 extension ClipDetailView {
     /// Kind, source app, device and age, as one line of small caps.
     var provenanceCaption: some View {
-        var parts = [Text(LocalizedStringKey(item.kind.rawValue))]
+        var parts = [Text(LocalizedStringKey(activeItem.kind.rawValue))]
         if requiresMasking { parts.append(Text("Masked")) }
         if let bundleID = item.sourceAppBundleID, !bundleID.isEmpty {
             parts.append(Text(verbatim: SourceApp.fallbackName(forBundleID: bundleID)))
@@ -90,7 +90,7 @@ extension ClipDetailView {
             .overlay(
                 shape.strokeBorder(tint.opacity(0.35), lineWidth: GanchoTokens.Stroke.hairline)
             )
-            .clipDragSource(item, model: model, enabled: allowsDragOut)
+            .clipDragSource(activeItem, model: model, enabled: allowsDragOut)
             .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 0, trailing: 16))
             .listRowBackground(Color.clear)
             .accessibilityElement(children: .contain)
@@ -120,7 +120,7 @@ extension ClipDetailView {
     private var snippetButton: some View {
         let applies = !requiresMasking && !isSnippet
         return Button {
-            Task { if await model.saveAsSnippet(item) { isSnippet = true } }
+            Task { if await model.saveAsSnippet(activeItem) { isSnippet = true } }
         } label: {
             quietAction("Snippet", systemImage: isSnippet ? "text.badge.checkmark" : "textformat")
                 .opacity(applies ? 1 : ButtonStates.disabledOpacity)

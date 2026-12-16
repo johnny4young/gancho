@@ -51,6 +51,18 @@ struct ModelInputSanitizerTests {
 
         let colon = ModelInputSanitizer.sanitized("password: correcthorsebatterystaple")
         #expect(!colon.contains("correcthorsebatterystaple"))
+
+        let camel = ModelInputSanitizer.sanitized("clientSecret: correcthorsebatterystaple")
+        #expect(!camel.contains("correcthorsebatterystaple"))
+        #expect(camel.contains("clientSecret"), "the name must survive")
+
+        for name in [
+            "authtoken", "accesstoken", "apitoken", "clientsecret", "APIToken", "AWSSecret",
+            "NPM_AUTHTOKEN"
+        ] {
+            let glued = ModelInputSanitizer.sanitized("\(name)=correcthorsebatterystaple")
+            #expect(!glued.contains("correcthorsebatterystaple"), "must redact: \(name)")
+        }
     }
 
     @Test("Luhn-valid card runs are redacted; non-validating digit runs survive")
@@ -70,6 +82,8 @@ struct ModelInputSanitizerTests {
             "id 550e8400-e29b-41d4-a716-446655440000 created",
             "keyword: analytics dashboard refresh",
             "the monkey: a natural history",
+            "echo \"admin ALL=(ALL) NOPASSWD: /sbin/shutdown\"",
+            "timestamp 1700000000004 captured",
             "La reunión se movió para el jueves a las 10am",
             "Total: $1,284.50 (includes 8.5% tax)"
         ]

@@ -1,4 +1,5 @@
 import Foundation
+import GanchoKit
 
 /// On-device intelligence toggles (the design's "Intelligence" screen). Each
 /// one gates a REAL enrichment stage — never a decorative switch. The
@@ -17,6 +18,9 @@ public struct IntelligencePreferences: Sendable, Equatable, Codable {
     /// Detect copied secrets and mask + auto-expire them (the deterministic
     /// detector; the password-manager veto is separate and always on).
     public var detectSecrets: Bool
+    /// Per-category toggles and keyed (HMAC) hashes of clips/matches the user
+    /// marked "Not a secret".
+    public var secretDetection: SecretDetectionPolicy
     /// Tier 1 — Apple Intelligence rewrites a clip on demand (summarize, fix
     /// grammar, change tone, key points) before pasting. On-device only.
     public var smartPaste: Bool
@@ -32,6 +36,7 @@ public struct IntelligencePreferences: Sendable, Equatable, Codable {
         semanticSearch: Bool = true,
         searchableScreenshots: Bool = true,
         detectSecrets: Bool = true,
+        secretDetection: SecretDetectionPolicy = .default,
         smartPaste: Bool = true,
         autoBoard: Bool = true,
         upNext: Bool = false
@@ -40,6 +45,7 @@ public struct IntelligencePreferences: Sendable, Equatable, Codable {
         self.semanticSearch = semanticSearch
         self.searchableScreenshots = searchableScreenshots
         self.detectSecrets = detectSecrets
+        self.secretDetection = secretDetection
         self.smartPaste = smartPaste
         self.autoBoard = autoBoard
         self.upNext = upNext
@@ -56,6 +62,9 @@ public struct IntelligencePreferences: Sendable, Equatable, Codable {
         searchableScreenshots =
             try container.decodeIfPresent(Bool.self, forKey: .searchableScreenshots) ?? true
         detectSecrets = try container.decodeIfPresent(Bool.self, forKey: .detectSecrets) ?? true
+        secretDetection =
+            try container.decodeIfPresent(SecretDetectionPolicy.self, forKey: .secretDetection)
+            ?? .default
         smartPaste = try container.decodeIfPresent(Bool.self, forKey: .smartPaste) ?? true
         autoBoard = try container.decodeIfPresent(Bool.self, forKey: .autoBoard) ?? true
         upNext = try container.decodeIfPresent(Bool.self, forKey: .upNext) ?? false

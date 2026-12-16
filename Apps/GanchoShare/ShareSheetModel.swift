@@ -38,13 +38,14 @@ import SwiftUI
     }
 
     private static func isProtected(_ prepared: SharedInbox.PreparedCapture) -> Bool {
-        if ClipSafePresentation.requiresMasking(kind: prepared.kind ?? .text, isSensitive: false) {
-            return true
-        }
+        let defaults = UserDefaults(suiteName: SharedInbox.appGroupID) ?? .standard
+        var policy = IntelligencePreferences.load(from: defaults).secretDetection
+        policy.exceptionKey = SecretExceptionKeyStore.platformDefault.loadOrCreateKey()
+        let kind = prepared.kind ?? .text
         // The preview shows the start; the app checks the whole text on drain.
-        return prepared.capture.textRepresentation.map {
-            SensitiveDataDetector().detect(String($0.prefix(16_000))) != nil
-        } ?? false
+        guard let text = prepared.capture.textRepresentation.map({ String($0.prefix(16_000)) })
+        else { return kind.prefersMaskedPreview }
+        return SensitiveDataDetector().shouldConceal(text, policy: policy, kind: kind)
     }
 
     private static func thumbnail(for prepared: SharedInbox.PreparedCapture) -> Image? {

@@ -449,6 +449,7 @@ public typealias FullClipStore = ClipReading & ClipSearching & ClipMutating & Cl
     & StoreStatsProviding & PrivateActivityReceiptStoring & ExportProviding & StoreMaintaining
     & SnippetDraftStoring & TextRecipeStoring & UploadStateProviding & ScopeCountProviding
     & LibraryBrowsing & StoreHealthProviding & PasteEventLogging & ClipMerging
+    & ClipSensitivityMutating
 
 // MARK: - Production conformances
 

@@ -493,6 +493,19 @@ struct PanelView: View {
                     },
                     reviewSheet: reviewSheet)
             )
+            .confirmationDialog(
+                "Treat this clip as not a secret?",
+                isPresented: Binding(
+                    get: { model.clipPendingNotSecret != nil },
+                    set: { if !$0 { model.clipPendingNotSecret = nil } }),
+                presenting: model.clipPendingNotSecret
+            ) { item in
+                Button("Not a secret") { model.markNotSecret(item) }
+                    .accessibilityIdentifier("not-secret-confirm")
+                Button("Cancel", role: .cancel) {}
+            } message: { _ in
+                Text("It will sync, and copies of the same text won’t be masked.")
+            }
             // Load the peek for the selected clip, keyed on its id and debounced:
             // arrowing fast cancels the in-flight load, so only the clip you land on
             // is read and rendered — keeps navigation responsive.
@@ -1684,6 +1697,12 @@ struct PanelView: View {
             }
             Button("Remove from board") { model.removeFromAllBoards(item) }
         }
+        if item.isSensitive, item.kind != .image, model.secretRevealAllowed {
+            Button("Not a secret") { model.clipPendingNotSecret = item }
+        } else if model.canMarkSecret(item) {
+            Button("Mark as secret") { model.markSecret(item) }
+        }
+        Divider()
         Button("Delete", role: .destructive) {
             model.delete(item)
         }

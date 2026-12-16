@@ -145,13 +145,18 @@ public struct ClipMergeWorkflow: Sendable {
 
     private let classifier: RuleClassifier
     private let detector: SensitiveDataDetector
+    private let exceptions: SecretDetectionPolicy
 
+    /// `exceptions` honors only clips the user marked "Not a secret"; disabled
+    /// categories never relax a merge.
     public init(
         classifier: RuleClassifier = RuleClassifier(),
-        detector: SensitiveDataDetector = SensitiveDataDetector()
+        detector: SensitiveDataDetector = SensitiveDataDetector(),
+        exceptions: SecretDetectionPolicy = .default
     ) {
         self.classifier = classifier
         self.detector = detector
+        self.exceptions = exceptions.exceptionsOnly
     }
 
     private static func fitsTextCap(_ text: String) -> Bool {
@@ -249,7 +254,7 @@ public struct ClipMergeWorkflow: Sendable {
         movesToTop: Bool, store: any ClipReading & ClipMerging, engine: any SyncEngine
     ) async -> Outcome {
         let (text, parts) = rewrite
-        guard detector.detect(text) == nil else { return .refused }
+        guard detector.detect(text, policy: exceptions) == nil else { return .refused }
         let kind = classifier.classify(text)
         guard kind.allowsTextEditing else { return .refused }
         let didMerge: Bool?

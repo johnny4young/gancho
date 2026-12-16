@@ -16,6 +16,16 @@ struct SensitiveDataDetectorTests {
         ("4111-1111-1111-1111", .creditCard),
         ("378282246310005", .creditCard),
         ("card on file: 5555 5555 5555 4444 exp 09/27", .creditCard),
+        // Networks beyond Visa/Mastercard/Amex: Mir, Hipercard, Elo, Troy, RuPay
+        ("2200123456789019", .creditCard),
+        ("6062821234567890", .creditCard),
+        ("6363681234567894", .creditCard),
+        ("9792123456789018", .creditCard),
+        ("8170123456789012", .creditCard),
+        // Glued to letters, as in "No.", "cc", or an expiry suffix
+        ("No4111111111111111", .creditCard),
+        ("cc4111111111111111", .creditCard),
+        ("4111111111111111exp1226", .creditCard),
         // AWS
         ("AKIAIOSFODNN7EXAMPLE", .awsAccessKey),
         ("ASIAY34FZKBOKMUTVV7A", .awsAccessKey),
@@ -29,6 +39,7 @@ struct SensitiveDataDetectorTests {
         ("ghp_abcdefghijklmnopqrstuvwxyz0123456789", .githubToken),
         ("gho_abcdefghijklmnopqrstuvwxyz0123456789", .githubToken),
         ("token: ghs_abcdefghijklmnopqrstuvwxyz0123456789", .githubToken),
+        ("github_pat_11ABCDEFG0123456789_abcdefghijklmnopqrstuv", .githubToken),
         // Slack
         ("xoxb-123456789012-abcdefghijklmnop", .slackToken),
         ("xoxp-2-123456789012-abcdefghijklmnop", .slackToken),
@@ -55,6 +66,8 @@ struct SensitiveDataDetectorTests {
         // Split mid-literal so no contiguous key sits in the source.
         ("sk-proj-abc123DEF456" + "ghi789JKL012mno345PQR678", .openAIKey),
         ("OPENAI_API_KEY=sk-abcdefghijkl" + "mnopqrstuvwxyz123456", .openAIKey),
+        ("sk-ant-api03-AbCdEfGhIjKl" + "MnOpQrStUvWx-Yz0123456789_AbCd", .openAIKey),
+        ("sk-or-v1-" + "0a1b2c3d4e5f6071" + "8293a4b5c6d7e8f9" + "0a1b2c3d4e5f6071", .openAIKey),
         // npm automation token (split mid-literal)
         ("npm_AbCdEfGhIjKlMnOp" + "QrStUvWxYz0123456789", .npmToken),
         // Azure connection strings (AccountKey / SharedAccessKey values)
@@ -100,6 +113,18 @@ struct SensitiveDataDetectorTests {
         ("pwd: n0t-Th1s-0ne!", .probablePassword),
         ("contraseña: MiClave#2026", .probablePassword),
         ("passphrase = correct-horse-battery", .probablePassword),
+        ("DB_PASSWORD=Sup3r$ecret!", .probablePassword),
+        ("dbPassword: Sup3r$ecret!", .probablePassword),
+        ("export PGPASSWORD=hunter2hunter2", .probablePassword),
+        ("dbpassword=hunter2hunter2", .probablePassword),
+        ("rootpassword: hunter2hunter2", .probablePassword),
+        ("DBPassword: hunter2hunter2", .probablePassword),
+        ("MySQLPassword: hunter2hunter2", .probablePassword),
+        ("https://admin:Sup3r$ecret1@example.com/api", .probablePassword),
+        ("API_URL=https://admin:S3cr3tPa55!@api.example.com", .probablePassword),
+        // Padded base64: the trailing `=` is padding, not a NAME=value pair.
+        ("QWxhZGRpbjpvcGVuU2VzYW1lMTIz==", .probablePassword),
+        ("QWxhZGRpbjpvcGVuU2VzYW1lMTIzNA=", .probablePassword),
         // Passwords by shape (4 char classes + entropy)
         ("Xk9#mP2$vL5@qR8w", .probablePassword),
         ("J7!nF4&hT1*sW6^zB3%", .probablePassword),
@@ -133,7 +158,35 @@ struct SensitiveDataDetectorTests {
         "-----BEGIN PGP PUBLIC KEY BLOCK-----\nmQENBGXk",  // public block is public
         "https://hooks.slack.com/services/about",  // webhook docs URL, no T/B/token path
         "the quick brown fox jumps over the lazy dog by the river",  // long prose, spaces
-        "aaaabbbbccccddddeeeeffffgggg"  // long single-class token, low entropy
+        "aaaabbbbccccddddeeeeffffgggg",  // long single-class token, low entropy
+        // Shell/sudoers/env/code false-positive regressions
+        "echo \"${USER} ALL=(ALL) NOPASSWD: /sbin/shutdown\" | sudo tee /etc/sudoers.d/runner",
+        "PWD=/Users/alex/Personal/github/gancho",
+        "OLDPWD=/Users/alex/Personal",
+        "passwd: /etc/passwd",
+        "password=${DB_PASS}",
+        "password: ${{ secrets.NPM_TOKEN }}",
+        "password: <your-password>",
+        "password: changeme",
+        "password: ********",
+        "password = req.body.password",
+        "password = process.env.DB_PASSWORD",
+        "password = getPassword()",
+        // Public structured single-token strings with mixed case + digits + symbols
+        "https://youtu.be/dQw4w9WgXcQ",
+        "https://github.com/Johnny4Young/gancho/pull/437",
+        "https://company.atlassian.net/browse/PLAT-1234",
+        "/Users/Alex/Downloads/Xcode_26.6.xip",
+        "Alex4Doe@example.com",
+        "ghcr.io/CirrusLabs/macos-tahoe:26.6",
+        "AppModel+UITestSeeds2.swift",
+        // Luhn-valid Unix ms timestamps and identifier-embedded digits
+        "1700000000004",
+        "media_1700000000004_a0594457.jpg",
+        "build_4170000000000006_arm64.log",
+        // Kebab-case identifiers starting with sk-
+        "sk-authentication-middleware-v2",
+        "sk-proj-feature-branch-cleanup-v2"
     ]
 
     @Test("Everyday clips stay clean", arguments: Self.cleanInputs)
@@ -203,6 +256,85 @@ struct SensitiveDataDetectorTests {
         #expect(
             detector.detect("order 1234 5678 9012 3456; reference 4111 1111 1111 1112") == nil)
     }
+
+    @Test("A rejected password-like line does not hide a real password later in the clip")
+    func rejectedContextDoesNotHideLaterSecret() {
+        let script = """
+            echo "${USER} ALL=(ALL) NOPASSWD: /sbin/shutdown"
+            PWD=/Users/alex/Personal/github/gancho
+            DB_PASSWORD=Sup3r$ecret!
+            """
+        #expect(detector.detect(script) == .probablePassword)
+    }
+
+    @Test("The shared secret-name prefix is bounded, so long kebab or snake runs stay linear")
+    func compoundPrefixIsBounded() {
+        let unbounded = #"[*+]|\{[0-9]+,\}"#
+        #expect(
+            SecretNamePattern.compoundPrefix.range(of: unbounded, options: .regularExpression)
+                == nil)
+        #expect(
+            detector.detect("MY_APP_PRIMARY_DATABASE_PASSWORD=hunter2hunter2") == .probablePassword)
+    }
+
+    @Test("Disabling a category group skips only that group")
+    func disabledGroupPolicy() {
+        var policy = SecretDetectionPolicy.default
+        policy.setGroup(.passwords, enabled: false)
+        #expect(detector.detect("PASSWORD=Sup3r$ecret!", policy: policy) == nil)
+        #expect(detector.detect("AKIAIOSFODNN7EXAMPLE", policy: policy) == .awsAccessKey)
+    }
+
+    @Test("Concealment ignores every toggle; only a Not a secret exception relaxes it")
+    func concealment() {
+        let jwt = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9" + ".eyJzdWIiOiIxMjMifQ.c2lnbmF0dXJl"
+        #expect(detector.shouldConceal("DB_PASSWORD=Sup3r$ecret!"))
+        #expect(detector.shouldConceal("4111 1111 1111 1111"))
+        #expect(detector.shouldConceal(jwt))
+        #expect(!detector.shouldConceal("plain words about lunch"))
+
+        var allowed = SecretDetectionPolicy(exceptionKey: .testKey)
+        allowed.allow(fullText: "4111 1111 1111 1111", matchedFragments: ["4111111111111111"])
+        #expect(!detector.shouldConceal("4111-1111-1111-1111", policy: allowed))
+
+        var chipsOff = SecretDetectionPolicy.default
+        for group in SecretDetectionGroup.allCases { chipsOff.setGroup(group, enabled: false) }
+        #expect(detector.shouldConceal("4111 1111 1111 1111", policy: chipsOff))
+        #expect(detector.shouldConceal("DB_PASSWORD=Sup3r$ecret!", policy: chipsOff))
+        #expect(detector.shouldConceal("AKIAIOSFODNN7EXAMPLE", policy: chipsOff))
+    }
+
+    @Test("Allowing a private key never allows another key with the same header")
+    func fixedHeaderFragmentsDoNotAllowOtherKeys() {
+        let header = "-----BEGIN PRIV" + "ATE KEY-----\n"
+        let footer = "\n-----END PRIV" + "ATE KEY-----"
+        let first = header + "MIIEvAIBADANBgkqhkiG9w0BAQEFAASC" + footer
+        let second = header + "MIIEvQIBADANBgkqhkiG9w0BAQEFAASD" + footer
+        var policy = SecretDetectionPolicy(exceptionKey: .testKey)
+        policy.allow(
+            fullText: first, matchedFragments: detector.allFindings(first).map(\.matchedFragment))
+        #expect(detector.detect(first, policy: policy) == nil)
+        #expect(detector.detect(second, policy: policy) == .pemPrivateKey)
+    }
+
+    @Test("Allowing a clip remembers both the full text and triggering fragment, not other secrets")
+    func exceptionAllowsTextAndFragmentWithoutBlindingOtherSecrets() {
+        let original = "echo test\nPASSWORD=Sup3r$ecret!\n"
+        let findings = detector.allFindings(original)
+        #expect(findings.count == 1)
+
+        var policy = SecretDetectionPolicy(exceptionKey: .testKey)
+        policy.allow(fullText: original, matchedFragments: findings.map(\.matchedFragment))
+
+        // Exact re-copy stays clean.
+        #expect(detector.detect(original, policy: policy) == nil)
+        // Modified script with the same allowed fragment stays clean.
+        let modified = "echo updated\nPASSWORD=Sup3r$ecret!\n"
+        #expect(detector.detect(modified, policy: policy) == nil)
+        // Adding a NEW real secret on another line is still caught.
+        let withNewSecret = modified + "export AWS_ACCESS_KEY_ID=AKIAIOSFODNN7EXAMPLE\n"
+        #expect(detector.detect(withNewSecret, policy: policy) == .awsAccessKey)
+    }
 }
 
 @Suite("Sensitive masking + ingestion decoration")
@@ -257,4 +389,9 @@ struct SensitiveMaskingTests {
             clean, finding: nil, originalText: "hello")
         #expect(untouched == clean)
     }
+}
+
+extension SecretExceptionKey {
+    /// Fixed key so exception tests never touch the Keychain.
+    static let testKey = SecretExceptionKey(bytes: Data(repeating: 7, count: byteCount))!
 }

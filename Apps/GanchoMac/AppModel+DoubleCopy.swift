@@ -20,7 +20,7 @@ extension AppModel {
         let deletion: @Sendable ([UUID]) async -> Void = { [weak self] ids in
             _ = await self?.discardMergedCopy(ids)
         }
-        let outcome = await ClipMergeWorkflow().merge(
+        let outcome = await ClipMergeWorkflow(exceptions: intelligence.secretDetection).merge(
             text, into: target, discarding: discard, store: fullStore, deletion: deletion,
             engine: syncController.engine)
         guard case .merged(_, let merged, let partCount) = outcome else { return false }
@@ -51,7 +51,7 @@ extension AppModel {
     /// Re-joins a merged clip with another separator; false when it was refused.
     func rejoinParts(_ item: ClipItem, with separator: ClipParts.Separator) async -> Bool {
         guard let fullStore else { return false }
-        let outcome = await ClipMergeWorkflow().rejoin(
+        let outcome = await ClipMergeWorkflow(exceptions: intelligence.secretDetection).rejoin(
             item.id, with: separator, store: fullStore, engine: syncController.engine)
         await refreshRecents()
         notifyStoreChanged(for: .clips)

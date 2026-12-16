@@ -37,7 +37,7 @@ protocol PassphraseKeychainOperations: Sendable {
     func delete(_ query: [String: Any]) -> OSStatus
 }
 
-private struct SystemPassphraseKeychainOperations: PassphraseKeychainOperations {
+struct SystemPassphraseKeychainOperations: PassphraseKeychainOperations {
     func read(_ query: [String: Any]) -> (OSStatus, Data?) {
         var item: CFTypeRef?
         let status = SecItemCopyMatching(query as CFDictionary, &item)

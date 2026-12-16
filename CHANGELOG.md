@@ -7,8 +7,27 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Mark false-positive secrets as "Not a secret"** on macOS and iOS, after a
+  confirmation: demotes a flagged clip back to its normal kind and preview,
+  clears its expiry, and queues it for iCloud sync. Future copies stay unmasked
+  while real secrets still trigger; Gancho stores only HMAC-SHA256 hashes of the
+  clip and matched fragments, keyed by a per-device Keychain key. **Mark as
+  secret** reverts it, dropping its title and starting a full secret lifetime.
+  The action is hidden while the screen is shared. Pasteboard concealment
+  ignores the category toggles; only "Not a secret" relaxes it.
+- **Interactive secret-category toggles and exception reset** in Intelligence
+  settings on macOS and iOS, plus a label on masked secret cards naming the
+  rule that matched.
+
 ### Fixed
 
+- Tightened on-device secret detection and model input sanitization to stop
+  false positives on sudoers/shell scripts (`NOPASSWD:`, `PWD=`, `OLDPWD=`,
+  env expansions, paths, placeholders, and code expressions), mixed-case URLs,
+  file paths, emails, container refs, Unix millisecond timestamps, and
+  kebab-case `sk-` identifiers.
 - Align post-release documentation, the bilingual website, the Sparkle feed
   mirror, and Homebrew cask metadata with the published v0.13.0 DMG.
   Physical-device acceptance remains pending; the published app, tag, and

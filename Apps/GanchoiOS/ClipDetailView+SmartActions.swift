@@ -17,7 +17,7 @@ extension ClipDetailView {
     @ViewBuilder var smartActionsSection: some View {
         let actions =
             (!requiresMasking || (revealed && hasLoadedFullText))
-            ? DevActions.actions(for: item.kind) : []
+            ? DevActions.actions(for: activeItem.kind) : []
         if !actions.isEmpty || canTransform || canSmartPaste {
             Section {
                 FlowLayout(spacing: 6) {

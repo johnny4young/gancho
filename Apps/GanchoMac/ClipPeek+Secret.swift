@@ -16,14 +16,16 @@ extension ClipPeek {
                 item: item,
                 countdown: Countdown(
                     item: item, lifetime: model.retentionPolicy.sensitiveLifetime),
-                revealedText: secretText, reveal: secretReveal
-            ) {
-                FlowLayout(spacing: 6) {
-                    ForEach(Array(secretActions.enumerated()), id: \.element.id) { offset, action in
-                        actionButton(action, index: secretStartIndex + offset, style: .inline)
+                revealedText: secretText, reveal: secretReveal,
+                loadCategory: { await model.detectedSecretCategory(for: item) },
+                actions: {
+                    FlowLayout(spacing: 6) {
+                        ForEach(Array(secretActions.enumerated()), id: \.element.id) {
+                            offset, action in
+                            actionButton(action, index: secretStartIndex + offset, style: .inline)
+                        }
                     }
-                }
-            }
+                })
             Spacer(minLength: 0)
         }
     }
@@ -32,7 +34,8 @@ extension ClipPeek {
         shownDockActions.count
     }
 
-    /// A secret's timed reveal and Delete now; no reveal while the screen is shared.
+    /// A secret's timed reveal, Not a secret, and Delete now; no reveal and no
+    /// Not a secret while the screen is shared.
     var secretActions: [PeekAction] {
         guard showsSecretHero else { return [] }
         let reveal =
@@ -43,11 +46,23 @@ extension ClipPeek {
             : PeekAction(
                 id: "peek-hide-button", title: "Hide", symbol: "eye.slash", shortcut: "⌘R"
             ) { endSecretReveal() }
+        let notSecret = PeekAction(
+            id: "peek-not-secret", title: "Not a secret", symbol: "lock.open"
+        ) {
+            endSecretReveal()
+            model.clipPendingNotSecret = item
+        }
         let delete = PeekAction(
             id: "peek-delete-now", title: "Delete now", symbol: "trash", isDestructive: true
         ) { model.delete(item) }
         let canReveal = item.kind != .image && (model.secretRevealAllowed || secretText != nil)
-        return canReveal ? [reveal, delete] : [delete]
+        var actions: [PeekAction] = []
+        if canReveal { actions.append(reveal) }
+        if item.isSensitive, item.kind != .image, model.secretRevealAllowed {
+            actions.append(notSecret)
+        }
+        actions.append(delete)
+        return actions
     }
 
     /// ⌘R: reveal, or hide again; nothing where no reveal is offered.

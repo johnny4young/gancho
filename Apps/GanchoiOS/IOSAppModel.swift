@@ -140,6 +140,15 @@ final class IOSAppModel {
         didSet { intelligence.save(to: SharedCapture.preferences) }
     }
 
+    @ObservationIgnored private var secretExceptionKeyLoad: SecretExceptionKeyStore.KeyLoad
+
+    /// A Keychain locked before first unlock is asked again; a denied one is not.
+    private func retrySecretExceptionKeyIfLocked() {
+        guard secretExceptionKeyLoad == .locked else { return }
+        secretExceptionKeyLoad = SecretExceptionKeyStore.platformDefault.loadKey()
+        if let key = secretExceptionKeyLoad.key { intelligence.secretDetection.exceptionKey = key }
+    }
+
     /// Curated-Library Spotlight donation (snippets + pins only — never raw
     /// history). Turning it off wipes Gancho's Spotlight domain immediately.
     var spotlightIndexing: Bool {
@@ -197,7 +206,10 @@ final class IOSAppModel {
         storeDirectory = opened.durable == nil ? nil : opened.directory
         let forceFreeTier = CommandLine.arguments.contains("-force-free-tier")
         SharedCapture.adoptLegacyPreferences(from: defaults)
-        intelligence = IntelligencePreferences.load(from: SharedCapture.preferences)
+        var loadedIntelligence = IntelligencePreferences.load(from: SharedCapture.preferences)
+        secretExceptionKeyLoad = SecretExceptionKeyStore.platformDefault.loadKey()
+        loadedIntelligence.secretDetection.exceptionKey = secretExceptionKeyLoad.key
+        intelligence = loadedIntelligence
         spotlightIndexing =
             UserDefaults.standard.object(forKey: "spotlightIndexing") as? Bool ?? true
         var telemetryConsent = TelemetryConsent.load(from: defaults)
@@ -653,6 +665,92 @@ final class IOSAppModel {
         }
     }
 
+    /// Identifies the detector rule that matched a sensitive clip (content-free).
+    func detectedSecretCategory(for item: ClipItem) async -> SensitiveDataDetector.Category? {
+        guard let full else { return nil }
+        return await secretDemotionController.detectedCategory(
+            for: item, policy: intelligence.secretDetection, store: full)
+    }
+
+    /// Demotes a false-positive sensitive clip back to normal history, remembers
+    /// its exception hash for future copies, and queues it for sync.
+    @discardableResult
+    func markNotSecret(_ item: ClipItem) async -> ClipItem? {
+        guard let full else { return nil }
+        retrySecretExceptionKeyIfLocked()
+        switch await secretDemotionController.markNotSecret(
+            item,
+            policy: intelligence.secretDetection,
+            store: full,
+            syncEngine: syncController.engine)
+        {
+        case .demoted(let updated, let content, let exception):
+            if let exception { intelligence.secretDetection.allow(exception) }
+            await search()
+            refreshSpotlight()
+            reloadWidgets()
+            let outcome = ingestionCoordinator.enrichmentOutcome(
+                for: updated, content: content,
+                configuration: ingestionConfiguration(precomputedKind: nil))
+            enrich(outcome)
+            return updated
+        case .alreadyNotSensitive:
+            await search()
+            return nil
+        case .clipUnavailable:
+            await search()
+            return nil
+        case .failed:
+            diagnostics.record(
+                String(localized: "Secrets"),
+                String(localized: "Couldn’t update this clip."))
+            return nil
+        }
+    }
+
+    /// "Mark as secret": masks the clip again, retracts it from iCloud, and
+    /// forgets the exception it created.
+    func markSecret(_ item: ClipItem) async -> ClipItem? {
+        guard let full else { return nil }
+        switch await secretDemotionController.markSecret(
+            item,
+            policy: intelligence.secretDetection,
+            store: full,
+            syncEngine: syncController.engine,
+            sensitiveLifetime: RetentionPolicy.load(from: SharedCapture.preferences)
+                .sensitiveLifetime)
+        {
+        case .marked(let updated, let text):
+            intelligence.secretDetection.revoke(clipID: updated.id, fullText: text)
+            await search()
+            refreshSpotlight()
+            reloadWidgets()
+            return updated
+        case .alreadySensitive:
+            intelligence.secretDetection.revoke(clipID: item.id, fullText: nil)
+            await search()
+            return nil
+        case .clipUnavailable:
+            await search()
+            return nil
+        case .failed:
+            diagnostics.record(
+                String(localized: "Secrets"),
+                String(localized: "Couldn’t update this clip."))
+            return nil
+        }
+    }
+
+    /// Whether "Mark as secret" applies: a clip demoted on this device.
+    func canMarkSecret(_ item: ClipItem) -> Bool {
+        !item.isSensitive && item.kind != .image
+            && intelligence.secretDetection.wasDemoted(clipID: item.id)
+    }
+
+    func clearSecretExceptions() {
+        intelligence.secretDetection.clearExceptions()
+    }
+
     /// Creates a board and queues its metadata for sync, so it shows up on the
     /// user's other devices. The built-in Favorites board never counts against
     /// the free limit.
@@ -839,9 +937,9 @@ final class IOSAppModel {
 
     /// Lazy share payload; rich text is re-classified with the capture rules.
     func shareItem(for item: ClipItem) -> ClipShareItem {
-        ClipShareItem(id: item.id, kind: item.kind, store: store) { text in
-            RuleClassifier().classify(text).prefersMaskedPreview
-                || SensitiveDataDetector().detect(text) != nil
+        let policy = intelligence.secretDetection
+        return ClipShareItem(id: item.id, kind: item.kind, store: store) { text in
+            SensitiveDataDetector().shouldConceal(text, policy: policy)
         }
     }
 
@@ -1079,6 +1177,7 @@ final class IOSAppModel {
     private let inboxDrainer = SharedInboxDrainer()
     private let curationController = ClipCurationController()
     private let deletionWorkflow = ClipDeletionWorkflow()
+    private let secretDemotionController = ClipSecretDemotionController()
     private let ingestionCoordinator = ClipIngestionCoordinator()
     private let enrichmentScheduler = EnrichmentScheduler()
     /// Durable store in the App Group container (shared family location);
@@ -1545,7 +1644,8 @@ final class IOSAppModel {
     private func ingestionConfiguration(
         precomputedKind: ClipContentKind?
     ) -> ClipIngestionCoordinator.Configuration {
-        ClipIngestionCoordinator.Configuration(
+        retrySecretExceptionKeyIfLocked()
+        return ClipIngestionCoordinator.Configuration(
             sensitiveLifetime: RetentionPolicy.load(from: SharedCapture.preferences)
                 .sensitiveLifetime,
             detectSecrets: intelligence.detectSecrets,

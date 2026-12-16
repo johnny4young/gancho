@@ -5839,6 +5839,296 @@
           }
         }
       }
+    },
+    "Other API keys": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Otras llaves API"
+          }
+        }
+      }
+    },
+    "Probable passwords": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Posibles contraseñas"
+          }
+        }
+      }
+    },
+    "Treat this clip as not a secret?": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Tratar este clip como algo que no es secreto?"
+          }
+        }
+      }
+    },
+    "It will sync, and copies of the same text won’t be masked.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se sincronizará y las copias del mismo texto no se ocultarán."
+          }
+        }
+      }
+    },
+    "Mark as secret": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Marcar como secreto"
+          }
+        }
+      }
+    },
+    "Not a secret": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No es un secreto"
+          }
+        }
+      }
+    },
+    "Detected as %@": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Detectado como %@"
+          }
+        }
+      }
+    },
+    "Couldn’t update this clip.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo actualizar este clip."
+          }
+        }
+      }
+    },
+    "Reset": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restablecer"
+          }
+        }
+      }
+    },
+    "Credit card": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tarjeta de crédito"
+          }
+        }
+      }
+    },
+    "AWS access key": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Llave de acceso AWS"
+          }
+        }
+      }
+    },
+    "AWS secret key": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Llave secreta AWS"
+          }
+        }
+      }
+    },
+    "Stripe secret key": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Llave secreta Stripe"
+          }
+        }
+      }
+    },
+    "GitHub token": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Token de GitHub"
+          }
+        }
+      }
+    },
+    "Slack token": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Token de Slack"
+          }
+        }
+      }
+    },
+    "Slack webhook": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Webhook de Slack"
+          }
+        }
+      }
+    },
+    "Google API key": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Llave API de Google"
+          }
+        }
+      }
+    },
+    "GCP service account": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cuenta de servicio GCP"
+          }
+        }
+      }
+    },
+    "OpenAI key": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Llave de OpenAI"
+          }
+        }
+      }
+    },
+    "npm token": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Token de npm"
+          }
+        }
+      }
+    },
+    "Azure connection string": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cadena de conexión Azure"
+          }
+        }
+      }
+    },
+    "Authorization header": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cabecera de autorización"
+          }
+        }
+      }
+    },
+    "PEM private key": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Llave privada PEM"
+          }
+        }
+      }
+    },
+    "PGP private key": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Llave privada PGP"
+          }
+        }
+      }
+    },
+    "Probable password": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Posible contraseña"
+          }
+        }
+      }
+    },
+    "%lld ignored items": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld ignored item"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld ignored items"
+                }
+              }
+            }
+          }
+        },
+        "es": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld elemento ignorado"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld elementos ignorados"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "version": "1.0"

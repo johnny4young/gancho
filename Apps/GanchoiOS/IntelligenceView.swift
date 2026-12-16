@@ -38,10 +38,7 @@ struct IOSIntelligenceView: View {
         ]
     }
 
-    private let secrets: [LocalizedStringKey] = [
-        "AWS keys", "Stripe keys", "GitHub tokens", "Slack tokens", "PEM private keys",
-        "Credit cards", "High-entropy passwords"
-    ]
+    private var secretGroups: [SecretDetectionGroup] { SecretDetectionGroup.allCases }
 
     var body: some View {
         @Bindable var model = model
@@ -100,6 +97,9 @@ struct IOSIntelligenceView: View {
                     isOn: $model.intelligence.detectSecrets)
                 if model.intelligence.detectSecrets {
                     secretChips
+                    if model.intelligence.secretDetection.exceptionCount > 0 {
+                        secretExceptionsRow
+                    }
                 }
             } header: {
                 Text("Sensitive data")
@@ -188,13 +188,55 @@ struct IOSIntelligenceView: View {
 
     private var secretChips: some View {
         FlowLayout(spacing: GanchoTokens.Spacing.xxs) {
-            ForEach(Array(secrets.enumerated()), id: \.offset) { _, secret in
-                Text(secret)
-                    .font(.caption2.weight(.semibold))
+            ForEach(secretGroups, id: \.self) { group in
+                let isEnabled = model.intelligence.secretDetection.isEnabled(group)
+                Button {
+                    model.intelligence.secretDetection.setGroup(group, enabled: !isEnabled)
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: isEnabled ? "checkmark" : "xmark")
+                            .font(.system(size: 9, weight: .bold))
+                        Text(LocalizedStringKey(group.title))
+                            .font(.caption2.weight(.semibold))
+                    }
                     .padding(.horizontal, GanchoTokens.Spacing.xs)
                     .padding(.vertical, 3)
-                    .ganchoTintedPill(GanchoTokens.Palette.kindTint(for: .secret), wash: 0.1)
+                    .foregroundStyle(
+                        isEnabled
+                            ? GanchoTokens.Palette.kindTint(for: .secret)
+                            : GanchoTokens.Palette.ink3
+                    )
+                    .background(
+                        isEnabled
+                            ? GanchoTokens.Palette.kindTint(for: .secret).opacity(0.1)
+                            : GanchoTokens.Palette.controlFill,
+                        in: Capsule()
+                    )
+                    .overlay(
+                        Capsule().strokeBorder(
+                            isEnabled
+                                ? GanchoTokens.Palette.kindTint(for: .secret).opacity(0.28)
+                                : GanchoTokens.Palette.hairline,
+                            lineWidth: GanchoTokens.Stroke.hairline)
+                    )
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(isEnabled ? .isSelected : [])
+                .accessibilityIdentifier("intelligence-secret-group-\(group.rawValue)")
             }
+        }
+    }
+
+    private var secretExceptionsRow: some View {
+        HStack {
+            Text("\(model.intelligence.secretDetection.exceptionCount) ignored items")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            Spacer()
+            Button("Reset") {
+                model.clearSecretExceptions()
+            }
+            .accessibilityIdentifier("intelligence-clear-secret-exceptions")
         }
     }
 }

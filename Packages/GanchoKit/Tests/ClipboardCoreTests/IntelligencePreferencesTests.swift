@@ -1,4 +1,5 @@
 import Foundation
+import GanchoKit
 import Testing
 
 @testable import ClipboardCore
@@ -29,6 +30,40 @@ struct IntelligencePreferencesTests {
         #expect(loaded.intelligentTitles)  // untouched stays on
         #expect(!loaded.semanticSearch)
         #expect(!loaded.detectSecrets)
+    }
+
+    @Test("Round-trips secret detection category toggles and exception hashes")
+    func roundTripsSecretPolicy() throws {
+        let defaults = try #require(UserDefaults(suiteName: "intel-sec-\(UUID().uuidString)"))
+        var prefs = IntelligencePreferences()
+        let key = try #require(SecretExceptionKey.random())
+        prefs.secretDetection.exceptionKey = key
+        prefs.secretDetection.setGroup(.passwords, enabled: false)
+        prefs.secretDetection.allow(
+            fullText: "PASSWORD=Sup3r$ecret!", matchedFragments: ["PASSWORD=Sup3r$ecret!"])
+        prefs.save(to: defaults)
+
+        var loaded = IntelligencePreferences.load(from: defaults)
+        #expect(loaded.secretDetection.exceptionKey == nil, "the key never lands in defaults")
+        #expect(!loaded.secretDetection.isAllowed(fullText: "PASSWORD=Sup3r$ecret!"))
+        loaded.secretDetection.exceptionKey = key
+        #expect(loaded == prefs)
+        #expect(!loaded.secretDetection.isEnabled(.passwords))
+        #expect(loaded.secretDetection.isEnabled(.awsKeys))
+        #expect(loaded.secretDetection.exceptionCount == 1)
+        #expect(loaded.secretDetection.isAllowed(fullText: "PASSWORD=Sup3r$ecret!"))
+    }
+
+    @Test("Secret exception cap evicts oldest entries without losing newest")
+    func secretExceptionCap() {
+        var policy = SecretDetectionPolicy(exceptionKey: SecretExceptionKey.random())
+        let total = SecretDetectionPolicy.maxExceptions + 3
+        for index in 0..<total {
+            policy.allow(fullText: "entry-\(index)")
+        }
+        #expect(policy.exceptionCount == SecretDetectionPolicy.maxExceptions)
+        #expect(!policy.isAllowed(fullText: "entry-0"))
+        #expect(policy.isAllowed(fullText: "entry-\(total - 1)"))
     }
 
     @Test("Decoding tolerates missing keys — a newly added toggle defaults on")

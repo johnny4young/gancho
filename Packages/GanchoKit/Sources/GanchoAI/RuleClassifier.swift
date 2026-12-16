@@ -98,15 +98,13 @@ public struct RuleClassifier: Sendable {
         return (try? JSONSerialization.jsonObject(with: data)) != nil
     }
 
-    /// 13–19 digits (spaces/dashes allowed) that pass Luhn. The checksum is
-    /// what keeps random digit runs and phone numbers out.
+    /// 13–19 digits (spaces/dashes allowed) that match a payment-card IIN and
+    /// pass Luhn. Both checks together keep timestamps, order IDs, and phone
+    /// numbers out.
     private func isCreditCard(_ text: String) -> Bool {
         let stripped = text.replacingOccurrences(of: " ", with: "")
             .replacingOccurrences(of: "-", with: "")
-        guard (13...19).contains(stripped.count), stripped.allSatisfy(\.isNumber) else {
-            return false
-        }
-        return Luhn.validates(stripped)
+        return CardNumberValidator.isValid(stripped)
     }
 
     /// Conservative carrier formats only — shapes that cannot be phone

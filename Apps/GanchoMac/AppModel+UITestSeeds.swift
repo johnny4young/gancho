@@ -52,6 +52,7 @@ extension AppModel {
             seedVisualLibraryIfRequested(),
             seedPeekLinkIfRequested(),
             seedPeekSecretIfRequested(),
+            seedPeekFalsePositiveSecretIfRequested(),
             seedSnippetsIfRequested(),
             seedManualOCRIfRequested(),
             seedRecognizedTextImageIfRequested(),
@@ -486,6 +487,35 @@ extension AppModel {
                     contentHash: "peek-secret", sourceAppBundleID: "com.apple.Terminal",
                     isSensitive: true, expiresAt: now.addingTimeInterval(570))
                 _ = try? await fullStore.insert(item, content: .text("synthetic-peek-secret-4Q2v"))
+                await refreshRecents()
+            }
+        #else
+            return nil
+        #endif
+    }
+
+    /// `-seed-peek-false-positive-secret`: a bash script marked sensitive with
+    /// a `DB_PASSWORD=` line so UI tests can verify the detected reason, the
+    /// "Not a secret" demotion flow, and the persisted exception counter.
+    private func seedPeekFalsePositiveSecretIfRequested() -> Task<Void, Never>? {
+        #if DEBUG
+            guard CommandLine.arguments.contains("-seed-peek-false-positive-secret"),
+                CommandLine.arguments.contains("-use-temp-durable-store"), let fullStore
+            else { return nil }
+            return Task {
+                let now = Date()
+                let body = """
+                    #!/usr/bin/env bash
+                    set -euo pipefail
+                    DB_PASSWORD=Sup3r$ecret!
+                    echo "ready"
+                    """
+                let item = ClipItem(
+                    createdAt: now.addingTimeInterval(-30), kind: .secret, preview: "●●●●",
+                    contentHash: "peek-false-positive-secret",
+                    sourceAppBundleID: "com.apple.Terminal",
+                    isSensitive: true, expiresAt: now.addingTimeInterval(570))
+                _ = try? await fullStore.insert(item, content: .text(body))
                 await refreshRecents()
             }
         #else
