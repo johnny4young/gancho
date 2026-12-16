@@ -68,7 +68,7 @@ jobs:
     name: Lint, package tests & coverage
     # The source uses macOS/iOS 26 APIs and keeps iOS at 26, while Swift 6.2
     # needs an Xcode 26 runner; macos-latest still cannot build this stack.
-    runs-on: macos-26
+    runs-on: ${{ vars.USE_LOCAL_MACOS_RUNNER == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'tart-macos-26' || 'macos-26' }}
     # Bounded so a hung xcodebuild or a stalled toolchain cannot hold one of
     # the account's five shared macOS runners for the 6-hour default. Generous
     # vs the ~4 min this job takes, so normal variance never trips it.
@@ -93,7 +93,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: Packages/GanchoKit/.build
-          key: spm-${{ runner.os }}-${{ hashFiles('Packages/GanchoKit/Package.swift', 'Packages/GanchoKit/Package.resolved') }}
+          key: spm-${{ runner.os }}-${{ runner.environment }}-${{ hashFiles('Packages/GanchoKit/Package.swift', 'Packages/GanchoKit/Package.resolved') }}
 
       - name: Release metadata sync
         run: make release-check
@@ -162,7 +162,7 @@ jobs:
         uses: actions/cache/restore@v6
         with:
           path: build/xcode-packages
-          key: xcode-spm-${{ runner.os }}-${{ hashFiles('Dependencies/Package.resolved') }}
+          key: xcode-spm-${{ runner.os }}-${{ runner.environment }}-${{ hashFiles('Dependencies/Package.resolved') }}
           lookup-only: true
 
       - name: Resolve app packages for pull requests
@@ -182,15 +182,15 @@ jobs:
         uses: actions/cache/save@v6
         with:
           path: build/xcode-packages
-          key: xcode-spm-${{ runner.os }}-${{ hashFiles('Dependencies/Package.resolved') }}
+          key: xcode-spm-${{ runner.os }}-${{ runner.environment }}-${{ hashFiles('Dependencies/Package.resolved') }}
 
   build-apps:
     name: Build macOS + iOS apps
-    needs: changes
+    needs: [changes, test]
     # main's tree was already built and tested as an up-to-date pull request.
-    if: github.event_name != 'push' && needs.changes.outputs.app == 'true'
+    if: github.event_name != 'push' && needs.changes.outputs.app == 'true' && needs.test.result == 'success'
     # SDK-26 APIs and Swift 6.2 need the Xcode 26 runner image. Pin it explicitly.
-    runs-on: macos-26
+    runs-on: ${{ vars.USE_LOCAL_MACOS_RUNNER == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'tart-macos-26' || 'macos-26' }}
     timeout-minutes: 60
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
@@ -214,7 +214,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: build/xcode-packages
-          key: xcode-spm-${{ runner.os }}-${{ hashFiles('Dependencies/Package.resolved') }}
+          key: xcode-spm-${{ runner.os }}-${{ runner.environment }}-${{ hashFiles('Dependencies/Package.resolved') }}
 
       - name: Generate project
         run: |
@@ -324,7 +324,7 @@ jobs:
   ios-ui:
     name: iOS suggestion accessibility and toolbar
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-    runs-on: macos-26
+    runs-on: ${{ vars.USE_LOCAL_MACOS_RUNNER == 'true' && 'tart-macos-26' || 'macos-26' }}
     timeout-minutes: 30
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
@@ -337,7 +337,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: build/xcode-packages
-          key: xcode-spm-${{ runner.os }}-${{ hashFiles('Dependencies/Package.resolved') }}
+          key: xcode-spm-${{ runner.os }}-${{ runner.environment }}-${{ hashFiles('Dependencies/Package.resolved') }}
 
       # Booting takes about two minutes; it overlaps the build instead.
       - name: Start an available iPhone simulator
