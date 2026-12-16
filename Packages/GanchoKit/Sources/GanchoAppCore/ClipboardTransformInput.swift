@@ -18,10 +18,13 @@ public enum ClipboardTransformInput {
     /// Checks `captureVeto` before invoking `readString`, then re-checks
     /// `changeCount` and `types` after reading so a concurrent swap never
     /// reads a protected pasteboard or misattributes text.
+    /// `exceptions` carries only what the user marked "Not a secret"
+    /// (`SecretDetectionPolicy.exceptionsOnly`); disabled categories never relax this gate.
     public static func readText(
         changeCount: () -> Int,
         types: () -> Set<String>,
-        readString: () -> String?
+        readString: () -> String?,
+        exceptions: SecretDetectionPolicy = .default
     ) -> Outcome {
         let beforeCount = changeCount()
         let beforeTypes = types()
@@ -34,13 +37,15 @@ public enum ClipboardTransformInput {
         return evaluate(
             types: beforeTypes.union(afterTypes),
             text: text,
-            changed: afterCount != beforeCount)
+            changed: afterCount != beforeCount, exceptions: exceptions)
     }
 
     /// `changed` is true when the clipboard's change count moved while it was
     /// read: the types checked may not describe the text that came back.
-    public static func evaluate(types: Set<String>, text: String?, changed: Bool = false) -> Outcome
-    {
+    public static func evaluate(
+        types: Set<String>, text: String?, changed: Bool = false,
+        exceptions: SecretDetectionPolicy = .default
+    ) -> Outcome {
         guard !changed else { return .refused(.changed) }
         guard types.isDisjoint(with: SensitivePasteboardTypes.captureVeto) else {
             return .refused(.protectedType)
@@ -50,16 +55,18 @@ public enum ClipboardTransformInput {
             return .refused(.tooLarge)
         }
         // A JWT or another always-masked kind stays out, as it does in the peek.
-        guard SensitiveDataDetector().detect(text) == nil,
-            !RuleClassifier().classify(text).prefersMaskedPreview
+        guard !SensitiveDataDetector().shouldConceal(text, policy: exceptions.exceptionsOnly)
         else { return .refused(.secret) }
         return .text(text)
     }
 
     /// A clip's text for a snippet's clipboard placeholder, held to the live
     /// clipboard's bar: a stored flag can be stale after sync or an older version.
-    public static func historyValue(_ text: String?) -> String? {
-        guard case .text(let value) = evaluate(types: [], text: text) else { return nil }
+    public static func historyValue(
+        _ text: String?, exceptions: SecretDetectionPolicy = .default
+    ) -> String? {
+        guard case .text(let value) = evaluate(types: [], text: text, exceptions: exceptions)
+        else { return nil }
         return value
     }
 }

@@ -197,7 +197,10 @@ final class IOSAppModel {
         storeDirectory = opened.durable == nil ? nil : opened.directory
         let forceFreeTier = CommandLine.arguments.contains("-force-free-tier")
         SharedCapture.adoptLegacyPreferences(from: defaults)
-        intelligence = IntelligencePreferences.load(from: SharedCapture.preferences)
+        var loadedIntelligence = IntelligencePreferences.load(from: SharedCapture.preferences)
+        loadedIntelligence.secretDetection.exceptionKey =
+            SecretExceptionKeyStore.platformDefault.loadOrCreateKey()
+        intelligence = loadedIntelligence
         spotlightIndexing =
             UserDefaults.standard.object(forKey: "spotlightIndexing") as? Bool ?? true
         var telemetryConsent = TelemetryConsent.load(from: defaults)
@@ -672,7 +675,7 @@ final class IOSAppModel {
             syncEngine: syncController.engine)
         {
         case .demoted(let updated, let content, let exception):
-            intelligence.secretDetection.allow(exception)
+            if let exception { intelligence.secretDetection.allow(exception) }
             await search()
             refreshSpotlight()
             reloadWidgets()
@@ -693,6 +696,45 @@ final class IOSAppModel {
                 String(localized: "Couldn’t update this clip."))
             return nil
         }
+    }
+
+    /// "Mark as secret": masks the clip again, retracts it from iCloud, and
+    /// forgets the exception it created.
+    func markSecret(_ item: ClipItem) async -> ClipItem? {
+        guard let full else { return nil }
+        switch await secretDemotionController.markSecret(
+            item,
+            policy: intelligence.secretDetection,
+            store: full,
+            syncEngine: syncController.engine,
+            sensitiveLifetime: RetentionPolicy.load(from: SharedCapture.preferences)
+                .sensitiveLifetime)
+        {
+        case .marked(let updated, let text):
+            intelligence.secretDetection.revoke(clipID: updated.id, fullText: text)
+            await search()
+            refreshSpotlight()
+            reloadWidgets()
+            return updated
+        case .alreadySensitive:
+            intelligence.secretDetection.revoke(clipID: item.id, fullText: nil)
+            await search()
+            return nil
+        case .clipUnavailable:
+            await search()
+            return nil
+        case .failed:
+            diagnostics.record(
+                String(localized: "Secrets"),
+                String(localized: "Couldn’t update this clip."))
+            return nil
+        }
+    }
+
+    /// Whether "Mark as secret" applies: a clip demoted on this device.
+    func canMarkSecret(_ item: ClipItem) -> Bool {
+        !item.isSensitive && item.kind != .image
+            && intelligence.secretDetection.wasDemoted(clipID: item.id)
     }
 
     func clearSecretExceptions() {
@@ -885,16 +927,9 @@ final class IOSAppModel {
 
     /// Lazy share payload; rich text is re-classified with the capture rules.
     func shareItem(for item: ClipItem) -> ClipShareItem {
-        let detectSecrets = intelligence.detectSecrets
         let policy = intelligence.secretDetection
         return ClipShareItem(id: item.id, kind: item.kind, store: store) { text in
-            let kind = RuleClassifier().classify(text)
-            let isCard =
-                kind == .creditCard && policy.masksCard(text, detectSecrets: detectSecrets)
-            let isMaskedKind = (kind.prefersMaskedPreview && kind != .creditCard) || isCard
-            let isDetectedSecret =
-                detectSecrets && SensitiveDataDetector().detect(text, policy: policy) != nil
-            return isMaskedKind || isDetectedSecret
+            SensitiveDataDetector().shouldConceal(text, policy: policy)
         }
     }
 

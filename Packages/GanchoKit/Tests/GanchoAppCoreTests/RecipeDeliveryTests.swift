@@ -31,6 +31,19 @@ struct RecipeDeliveryTests {
                 String(repeating: "a", count: TextRecipeExecutor.maximumUTF8Bytes + 1)) == nil)
     }
 
+    @Test("The transform gate honors Not a secret, never a disabled category")
+    func transformGateHonorsOnlyExceptions() throws {
+        let text = "DB_PASSWORD=Sup3r$ecret!"
+        var policy = SecretDetectionPolicy(exceptionKey: try #require(SecretExceptionKey.random()))
+        policy.setGroup(.passwords, enabled: false)
+        policy.setGroup(.creditCards, enabled: false)
+        #expect(ClipboardTransformInput.historyValue(text, exceptions: policy) == nil)
+        #expect(
+            ClipboardTransformInput.historyValue("4111 1111 1111 1111", exceptions: policy) == nil)
+        policy.allow(fullText: text)
+        #expect(ClipboardTransformInput.historyValue(text, exceptions: policy) == text)
+    }
+
     @Test("A saved pipeline is a valid recipe that runs the same steps")
     func pipelineSavesAsRecipe() async throws {
         let pipeline = TransformPipeline(steps: [.text(.trimmed), .dev(.base64Encode)])

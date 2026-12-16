@@ -271,13 +271,30 @@ struct SensitiveDataDetectorTests {
         #expect(detector.detect("AKIAIOSFODNN7EXAMPLE", policy: policy) == .awsAccessKey)
     }
 
+    @Test("Concealment ignores the capture toggle; only an exception or the card toggle relaxes it")
+    func concealment() {
+        let jwt = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9" + ".eyJzdWIiOiIxMjMifQ.c2lnbmF0dXJl"
+        #expect(detector.shouldConceal("DB_PASSWORD=Sup3r$ecret!"))
+        #expect(detector.shouldConceal("4111 1111 1111 1111"))
+        #expect(detector.shouldConceal(jwt))
+        #expect(!detector.shouldConceal("plain words about lunch"))
+
+        var allowed = SecretDetectionPolicy(exceptionKey: .testKey)
+        allowed.allow(fullText: "4111 1111 1111 1111", matchedFragments: ["4111111111111111"])
+        #expect(!detector.shouldConceal("4111-1111-1111-1111", policy: allowed))
+
+        var cardsOff = SecretDetectionPolicy.default
+        cardsOff.setGroup(.creditCards, enabled: false)
+        #expect(!detector.shouldConceal("4111 1111 1111 1111", policy: cardsOff))
+    }
+
     @Test("Allowing a private key never allows another key with the same header")
     func fixedHeaderFragmentsDoNotAllowOtherKeys() {
         let header = "-----BEGIN PRIV" + "ATE KEY-----\n"
         let footer = "\n-----END PRIV" + "ATE KEY-----"
         let first = header + "MIIEvAIBADANBgkqhkiG9w0BAQEFAASC" + footer
         let second = header + "MIIEvQIBADANBgkqhkiG9w0BAQEFAASD" + footer
-        var policy = SecretDetectionPolicy.default
+        var policy = SecretDetectionPolicy(exceptionKey: .testKey)
         policy.allow(
             fullText: first, matchedFragments: detector.allFindings(first).map(\.matchedFragment))
         #expect(detector.detect(first, policy: policy) == nil)
@@ -290,7 +307,7 @@ struct SensitiveDataDetectorTests {
         let findings = detector.allFindings(original)
         #expect(findings.count == 1)
 
-        var policy = SecretDetectionPolicy.default
+        var policy = SecretDetectionPolicy(exceptionKey: .testKey)
         policy.allow(fullText: original, matchedFragments: findings.map(\.matchedFragment))
 
         // Exact re-copy stays clean.
@@ -356,4 +373,9 @@ struct SensitiveMaskingTests {
             clean, finding: nil, originalText: "hello")
         #expect(untouched == clean)
     }
+}
+
+extension SecretExceptionKey {
+    /// Fixed key so exception tests never touch the Keychain.
+    static let testKey = SecretExceptionKey(bytes: Data(repeating: 7, count: byteCount))!
 }

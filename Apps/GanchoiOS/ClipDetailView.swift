@@ -121,12 +121,16 @@ struct ClipDetailView: View {
     @State var ocrRevealed: Set<Int> = []
     @State var ocrCopiedLine: Int?
     @State var ocrLinks: [Int: URL] = [:]
-    /// Live replacement after the user marks a false-positive secret "Not a secret".
-    @State var demotedItem: ClipItem?
+    /// Live replacement after "Not a secret" or "Mark as secret".
+    @State var updatedItem: ClipItem?
+    @State var confirmsNotSecret = false
     @State var detectedSecretCategory: SensitiveDataDetector.Category?
 
-    /// The demoted copy until the caller passes a fresh, no longer sensitive item.
-    var activeItem: ClipItem { item.isSensitive ? demotedItem ?? item : item }
+    /// The locally updated copy until the caller passes a newer item.
+    var activeItem: ClipItem {
+        guard let updatedItem, updatedItem.updatedAt >= item.updatedAt else { return item }
+        return updatedItem
+    }
 
     /// Text-like clips (not image / file / colour) — what snippets, Smart Paste
     /// and most dev actions apply to.
@@ -234,7 +238,7 @@ struct ClipDetailView: View {
         // Call sites also reset identity with `.id(item.id)`; this keeps a
         // revealed secret or a draft from carrying over if one ever doesn't.
         .onChange(of: item.id) { _, _ in
-            demotedItem = nil
+            updatedItem = nil
             detectedSecretCategory = nil
             revealed = false
             editableText = nil
@@ -359,15 +363,8 @@ struct ClipDetailView: View {
                 Button("Reveal", systemImage: "eye") { revealed = true }
                     .accessibilityIdentifier("detail-reveal")
                 if activeItem.isSensitive, activeItem.kind != .image {
-                    Button("Not a secret", systemImage: "lock.open") {
-                        Task {
-                            if let updated = await model.markNotSecret(activeItem) {
-                                demotedItem = updated
-                                revealed = false
-                            }
-                        }
-                    }
-                    .accessibilityIdentifier("detail-not-secret")
+                    Button("Not a secret", systemImage: "lock.open") { confirmsNotSecret = true }
+                        .accessibilityIdentifier("detail-not-secret")
                 }
             } else if requiresMasking, !hasLoadedFullText {
                 ProgressView()
@@ -383,6 +380,19 @@ struct ClipDetailView: View {
                     .font(activeItem.kind == .code ? .body.monospaced() : .body)
                     .textSelection(.enabled)
                     .accessibilityIdentifier("detail-content")
+                if model.canMarkSecret(activeItem) {
+                    Button("Mark as secret", systemImage: "lock") {
+                        Task {
+                            if let updated = await model.markSecret(activeItem) {
+                                updatedItem = updated
+                                revealed = false
+                                fullText = ""
+                                hasLoadedFullText = false
+                            }
+                        }
+                    }
+                    .accessibilityIdentifier("detail-mark-secret")
+                }
                 if requiresMasking {
                     Button("Hide", systemImage: "eye.slash") {
                         fullText = ""
@@ -392,17 +402,26 @@ struct ClipDetailView: View {
                     .foregroundStyle(.secondary)
                     if activeItem.isSensitive, activeItem.kind != .image {
                         Button("Not a secret", systemImage: "lock.open") {
-                            Task {
-                                if let updated = await model.markNotSecret(activeItem) {
-                                    demotedItem = updated
-                                    revealed = false
-                                }
-                            }
+                            confirmsNotSecret = true
                         }
                         .accessibilityIdentifier("detail-not-secret")
                     }
                 }
             }
+        }
+        .confirmationDialog("Treat this clip as not a secret?", isPresented: $confirmsNotSecret) {
+            Button("Not a secret") {
+                Task {
+                    if let updated = await model.markNotSecret(activeItem) {
+                        updatedItem = updated
+                        revealed = false
+                    }
+                }
+            }
+            .accessibilityIdentifier("detail-not-secret-confirm")
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("It will sync, and copies of the same text won’t be masked.")
         }
     }
 }

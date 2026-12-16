@@ -34,8 +34,8 @@ extension ClipPeek {
         shownDockActions.count
     }
 
-    /// A secret's timed reveal, Not a secret, and Delete now; no reveal while
-    /// the screen is shared.
+    /// A secret's timed reveal, Not a secret, and Delete now; no reveal and no
+    /// Not a secret while the screen is shared.
     var secretActions: [PeekAction] {
         guard showsSecretHero else { return [] }
         let reveal =
@@ -50,7 +50,7 @@ extension ClipPeek {
             id: "peek-not-secret", title: "Not a secret", symbol: "lock.open"
         ) {
             endSecretReveal()
-            model.markNotSecret(item)
+            model.clipPendingNotSecret = item
         }
         let delete = PeekAction(
             id: "peek-delete-now", title: "Delete now", symbol: "trash", isDestructive: true
@@ -58,7 +58,9 @@ extension ClipPeek {
         let canReveal = item.kind != .image && (model.secretRevealAllowed || secretText != nil)
         var actions: [PeekAction] = []
         if canReveal { actions.append(reveal) }
-        if item.isSensitive, item.kind != .image { actions.append(notSecret) }
+        if item.isSensitive, item.kind != .image, model.secretRevealAllowed {
+            actions.append(notSecret)
+        }
         actions.append(delete)
         return actions
     }

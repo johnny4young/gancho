@@ -1,0 +1,137 @@
+import CryptoKit
+import Foundation
+import Security
+import Testing
+
+@testable import GanchoKit
+
+private final class MemoryKeychain: PassphraseKeychainOperations, @unchecked Sendable {
+    private let lock = NSLock()
+    var stored: Data?
+    var readStatus: OSStatus?
+    var addStatus: OSStatus?
+    /// Stored by "another process" between this process's miss and its add.
+    var racingWinner: Data?
+
+    func read(_ query: [String: Any]) -> (OSStatus, Data?) {
+        lock.withLock {
+            if let readStatus { return (readStatus, nil) }
+            return stored.map { (errSecSuccess, $0) } ?? (errSecItemNotFound, nil)
+        }
+    }
+
+    func add(_ query: [String: Any]) -> OSStatus {
+        lock.withLock {
+            if let racingWinner {
+                stored = racingWinner
+                return errSecDuplicateItem
+            }
+            if let addStatus { return addStatus }
+            stored = query[kSecValueData as String] as? Data
+            return errSecSuccess
+        }
+    }
+
+    func delete(_ query: [String: Any]) -> OSStatus { errSecSuccess }
+}
+
+@Suite("Secret exception key — keyed, fail-closed exception hashes")
+struct SecretExceptionKeyTests {
+    @Test("The key is created once and reused")
+    func createsAndReuses() throws {
+        let keychain = MemoryKeychain()
+        let store = SecretExceptionKeyStore(accessGroup: nil, operations: keychain)
+        let first = try #require(store.loadOrCreateKey())
+        #expect(store.loadOrCreateKey() == first)
+        #expect(keychain.stored?.count == SecretExceptionKey.byteCount)
+    }
+
+    @Test("A first-launch race converges on the winner's key")
+    func raceConverges() throws {
+        let keychain = MemoryKeychain()
+        let winner = Data(repeating: 9, count: SecretExceptionKey.byteCount)
+        keychain.racingWinner = winner
+        let store = SecretExceptionKeyStore(accessGroup: "group", operations: keychain)
+        #expect(store.loadOrCreateKey() == SecretExceptionKey(bytes: winner))
+    }
+
+    @Test("An unreadable, unwritable, or malformed key yields no key")
+    func failsClosed() {
+        let locked = MemoryKeychain()
+        locked.readStatus = errSecInteractionNotAllowed
+        #expect(
+            SecretExceptionKeyStore(accessGroup: nil, operations: locked).loadOrCreateKey() == nil)
+
+        let readOnly = MemoryKeychain()
+        readOnly.addStatus = errSecMissingEntitlement
+        #expect(
+            SecretExceptionKeyStore(accessGroup: nil, operations: readOnly).loadOrCreateKey() == nil
+        )
+
+        let malformed = MemoryKeychain()
+        malformed.stored = Data(repeating: 1, count: 4)
+        #expect(
+            SecretExceptionKeyStore(accessGroup: nil, operations: malformed).loadOrCreateKey()
+                == nil)
+        #expect(malformed.stored?.count == 4, "a malformed item is never replaced")
+    }
+
+    @Test("Without a key nothing is remembered and nothing matches")
+    func policyWithoutKeyFailsClosed() throws {
+        var keyless = SecretDetectionPolicy()
+        keyless.allow(fullText: "DB_PASSWORD=Sup3r$ecret!")
+        #expect(keyless.exceptionCount == 0)
+        #expect(keyless.exceptionHash(of: "anything") == nil)
+
+        var keyed = SecretDetectionPolicy(exceptionKey: try #require(SecretExceptionKey.random()))
+        keyed.allow(fullText: "DB_PASSWORD=Sup3r$ecret!")
+        var stripped = keyed
+        stripped.exceptionKey = nil
+        #expect(stripped.exceptionCount == 1)
+        #expect(!stripped.isAllowed(fullText: "DB_PASSWORD=Sup3r$ecret!"))
+    }
+
+    @Test("Hashes are keyed: another install's key matches nothing, and no plain SHA-256 is stored")
+    func hashesAreKeyed() throws {
+        let value = "DB_PASSWORD=Sup3r$ecret!"
+        var mine = SecretDetectionPolicy(exceptionKey: try #require(SecretExceptionKey.random()))
+        mine.allow(fullText: value)
+        var theirs = mine
+        theirs.exceptionKey = SecretExceptionKey.random()
+        #expect(mine.isAllowed(fullText: value))
+        #expect(!theirs.isAllowed(fullText: value))
+
+        let encoded = try #require(String(bytes: JSONEncoder().encode(mine), encoding: .utf8))
+        #expect(!encoded.contains(value))
+        #expect(!encoded.contains(Self.sha256Hex(value)))
+    }
+
+    @Test("Plain SHA-256 exceptions from development builds are dropped on decode")
+    func legacyExceptionsAreDropped() throws {
+        let legacy =
+            #"{"disabledGroups":["passwords"],"exceptions":[{"textHash":"abc","fragmentHashes":[]}]}"#
+        let decoded = try JSONDecoder().decode(SecretDetectionPolicy.self, from: Data(legacy.utf8))
+        #expect(decoded.exceptionCount == 0)
+        #expect(!decoded.isEnabled(.passwords))
+    }
+
+    @Test("Mark as secret revokes the demoted clip's exception, re-copies included")
+    func revokeForgetsDemotedClip() throws {
+        let clip = UUID()
+        var policy = SecretDetectionPolicy(exceptionKey: try #require(SecretExceptionKey.random()))
+        policy.allow(
+            fullText: "PASSWORD=Sup3r$ecret!", matchedFragments: ["PASSWORD=Sup3r$ecret!"],
+            clipID: clip)
+        policy.allow(fullText: "other false positive")
+        #expect(policy.wasDemoted(clipID: clip))
+
+        policy.revoke(clipID: clip, fullText: nil)
+        #expect(!policy.wasDemoted(clipID: clip))
+        #expect(!policy.isAllowed(fragment: "PASSWORD=Sup3r$ecret!"))
+        #expect(policy.isAllowed(fullText: "other false positive"))
+    }
+
+    private static func sha256Hex(_ value: String) -> String {
+        SHA256.hash(data: Data(value.utf8)).map { String(format: "%02x", $0) }.joined()
+    }
+}

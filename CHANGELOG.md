@@ -9,14 +9,15 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- **Mark false-positive secrets as "Not a secret"** on macOS and iOS: demotes a
-  flagged clip back to its normal kind and preview, clears its expiry, queues it
-  for iCloud sync, and stores only salted SHA-256 hashes of the clip and
-  matched fragments so future copies stay unmasked while real secrets still
-  trigger.
+- **Mark false-positive secrets as "Not a secret"** on macOS and iOS, after a
+  confirmation: demotes a flagged clip back to its normal kind and preview,
+  clears its expiry, and queues it for iCloud sync. Future copies stay unmasked
+  while real secrets still trigger; Gancho stores only HMAC-SHA256 hashes of the
+  clip and matched fragments, keyed by a per-device Keychain key. **Mark as
+  secret** reverts it. The action is hidden while the screen is shared.
 - **Interactive secret-category toggles and exception reset** in Intelligence
-  settings on macOS and iOS, plus a content-free reason label on masked secret
-  cards showing which rule matched.
+  settings on macOS and iOS, plus a label on masked secret cards naming the
+  rule that matched.
 
 ### Fixed
 

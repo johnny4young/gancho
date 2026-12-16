@@ -18,7 +18,7 @@ public struct IntelligencePreferences: Sendable, Equatable, Codable {
     /// Detect copied secrets and mask + auto-expire them (the deterministic
     /// detector; the password-manager veto is separate and always on).
     public var detectSecrets: Bool
-    /// Per-category toggles and content-free hashes of clips/matches the user
+    /// Per-category toggles and keyed (HMAC) hashes of clips/matches the user
     /// marked "Not a secret".
     public var secretDetection: SecretDetectionPolicy
     /// Tier 1 — Apple Intelligence rewrites a clip on demand (summarize, fix

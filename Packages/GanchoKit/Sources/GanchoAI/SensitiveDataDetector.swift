@@ -116,6 +116,17 @@ public struct SensitiveDataDetector: Sendable {
         scan(text, policy: policy, stopAfterFirst: false)
     }
 
+    /// Pasteboard and share concealment: a detected secret, an always-masked
+    /// kind (a JWT), or a card the user has not allowed. Independent of the
+    /// capture toggle, which only decides whether a clip is stored as a secret.
+    public func shouldConceal(
+        _ text: String, policy: SecretDetectionPolicy = .default, kind: ClipContentKind? = nil
+    ) -> Bool {
+        let kind = kind ?? RuleClassifier().classify(text)
+        if kind == .creditCard ? policy.masksCard(text) : kind.prefersMaskedPreview { return true }
+        return detect(text, policy: policy) != nil
+    }
+
     // Detection order is the policy: strongest structured signals first, then
     // loose password heuristics last.
     private func scan(

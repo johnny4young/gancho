@@ -31,14 +31,16 @@ extension AppModel {
             case .text(let input) = ClipboardTransformInput.readText(
                 changeCount: { pasteboard.changeCount },
                 types: { NSPasteboardReader.allTypes(on: pasteboard) },
-                readString: { pasteboard.string(forType: .string) })
+                readString: { pasteboard.string(forType: .string) },
+                exceptions: intelligence.secretDetection.exceptionsOnly)
         else { return nil }
         return input
     }
 
     private func historyText(offset: Int) async -> String? {
         ClipboardTransformInput.historyValue(
-            try? await grdbForEngines?.historyTextForSnippet(offset: offset))
+            try? await grdbForEngines?.historyTextForSnippet(offset: offset),
+            exceptions: intelligence.secretDetection.exceptionsOnly)
     }
 
     /// Gives the target a beat to take the paste, and never sends the arrows

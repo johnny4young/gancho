@@ -39,20 +39,13 @@ import SwiftUI
 
     private static func isProtected(_ prepared: SharedInbox.PreparedCapture) -> Bool {
         let defaults = UserDefaults(suiteName: SharedInbox.appGroupID) ?? .standard
-        let intelligence = IntelligencePreferences.load(from: defaults)
-        let policy = intelligence.secretDetection
-        let text = prepared.capture.textRepresentation.map { String($0.prefix(16_000)) }
+        var policy = IntelligencePreferences.load(from: defaults).secretDetection
+        policy.exceptionKey = SecretExceptionKeyStore.platformDefault.loadOrCreateKey()
         let kind = prepared.kind ?? .text
-        if kind == .creditCard {
-            if policy.masksCard(text ?? "", detectSecrets: intelligence.detectSecrets) {
-                return true
-            }
-        } else if ClipSafePresentation.requiresMasking(kind: kind, isSensitive: false) {
-            return true
-        }
-        guard intelligence.detectSecrets, let text else { return false }
         // The preview shows the start; the app checks the whole text on drain.
-        return SensitiveDataDetector().detect(text, policy: policy) != nil
+        guard let text = prepared.capture.textRepresentation.map({ String($0.prefix(16_000)) })
+        else { return kind.prefersMaskedPreview }
+        return SensitiveDataDetector().shouldConceal(text, policy: policy, kind: kind)
     }
 
     private static func thumbnail(for prepared: SharedInbox.PreparedCapture) -> Image? {

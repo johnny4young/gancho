@@ -30,7 +30,9 @@ enum SharedCapture {
     static func saveCurrentClipboard() async -> Outcome {
         let defaults = preferences
         let read = await IntentionalPasteboardSource().captureNow()
-        let intelligence = IntelligencePreferences.load(from: defaults)
+        var intelligence = IntelligencePreferences.load(from: defaults)
+        intelligence.secretDetection.exceptionKey =
+            SecretExceptionKeyStore.platformDefault.loadOrCreateKey()
         return await IntentionalCaptureCoordinator.save(
             read,
             configuration: .init(

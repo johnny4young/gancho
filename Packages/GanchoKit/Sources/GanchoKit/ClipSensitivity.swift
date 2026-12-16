@@ -17,6 +17,19 @@ public protocol ClipSensitivityMutating: Sendable {
         contentHash: String,
         now: Date
     ) async throws -> ClipItem?
+
+    /// Makes a demoted clip a secret again ("Mark as secret"): sets
+    /// `isSensitive`, `expiresAt`, `kind`, and the masked `preview`, drops its
+    /// embedding, and stops syncing it. When iCloud may already hold it, a
+    /// deletion tombstone is queued and `retracted` is true. Returns nil when
+    /// the row is missing or already sensitive.
+    func markSensitive(
+        id: UUID,
+        kind: ClipContentKind,
+        preview: String,
+        expiresAt: Date,
+        now: Date
+    ) async throws -> (item: ClipItem, retracted: Bool)?
 }
 
 extension GRDBClipboardStore: ClipSensitivityMutating {
@@ -64,6 +77,53 @@ extension GRDBClipboardStore: ClipSensitivityMutating {
                 .filter(key: id.uuidString)
                 .fetchOne(db)?
                 .item
+        }
+    }
+
+    public func markSensitive(
+        id: UUID,
+        kind: ClipContentKind,
+        preview: String,
+        expiresAt: Date,
+        now: Date = .now
+    ) async throws -> (item: ClipItem, retracted: Bool)? {
+        try await writer.write { db in
+            // Same rule as the local-secrets migration: anything uploaded or
+            // queued for upload may be in iCloud and must leave it.
+            try db.execute(
+                sql: """
+                    INSERT OR REPLACE INTO sync_tombstone (recordID, deletedAt)
+                    SELECT id, ? FROM clip
+                    WHERE id = ? AND isSensitive = 0
+                      AND (syncSystemFields IS NOT NULL OR needsUpload = 1)
+                    """,
+                arguments: [now, id.uuidString])
+            let retracted = db.changesCount == 1
+            try db.execute(
+                sql: """
+                    UPDATE clip
+                    SET isSensitive = 1,
+                        expiresAt = ?,
+                        kind = ?,
+                        preview = ?,
+                        updatedAt = ?,
+                        needsUpload = 0,
+                        syncSystemFields = NULL
+                    WHERE id = ? AND isSensitive = 0
+                    """,
+                arguments: [expiresAt, kind.rawValue, preview, now, id.uuidString])
+            guard db.changesCount == 1 else { return nil }
+            try db.execute(
+                sql: "DELETE FROM clip_embedding WHERE clipID = ?",
+                arguments: [id.uuidString])
+            guard
+                let item = try ClipRow
+                    .select(ClipRow.metadataColumns)
+                    .filter(key: id.uuidString)
+                    .fetchOne(db)?
+                    .item
+            else { return nil }
+            return (item, retracted)
         }
     }
 }

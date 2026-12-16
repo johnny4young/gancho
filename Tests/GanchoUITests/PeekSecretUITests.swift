@@ -87,6 +87,7 @@ final class PeekSecretUITests: XCTestCase {
         XCTAssertTrue(notSecret.appears(within: 5))
 
         notSecret.click()
+        confirmNotSecret(in: app)
         XCTAssertTrue(
             hero.waitForNonexistence(timeout: 5),
             "Not a secret should demote the clip out of the secret hero")
@@ -127,6 +128,55 @@ final class PeekSecretUITests: XCTestCase {
         XCTAssertTrue(
             resetExceptions.waitForNonexistence(timeout: 5),
             "Reset should clear saved secret exceptions")
+    }
+
+    @MainActor
+    func testNotSecretAsksFirstAndMarkAsSecretReverts() throws {
+        let app = launchPanel(
+            nonce: UUID().uuidString, seedFlag: "-seed-peek-false-positive-secret")
+        defer { app.terminate() }
+        let secretRows = app.descendants(matching: .any).matching(identifier: "clip-row")
+            .matching(NSPredicate(format: "label BEGINSWITH 'secret,'"))
+        let row = secretRows.firstMatch
+        XCTAssertTrue(row.appears(within: 15))
+        row.click()
+        let hero = app.descendants(matching: .any)["peek-secret-hero"].firstMatch
+        XCTAssertTrue(hero.appears(within: 5))
+        let notSecret = app.buttons["peek-not-secret"].firstMatch
+        XCTAssertTrue(notSecret.appears(within: 5))
+
+        notSecret.click()
+        let cancel = app.sheets.buttons["Cancel"].firstMatch
+        XCTAssertTrue(cancel.appears(within: 5), "Not a secret must ask before demoting")
+        cancel.click()
+        XCTAssertTrue(app.sheets.firstMatch.waitForNonexistence(timeout: 5))
+        XCTAssertTrue(hero.exists, "cancelling must keep the clip a secret")
+
+        notSecret.click()
+        confirmNotSecret(in: app)
+        XCTAssertTrue(hero.waitForNonexistence(timeout: 5))
+        let codeRow = app.descendants(matching: .any).matching(identifier: "clip-row")
+            .matching(NSPredicate(format: "label CONTAINS[c] '#!/usr/bin/env bash'")).firstMatch
+        XCTAssertTrue(codeRow.appears(within: 5))
+
+        codeRow.rightClick()
+        let markSecret = app.menuItems["Mark as secret"].firstMatch
+        XCTAssertTrue(
+            markSecret.waitForHittable(timeout: 3), "a demoted clip offers Mark as secret")
+        markSecret.click()
+        XCTAssertTrue(row.appears(within: 5), "Mark as secret should mask the clip again")
+        XCTAssertTrue(
+            codeRow.waitForNonexistence(timeout: 5), "the reverted clip must not stay readable")
+    }
+
+    /// The confirmation is a sheet on the panel; its button is matched by id, then label.
+    @MainActor
+    private func confirmNotSecret(in app: XCUIApplication) {
+        let byID = app.buttons["not-secret-confirm"].firstMatch
+        let confirm =
+            byID.appears(within: 3) ? byID : app.sheets.buttons["Not a secret"].firstMatch
+        XCTAssertTrue(confirm.appears(within: 3), "Not a secret must ask for confirmation")
+        confirm.click()
     }
 
     /// macOS puts a static text's string in its label or its value.

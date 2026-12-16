@@ -15888,6 +15888,36 @@
         }
       }
     },
+    "Treat this clip as not a secret?": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Tratar este clip como algo que no es secreto?"
+          }
+        }
+      }
+    },
+    "It will sync, and copies of the same text won’t be masked.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se sincronizará y las copias del mismo texto no se ocultarán."
+          }
+        }
+      }
+    },
+    "Mark as secret": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Marcar como secreto"
+          }
+        }
+      }
+    },
     "Not a secret": {
       "localizations": {
         "es": {

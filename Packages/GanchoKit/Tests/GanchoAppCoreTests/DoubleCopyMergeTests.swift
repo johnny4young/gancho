@@ -171,6 +171,26 @@ struct DoubleCopyMergeTests {
         #expect(three == "Ana\nCra. 43A\n+57 300")
     }
 
+    @Test("A merge honors a fragment marked Not a secret, never a disabled category")
+    func workflowHonorsOnlyExceptions() async throws {
+        let store = try makeStore()
+        let spy = MergeSyncSpy()
+        let deletion: @Sendable ([UUID]) async -> Void = { _ in }
+        let target = try await store.insert(ClipItem(contentHash: "k"), content: .text("key:"))
+        var policy = SecretDetectionPolicy(exceptionKey: try #require(SecretExceptionKey.random()))
+        policy.setGroup(.awsKeys, enabled: false)
+        let disabled = await ClipMergeWorkflow(exceptions: policy).merge(
+            "AKIAIOSFODNN7EXAMPLE", into: target.id, discarding: nil, store: store,
+            deletion: deletion, engine: spy)
+        #expect(disabled == .refused)
+
+        policy.allow(fullText: "AKIAIOSFODNN7EXAMPLE", matchedFragments: ["AKIAIOSFODNN7EXAMPLE"])
+        let allowed = await ClipMergeWorkflow(exceptions: policy).merge(
+            "AKIAIOSFODNN7EXAMPLE", into: target.id, discarding: nil, store: store,
+            deletion: deletion, engine: spy)
+        #expect(allowed != .refused)
+    }
+
     @Test(
         "A merge that would form a secret, pass the text cap, or land in a masked clip is refused")
     func workflowRefuses() async throws {

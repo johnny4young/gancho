@@ -36,12 +36,17 @@ struct IntelligencePreferencesTests {
     func roundTripsSecretPolicy() throws {
         let defaults = try #require(UserDefaults(suiteName: "intel-sec-\(UUID().uuidString)"))
         var prefs = IntelligencePreferences()
+        let key = try #require(SecretExceptionKey.random())
+        prefs.secretDetection.exceptionKey = key
         prefs.secretDetection.setGroup(.passwords, enabled: false)
         prefs.secretDetection.allow(
             fullText: "PASSWORD=Sup3r$ecret!", matchedFragments: ["PASSWORD=Sup3r$ecret!"])
         prefs.save(to: defaults)
 
-        let loaded = IntelligencePreferences.load(from: defaults)
+        var loaded = IntelligencePreferences.load(from: defaults)
+        #expect(loaded.secretDetection.exceptionKey == nil, "the key never lands in defaults")
+        #expect(!loaded.secretDetection.isAllowed(fullText: "PASSWORD=Sup3r$ecret!"))
+        loaded.secretDetection.exceptionKey = key
         #expect(loaded == prefs)
         #expect(!loaded.secretDetection.isEnabled(.passwords))
         #expect(loaded.secretDetection.isEnabled(.awsKeys))
@@ -51,7 +56,7 @@ struct IntelligencePreferencesTests {
 
     @Test("Secret exception cap evicts oldest entries without losing newest")
     func secretExceptionCap() {
-        var policy = SecretDetectionPolicy.default
+        var policy = SecretDetectionPolicy(exceptionKey: SecretExceptionKey.random())
         let total = SecretDetectionPolicy.maxExceptions + 3
         for index in 0..<total {
             policy.allow(fullText: "entry-\(index)")

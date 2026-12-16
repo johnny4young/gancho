@@ -27,34 +27,64 @@ public enum SecretDetectionGroup: String, Sendable, Equatable, Hashable, Codable
     }
 }
 
-/// Content-free record of one user-approved false positive ("Not a secret").
-/// Stores only salted SHA-256 hashes of the clip text and any matched spans so
-/// no secret-shaped plaintext ever sits in preferences.
-public struct SecretDetectionException: Sendable, Equatable, Hashable, Codable {
-    public var textHash: String
-    public var fragmentHashes: [String]
+/// Per-install HMAC key for exception hashes, kept in the Keychain by
+/// `SecretExceptionKeyStore`. Without it, a hash of a short value could be
+/// confirmed by guessing, so the policy matches nothing when it is missing.
+public struct SecretExceptionKey: Sendable, Equatable {
+    public static let byteCount = 32
+    let bytes: Data
 
-    public init(textHash: String, fragmentHashes: [String] = []) {
-        self.textHash = textHash
-        self.fragmentHashes = fragmentHashes
+    public init?(bytes: Data) {
+        guard bytes.count == Self.byteCount else { return nil }
+        self.bytes = bytes
+    }
+
+    public static func random() -> SecretExceptionKey? {
+        SecretExceptionKey(bytes: SymmetricKey(size: .bits256).withUnsafeBytes { Data($0) })
     }
 }
 
-/// Per-device secret-detection settings: disabled category groups plus
-/// content-free hashes of clips/matches the user marked "Not a secret".
+/// One user-approved false positive ("Not a secret"): HMAC-SHA256 digests of
+/// the clip text and its matched spans, plus the IDs of the demoted clips so
+/// "Mark as secret" can find it. No clip text is stored.
+public struct SecretDetectionException: Sendable, Equatable, Hashable, Codable {
+    public var textHash: String
+    public var fragmentHashes: [String]
+    public var clipIDs: Set<UUID>
+
+    public init(textHash: String, fragmentHashes: [String] = [], clipIDs: Set<UUID> = []) {
+        self.textHash = textHash
+        self.fragmentHashes = fragmentHashes
+        self.clipIDs = clipIDs
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        textHash = try container.decode(String.self, forKey: .textHash)
+        fragmentHashes = try container.decodeIfPresent([String].self, forKey: .fragmentHashes) ?? []
+        clipIDs = try container.decodeIfPresent(Set<UUID>.self, forKey: .clipIDs) ?? []
+    }
+}
+
+/// Per-device secret-detection settings: disabled category groups plus keyed
+/// hashes of clips/matches the user marked "Not a secret".
 public struct SecretDetectionPolicy: Sendable, Equatable, Codable {
     public static let `default` = SecretDetectionPolicy()
     public static let maxExceptions = 500
 
     public var disabledGroups: Set<SecretDetectionGroup>
     public var exceptions: [SecretDetectionException]
+    /// Never encoded; the app loads it from the Keychain after decoding.
+    public var exceptionKey: SecretExceptionKey?
 
     public init(
         disabledGroups: Set<SecretDetectionGroup> = [],
-        exceptions: [SecretDetectionException] = []
+        exceptions: [SecretDetectionException] = [],
+        exceptionKey: SecretExceptionKey? = nil
     ) {
         self.disabledGroups = disabledGroups
         self.exceptions = Array(exceptions.suffix(Self.maxExceptions))
+        self.exceptionKey = exceptionKey
     }
 
     public init(from decoder: any Decoder) throws {
@@ -62,25 +92,36 @@ public struct SecretDetectionPolicy: Sendable, Equatable, Codable {
         let rawGroups =
             try container.decodeIfPresent([String].self, forKey: .disabledGroups) ?? []
         disabledGroups = Set(rawGroups.compactMap(SecretDetectionGroup.init(rawValue:)))
+        // Plain SHA-256 entries from development builds sit under another key
+        // and are dropped: they cannot be re-keyed without the original text.
         let decoded =
-            try container.decodeIfPresent([SecretDetectionException].self, forKey: .exceptions)
-            ?? []
+            try container.decodeIfPresent(
+                [SecretDetectionException].self, forKey: .keyedExceptions) ?? []
         exceptions = Array(decoded.suffix(Self.maxExceptions))
+        exceptionKey = nil
     }
 
     public func encode(to encoder: any Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(
             disabledGroups.map(\.rawValue).sorted(), forKey: .disabledGroups)
-        try container.encode(exceptions, forKey: .exceptions)
+        try container.encode(exceptions, forKey: .keyedExceptions)
     }
 
     private enum CodingKeys: String, CodingKey {
         case disabledGroups
-        case exceptions
+        case keyedExceptions
     }
 
     public var exceptionCount: Int { exceptions.count }
+
+    /// The same exceptions with every category enabled, for gates that only
+    /// honor what the user explicitly allowed.
+    public var exceptionsOnly: SecretDetectionPolicy {
+        var policy = self
+        policy.disabledGroups = []
+        return policy
+    }
 
     public func isEnabled(_ group: SecretDetectionGroup) -> Bool {
         !disabledGroups.contains(group)
@@ -94,36 +135,42 @@ public struct SecretDetectionPolicy: Sendable, Equatable, Codable {
         }
     }
 
-    /// Domain-separated SHA-256 hash so exception entries stay content-free and
-    /// cannot collide with `ClipItem.contentHash`.
-    public static func exceptionHash(of value: String) -> String {
+    /// HMAC-SHA256 of the trimmed value under the per-install key; nil without one.
+    public func exceptionHash(of value: String) -> String? {
+        guard let exceptionKey else { return nil }
         let normalized = value.trimmingCharacters(in: .whitespacesAndNewlines)
-        var hasher = SHA256()
-        hasher.update(data: Data("gancho.secret-exception.v1:".utf8))
-        hasher.update(data: Data(normalized.utf8))
-        return hasher.finalize().map { String(format: "%02x", $0) }.joined()
+        let code = HMAC<SHA256>.authenticationCode(
+            for: Data(normalized.utf8), using: SymmetricKey(data: exceptionKey.bytes))
+        return code.map { String(format: "%02x", $0) }.joined()
     }
 
     /// Records the clip's full text hash plus the hashes of every triggering
     /// fragment so re-copying the clip — or an edited copy containing the same
     /// false-positive fragment — stays clean while other real secrets still trigger.
-    public mutating func allow(fullText: String, matchedFragments: [String] = []) {
-        allow(Self.makeException(fullText: fullText, matchedFragments: matchedFragments))
+    public mutating func allow(
+        fullText: String, matchedFragments: [String] = [], clipID: UUID? = nil
+    ) {
+        guard
+            let exception = makeException(
+                fullText: fullText, matchedFragments: matchedFragments, clipID: clipID)
+        else { return }
+        allow(exception)
     }
 
-    public static func makeException(
-        fullText: String, matchedFragments: [String] = []
-    ) -> SecretDetectionException {
-        let textHash = exceptionHash(of: fullText)
+    /// Nil without a key: nothing is remembered rather than a weaker hash.
+    public func makeException(
+        fullText: String, matchedFragments: [String] = [], clipID: UUID? = nil
+    ) -> SecretDetectionException? {
+        guard let textHash = exceptionHash(of: fullText) else { return nil }
         var seen: Set<String> = []
         let fragmentHashes = matchedFragments.compactMap { fragment -> String? in
             let trimmed = fragment.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !trimmed.isEmpty else { return nil }
-            let hash = exceptionHash(of: trimmed)
+            guard !trimmed.isEmpty, let hash = exceptionHash(of: trimmed) else { return nil }
             return seen.insert(hash).inserted ? hash : nil
         }
         return SecretDetectionException(
-            textHash: textHash, fragmentHashes: fragmentHashes.sorted())
+            textHash: textHash, fragmentHashes: fragmentHashes.sorted(),
+            clipIDs: clipID.map { [$0] } ?? [])
     }
 
     /// Merges a precomputed exception entry into the live policy without
@@ -134,6 +181,7 @@ public struct SecretDetectionPolicy: Sendable, Equatable, Codable {
             existing.fragmentHashes = Array(
                 Set(existing.fragmentHashes).union(exception.fragmentHashes)
             ).sorted()
+            existing.clipIDs.formUnion(exception.clipIDs)
             exceptions.append(existing)
         } else {
             exceptions.append(exception)
@@ -144,24 +192,32 @@ public struct SecretDetectionPolicy: Sendable, Equatable, Codable {
         }
     }
 
+    /// True when this clip was demoted with "Not a secret" on this device.
+    public func wasDemoted(clipID: UUID) -> Bool {
+        exceptions.contains { $0.clipIDs.contains(clipID) }
+    }
+
+    /// Forgets the exception a demoted clip created ("Mark as secret").
+    public mutating func revoke(clipID: UUID, fullText: String?) {
+        let textHash = fullText.flatMap { exceptionHash(of: $0) }
+        exceptions.removeAll { $0.clipIDs.contains(clipID) || $0.textHash == textHash }
+    }
+
     public func isAllowed(fullText: String) -> Bool {
-        guard !exceptions.isEmpty else { return false }
-        let hash = Self.exceptionHash(of: fullText)
+        guard !exceptions.isEmpty, let hash = exceptionHash(of: fullText) else { return false }
         return exceptions.contains { $0.textHash == hash }
     }
 
     public func isAllowed(fragment: String) -> Bool {
-        guard !exceptions.isEmpty else { return false }
-        let hash = Self.exceptionHash(of: fragment)
+        guard !exceptions.isEmpty, let hash = exceptionHash(of: fragment) else { return false }
         return exceptions.contains { $0.fragmentHashes.contains(hash) }
     }
 
-    /// Whether a card-kind clip still masks. Card exceptions hold the bare
-    /// digits the detector matches, so `4111 1111…` and `4111-1111…` are one card.
-    public func masksCard(_ text: String, detectSecrets: Bool) -> Bool {
-        guard detectSecrets, isEnabled(.creditCards), !isAllowed(fullText: text) else {
-            return false
-        }
+    /// Whether a card-kind clip masks. Only the card toggle or an exception
+    /// unmasks it; exceptions hold the bare digits the detector matches, so
+    /// `4111 1111…` and `4111-1111…` are one card.
+    public func masksCard(_ text: String) -> Bool {
+        guard isEnabled(.creditCards), !isAllowed(fullText: text) else { return false }
         return !isAllowed(fragment: String(text.filter { $0.isASCII && $0.isNumber }))
     }
 
