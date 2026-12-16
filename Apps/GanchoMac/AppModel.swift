@@ -259,6 +259,7 @@ final class AppModel {
     private let curationController = ClipCurationController()
     private let deletionWorkflow = ClipDeletionWorkflow()
     private let editingController = ClipEditingController()
+    private let secretDemotionController = ClipSecretDemotionController()
     let ingestionCoordinator = ClipIngestionCoordinator()
     private let enrichmentScheduler = EnrichmentScheduler()
     let defaults: UserDefaults
@@ -1100,8 +1101,19 @@ final class AppModel {
 
     /// True when text matches secret detection or an always-masked kind.
     func shouldConcealText(_ text: String) -> Bool {
-        SensitiveDataDetector().detect(text) != nil
-            || RuleClassifier().classify(text).prefersMaskedPreview
+        let kind = RuleClassifier().classify(text)
+        let policy = intelligence.secretDetection
+        let isCard =
+            kind == .creditCard
+            && intelligence.detectSecrets
+            && policy.isEnabled(.creditCards)
+            && !policy.isAllowed(fullText: text)
+            && !policy.isAllowed(fragment: text)
+        let isMaskedKind = (kind.prefersMaskedPreview && kind != .creditCard) || isCard
+        let isDetectedSecret =
+            intelligence.detectSecrets
+            && SensitiveDataDetector().detect(text, policy: policy) != nil
+        return isDetectedSecret || isMaskedKind
     }
 
     /// Writes plain text to the pasteboard, applying concealed/transient markers
@@ -2151,6 +2163,48 @@ final class AppModel {
                 String(localized: "Editing"), String(localized: "Couldn’t save the content."))
             return false
         }
+    }
+
+    /// Identifies the detector rule that matched a sensitive clip (content-free).
+    func detectedSecretCategory(for item: ClipItem) async -> SensitiveDataDetector.Category? {
+        guard let fullStore else { return nil }
+        return await secretDemotionController.detectedCategory(
+            for: item, policy: intelligence.secretDetection, store: fullStore)
+    }
+
+    /// Demotes a false-positive sensitive clip back to normal history, remembers
+    /// its exception hash for future copies, and queues it for sync.
+    func markNotSecret(_ item: ClipItem) {
+        guard let fullStore else { return }
+        Task { @MainActor in
+            switch await secretDemotionController.markNotSecret(
+                item,
+                policy: intelligence.secretDetection,
+                store: fullStore,
+                syncEngine: syncController.engine)
+            {
+            case .demoted(let updated, let content, let exception):
+                intelligence.secretDetection.allow(exception)
+                await refreshRecents()
+                notifyStoreChanged(for: .clips)
+                let outcome = ingestionCoordinator.enrichmentOutcome(
+                    for: updated, content: content, configuration: ingestionConfiguration())
+                enrich(outcome)
+            case .alreadyNotSensitive:
+                await refreshRecents()
+            case .clipUnavailable:
+                await refreshRecents()
+                notifyStoreChanged(for: .clips)
+            case .failed:
+                diagnostics.record(
+                    String(localized: "Secrets"),
+                    String(localized: "Couldn’t update this clip."))
+            }
+        }
+    }
+
+    func clearSecretExceptions() {
+        intelligence.secretDetection.clearExceptions()
     }
 
     /// Content-free note when a delete did not fully land. `refreshRecents`

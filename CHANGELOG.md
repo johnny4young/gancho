@@ -7,8 +7,24 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Mark false-positive secrets as "Not a secret"** on macOS and iOS: demotes a
+  flagged clip back to its normal kind and preview, clears its expiry, queues it
+  for iCloud sync, and stores only salted SHA-256 hashes of the clip and
+  matched fragments so future copies stay unmasked while real secrets still
+  trigger.
+- **Interactive secret-category toggles and exception reset** in Intelligence
+  settings on macOS and iOS, plus a content-free reason label on masked secret
+  cards showing which rule matched.
+
 ### Fixed
 
+- Tightened on-device secret detection and model input sanitization to stop
+  false positives on sudoers/shell scripts (`NOPASSWD:`, `PWD=`, `OLDPWD=`,
+  env expansions, paths, placeholders, and code expressions), mixed-case URLs,
+  file paths, emails, container refs, Unix millisecond timestamps, and
+  kebab-case `sk-` identifiers.
 - Align post-release documentation, the bilingual website, the Sparkle feed
   mirror, and Homebrew cask metadata with the published v0.13.0 DMG.
   Physical-device acceptance remains pending; the published app, tag, and

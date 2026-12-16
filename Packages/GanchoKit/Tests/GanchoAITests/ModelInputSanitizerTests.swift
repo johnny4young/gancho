@@ -70,6 +70,8 @@ struct ModelInputSanitizerTests {
             "id 550e8400-e29b-41d4-a716-446655440000 created",
             "keyword: analytics dashboard refresh",
             "the monkey: a natural history",
+            "echo \"admin ALL=(ALL) NOPASSWD: /sbin/shutdown\"",
+            "timestamp 1700000000005 captured",
             "La reunión se movió para el jueves a las 10am",
             "Total: $1,284.50 (includes 8.5% tax)"
         ]

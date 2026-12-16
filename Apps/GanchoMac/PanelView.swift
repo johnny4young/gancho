@@ -1684,6 +1684,11 @@ struct PanelView: View {
             }
             Button("Remove from board") { model.removeFromAllBoards(item) }
         }
+        if item.isSensitive, item.kind != .image {
+            Button("Not a secret") {
+                model.markNotSecret(item)
+            }
+        }
         Button("Delete", role: .destructive) {
             model.delete(item)
         }

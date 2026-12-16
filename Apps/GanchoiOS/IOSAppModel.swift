@@ -653,6 +653,52 @@ final class IOSAppModel {
         }
     }
 
+    /// Identifies the detector rule that matched a sensitive clip (content-free).
+    func detectedSecretCategory(for item: ClipItem) async -> SensitiveDataDetector.Category? {
+        guard let full else { return nil }
+        return await secretDemotionController.detectedCategory(
+            for: item, policy: intelligence.secretDetection, store: full)
+    }
+
+    /// Demotes a false-positive sensitive clip back to normal history, remembers
+    /// its exception hash for future copies, and queues it for sync.
+    @discardableResult
+    func markNotSecret(_ item: ClipItem) async -> ClipItem? {
+        guard let full else { return nil }
+        switch await secretDemotionController.markNotSecret(
+            item,
+            policy: intelligence.secretDetection,
+            store: full,
+            syncEngine: syncController.engine)
+        {
+        case .demoted(let updated, let content, let exception):
+            intelligence.secretDetection.allow(exception)
+            await search()
+            refreshSpotlight()
+            reloadWidgets()
+            let outcome = ingestionCoordinator.enrichmentOutcome(
+                for: updated, content: content,
+                configuration: ingestionConfiguration(precomputedKind: nil))
+            enrich(outcome)
+            return updated
+        case .alreadyNotSensitive:
+            await search()
+            return nil
+        case .clipUnavailable:
+            await search()
+            return nil
+        case .failed:
+            diagnostics.record(
+                String(localized: "Secrets"),
+                String(localized: "Couldn’t update this clip."))
+            return nil
+        }
+    }
+
+    func clearSecretExceptions() {
+        intelligence.secretDetection.clearExceptions()
+    }
+
     /// Creates a board and queues its metadata for sync, so it shows up on the
     /// user's other devices. The built-in Favorites board never counts against
     /// the free limit.
@@ -839,9 +885,20 @@ final class IOSAppModel {
 
     /// Lazy share payload; rich text is re-classified with the capture rules.
     func shareItem(for item: ClipItem) -> ClipShareItem {
-        ClipShareItem(id: item.id, kind: item.kind, store: store) { text in
-            RuleClassifier().classify(text).prefersMaskedPreview
-                || SensitiveDataDetector().detect(text) != nil
+        let detectSecrets = intelligence.detectSecrets
+        let policy = intelligence.secretDetection
+        return ClipShareItem(id: item.id, kind: item.kind, store: store) { text in
+            let kind = RuleClassifier().classify(text)
+            let isCard =
+                kind == .creditCard
+                && detectSecrets
+                && policy.isEnabled(.creditCards)
+                && !policy.isAllowed(fullText: text)
+                && !policy.isAllowed(fragment: text)
+            let isMaskedKind = (kind.prefersMaskedPreview && kind != .creditCard) || isCard
+            let isDetectedSecret =
+                detectSecrets && SensitiveDataDetector().detect(text, policy: policy) != nil
+            return isMaskedKind || isDetectedSecret
         }
     }
 
@@ -1079,6 +1136,7 @@ final class IOSAppModel {
     private let inboxDrainer = SharedInboxDrainer()
     private let curationController = ClipCurationController()
     private let deletionWorkflow = ClipDeletionWorkflow()
+    private let secretDemotionController = ClipSecretDemotionController()
     private let ingestionCoordinator = ClipIngestionCoordinator()
     private let enrichmentScheduler = EnrichmentScheduler()
     /// Durable store in the App Group container (shared family location);

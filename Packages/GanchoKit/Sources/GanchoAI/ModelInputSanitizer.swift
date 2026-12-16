@@ -56,11 +56,12 @@ public enum ModelInputSanitizer {
     }
 
     /// `API_KEY=…` / `password: …` assignments — the VALUE is redacted, the
-    /// name survives so the sentence still reads. The name must be the word
-    /// `key`/`token`/`secret`/`password` (or end in `_key`, `-key`, `apikey`),
-    /// so `keyword:` or `monkey:` never match.
+    /// name survives so the sentence still reads. Compound prefixes must use
+    /// `_` or `-` so `keyword:`, `monkey:`, and `NOPASSWD:` never match.
     private static let assignmentPattern: NSRegularExpression = {
-        let name = "[A-Za-z0-9_-]*(?:api[_-]?key|[_-]key|secret|token|password|passwd)|key"
+        let name =
+            "(?:[A-Za-z0-9_-]+[_-])?(?:api[_-]?key|secret|token|password|passwd)"
+            + "|[A-Za-z0-9_-]+[_-]key|key"
         // swiftlint:disable:next force_try
         return try! NSRegularExpression(
             pattern: "(?i)\\b((?:\(name))s?\\b\\s*[=:])\\s*[^\\s\"']{8,}")
@@ -82,7 +83,7 @@ public enum ModelInputSanitizer {
         for match in matches.reversed() {
             guard let range = Range(match.range, in: output) else { continue }
             let digits = output[range].filter(\.isNumber)
-            guard Luhn.validates(String(digits)) else { continue }
+            guard CardNumberValidator.isValid(String(digits)) else { continue }
             output.replaceSubrange(range, with: placeholder)
         }
         return output

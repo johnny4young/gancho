@@ -121,17 +121,22 @@ struct ClipDetailView: View {
     @State var ocrRevealed: Set<Int> = []
     @State var ocrCopiedLine: Int?
     @State var ocrLinks: [Int: URL] = [:]
+    /// Live replacement after the user marks a false-positive secret "Not a secret".
+    @State var demotedItem: ClipItem?
+    @State var detectedSecretCategory: SensitiveDataDetector.Category?
+
+    var activeItem: ClipItem { demotedItem ?? item }
 
     /// Text-like clips (not image / file / colour) — what snippets, Smart Paste
     /// and most dev actions apply to.
     var isTextLike: Bool {
-        item.kind != .image && item.kind != .fileReference && item.kind != .color
+        activeItem.kind != .image && activeItem.kind != .fileReference && activeItem.kind != .color
     }
 
     /// Includes malformed legacy/sync rows whose kind is intrinsically masked
     /// even when their `isSensitive` metadata is false.
     var requiresMasking: Bool {
-        ClipSafePresentation.requiresMasking(item)
+        ClipSafePresentation.requiresMasking(activeItem)
     }
 
     /// Smart Paste fits text clips only and never a masked secret. Model-backed
@@ -148,13 +153,13 @@ struct ClipDetailView: View {
 
     /// A link that isn't masked shows as its hero instead of a text block.
     var linkParts: ClipLinkParts? {
-        item.kind == .url && !requiresMasking
-            ? ClipLinkParts(text: fullText.isEmpty ? item.preview : fullText) : nil
+        activeItem.kind == .url && !requiresMasking
+            ? ClipLinkParts(text: fullText.isEmpty ? activeItem.preview : fullText) : nil
     }
 
     /// A colour clip's value, when it parses and isn't masked.
     var colorValue: ColorValue? {
-        item.kind == .color && !requiresMasking ? ColorValue.parse(item.preview) : nil
+        activeItem.kind == .color && !requiresMasking ? ColorValue.parse(activeItem.preview) : nil
     }
 
     /// A colour hero runs under the bar, so the bar takes the appearance
@@ -228,6 +233,8 @@ struct ClipDetailView: View {
         // Call sites also reset identity with `.id(item.id)`; this keeps a
         // revealed secret or a draft from carrying over if one ever doesn't.
         .onChange(of: item.id) { _, _ in
+            demotedItem = nil
+            detectedSecretCategory = nil
             revealed = false
             editableText = nil
             actionResult = nil
@@ -238,10 +245,13 @@ struct ClipDetailView: View {
             translationFailed = false
             smartPasteFailed = false
         }
-        .task(id: ContentRequest(clipID: item.id, revealed: revealed)) {
+        .task(
+            id: ContentRequest(
+                clipID: activeItem.id, revealed: revealed, isSensitive: activeItem.isSensitive)
+        ) {
             let store = model.store
             let payload = await ClipPreviewLoader().load(
-                item, revealMaskedContent: revealed
+                activeItem, revealMaskedContent: revealed
             ) { id in
                 try await store.content(for: id)
             }
@@ -250,7 +260,7 @@ struct ClipDetailView: View {
             case .text(let text):
                 fullText = text
                 hasLoadedFullText = true
-                if !requiresMasking, item.kind.allowsTextEditing {
+                if !requiresMasking, activeItem.kind.allowsTextEditing {
                     editableText = text
                 }
             case .masked, .binary, .fileReferences, .unavailable:
@@ -258,6 +268,15 @@ struct ClipDetailView: View {
                 hasLoadedFullText = false
                 editableText = nil
             }
+        }
+        .task(id: ClipContentVersion(activeItem)) {
+            guard activeItem.isSensitive else {
+                detectedSecretCategory = nil
+                return
+            }
+            let category = await model.detectedSecretCategory(for: activeItem)
+            guard !Task.isCancelled else { return }
+            detectedSecretCategory = category
         }
         .task(id: ClipContentVersion(item)) { await model.detailImages.ensureLoaded(item) }
         .task(id: item.id) {
@@ -326,10 +345,29 @@ struct ClipDetailView: View {
         Section {
             if requiresMasking, !revealed {
                 Text(ClipSafePresentation.masked)
-                    .font(item.kind == .code ? .body.monospaced() : .body)
+                    .font(activeItem.kind == .code ? .body.monospaced() : .body)
                     .foregroundStyle(.secondary)
+                if let detectedSecretCategory {
+                    Text(
+                        "Detected as \(String(localized: String.LocalizationValue(detectedSecretCategory.title)))"
+                    )
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .accessibilityIdentifier("detail-secret-reason")
+                }
                 Button("Reveal", systemImage: "eye") { revealed = true }
                     .accessibilityIdentifier("detail-reveal")
+                if activeItem.isSensitive, activeItem.kind != .image {
+                    Button("Not a secret", systemImage: "lock.open") {
+                        Task {
+                            if let updated = await model.markNotSecret(activeItem) {
+                                demotedItem = updated
+                                revealed = false
+                            }
+                        }
+                    }
+                    .accessibilityIdentifier("detail-not-secret")
+                }
             } else if requiresMasking, !hasLoadedFullText {
                 ProgressView()
                 Button("Hide", systemImage: "eye.slash") { revealed = false }
@@ -338,10 +376,10 @@ struct ClipDetailView: View {
                 // A very long Text inside a List row fails to lay out on iOS
                 // (the detail came up blank). Cap what we render; the whole clip
                 // is still available via Copy.
-                let fallback = requiresMasking ? ClipSafePresentation.masked : item.preview
+                let fallback = requiresMasking ? ClipSafePresentation.masked : activeItem.preview
                 let body = fullText.isEmpty ? fallback : fullText
                 Text(ClipTextPreview.truncated(body, limit: 8_000))
-                    .font(item.kind == .code ? .body.monospaced() : .body)
+                    .font(activeItem.kind == .code ? .body.monospaced() : .body)
                     .textSelection(.enabled)
                     .accessibilityIdentifier("detail-content")
                 if requiresMasking {
@@ -351,14 +389,27 @@ struct ClipDetailView: View {
                         revealed = false
                     }
                     .foregroundStyle(.secondary)
+                    if activeItem.isSensitive, activeItem.kind != .image {
+                        Button("Not a secret", systemImage: "lock.open") {
+                            Task {
+                                if let updated = await model.markNotSecret(activeItem) {
+                                    demotedItem = updated
+                                    revealed = false
+                                }
+                            }
+                        }
+                        .accessibilityIdentifier("detail-not-secret")
+                    }
                 }
             }
         }
     }
 }
 
-/// What the detail's content load depends on: a new clip or a reveal toggle.
+/// What the detail's content load depends on: a new clip, a reveal toggle, or
+/// demotion out of sensitivity.
 private struct ContentRequest: Hashable {
     let clipID: UUID
     let revealed: Bool
+    let isSensitive: Bool
 }

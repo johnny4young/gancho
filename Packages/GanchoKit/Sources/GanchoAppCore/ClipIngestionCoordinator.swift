@@ -113,6 +113,7 @@ public struct ClipIngestionCoordinator: Sendable {
             detector: detector,
             sensitiveLifetime: configuration.sensitiveLifetime,
             detectSecrets: configuration.detectSecrets,
+            secretPolicy: configuration.intelligence.secretDetection,
             precomputedKind: configuration.precomputedKind,
             sourceDeviceName: configuration.sourceDeviceName)
         let stored: ClipItem
@@ -146,10 +147,19 @@ public struct ClipIngestionCoordinator: Sendable {
             detector: detector,
             sensitiveLifetime: configuration.sensitiveLifetime,
             detectSecrets: configuration.detectSecrets,
+            secretPolicy: configuration.intelligence.secretDetection,
             precomputedKind: configuration.precomputedKind,
             sourceDeviceName: configuration.sourceDeviceName)
         return makeOutcome(
             stored: stored, content: content, isNew: false, configuration: configuration)
+    }
+
+    /// Builds an enrichment outcome for a clip that just became eligible
+    /// (for example after the user demoted a false-positive secret).
+    public func enrichmentOutcome(
+        for stored: ClipItem, content: ClipContent?, configuration: Configuration
+    ) -> Outcome {
+        makeOutcome(stored: stored, content: content, isNew: false, configuration: configuration)
     }
 
     private func makeOutcome(

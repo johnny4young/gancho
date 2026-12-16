@@ -23,110 +23,321 @@ public struct SensitiveDataDetector: Sendable {
         case pemPrivateKey
         case pgpPrivateKey
         case probablePassword
+
+        /// User-facing toggle group this category belongs to.
+        public var group: SecretDetectionGroup {
+            switch self {
+            case .awsAccessKey, .awsSecretKey:
+                .awsKeys
+            case .stripeSecretKey:
+                .stripeKeys
+            case .githubToken:
+                .githubTokens
+            case .slackToken, .slackWebhookURL:
+                .slackTokens
+            case .googleAPIKey, .gcpServiceAccount, .openAIKey, .npmToken,
+                .azureConnectionString, .authorizationHeader:
+                .otherAPIKeys
+            case .pemPrivateKey, .pgpPrivateKey:
+                .privateKeys
+            case .creditCard:
+                .creditCards
+            case .probablePassword:
+                .passwords
+            }
+        }
+
+        /// Short localized key describing the matched rule (content-free).
+        public var title: String {
+            switch self {
+            case .creditCard: "Credit card"
+            case .awsAccessKey: "AWS access key"
+            case .awsSecretKey: "AWS secret key"
+            case .stripeSecretKey: "Stripe secret key"
+            case .githubToken: "GitHub token"
+            case .slackToken: "Slack token"
+            case .slackWebhookURL: "Slack webhook"
+            case .googleAPIKey: "Google API key"
+            case .gcpServiceAccount: "GCP service account"
+            case .openAIKey: "OpenAI key"
+            case .npmToken: "npm token"
+            case .azureConnectionString: "Azure connection string"
+            case .authorizationHeader: "Authorization header"
+            case .pemPrivateKey: "PEM private key"
+            case .pgpPrivateKey: "PGP private key"
+            case .probablePassword: "Probable password"
+            }
+        }
+    }
+
+    public struct Finding: Sendable, Equatable {
+        public let category: Category
+        public let matchedFragment: String
+
+        public init(category: Category, matchedFragment: String) {
+            self.category = category
+            self.matchedFragment = matchedFragment
+        }
     }
 
     public init() {}
 
-    // Detection order is the policy: strongest structured signals first, then
-    // loose password heuristics last.
-    // swiftlint:disable cyclomatic_complexity
     /// First (highest-confidence) category found, or nil for clean text.
     /// Order matters: structured key formats are unambiguous; the entropy
     /// password heuristic runs last because it is the loosest.
-    public func detect(_ text: String) -> Category? {
-        // swiftlint:enable cyclomatic_complexity
-        if containsPEMPrivateKey(text) { return .pemPrivateKey }
-        if matches(#"-----BEGIN PGP PRIVATE KEY BLOCK-----"#, in: text) {
-            return .pgpPrivateKey
-        }
-        if matches(#"\b(AKIA|ASIA)[0-9A-Z]{16}\b"#, in: text) { return .awsAccessKey }
-        if matches(
-            #"aws_secret_access_key\s*[=:]\s*[0-9A-Za-z/+=]{40}"#, in: text,
-            caseInsensitive: true)
-        {
-            return .awsSecretKey
-        }
-        if matches(#"\b(sk|rk)_(live|test)_[0-9a-zA-Z]{10,}\b"#, in: text) {
-            return .stripeSecretKey
-        }
-        if matches(#"\bgh[pousr]_[0-9A-Za-z]{36,}\b"#, in: text) { return .githubToken }
-        if matches(#"\bxox[baprs]-[0-9A-Za-z-]{10,}\b"#, in: text) { return .slackToken }
-        // Incoming-webhook URL: possession alone lets anyone post to the
-        // workspace, so the URL itself is the credential.
-        if matches(
-            #"hooks\.slack\.com/services/T[0-9A-Z]{5,}/B[0-9A-Z]{5,}/[0-9A-Za-z]{10,}"#,
-            in: text)
-        {
-            return .slackWebhookURL
-        }
-        // Google API key: fixed AIza prefix + 35 URL-safe chars.
-        if matches(#"\bAIza[0-9A-Za-z_-]{35}\b"#, in: text) { return .googleAPIKey }
-        // GCP service-account JSON — the credential FILE, even when the
-        // embedded PEM block was truncated away.
-        if matches(#""type"\s*:\s*"service_account""#, in: text) { return .gcpServiceAccount }
-        // OpenAI-style keys: `sk-` + optional project/service segment. Distinct
-        // from Stripe, which uses `sk_live_`/`sk_test_` (underscores).
-        if matches(#"\bsk-(proj-|svcacct-|admin-)?[A-Za-z0-9_-]{20,}\b"#, in: text) {
-            return .openAIKey
-        }
-        if matches(#"\bnpm_[0-9A-Za-z]{36}\b"#, in: text) { return .npmToken }
-        // Azure storage / Service Bus connection strings — AccountKey and
-        // SharedAccessKey values are long base64 secrets.
-        if matches(
-            #"\b(AccountKey|SharedAccessKey)\s*=\s*[0-9A-Za-z+/=]{40,}"#, in: text,
-            caseInsensitive: true)
-        {
-            return .azureConnectionString
-        }
-        if containsAuthorizationSecret(text) { return .authorizationHeader }
-        if containsValidCard(text) {
-            return .creditCard
-        }
-        if isProbablePassword(text) { return .probablePassword }
-        return nil
+    public func detect(
+        _ text: String, policy: SecretDetectionPolicy = .default
+    ) -> Category? {
+        detectFinding(text, policy: policy)?.category
     }
 
-    // MARK: - Patterns
+    /// First (highest-confidence) finding honoring the active policy and
+    /// user-saved exceptions, or nil for clean text.
+    public func detectFinding(
+        _ text: String, policy: SecretDetectionPolicy = .default
+    ) -> Finding? {
+        scan(text, policy: policy, stopAfterFirst: true).first
+    }
 
-    private func containsPEMPrivateKey(_ text: String) -> Bool {
-        matches(
-            #"-----BEGIN (RSA |EC |OPENSSH |DSA |ENCRYPTED )?PRIVATE KEY-----"#, in: text)
+    /// Every un-allowed finding in `text`. Used when the user marks a clip
+    /// "Not a secret" so every triggering span in that clip is remembered.
+    public func allFindings(
+        _ text: String, policy: SecretDetectionPolicy = .default
+    ) -> [Finding] {
+        scan(text, policy: policy, stopAfterFirst: false)
+    }
+
+    // Detection order is the policy: strongest structured signals first, then
+    // loose password heuristics last.
+    private func scan(
+        _ text: String, policy: SecretDetectionPolicy, stopAfterFirst: Bool
+    ) -> [Finding] {
+        guard !policy.isAllowed(fullText: text) else { return [] }
+        var findings: [Finding] = []
+
+        func collect(_ category: Category, _ matches: [String]) -> Bool {
+            for fragment in matches where !policy.isAllowed(fragment: fragment) {
+                findings.append(Finding(category: category, matchedFragment: fragment))
+                if stopAfterFirst { return true }
+            }
+            return false
+        }
+
+        let rules: [(SecretDetectionGroup, Category, () -> [String])] = [
+            (
+                .privateKeys, .pemPrivateKey,
+                { Self.allMatches(of: Self.pemPrivateKeyPattern, in: text) }
+            ),
+            (
+                .privateKeys, .pgpPrivateKey,
+                { Self.allMatches(of: Self.pgpPrivateKeyPattern, in: text) }
+            ),
+            (.awsKeys, .awsAccessKey, { Self.allMatches(of: Self.awsAccessKeyPattern, in: text) }),
+            (.awsKeys, .awsSecretKey, { Self.allMatches(of: Self.awsSecretKeyPattern, in: text) }),
+            (
+                .stripeKeys, .stripeSecretKey,
+                { Self.allMatches(of: Self.stripeSecretKeyPattern, in: text) }
+            ),
+            (
+                .githubTokens, .githubToken,
+                { Self.allMatches(of: Self.githubTokenPattern, in: text) }
+            ),
+            (.slackTokens, .slackToken, { Self.allMatches(of: Self.slackTokenPattern, in: text) }),
+            (
+                .slackTokens, .slackWebhookURL,
+                { Self.allMatches(of: Self.slackWebhookPattern, in: text) }
+            ),
+            (
+                .otherAPIKeys, .googleAPIKey,
+                { Self.allMatches(of: Self.googleAPIKeyPattern, in: text) }
+            ),
+            (
+                .otherAPIKeys, .gcpServiceAccount,
+                { Self.allMatches(of: Self.gcpServiceAccountPattern, in: text) }
+            ),
+            (.otherAPIKeys, .openAIKey, { openAIKeyMatches(in: text) }),
+            (.otherAPIKeys, .npmToken, { Self.allMatches(of: Self.npmTokenPattern, in: text) }),
+            (
+                .otherAPIKeys, .azureConnectionString,
+                { Self.allMatches(of: Self.azureConnectionPattern, in: text) }
+            ),
+            (.otherAPIKeys, .authorizationHeader, { authorizationSecretMatches(in: text) }),
+            (.creditCards, .creditCard, { validCardMatches(in: text) }),
+            (.passwords, .probablePassword, { probablePasswordMatches(in: text) })
+        ]
+
+        for (group, category, matcher) in rules where policy.isEnabled(group) {
+            if collect(category, matcher()) { return findings }
+        }
+        return findings
+    }
+}
+
+// MARK: - Compiled patterns
+
+extension SensitiveDataDetector {
+    private static func compile(
+        _ pattern: String, options: NSRegularExpression.Options = []
+    ) -> NSRegularExpression {
+        // swiftlint:disable:next force_try
+        try! NSRegularExpression(pattern: pattern, options: options)
+    }
+
+    private static let pemPrivateKeyPattern = compile(
+        #"-----BEGIN (RSA |EC |OPENSSH |DSA |ENCRYPTED )?PRIVATE KEY-----"#)
+    private static let pgpPrivateKeyPattern = compile(
+        #"-----BEGIN PGP PRIVATE KEY BLOCK-----"#)
+    private static let awsAccessKeyPattern = compile(
+        #"\b(AKIA|ASIA)[0-9A-Z]{16}\b"#)
+    private static let awsSecretKeyPattern = compile(
+        #"aws_secret_access_key\s*[=:]\s*[0-9A-Za-z/+=]{40}"#, options: .caseInsensitive)
+    private static let stripeSecretKeyPattern = compile(
+        #"\b(sk|rk)_(live|test)_[0-9a-zA-Z]{10,}\b"#)
+    private static let githubTokenPattern = compile(
+        #"\b(?:gh[pousr]_[0-9A-Za-z]{36,}|github_pat_[0-9A-Za-z_]{22,})\b"#)
+    private static let slackTokenPattern = compile(
+        #"\bxox[baprs]-[0-9A-Za-z-]{10,}\b"#)
+    // Incoming-webhook URL: possession alone lets anyone post to the
+    // workspace, so the URL itself is the credential.
+    private static let slackWebhookPattern = compile(
+        #"hooks\.slack\.com/services/T[0-9A-Z]{5,}/B[0-9A-Z]{5,}/[0-9A-Za-z]{10,}"#)
+    // Google API key: fixed AIza prefix + 35 URL-safe chars.
+    private static let googleAPIKeyPattern = compile(
+        #"\bAIza[0-9A-Za-z_-]{35}\b"#)
+    // GCP service-account JSON — the credential FILE, even when the
+    // embedded PEM block was truncated away.
+    private static let gcpServiceAccountPattern = compile(
+        #""type"\s*:\s*"service_account""#)
+    // OpenAI-style keys: `sk-` + optional project/service segment. Distinct
+    // from Stripe, which uses `sk_live_`/`sk_test_` (underscores).
+    private static let openAIKeyPattern = compile(
+        #"\bsk-(proj-|svcacct-|admin-)?([A-Za-z0-9_-]{20,})\b"#)
+    private static let npmTokenPattern = compile(
+        #"\bnpm_[0-9A-Za-z]{36}\b"#)
+    // Azure storage / Service Bus connection strings — AccountKey and
+    // SharedAccessKey values are long base64 secrets.
+    private static let azureConnectionPattern = compile(
+        #"\b(AccountKey|SharedAccessKey)\s*=\s*[0-9A-Za-z+/=]{40,}"#, options: .caseInsensitive)
+    private static let authHeaderPattern = compile(
+        #"\bauthorization\s*:\s*(?:bearer|basic|token)\s+([A-Za-z0-9\-._~+/=]{8,})"#,
+        options: .caseInsensitive)
+    private static let bareBearerPattern = compile(
+        #"\bbearer\s+([A-Za-z0-9\-._~+/]{20,}=*)"#, options: .caseInsensitive)
+    // Context password assignment: requires non-alnum boundary (or `_`/`-`
+    // prefix like `DB_PASSWORD`) so `NOPASSWD:` and `OLDPWD=` never match.
+    private static let passwordContextPattern = compile(
+        #"(?:^|[^A-Za-z0-9])((?:[A-Za-z0-9_-]+[_-])?"#
+            + #"(?:password|passwd|pwd|contraseña|passphrase))"#
+            + #"\s*[:=]\s*("[^"\n]{8,}"|'[^'\n]{8,}'|\S{8,})"#,
+        options: .caseInsensitive)
+
+    /// Digit runs with single spaces/dashes allowed between digits, bounded
+    /// away from identifier characters so filenames/tokens don't leak runs.
+    private static let digitRunPattern = compile(
+        #"(?<![A-Za-z0-9_])[0-9](?:[ -]?[0-9])*(?![A-Za-z0-9_])"#)
+
+    private static let envVarExpansionPattern = compile(#"^\$[A-Za-z_][A-Za-z0-9_]*$"#)
+    private static let functionCallPattern = compile(#"^[A-Za-z_][A-Za-z0-9_.]*\(.*\)$"#)
+    private static let subscriptAccessPattern = compile(#"^[A-Za-z_][A-Za-z0-9_.]*\[.*\]$"#)
+    private static let windowsPathPattern = compile(#"^[A-Za-z]:\\"#)
+    private static let emailTokenPattern = compile(#"^[^@\s:/]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$"#)
+    private static let containerRefPattern = compile(
+        #"^[a-z0-9-]+(?:\.[a-z0-9-]+)+/[A-Za-z0-9._:/@-]+$"#, options: .caseInsensitive)
+    private static let filenameTokenPattern = compile(
+        #"^[A-Za-z0-9._+-]+\.(?:"#
+            + #"swift|ts|tsx|js|jsx|mjs|cjs|go|py|rb|rs|sh|zsh|bash|md|txt|"#
+            + #"json|yaml|yml|toml|xml|plist|html|css|scss|png|jpg|jpeg|gif|"#
+            + #"webp|svg|pdf|zip|tar|gz|xz|dmg|pkg|xip|app|ipa|log|csv|sql|"#
+            + #"xcodeproj|xcstrings)$"#,
+        options: .caseInsensitive)
+
+    private static let knownPlaceholders: Set<String> = [
+        "changeme", "change_me", "change-me", "placeholder", "redacted", "[redacted]",
+        "your_password", "your-password", "your_passphrase", "your-passphrase",
+        "your_token", "your-token", "your_access_token", "your-access-token",
+        "example_password", "example-password", "example_token", "example-token",
+        "insert_password", "replace_me", "replace-me", "undefined", "required",
+        "optional", "nullable", "readonly", "password", "passphrase", "contraseña"
+    ]
+
+    private static let codeExpressionPrefixes: [String] = [
+        "process.env.", "os.environ", "req.", "request.", "config.", "settings.",
+        "self.", "this.", "ctx.", "env.", "params.", "args.", "secrets.", "vault.", "keychain."
+    ]
+
+    private static let urlSchemes: [String] = [
+        "http://", "https://", "ftp://", "ssh://", "git://", "mailto:", "file://",
+        "ws://", "wss://", "s3://", "gs://"
+    ]
+}
+
+// MARK: - Matchers & heuristics
+
+extension SensitiveDataDetector {
+    private static func allMatches(
+        of regex: NSRegularExpression, in text: String
+    ) -> [String] {
+        let range = NSRange(text.startIndex..., in: text)
+        return regex.matches(in: text, range: range).compactMap { match in
+            Range(match.range, in: text).map { String(text[$0]) }
+        }
+    }
+
+    /// Rejects kebab/snake slugs like `sk-authentication-middleware-v2` while
+    /// keeping real OpenAI tokens (legacy `sk-` keys are alphanumeric; scoped
+    /// `sk-proj-`/`sk-svcacct-`/`sk-admin-` keys carry mixed-case/digit entropy).
+    private func openAIKeyMatches(in text: String) -> [String] {
+        let full = NSRange(text.startIndex..., in: text)
+        return Self.openAIKeyPattern.matches(in: text, range: full).compactMap { match in
+            guard let wholeRange = Range(match.range, in: text),
+                let bodyRange = Range(match.range(at: 2), in: text)
+            else { return nil }
+            let hasScopePrefix = match.range(at: 1).location != NSNotFound
+            let body = text[bodyRange]
+            if !hasScopePrefix {
+                guard !body.contains("-"),
+                    body.contains(where: { $0.isNumber || $0.isUppercase })
+                else { return nil }
+            } else {
+                let hasMixedCase =
+                    body.contains(where: \.isUppercase) && body.contains(where: \.isLowercase)
+                guard hasMixedCase || body.contains(where: \.isNumber) else { return nil }
+            }
+            return String(text[wholeRange])
+        }
     }
 
     /// HTTP credential material: an `Authorization:` header line with a
     /// Bearer/Basic/Token credential, or a bare `Bearer <long opaque token>`
     /// (curl snippets). The 20-char floor on the bare form keeps prose that
     /// merely contains the word "bearer" out of the secret bucket.
-    private func containsAuthorizationSecret(_ text: String) -> Bool {
-        if matches(
-            #"(?i)\bauthorization\s*:\s*(bearer|basic|token)\s+[A-Za-z0-9\-._~+/=]{8,}"#,
-            in: text)
-        {
-            return true
+    private func authorizationSecretMatches(in text: String) -> [String] {
+        let full = NSRange(text.startIndex..., in: text)
+        var results: [String] = []
+        for regex in [Self.authHeaderPattern, Self.bareBearerPattern] {
+            for match in regex.matches(in: text, range: full) {
+                guard let wholeRange = Range(match.range, in: text),
+                    let valueRange = Range(match.range(at: 1), in: text)
+                else { continue }
+                let value = String(text[valueRange])
+                if Self.isPlaceholderValue(value) { continue }
+                results.append(String(text[wholeRange]))
+            }
         }
-        return matches(#"(?i)\bbearer\s+[A-Za-z0-9\-._~+/]{20,}=*"#, in: text)
+        return results
     }
 
-    /// Digit runs with single spaces/dashes allowed between digits. Compiled
-    /// once: the detector runs on every capture, and a large numeric paste can
-    /// hold thousands of runs.
-    private static let digitRunPattern: NSRegularExpression = {
-        // swiftlint:disable:next force_try
-        try! NSRegularExpression(pattern: #"(?<![0-9])[0-9](?:[ -]?[0-9])*(?![0-9])"#)
-    }()
-
-    /// Checks every digit run. An order number that fails Luhn must not hide a
-    /// later card, and a card glued to a CVV or a phone prefix must not hide
-    /// inside one longer run.
-    private func containsValidCard(_ text: String) -> Bool {
-        var found = false
+    /// Checks every digit run. An order number that fails IIN+Luhn must not
+    /// hide a later card, and a card glued to a CVV or a phone prefix must not
+    /// hide inside one longer run.
+    private func validCardMatches(in text: String) -> [String] {
+        var found: [String] = []
         Self.digitRunPattern.enumerateMatches(
             in: text, range: NSRange(text.startIndex..., in: text)
-        ) { match, _, stop in
+        ) { match, _, _ in
             guard let match, let range = Range(match.range, in: text) else { return }
-            if Self.containsCardSpan(text[range]) {
-                found = true
-                stop.pointee = true
+            if let cardSpan = Self.cardSpan(in: text[range]) {
+                found.append(cardSpan)
             }
         }
         return found
@@ -135,19 +346,16 @@ public struct SensitiveDataDetector: Sendable {
     /// Tries the run's longest leading span of 13–19 digits whatever its
     /// grouping (so 8-8 or digit-by-digit layouts stay covered), then every
     /// contiguous span of separator-delimited groups whose digits total 13–19.
-    /// A single group is a bare card number; a multi-group span only counts
-    /// when every group is 3–6 digits, the shapes card numbers are printed in
-    /// (4-4-4-4, 4-6-5, 4-4-4-4-3). That keeps a space-separated list of small
-    /// numbers, a date or a 7-digit order segment from turning into many extra
-    /// Luhn draws.
-    private static func containsCardSpan(_ run: Substring) -> Bool {
+    private static func cardSpan(in run: Substring) -> String? {
         let groups = run.split(whereSeparator: { $0 == " " || $0 == "-" })
         var leading = ""
         for group in groups {
             guard leading.count + group.count <= 19 else { break }
             leading += group
+            if leading.count >= 13, CardNumberValidator.isValid(leading) {
+                return leading
+            }
         }
-        if leading.count >= 13, Luhn.validates(leading) { return true }
 
         let cardShaped = { (group: Substring) in (3...6).contains(group.count) }
         for start in groups.indices {
@@ -158,53 +366,170 @@ public struct SensitiveDataDetector: Sendable {
                 }
                 digits += groups[end]
                 if digits.count > 19 { break }
-                if digits.count >= 13, Luhn.validates(digits) { return true }
+                if digits.count >= 13, CardNumberValidator.isValid(digits) { return digits }
             }
         }
-        return false
+        return nil
     }
 
     /// Three routes, all conservative:
-    /// 1. Context: "password:"/"pwd ="/"contraseña:" followed by a token.
+    /// 1. Context: "password:"/"pwd ="/"contraseña:" followed by a real value
+    ///    (excluding shell paths, env expansions, placeholders, and code exprs).
     /// 2. Shape: a single 12–64 char token using all four character classes
-    ///    with high Shannon entropy — random generator output, not prose.
+    ///    with high Shannon entropy — excluding URLs, paths, emails, images,
+    ///    filenames, and UUIDs.
     /// 3. Shape: a single ≥24 char all-alphanumeric token with very high
     ///    entropy — base32 TOTP seeds, random generator output.
-    private func isProbablePassword(_ text: String) -> Bool {
-        if let range = text.range(
-            of: #"(?i)(password|passwd|pwd|contraseña|passphrase)\s*[:=]\s*\S{8,}"#,
-            options: .regularExpression), !range.isEmpty
-        {
-            return true
-        }
+    private func probablePasswordMatches(in text: String) -> [String] {
+        let contextMatches = contextPasswordMatches(in: text)
+        if !contextMatches.isEmpty { return contextMatches }
 
         let token = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard (12...64).contains(token.count), !token.contains(where: \.isWhitespace) else {
-            return false
+            return []
         }
         // Known PUBLIC key formats (Stripe publishable) are high-entropy by
         // design but secret by no definition — masking them is pure noise.
         if token.range(of: #"^pk_(live|test)_"#, options: .regularExpression) != nil {
-            return false
+            return []
         }
+        if UUID(uuidString: token) != nil { return [] }
+        if Self.isURLWithEmbeddedCredential(token) { return [token] }
+        if Self.isPublicStructuredToken(token) { return [] }
+
         let classes = [
             token.contains(where: \.isUppercase),
             token.contains(where: \.isLowercase),
             token.contains(where: \.isNumber),
             token.contains { !$0.isLetter && !$0.isNumber }
         ]
-        if classes.allSatisfy({ $0 }) {
-            return shannonEntropy(token) > 3.0
+        if classes.allSatisfy({ $0 }), shannonEntropy(token) > 3.0 {
+            return [token]
         }
-        // 3. Shape: a long single-token alphanumeric with very high entropy —
-        //    base32 TOTP seeds, generator output. Fewer character classes, so
-        //    the bar is higher: ≥24 chars AND entropy > 4.0. Prose never
-        //    qualifies (whitespace fails the token guard above), and ordinary
-        //    long identifiers repeat characters, landing well below 4 bits.
         guard token.count >= 24,
-            token.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber) })
+            token.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber) }),
+            shannonEntropy(token) > 4.0
+        else { return [] }
+        return [token]
+    }
+
+    private func contextPasswordMatches(in text: String) -> [String] {
+        var results: [String] = []
+        let full = NSRange(text.startIndex..., in: text)
+
+        for match in Self.passwordContextPattern.matches(in: text, range: full) {
+            guard let keyRange = Range(match.range(at: 1), in: text),
+                let valueRange = Range(match.range(at: 2), in: text)
+            else { continue }
+            // Uppercase `PWD=` is POSIX present working directory in shell/env output.
+            if String(text[keyRange]) == "PWD" { continue }
+
+            let (cleaned, wasQuoted) = Self.unquoteValue(String(text[valueRange]))
+            guard cleaned.count >= 8 else { continue }
+            if Self.isNonSecretContextValue(cleaned, wasQuoted: wasQuoted) { continue }
+
+            results.append(String(text[keyRange.lowerBound..<valueRange.upperBound]))
+        }
+        return results
+    }
+
+    private static func unquoteValue(_ raw: String) -> (String, Bool) {
+        var value = raw
+        while value.last == ";" || value.last == "," {
+            value.removeLast()
+        }
+        if value.count >= 2,
+            (value.first == "\"" && value.last == "\"")
+                || (value.first == "'" && value.last == "'")
+        {
+            return (String(value.dropFirst().dropLast()), true)
+        }
+        return (value, false)
+    }
+
+    private static func isPlaceholderValue(_ value: String) -> Bool {
+        let trimmed = value.trimmingCharacters(in: CharacterSet(charactersIn: "\"'`;,"))
+        guard !trimmed.isEmpty else { return true }
+        if Set(trimmed).count <= 2 { return true }
+        let lowered = trimmed.lowercased()
+        return knownPlaceholders.contains(lowered)
+            || lowered.hasPrefix("your_")
+            || lowered.hasPrefix("your-")
+    }
+
+    private static func isNonSecretContextValue(_ value: String, wasQuoted: Bool) -> Bool {
+        if isPlaceholderValue(value) || isTemplateOrPath(value) { return true }
+        let lowered = value.lowercased()
+        if lowered.hasPrefix("http://") || lowered.hasPrefix("https://"),
+            !isURLWithEmbeddedCredential(value)
+        {
+            return true
+        }
+        return !wasQuoted && isCodeExpression(value, lowered: lowered)
+    }
+
+    private static func isTemplateOrPath(_ value: String) -> Bool {
+        if value.hasPrefix("${") || value.hasPrefix("$(") || value.hasPrefix("{{") {
+            return true
+        }
+        if value.hasPrefix("<"), value.hasSuffix(">") { return true }
+        if matches(envVarExpansionPattern, in: value) { return true }
+        return value.hasPrefix("/") || value.hasPrefix("./") || value.hasPrefix("../")
+            || value.hasPrefix("~/") || matches(windowsPathPattern, in: value)
+    }
+
+    private static func isCodeExpression(_ value: String, lowered: String) -> Bool {
+        if value.hasPrefix("["), value.hasSuffix("]") { return true }
+        if matches(functionCallPattern, in: value) || matches(subscriptAccessPattern, in: value) {
+            return true
+        }
+        return codeExpressionPrefixes.contains { lowered.hasPrefix($0) }
+    }
+
+    private static func isURLWithEmbeddedCredential(_ token: String) -> Bool {
+        let lowered = token.lowercased()
+        guard let scheme = urlSchemes.first(where: { lowered.hasPrefix($0) }),
+            scheme.hasSuffix("://"),
+            let components = URLComponents(string: token),
+            let password = components.password,
+            password.count >= 8
         else { return false }
-        return shannonEntropy(token) > 4.0
+        return !isNonSecretContextValue(password, wasQuoted: false)
+    }
+
+    private static func isPublicStructuredToken(_ token: String) -> Bool {
+        if let eq = token.firstIndex(of: "=") {
+            let lhs = token[..<eq]
+            let rhs = String(token[token.index(after: eq)...])
+            if !lhs.isEmpty, lhs.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "_" }),
+                !rhs.isEmpty,
+                isNonSecretContextValue(rhs, wasQuoted: false) || isPublicStructuredToken(rhs)
+            {
+                return true
+            }
+        }
+        let lowered = token.lowercased()
+        return urlSchemes.contains(where: { lowered.hasPrefix($0) })
+            || matches(emailTokenPattern, in: token)
+            || matches(containerRefPattern, in: token)
+            || matches(filenameTokenPattern, in: token)
+            || isLikelyFilePath(token)
+    }
+
+    private static func isLikelyFilePath(_ token: String) -> Bool {
+        let startsLikePath =
+            token.hasPrefix("/") || token.hasPrefix("~/") || token.hasPrefix("./")
+            || token.hasPrefix("../") || matches(windowsPathPattern, in: token)
+        guard startsLikePath else { return false }
+        let separators = token.count(where: { $0 == "/" || $0 == "\\" })
+        guard separators >= 2 else { return false }
+        return token.allSatisfy { char in
+            char.isLetter || char.isNumber || "._/@+:-\\~".contains(char)
+        }
+    }
+
+    private static func matches(_ regex: NSRegularExpression, in text: String) -> Bool {
+        regex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) != nil
     }
 
     /// Bits per character; random 4-class tokens land well above 3.
@@ -219,19 +544,61 @@ public struct SensitiveDataDetector: Sendable {
             return entropy - p * log2(p)
         }
     }
+}
 
-    private func matches(
-        _ pattern: String, in text: String, caseInsensitive: Bool = false
-    ) -> Bool {
-        text.range(
-            of: pattern,
-            options: caseInsensitive ? [.regularExpression, .caseInsensitive] : .regularExpression
-        ) != nil
+/// Shared payment-card validation (ISO/IEC 7812 IIN/BIN prefix + length +
+/// Luhn checksum) used by the tier-0 classifier, the sensitive detector, and
+/// model input sanitization so timestamps and generic numeric IDs stay clean.
+enum CardNumberValidator {
+    static func isValid(_ digits: String) -> Bool {
+        guard (13...19).contains(digits.count), digits.allSatisfy(\.isNumber) else {
+            return false
+        }
+        return matchesCardNetwork(digits) && Luhn.validates(digits)
+    }
+
+    private static func matchesCardNetwork(_ digits: String) -> Bool {
+        let len = digits.count
+        guard let p2 = Int(digits.prefix(2)),
+            let p3 = Int(digits.prefix(3)),
+            let p4 = Int(digits.prefix(4)),
+            let p6 = Int(digits.prefix(6))
+        else { return false }
+
+        // Visa
+        if digits.first == "4", len == 13 || len == 16 || len == 19 { return true }
+        // Mastercard
+        if len == 16, (51...55).contains(p2) || (2221...2720).contains(p4) { return true }
+        // American Express
+        if len == 15, p2 == 34 || p2 == 37 { return true }
+        // Discover
+        if (16...19).contains(len),
+            p4 == 6011 || (644...649).contains(p3) || p2 == 65
+                || (622126...622925).contains(p6)
+        {
+            return true
+        }
+        // Diners Club
+        if (14...19).contains(len),
+            (300...305).contains(p3) || p4 == 3095 || p2 == 36 || p2 == 38 || p2 == 39
+        {
+            return true
+        }
+        // JCB
+        if (16...19).contains(len), (3528...3589).contains(p4) { return true }
+        // UnionPay
+        if (16...19).contains(len), p2 == 62 { return true }
+        // Maestro
+        if (13...19).contains(len),
+            p2 == 50 || (56...58).contains(p2) || p4 == 6304 || p2 == 67
+        {
+            return true
+        }
+        return false
     }
 }
 
-/// Shared Luhn checksum (cards) — used by the tier-0 classifier and the
-/// sensitive detector.
+/// Shared Luhn checksum (cards) — used by `CardNumberValidator`.
 enum Luhn {
     static func validates(_ digits: String) -> Bool {
         guard digits.allSatisfy(\.isNumber), !digits.isEmpty else { return false }

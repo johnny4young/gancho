@@ -62,6 +62,73 @@ final class PeekSecretUITests: XCTestCase {
         XCTAssertTrue(row.waitForNonexistence(timeout: 5), "Delete now removes the secret")
     }
 
+    @MainActor
+    func testMarkNotSecretUnmasksClipAndSurfacesExceptionInIntelligence() throws {
+        let suite = "com.johnny4young.gancho.uitests.not-secret.\(UUID().uuidString)"
+        let nonce = UUID().uuidString
+        let app = launchPanel(
+            nonce: nonce, seedFlag: "-seed-peek-false-positive-secret", defaultsSuite: suite)
+        defer { app.terminate() }
+
+        let row = app.descendants(matching: .any).matching(identifier: "clip-row")
+            .matching(NSPredicate(format: "label BEGINSWITH 'secret,'")).firstMatch
+        XCTAssertTrue(row.appears(within: 15))
+        row.click()
+
+        let hero = app.descendants(matching: .any)["peek-secret-hero"].firstMatch
+        XCTAssertTrue(hero.appears(within: 5))
+        let reason = app.descendants(matching: .any)["peek-secret-reason"].firstMatch
+        XCTAssertTrue(reason.appears(within: 5), "reason caption should identify the matched rule")
+        XCTAssertTrue(
+            text(of: reason).contains("Probable password"),
+            "expected Probable password reason, got: \(text(of: reason))")
+
+        let notSecret = app.buttons["peek-not-secret"].firstMatch
+        XCTAssertTrue(notSecret.appears(within: 5))
+
+        notSecret.click()
+        XCTAssertTrue(
+            hero.waitForNonexistence(timeout: 5),
+            "Not a secret should demote the clip out of the secret hero")
+        let codeRow = app.descendants(matching: .any).matching(identifier: "clip-row")
+            .matching(NSPredicate(format: "label CONTAINS[c] '#!/usr/bin/env bash'")).firstMatch
+        XCTAssertTrue(
+            codeRow.appears(within: 5),
+            "demoted clip should reclassify to code with an unmasked preview")
+        app.terminate()
+
+        // Reopen Settings → Intelligence on the same defaults suite to verify
+        // category toggles and the persisted exception row.
+        let settingsApp = try launchSettingsWindow(extraArguments: [
+            "-use-temp-durable-store", "-start-capture-paused",
+            "-preserve-ui-test-defaults",
+            "-ui-test-defaults-suite", suite
+        ])
+        defer { settingsApp.terminate() }
+        let captureTab = settingsApp.buttons["settings-tab-capture"].firstMatch
+        XCTAssertTrue(captureTab.appears(within: 5))
+        captureTab.click()
+        let openIntelligence = settingsApp.buttons["open-intelligence"].firstMatch
+        XCTAssertTrue(openIntelligence.appears(within: 5))
+        openIntelligence.click()
+
+        let intelligence = settingsApp.windows["Intelligence"].firstMatch
+        XCTAssertTrue(intelligence.appears(within: 5))
+        let passwordsChip = intelligence.buttons["intelligence-secret-group-passwords"].firstMatch
+        XCTAssertTrue(passwordsChip.appears(within: 5))
+        let resetExceptions = intelligence.buttons["intelligence-clear-secret-exceptions"]
+            .firstMatch
+        XCTAssertTrue(
+            resetExceptions.appears(within: 5),
+            "Intelligence should show the Reset control when exceptions exist")
+
+        passwordsChip.click()
+        resetExceptions.click()
+        XCTAssertTrue(
+            resetExceptions.waitForNonexistence(timeout: 5),
+            "Reset should clear saved secret exceptions")
+    }
+
     /// macOS puts a static text's string in its label or its value.
     @MainActor
     private func text(of element: XCUIElement) -> String {
@@ -69,18 +136,21 @@ final class PeekSecretUITests: XCTestCase {
     }
 
     @MainActor
-    private func launchPanel(nonce: String) -> XCUIApplication {
+    private func launchPanel(
+        nonce: String,
+        seedFlag: String = "-seed-peek-secret",
+        defaultsSuite: String = "com.johnny4young.gancho.uitests.secret.\(UUID().uuidString)"
+    ) -> XCUIApplication {
         continueAfterFailure = false
         let app = GanchoUITestApplication()
         app.launchArguments = [
             "-open-panel-on-launch", "-use-temp-durable-store",
-            "-seed-peek-secret", "-force-free-tier", "-start-capture-paused",
+            seedFlag, "-force-free-tier", "-start-capture-paused",
             "-command-nonce", nonce,
             "-opaque-panel-for-ui-test", "-place-panel-for-ui-test",
             "-suppress-storage-notice-for-ui-test", "-AppleLanguages", "(en)",
             "-panel-content-width", "720", "-panel-content-height", "460",
-            "-ui-test-defaults-suite",
-            "com.johnny4young.gancho.uitests.secret.\(UUID().uuidString)"
+            "-ui-test-defaults-suite", defaultsSuite
         ]
         app.launch()
         app.activate()

@@ -29,6 +29,7 @@ struct SensitiveDataDetectorTests {
         ("ghp_abcdefghijklmnopqrstuvwxyz0123456789", .githubToken),
         ("gho_abcdefghijklmnopqrstuvwxyz0123456789", .githubToken),
         ("token: ghs_abcdefghijklmnopqrstuvwxyz0123456789", .githubToken),
+        ("github_pat_11ABCDEFG0123456789_abcdefghijklmnopqrstuv", .githubToken),
         // Slack
         ("xoxb-123456789012-abcdefghijklmnop", .slackToken),
         ("xoxp-2-123456789012-abcdefghijklmnop", .slackToken),
@@ -100,6 +101,8 @@ struct SensitiveDataDetectorTests {
         ("pwd: n0t-Th1s-0ne!", .probablePassword),
         ("contraseña: MiClave#2026", .probablePassword),
         ("passphrase = correct-horse-battery", .probablePassword),
+        ("DB_PASSWORD=Sup3r$ecret!", .probablePassword),
+        ("https://admin:Sup3r$ecret1@example.com/api", .probablePassword),
         // Passwords by shape (4 char classes + entropy)
         ("Xk9#mP2$vL5@qR8w", .probablePassword),
         ("J7!nF4&hT1*sW6^zB3%", .probablePassword),
@@ -133,7 +136,33 @@ struct SensitiveDataDetectorTests {
         "-----BEGIN PGP PUBLIC KEY BLOCK-----\nmQENBGXk",  // public block is public
         "https://hooks.slack.com/services/about",  // webhook docs URL, no T/B/token path
         "the quick brown fox jumps over the lazy dog by the river",  // long prose, spaces
-        "aaaabbbbccccddddeeeeffffgggg"  // long single-class token, low entropy
+        "aaaabbbbccccddddeeeeffffgggg",  // long single-class token, low entropy
+        // Shell/sudoers/env/code false-positive regressions
+        "echo \"${USER} ALL=(ALL) NOPASSWD: /sbin/shutdown\" | sudo tee /etc/sudoers.d/runner",
+        "PWD=/Users/johnny4young/Personal/github/gancho",
+        "OLDPWD=/Users/johnny4young/Personal",
+        "passwd: /etc/passwd",
+        "password=${DB_PASS}",
+        "password: ${{ secrets.NPM_TOKEN }}",
+        "password: <your-password>",
+        "password: changeme",
+        "password: ********",
+        "password = req.body.password",
+        "password = process.env.DB_PASSWORD",
+        "password = getPassword()",
+        // Public structured single-token strings with mixed case + digits + symbols
+        "https://youtu.be/dQw4w9WgXcQ",
+        "https://github.com/Johnny4Young/gancho/pull/437",
+        "https://company.atlassian.net/browse/PLAT-1234",
+        "/Users/johnny4young/Personal/Xcode_26.6.xip",
+        "Johnny4Young@gmail.com",
+        "ghcr.io/CirrusLabs/macos-tahoe:26.6",
+        "AppModel+UITestSeeds2.swift",
+        // Luhn-valid Unix ms timestamps and identifier-embedded digits
+        "1700000000005",
+        "media_1700000000005_a0594457.jpg",
+        // Kebab-case identifiers starting with sk-
+        "sk-authentication-middleware-v2"
     ]
 
     @Test("Everyday clips stay clean", arguments: Self.cleanInputs)
@@ -202,6 +231,43 @@ struct SensitiveDataDetectorTests {
     func nonCardNumbersStayClean() {
         #expect(
             detector.detect("order 1234 5678 9012 3456; reference 4111 1111 1111 1112") == nil)
+    }
+
+    @Test("A rejected password-like line does not hide a real password later in the clip")
+    func rejectedContextDoesNotHideLaterSecret() {
+        let script = """
+            echo "${USER} ALL=(ALL) NOPASSWD: /sbin/shutdown"
+            PWD=/Users/johnny4young/Personal/github/gancho
+            DB_PASSWORD=Sup3r$ecret!
+            """
+        #expect(detector.detect(script) == .probablePassword)
+    }
+
+    @Test("Disabling a category group skips only that group")
+    func disabledGroupPolicy() {
+        var policy = SecretDetectionPolicy.default
+        policy.setGroup(.passwords, enabled: false)
+        #expect(detector.detect("PASSWORD=Sup3r$ecret!", policy: policy) == nil)
+        #expect(detector.detect("AKIAIOSFODNN7EXAMPLE", policy: policy) == .awsAccessKey)
+    }
+
+    @Test("Allowing a clip remembers both the full text and triggering fragment, not other secrets")
+    func exceptionAllowsTextAndFragmentWithoutBlindingOtherSecrets() {
+        let original = "echo test\nPASSWORD=Sup3r$ecret!\n"
+        let findings = detector.allFindings(original)
+        #expect(findings.count == 1)
+
+        var policy = SecretDetectionPolicy.default
+        policy.allow(fullText: original, matchedFragments: findings.map(\.matchedFragment))
+
+        // Exact re-copy stays clean.
+        #expect(detector.detect(original, policy: policy) == nil)
+        // Modified script with the same allowed fragment stays clean.
+        let modified = "echo updated\nPASSWORD=Sup3r$ecret!\n"
+        #expect(detector.detect(modified, policy: policy) == nil)
+        // Adding a NEW real secret on another line is still caught.
+        let withNewSecret = modified + "export AWS_ACCESS_KEY_ID=AKIAIOSFODNN7EXAMPLE\n"
+        #expect(detector.detect(withNewSecret, policy: policy) == .awsAccessKey)
     }
 }
 
