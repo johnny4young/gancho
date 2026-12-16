@@ -142,7 +142,8 @@ struct PanelView: View {
     @Environment(\.colorScheme) private var colorScheme
 
     init(model: AppModel, displayDefaults: UserDefaults = .standard) {
-        _search = State(wrappedValue: PanelSearchModel(source: model))
+        _search = State(
+            wrappedValue: PanelSearchModel(source: model, initialResults: model.recentItems))
         _preview = State(wrappedValue: PanelPreviewModel())
         _panelTextSizeRaw = AppStorage(
             wrappedValue: PanelTextSize.standard.rawValue,
@@ -357,8 +358,8 @@ struct PanelView: View {
     private var panelSearchContent: some View {
         panelSurface
             .task {
-                await search.refreshSourceApps()
                 await search.refresh()
+                await search.refreshSourceApps()
             }
             .task { await model.refreshBoards() }
             .task { await refreshDeviceNames() }
