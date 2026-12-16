@@ -1609,20 +1609,22 @@ final class AppModel {
     }
 
     func pasteNextFromStack() {
-        Task {
-            while let item = reuseController.popNextFromStack() {
-                guard !pendingDeletionIDs.contains(item.id) else { continue }
-                guard (try? await store.content(for: item.id)) != nil else { continue }
-                guard !pendingDeletionIDs.contains(item.id) else { continue }
+        let store = store
+        reuseController.pasteNextFromStack(
+            isPendingDeletion: { [weak self] in self?.pendingDeletionIDs.contains($0) ?? true },
+            contentExists: { try await store.content(for: $0) != nil },
+            deliver: { [weak self] item in
+                guard let self else { return }
+                guard let item else {
+                    refreshStackStrip()
+                    return
+                }
                 paste(item)
                 if pasteStackEntries.isEmpty {
                     toasts.show(GanchoToast(message: "Paste stack finished"))
                 }
                 restartStackIdleTimer()
-                return
-            }
-            refreshStackStrip()
-        }
+            })
     }
 
     func skipInStack() {

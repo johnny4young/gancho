@@ -293,6 +293,60 @@ struct ReuseControllerTests {
         #expect(controller.pasteStackEntries.isEmpty)
     }
 
+    @Test("A stack paste skips missing clips but stops on a failed read and keeps the entry")
+    func stackPasteSkipsMissingAndKeepsUnreadable() async {
+        let controller = makeController(store: ReuseStoreSpy())
+        let missing = clip("missing")
+        let unreadable = clip("unreadable")
+        let last = clip("last")
+        controller.pushToStack([missing, unreadable, last])
+        struct ReadFailed: Error {}
+        var delivered: [UUID?] = []
+
+        await controller.pasteNextFromStack(
+            isPendingDeletion: { _ in false },
+            contentExists: { id in
+                if id == unreadable.id { throw ReadFailed() }
+                return id != missing.id
+            },
+            deliver: { delivered.append($0?.id) }
+        ).value
+
+        #expect(delivered == [nil])
+        #expect(controller.pasteStack.next?.clip.id == unreadable.id)
+        #expect(controller.pasteStack.remaining == 2)
+    }
+
+    @Test("Quick stack presses read one at a time and paste in stack order")
+    func stackPastesRunInOrder() async {
+        let controller = makeController(store: ReuseStoreSpy())
+        let first = clip("first")
+        let second = clip("second")
+        controller.pushToStack([first, second])
+        var delivered: [UUID?] = []
+        var reading = 0
+        var overlapped = false
+        let contentExists: (UUID) async throws -> Bool = { _ in
+            reading += 1
+            overlapped = overlapped || reading > 1
+            for _ in 0..<5 { await Task.yield() }
+            reading -= 1
+            return true
+        }
+
+        let firstPress = controller.pasteNextFromStack(
+            isPendingDeletion: { _ in false }, contentExists: contentExists,
+            deliver: { delivered.append($0?.id) })
+        let secondPress = controller.pasteNextFromStack(
+            isPendingDeletion: { _ in false }, contentExists: contentExists,
+            deliver: { delivered.append($0?.id) })
+        await firstPress.value
+        await secondPress.value
+
+        #expect(!overlapped)
+        #expect(delivered == [first.id, second.id])
+    }
+
     @Test("Cyclic selection wraps and resets after eight seconds of silence")
     func cyclicSelection() async {
         let store = ReuseStoreSpy()

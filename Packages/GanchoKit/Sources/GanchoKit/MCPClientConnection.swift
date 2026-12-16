@@ -38,6 +38,15 @@ public struct MCPClientConnection: Sendable {
     public func connect(
         configURL: URL?, command: String, storeDirectory: URL, now: Date = .now
     ) throws -> Result {
+        try connect(
+            configURL: configURL, command: command, storeDirectory: storeDirectory, now: now,
+            restore: MCPClientConfigFile.restore)
+    }
+
+    func connect(
+        configURL: URL?, command: String, storeDirectory: URL, now: Date,
+        restore: (Data?, URL) throws -> Void
+    ) throws -> Result {
         let existing = try configURL.flatMap(MCPClientConfigFile.read)
         let currentID = try MCPClientConfigFile.grantID(in: existing)
         var grant = newGrant(at: now)
@@ -77,11 +86,12 @@ public struct MCPClientConnection: Sendable {
                 config: config, grant: grant, entry: entry(), backup: backup,
                 turnedServerOn: turnedServerOn)
         } catch {
-            if wroteFile, let configURL {
-                try? MCPClientConfigFile.restore(existing, to: configURL)
-                if let backup {
-                    try? FileManager.default.removeItem(at: backup)
-                }
+            // A failed restore keeps the backup: it is then the only copy of
+            // the previous file.
+            if wroteFile, let configURL, (try? restore(existing, configURL)) != nil,
+                let backup
+            {
+                try? FileManager.default.removeItem(at: backup)
             }
             throw error
         }

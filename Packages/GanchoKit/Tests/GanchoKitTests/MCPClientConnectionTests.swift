@@ -117,6 +117,23 @@ final class MCPClientConnectionTests {
         #expect(MCPServerConfig.load(fromStoreDirectory: store) == first.config)
     }
 
+    @Test("When the file can't be put back either, its backup is kept")
+    func failedRestoreKeepsTheBackup() throws {
+        _ = try connect()
+        let manager = FileManager.default
+        try manager.setAttributes([.posixPermissions: 0o500], ofItemAtPath: store.path)
+        defer { try? manager.setAttributes([.posixPermissions: 0o700], ofItemAtPath: store.path) }
+        struct RestoreFailed: Error {}
+
+        #expect(throws: (any Error).self) {
+            try MCPClientConnection(client: .cursor, board: board, scope: .all, lifetime: 3_600)
+                .connect(
+                    configURL: file, command: "/usr/local/bin/gancho", storeDirectory: store,
+                    now: now.addingTimeInterval(60), restore: { _, _ in throw RestoreFailed() })
+        }
+        #expect(try backups().count == 1)
+    }
+
     @Test("A reviewed-selection grant with clipIDs is never reused in place as a board grant")
     func reviewedSelectionGrantIsNotReused() throws {
         let reviewed = MCPClientGrant(

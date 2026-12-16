@@ -55,6 +55,7 @@ public final class ReuseController {
     }
 
     private var stack = PasteStack()
+    @ObservationIgnored private var stackPasteTask: Task<Void, Never>?
     @ObservationIgnored private let store: any ClipboardStore
     @ObservationIgnored private let usageStore: (any ReuseUsageStoring)?
     @ObservationIgnored private let deletionCoordinator: DeletionCoordinator
@@ -179,6 +180,48 @@ public final class ReuseController {
 
     public func popNextFromStack() -> ClipItem? {
         stack.takeNext()
+    }
+
+    /// Hands `deliver` the next stack clip that can still be pasted, or nil.
+    /// Presses run one at a time, so pastes keep the stack's order.
+    @discardableResult
+    public func pasteNextFromStack(
+        isPendingDeletion: @escaping (UUID) -> Bool,
+        contentExists: @escaping (UUID) async throws -> Bool,
+        deliver: @escaping (ClipItem?) -> Void
+    ) -> Task<Void, Never> {
+        let previous = stackPasteTask
+        let task = Task {
+            await previous?.value
+            deliver(
+                await takeNextPasteableFromStack(
+                    isPendingDeletion: isPendingDeletion, contentExists: contentExists))
+        }
+        stackPasteTask = task
+        return task
+    }
+
+    /// Skips entries being deleted or whose content is gone. A read that fails
+    /// stops the run and keeps the entry, so the next press retries it.
+    private func takeNextPasteableFromStack(
+        isPendingDeletion: (UUID) -> Bool,
+        contentExists: (UUID) async throws -> Bool
+    ) async -> ClipItem? {
+        while let item = stack.next?.clip {
+            guard !isPendingDeletion(item.id) else {
+                stack.skip()
+                continue
+            }
+            guard let exists = try? await contentExists(item.id) else { return nil }
+            // The stack may have been edited during the read.
+            guard stack.next?.clip.id == item.id else { continue }
+            guard exists, !isPendingDeletion(item.id) else {
+                stack.skip()
+                continue
+            }
+            return stack.takeNext()
+        }
+        return nil
     }
 
     public func skipInStack() { stack.skip() }
