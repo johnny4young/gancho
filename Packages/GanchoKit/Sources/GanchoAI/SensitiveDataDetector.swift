@@ -117,11 +117,12 @@ public struct SensitiveDataDetector: Sendable {
     }
 
     /// Pasteboard and share concealment: a detected secret, an always-masked
-    /// kind (a JWT), or a card the user has not allowed. Independent of the
-    /// capture toggle, which only decides whether a clip is stored as a secret.
+    /// kind (a JWT), or a card the user has not allowed. Only "Not a secret"
+    /// exceptions relax it; the capture toggle and category chips never do.
     public func shouldConceal(
         _ text: String, policy: SecretDetectionPolicy = .default, kind: ClipContentKind? = nil
     ) -> Bool {
+        let policy = policy.exceptionsOnly
         let kind = kind ?? RuleClassifier().classify(text)
         if kind == .creditCard ? policy.masksCard(text) : kind.prefersMaskedPreview { return true }
         return detect(text, policy: policy) != nil
@@ -521,8 +522,10 @@ extension SensitiveDataDetector {
         if let eq = token.firstIndex(of: "=") {
             let lhs = token[..<eq]
             let rhs = String(token[token.index(after: eq)...])
+            if isURLWithEmbeddedCredential(rhs) { return false }
+            // A value made only of `=` is base64 padding, not an assignment.
             if !lhs.isEmpty, lhs.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "_" }),
-                !rhs.isEmpty,
+                rhs.contains(where: { $0 != "=" }),
                 isNonSecretContextValue(rhs, wasQuoted: false) || isPublicStructuredToken(rhs)
             {
                 return true
@@ -570,7 +573,7 @@ extension SensitiveDataDetector {
 /// `PGPASSWORD`), shared by detection and model-input redaction. The shell
 /// names `NOPASSWD` and `OLDPWD` never qualify.
 enum SecretNamePattern {
-    static let compoundPrefix = #"(?!(?:NOPASSWD|OLDPWD)\b)[A-Za-z0-9_-]*"#
+    static let compoundPrefix = #"(?!(?:NOPASSWD|OLDPWD)\b)[A-Za-z0-9_-]{0,64}"#
 }
 
 /// Shared payment-card validation (ISO/IEC 7812 IIN/BIN prefix + length +

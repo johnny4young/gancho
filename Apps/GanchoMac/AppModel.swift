@@ -320,6 +320,8 @@ final class AppModel {
         }
     }
 
+    @ObservationIgnored private var secretExceptionKeyLoad: SecretExceptionKeyStore.KeyLoad
+
     /// On-device intelligence toggles (the Intelligence screen). Each gates a
     /// real enrichment stage in `enrich`/`ClipItemFactory.make`.
     var intelligence: IntelligencePreferences {
@@ -496,7 +498,8 @@ final class AppModel {
             }
         #endif
         var loadedIntelligence = IntelligencePreferences.load(from: appDefaults)
-        loadedIntelligence.secretDetection.exceptionKey = Self.loadSecretExceptionKey()
+        secretExceptionKeyLoad = Self.loadSecretExceptionKey()
+        loadedIntelligence.secretDetection.exceptionKey = secretExceptionKeyLoad.key
         intelligence = loadedIntelligence
         spotlightIndexing = appDefaults.object(forKey: "spotlightIndexing") as? Bool ?? true
         privateModeAutoOff = PrivateModeAutoOff.load(from: appDefaults)
@@ -965,7 +968,8 @@ final class AppModel {
     }
 
     func ingestionConfiguration() -> ClipIngestionCoordinator.Configuration {
-        ClipIngestionCoordinator.Configuration(
+        retrySecretExceptionKeyIfLocked()
+        return ClipIngestionCoordinator.Configuration(
             sensitiveLifetime: retentionPolicy.sensitiveLifetime,
             detectSecrets: intelligence.detectSecrets,
             tier: tier,
@@ -2168,6 +2172,7 @@ final class AppModel {
     /// its exception hash for future copies, and queues it for sync.
     func markNotSecret(_ item: ClipItem) {
         guard let fullStore else { return }
+        retrySecretExceptionKeyIfLocked()
         Task { @MainActor in
             switch await secretDemotionController.markNotSecret(
                 item,
@@ -2231,13 +2236,22 @@ final class AppModel {
             && intelligence.secretDetection.wasDemoted(clipID: item.id)
     }
 
-    private static func loadSecretExceptionKey() -> SecretExceptionKey? {
+    private static func loadSecretExceptionKey() -> SecretExceptionKeyStore.KeyLoad {
         #if DEBUG
             // UI tests run ad-hoc signed rebuilds on throwaway defaults; a Keychain
             // item would prompt for access after every rebuild.
-            if CommandLine.arguments.contains("-ui-test-defaults-suite") { return .random() }
+            if CommandLine.arguments.contains("-ui-test-defaults-suite") {
+                return SecretExceptionKey.random().map { .loaded($0) } ?? .unavailable
+            }
         #endif
-        return SecretExceptionKeyStore.platformDefault.loadOrCreateKey()
+        return SecretExceptionKeyStore.platformDefault.loadKey()
+    }
+
+    /// A Keychain locked at launch is asked again; a denied or broken one is not.
+    private func retrySecretExceptionKeyIfLocked() {
+        guard secretExceptionKeyLoad == .locked else { return }
+        secretExceptionKeyLoad = SecretExceptionKeyStore.platformDefault.loadKey()
+        if let key = secretExceptionKeyLoad.key { intelligence.secretDetection.exceptionKey = key }
     }
 
     func clearSecretExceptions() {

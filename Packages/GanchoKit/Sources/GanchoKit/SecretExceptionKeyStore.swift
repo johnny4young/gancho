@@ -30,33 +30,53 @@ public struct SecretExceptionKeyStore: Sendable {
         self.operations = operations
     }
 
+    /// The outcome of a key lookup. `locked` (before first unlock) is worth
+    /// retrying; `unavailable` (denied, missing entitlement, malformed) is not.
+    public enum KeyLoad: Sendable, Equatable {
+        case loaded(SecretExceptionKey)
+        case locked
+        case unavailable
+
+        public var key: SecretExceptionKey? {
+            if case .loaded(let key) = self { key } else { nil }
+        }
+    }
+
     /// The existing key, or a new one stored now. Nil on any Keychain failure
     /// or a malformed item, so callers fail closed (no exceptions match).
     public func loadOrCreateKey() -> SecretExceptionKey? {
+        loadKey().key
+    }
+
+    public func loadKey() -> KeyLoad {
         switch read() {
-        case .found(let key): return key
-        case .unusable: return nil
+        case .found(let key): return .loaded(key)
+        case .locked: return .locked
+        case .unusable: return .unavailable
         case .missing: break
         }
-        guard let key = SecretExceptionKey.random() else { return nil }
+        guard let key = SecretExceptionKey.random() else { return .unavailable }
         var insert = baseQuery()
         insert[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
         insert[kSecValueData as String] = key.bytes
         switch operations.add(insert) {
         case errSecSuccess:
-            return key
+            return .loaded(key)
         case errSecDuplicateItem:
             // Another process (app or extension) won the first-launch race.
-            if case .found(let winner) = read() { return winner }
-            return nil
+            if case .found(let winner) = read() { return .loaded(winner) }
+            return .unavailable
+        case errSecInteractionNotAllowed:
+            return .locked
         default:
-            return nil
+            return .unavailable
         }
     }
 
     private enum ReadResult {
         case found(SecretExceptionKey)
         case missing
+        case locked
         case unusable
     }
 
@@ -70,6 +90,8 @@ public struct SecretExceptionKeyStore: Sendable {
             return data.flatMap(SecretExceptionKey.init(bytes:)).map(ReadResult.found) ?? .unusable
         case errSecItemNotFound:
             return .missing
+        case errSecInteractionNotAllowed:
+            return .locked
         default:
             return .unusable
         }

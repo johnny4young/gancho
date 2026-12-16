@@ -55,6 +55,29 @@ struct SecretExceptionKeyTests {
         #expect(store.loadOrCreateKey() == SecretExceptionKey(bytes: winner))
     }
 
+    @Test("Only a Keychain locked before first unlock is worth retrying")
+    func lockedKeychainIsRetryable() throws {
+        let keychain = MemoryKeychain()
+        let store = SecretExceptionKeyStore(accessGroup: nil, operations: keychain)
+        keychain.readStatus = errSecInteractionNotAllowed
+        #expect(store.loadKey() == .locked)
+        keychain.readStatus = nil
+        keychain.addStatus = errSecInteractionNotAllowed
+        #expect(store.loadKey() == .locked)
+        keychain.addStatus = nil
+        #expect(try #require(store.loadKey().key).bytes.count == SecretExceptionKey.byteCount)
+
+        let denied = MemoryKeychain()
+        denied.readStatus = errSecAuthFailed
+        #expect(
+            SecretExceptionKeyStore(accessGroup: nil, operations: denied).loadKey() == .unavailable)
+        let malformed = MemoryKeychain()
+        malformed.stored = Data(repeating: 1, count: 4)
+        #expect(
+            SecretExceptionKeyStore(accessGroup: nil, operations: malformed).loadKey()
+                == .unavailable)
+    }
+
     @Test("An unreadable, unwritable, or malformed key yields no key")
     func failsClosed() {
         let locked = MemoryKeychain()
@@ -83,7 +106,9 @@ struct SecretExceptionKeyTests {
         #expect(keyless.exceptionCount == 0)
         #expect(keyless.exceptionHash(of: "anything") == nil)
 
-        var keyed = SecretDetectionPolicy(exceptionKey: try #require(SecretExceptionKey.random()))
+        let key = try #require(SecretExceptionKey.random())
+
+        var keyed = SecretDetectionPolicy(exceptionKey: key)
         keyed.allow(fullText: "DB_PASSWORD=Sup3r$ecret!")
         var stripped = keyed
         stripped.exceptionKey = nil
@@ -94,7 +119,8 @@ struct SecretExceptionKeyTests {
     @Test("Hashes are keyed: another install's key matches nothing, and no plain SHA-256 is stored")
     func hashesAreKeyed() throws {
         let value = "DB_PASSWORD=Sup3r$ecret!"
-        var mine = SecretDetectionPolicy(exceptionKey: try #require(SecretExceptionKey.random()))
+        let key = try #require(SecretExceptionKey.random())
+        var mine = SecretDetectionPolicy(exceptionKey: key)
         mine.allow(fullText: value)
         var theirs = mine
         theirs.exceptionKey = SecretExceptionKey.random()
@@ -118,7 +144,8 @@ struct SecretExceptionKeyTests {
     @Test("Mark as secret revokes the demoted clip's exception, re-copies included")
     func revokeForgetsDemotedClip() throws {
         let clip = UUID()
-        var policy = SecretDetectionPolicy(exceptionKey: try #require(SecretExceptionKey.random()))
+        let key = try #require(SecretExceptionKey.random())
+        var policy = SecretDetectionPolicy(exceptionKey: key)
         policy.allow(
             fullText: "PASSWORD=Sup3r$ecret!", matchedFragments: ["PASSWORD=Sup3r$ecret!"],
             clipID: clip)

@@ -121,6 +121,10 @@ struct SensitiveDataDetectorTests {
         ("DBPassword: hunter2hunter2", .probablePassword),
         ("MySQLPassword: hunter2hunter2", .probablePassword),
         ("https://admin:Sup3r$ecret1@example.com/api", .probablePassword),
+        ("API_URL=https://admin:S3cr3tPa55!@api.example.com", .probablePassword),
+        // Padded base64: the trailing `=` is padding, not a NAME=value pair.
+        ("QWxhZGRpbjpvcGVuU2VzYW1lMTIz==", .probablePassword),
+        ("QWxhZGRpbjpvcGVuU2VzYW1lMTIzNA=", .probablePassword),
         // Passwords by shape (4 char classes + entropy)
         ("Xk9#mP2$vL5@qR8w", .probablePassword),
         ("J7!nF4&hT1*sW6^zB3%", .probablePassword),
@@ -263,6 +267,16 @@ struct SensitiveDataDetectorTests {
         #expect(detector.detect(script) == .probablePassword)
     }
 
+    @Test("The shared secret-name prefix is bounded, so long kebab or snake runs stay linear")
+    func compoundPrefixIsBounded() {
+        let unbounded = #"[*+]|\{[0-9]+,\}"#
+        #expect(
+            SecretNamePattern.compoundPrefix.range(of: unbounded, options: .regularExpression)
+                == nil)
+        #expect(
+            detector.detect("MY_APP_PRIMARY_DATABASE_PASSWORD=hunter2hunter2") == .probablePassword)
+    }
+
     @Test("Disabling a category group skips only that group")
     func disabledGroupPolicy() {
         var policy = SecretDetectionPolicy.default
@@ -271,7 +285,7 @@ struct SensitiveDataDetectorTests {
         #expect(detector.detect("AKIAIOSFODNN7EXAMPLE", policy: policy) == .awsAccessKey)
     }
 
-    @Test("Concealment ignores the capture toggle; only an exception or the card toggle relaxes it")
+    @Test("Concealment ignores every toggle; only a Not a secret exception relaxes it")
     func concealment() {
         let jwt = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9" + ".eyJzdWIiOiIxMjMifQ.c2lnbmF0dXJl"
         #expect(detector.shouldConceal("DB_PASSWORD=Sup3r$ecret!"))
@@ -283,9 +297,11 @@ struct SensitiveDataDetectorTests {
         allowed.allow(fullText: "4111 1111 1111 1111", matchedFragments: ["4111111111111111"])
         #expect(!detector.shouldConceal("4111-1111-1111-1111", policy: allowed))
 
-        var cardsOff = SecretDetectionPolicy.default
-        cardsOff.setGroup(.creditCards, enabled: false)
-        #expect(!detector.shouldConceal("4111 1111 1111 1111", policy: cardsOff))
+        var chipsOff = SecretDetectionPolicy.default
+        for group in SecretDetectionGroup.allCases { chipsOff.setGroup(group, enabled: false) }
+        #expect(detector.shouldConceal("4111 1111 1111 1111", policy: chipsOff))
+        #expect(detector.shouldConceal("DB_PASSWORD=Sup3r$ecret!", policy: chipsOff))
+        #expect(detector.shouldConceal("AKIAIOSFODNN7EXAMPLE", policy: chipsOff))
     }
 
     @Test("Allowing a private key never allows another key with the same header")

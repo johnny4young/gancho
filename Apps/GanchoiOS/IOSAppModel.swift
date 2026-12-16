@@ -140,6 +140,15 @@ final class IOSAppModel {
         didSet { intelligence.save(to: SharedCapture.preferences) }
     }
 
+    @ObservationIgnored private var secretExceptionKeyLoad: SecretExceptionKeyStore.KeyLoad
+
+    /// A Keychain locked before first unlock is asked again; a denied one is not.
+    private func retrySecretExceptionKeyIfLocked() {
+        guard secretExceptionKeyLoad == .locked else { return }
+        secretExceptionKeyLoad = SecretExceptionKeyStore.platformDefault.loadKey()
+        if let key = secretExceptionKeyLoad.key { intelligence.secretDetection.exceptionKey = key }
+    }
+
     /// Curated-Library Spotlight donation (snippets + pins only — never raw
     /// history). Turning it off wipes Gancho's Spotlight domain immediately.
     var spotlightIndexing: Bool {
@@ -198,8 +207,8 @@ final class IOSAppModel {
         let forceFreeTier = CommandLine.arguments.contains("-force-free-tier")
         SharedCapture.adoptLegacyPreferences(from: defaults)
         var loadedIntelligence = IntelligencePreferences.load(from: SharedCapture.preferences)
-        loadedIntelligence.secretDetection.exceptionKey =
-            SecretExceptionKeyStore.platformDefault.loadOrCreateKey()
+        secretExceptionKeyLoad = SecretExceptionKeyStore.platformDefault.loadKey()
+        loadedIntelligence.secretDetection.exceptionKey = secretExceptionKeyLoad.key
         intelligence = loadedIntelligence
         spotlightIndexing =
             UserDefaults.standard.object(forKey: "spotlightIndexing") as? Bool ?? true
@@ -668,6 +677,7 @@ final class IOSAppModel {
     @discardableResult
     func markNotSecret(_ item: ClipItem) async -> ClipItem? {
         guard let full else { return nil }
+        retrySecretExceptionKeyIfLocked()
         switch await secretDemotionController.markNotSecret(
             item,
             policy: intelligence.secretDetection,
@@ -1634,7 +1644,8 @@ final class IOSAppModel {
     private func ingestionConfiguration(
         precomputedKind: ClipContentKind?
     ) -> ClipIngestionCoordinator.Configuration {
-        ClipIngestionCoordinator.Configuration(
+        retrySecretExceptionKeyIfLocked()
+        return ClipIngestionCoordinator.Configuration(
             sensitiveLifetime: RetentionPolicy.load(from: SharedCapture.preferences)
                 .sensitiveLifetime,
             detectSecrets: intelligence.detectSecrets,

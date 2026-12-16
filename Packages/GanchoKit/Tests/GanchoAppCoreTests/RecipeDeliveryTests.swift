@@ -34,7 +34,8 @@ struct RecipeDeliveryTests {
     @Test("The transform gate honors Not a secret, never a disabled category")
     func transformGateHonorsOnlyExceptions() throws {
         let text = "DB_PASSWORD=Sup3r$ecret!"
-        var policy = SecretDetectionPolicy(exceptionKey: try #require(SecretExceptionKey.random()))
+        let key = try #require(SecretExceptionKey.random())
+        var policy = SecretDetectionPolicy(exceptionKey: key)
         policy.setGroup(.passwords, enabled: false)
         policy.setGroup(.creditCards, enabled: false)
         #expect(ClipboardTransformInput.historyValue(text, exceptions: policy) == nil)

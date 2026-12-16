@@ -177,7 +177,8 @@ struct DoubleCopyMergeTests {
         let spy = MergeSyncSpy()
         let deletion: @Sendable ([UUID]) async -> Void = { _ in }
         let target = try await store.insert(ClipItem(contentHash: "k"), content: .text("key:"))
-        var policy = SecretDetectionPolicy(exceptionKey: try #require(SecretExceptionKey.random()))
+        let key = try #require(SecretExceptionKey.random())
+        var policy = SecretDetectionPolicy(exceptionKey: key)
         policy.setGroup(.awsKeys, enabled: false)
         let disabled = await ClipMergeWorkflow(exceptions: policy).merge(
             "AKIAIOSFODNN7EXAMPLE", into: target.id, discarding: nil, store: store,

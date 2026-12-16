@@ -99,19 +99,23 @@ extension GRDBClipboardStore: ClipSensitivityMutating {
                     """,
                 arguments: [now, id.uuidString])
             let retracted = db.changesCount == 1
+            // Captured secrets get no generated title, and their lifetime runs
+            // from createdAt; restart it so retention honors the countdown.
             try db.execute(
                 sql: """
                     UPDATE clip
                     SET isSensitive = 1,
                         expiresAt = ?,
                         kind = ?,
+                        title = '',
                         preview = ?,
+                        createdAt = ?,
                         updatedAt = ?,
                         needsUpload = 0,
                         syncSystemFields = NULL
                     WHERE id = ? AND isSensitive = 0
                     """,
-                arguments: [expiresAt, kind.rawValue, preview, now, id.uuidString])
+                arguments: [expiresAt, kind.rawValue, preview, now, now, id.uuidString])
             guard db.changesCount == 1 else { return nil }
             try db.execute(
                 sql: "DELETE FROM clip_embedding WHERE clipID = ?",

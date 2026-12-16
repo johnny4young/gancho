@@ -14,7 +14,9 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
   clears its expiry, and queues it for iCloud sync. Future copies stay unmasked
   while real secrets still trigger; Gancho stores only HMAC-SHA256 hashes of the
   clip and matched fragments, keyed by a per-device Keychain key. **Mark as
-  secret** reverts it. The action is hidden while the screen is shared.
+  secret** reverts it, dropping its title and starting a full secret lifetime.
+  The action is hidden while the screen is shared. Pasteboard concealment
+  ignores the category toggles; only "Not a secret" relaxes it.
 - **Interactive secret-category toggles and exception reset** in Intelligence
   settings on macOS and iOS, plus a label on masked secret cards naming the
   rule that matched.
