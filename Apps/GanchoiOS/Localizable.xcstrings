@@ -4242,6 +4242,66 @@
         }
       }
     },
+    "Archived copies": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copias archivadas"
+          }
+        }
+      }
+    },
+    "Delete archived copies…": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eliminar copias archivadas…"
+          }
+        }
+      }
+    },
+    "Delete archived copies?": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Eliminar las copias archivadas?"
+          }
+        }
+      }
+    },
+    "These copies can't be read right now. They might become readable later, for example after iCloud Keychain syncs. Deleting them is permanent.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Estas copias no se pueden leer en este momento. Es posible que se puedan leer más adelante, por ejemplo, cuando se sincronice el llavero de iCloud. Si las eliminas, será para siempre."
+          }
+        }
+      }
+    },
+    "Couldn’t delete the archived copies.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudieron eliminar las copias archivadas."
+          }
+        }
+      }
+    },
+    "Couldn’t delete some archived copies.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudieron eliminar algunas copias archivadas."
+          }
+        }
+      }
+    },
     "Remove unreadable clips?": {
       "localizations": {
         "es": {

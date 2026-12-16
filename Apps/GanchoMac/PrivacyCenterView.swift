@@ -17,7 +17,7 @@ struct PrivacyCenterView: View {
     @State private var unrecoverableSynced = 0
     @State private var confirmsUnrecoverableRemoval = false
     @State var pendingArchiveToRestore: RecoverableStoreArchive?
-    @State var archiveRestoreActionRunning = false
+    @State var confirmsArchivedCopiesDeletion = false
     @State private var mcpAccesses: [MCPAccessEvent] = []
     @State var mcpCalls = 0
     @State private var mcpResultsReturned = 0
@@ -323,6 +323,7 @@ struct PrivacyCenterView: View {
         ) { archive in
             Button("Restore and Relaunch") {
                 pendingArchiveToRestore = nil
+                // Refused, without a relaunch, while another archive action runs.
                 runArchiveRestoreAction {
                     if await model.scheduleArchiveRestore(archive) {
                         model.relaunchAfterArchiveRestore()

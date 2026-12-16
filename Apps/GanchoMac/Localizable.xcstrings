@@ -15442,6 +15442,102 @@
         }
       }
     },
+    "Archived copies": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Archived copies"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copias archivadas"
+          }
+        }
+      }
+    },
+    "Delete archived copies…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete archived copies…"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eliminar copias archivadas…"
+          }
+        }
+      }
+    },
+    "Delete archived copies?": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete archived copies?"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Eliminar las copias archivadas?"
+          }
+        }
+      }
+    },
+    "Archived and replaced histories on this Mac are permanently deleted and can’t be restored. Your current history stays.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Archived and replaced histories on this Mac are permanently deleted and can’t be restored. Your current history stays."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Los historiales archivados y reemplazados de este Mac se eliminan para siempre y no se pueden restaurar. Tu historial actual se conserva."
+          }
+        }
+      }
+    },
+    "Couldn’t delete the archived copies.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn’t delete the archived copies."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudieron eliminar las copias archivadas."
+          }
+        }
+      }
+    },
+    "Couldn’t delete some archived copies.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn’t delete some archived copies."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudieron eliminar algunas copias archivadas."
+          }
+        }
+      }
+    },
     "Restore and Relaunch": {
       "localizations": {
         "en": {

@@ -37,5 +37,30 @@ final class PrivacyCenterArchiveRestoreUITests: XCTestCase {
         XCTAssertEqual(cancel.label, "Cancel restore")
         XCTAssertTrue(app.buttons["privacy-relaunch-archive-restore"].firstMatch.exists)
         XCTAssertFalse(app.buttons["privacy-restore-undo"].firstMatch.exists)
+        XCTAssertFalse(app.buttons["privacy-delete-archived-copies"].firstMatch.exists)
+    }
+
+    @MainActor
+    func testArchivedCopiesDeleteAfterConfirmation() throws {
+        let app = launch(state: "copies")
+        defer { app.terminate() }
+        let delete = app.buttons["privacy-delete-archived-copies"].firstMatch
+        XCTAssertTrue(delete.appears(within: 10))
+        XCTAssertEqual(delete.label, "Delete archived copies…")
+
+        app.activate()
+        try SynthesizedInput.requireForeground(app)
+        delete.click()
+        let confirmation = app.windows["Privacy Center"].sheets.firstMatch
+        XCTAssertTrue(confirmation.appears(within: 3))
+        confirmation.buttons["Cancel"].click()
+        XCTAssertTrue(confirmation.waitForNonexistence(timeout: 3))
+        XCTAssertTrue(delete.exists)
+
+        delete.click()
+        XCTAssertTrue(confirmation.appears(within: 3))
+        confirmation.buttons["Delete"].click()
+        let card = app.descendants(matching: .any)["privacy-archived-copies-card"].firstMatch
+        XCTAssertTrue(card.waitForNonexistence(timeout: 5))
     }
 }

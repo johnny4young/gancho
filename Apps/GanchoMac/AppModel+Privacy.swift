@@ -48,12 +48,23 @@ extension AppModel {
 
     #if DEBUG
         /// `-ui-test-archive-restore scheduled|interrupted` pins the restore card;
-        /// a throwaway store has no archives.
+        /// `copies` seeds one archived folder into the throwaway store, once.
         private static var uiTestArchiveRestoreState: String? {
             guard let index = CommandLine.arguments.firstIndex(of: "-ui-test-archive-restore"),
                 CommandLine.arguments.indices.contains(index + 1)
             else { return nil }
             return CommandLine.arguments[index + 1]
+        }
+
+        private static var seededUITestArchivedCopy = false
+
+        private func seedUITestArchivedCopy() {
+            guard !isProductionStoreLaunch, !Self.seededUITestArchivedCopy else { return }
+            Self.seededUITestArchivedCopy = true
+            let folder = mcpConfigDirectory.appendingPathComponent(
+                ".replaced-by-restore-ui-test", isDirectory: true)
+            try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try? Data(count: 4096).write(to: folder.appendingPathComponent("gancho.sqlite"))
         }
     #endif
 
@@ -101,23 +112,39 @@ extension AppModel {
     /// Scans the store directory off the main actor for archived `.unreadable-*`
     /// generations that open with a currently reachable Keychain key.
     func refreshRecoverableArchives() async {
+        let directory = mcpConfigDirectory
         #if DEBUG
             if let state = Self.uiTestArchiveRestoreState {
                 pendingArchiveRestore = state == "scheduled"
                 interruptedArchiveRestore = state == "interrupted"
-                return
+                guard state == "copies" else { return }
+                seedUITestArchivedCopy()
             }
         #endif
-        guard isProductionStoreLaunch else { return }
-        let directory = mcpConfigDirectory
-        let archives = await Task.detached(priority: .utility) {
-            ArchivedStoreRecovery.discover(in: directory)
+        // Refreshes overlap (launch, Privacy Center, after an action): only the
+        // newest may publish, or a slow older scan brings back a deleted archive.
+        archiveRefreshGeneration += 1
+        let generation = archiveRefreshGeneration
+        guard isProductionStoreLaunch else {
+            let copies = await Task.detached(priority: .utility) {
+                ArchivedStoreRecovery.archivedCopies(in: directory)
+            }.value
+            if generation == archiveRefreshGeneration { archivedCopies = copies }
+            return
+        }
+        let (archives, copies) = await Task.detached(priority: .utility) {
+            (
+                ArchivedStoreRecovery.discover(in: directory),
+                ArchivedStoreRecovery.deletableArchivedCopies(in: directory)
+            )
         }.value
+        guard generation == archiveRefreshGeneration else { return }
         let stillPending = ArchivedStoreRecovery.hasPendingRestore(in: directory)
         let interrupted = ArchivedStoreRecovery.hasInterruptedRestore(in: directory)
         let wasInterrupted = lastReportedInterruptedArchiveRestore
         let wasPending = lastReportedPendingArchiveRestore
         recoverableArchives = archives
+        archivedCopies = copies
         pendingArchiveRestore = stillPending
         interruptedArchiveRestore = interrupted
         lastReportedInterruptedArchiveRestore = interrupted
@@ -140,6 +167,9 @@ extension AppModel {
     /// launch before any database pool acquires a generation lease.
     @discardableResult
     func scheduleArchiveRestore(_ archive: RecoverableStoreArchive) async -> Bool {
+        guard !archiveActionInFlight else { return false }
+        archiveActionInFlight = true
+        defer { archiveActionInFlight = false }
         let directory = mcpConfigDirectory
         let scheduled = await Task.detached(priority: .userInitiated) {
             do {
@@ -166,6 +196,9 @@ extension AppModel {
     /// Rolls back a restore that could not finish; the caller relaunches so
     /// the previous history opens.
     func undoInterruptedArchiveRestore() async -> Bool {
+        guard !archiveActionInFlight else { return false }
+        archiveActionInFlight = true
+        defer { archiveActionInFlight = false }
         let directory = mcpConfigDirectory
         let undone = await Task.detached(priority: .userInitiated) {
             (try? ArchivedStoreRecovery.undoInterruptedRestore(in: directory)) != nil
@@ -186,6 +219,9 @@ extension AppModel {
     /// holding the store keep running.
     @discardableResult
     func cancelScheduledArchiveRestore() async -> Bool {
+        guard !archiveActionInFlight else { return false }
+        archiveActionInFlight = true
+        defer { archiveActionInFlight = false }
         let directory = mcpConfigDirectory
         let cancelled = await Task.detached(priority: .userInitiated) {
             (try? ArchivedStoreRecovery.cancelPendingRestore(in: directory)) != nil
@@ -200,6 +236,28 @@ extension AppModel {
         }
         await refreshRecoverableArchives()
         return cancelled
+    }
+
+    /// Permanently deletes the archived copies, then refreshes the card. Refused
+    /// while a restore is scheduled or under way.
+    func deleteArchivedCopies() async {
+        guard !archiveActionInFlight else { return }
+        archiveActionInFlight = true
+        defer { archiveActionInFlight = false }
+        let directory = mcpConfigDirectory
+        let result = await Task.detached(priority: .userInitiated) {
+            try? ArchivedStoreRecovery.deleteArchivedCopies(in: directory)
+        }.value
+        if result == nil {
+            diagnostics.record(
+                String(localized: "Storage"),
+                String(localized: "Couldn’t delete the archived copies."))
+        } else if let result, result.failedFolders > 0 {
+            diagnostics.record(
+                String(localized: "Storage"),
+                String(localized: "Couldn’t delete some archived copies."))
+        }
+        await refreshRecoverableArchives()
     }
 
     /// Relaunches Gancho only after this process has exited and released its

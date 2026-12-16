@@ -1,6 +1,5 @@
 import Darwin
 import Foundation
-import GRDB
 
 /// Metadata describing an archived `.unreadable-*` store directory that can be
 /// opened with a key currently reachable in the Keychain. Never carries key
@@ -29,9 +28,10 @@ public struct RecoverableStoreArchive: Sendable, Equatable, Identifiable {
 }
 
 /// Discovers and restores `.unreadable-*` store generations archived during
-/// earlier key mismatches. Never deletes user data: restoring uses a durable
-/// two-phase journal (`.store-restore-in-progress.json`) so an interrupted swap
-/// resumes cleanly without splitting SQLite/WAL/blob generations.
+/// earlier key mismatches. Only an explicit `deleteArchivedCopies` deletes
+/// them: restoring uses a durable two-phase journal
+/// (`.store-restore-in-progress.json`) so an interrupted swap resumes cleanly
+/// without splitting SQLite/WAL/blob generations.
 public enum ArchivedStoreRecovery {
     public enum Failure: Error, Sendable, Equatable {
         case invalidArchiveName
@@ -187,7 +187,7 @@ public enum ArchivedStoreRecovery {
             named: name, in: directory, keychain: keychain,
             expectedCipherMajor: expectedCipherMajor)
 
-        let backupName = ".replaced-by-restore-\(uniqueSuffix())"
+        let backupName = replacedPrefix + uniqueSuffix()
         let currentMembers = replacedMembers.filter {
             manager.fileExists(atPath: directory.appendingPathComponent($0).path)
         }
@@ -300,11 +300,7 @@ public enum ArchivedStoreRecovery {
     }
 
     static func isSafeArchiveName(_ name: String) -> Bool {
-        name.hasPrefix(".unreadable-")
-            && name.count > ".unreadable-".count
-            && !name.contains("/")
-            && !name.contains("..")
-            && !name.contains("\0")
+        isSafeSiblingName(name, prefix: unreadablePrefix)
     }
 
     @discardableResult
@@ -359,105 +355,10 @@ public enum ArchivedStoreRecovery {
         let dbURL = archiveDirectory.appendingPathComponent(GRDBClipboardStore.databaseFilename)
         guard FileManager.default.fileExists(atPath: dbURL.path) else { return nil }
         for (source, key) in keys {
-            if let count = countClips(
-                in: archiveDirectory, key: key, expectedCipherMajor: expectedCipherMajor)
+            if case .opens(let count) = probeKey(
+                key, in: archiveDirectory, expectedCipherMajor: expectedCipherMajor)
             {
                 return (source, count)
-            }
-        }
-        return nil
-    }
-
-    static func canOpenStoreReadOnly(
-        in directory: URL,
-        key: String,
-        expectedCipherMajor: Int = SQLCipherKeying.expectedMajorVersion
-    ) -> Bool {
-        // The live store's WAL belongs to the running app: never copy it.
-        countClips(
-            in: directory, key: key, expectedCipherMajor: expectedCipherMajor,
-            copyingUncheckpointedWAL: false) != nil
-    }
-
-    private static func countClips(
-        in archiveDirectory: URL,
-        key: String,
-        expectedCipherMajor: Int,
-        copyingUncheckpointedWAL: Bool = true
-    ) -> Int? {
-        let dbURL = archiveDirectory.appendingPathComponent(GRDBClipboardStore.databaseFilename)
-        let walURL = archiveDirectory.appendingPathComponent("gancho.sqlite-wal")
-        let walHasData =
-            ((try? walURL.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) > 0
-
-        guard walHasData, copyingUncheckpointedWAL else {
-            return queryClipCount(
-                at: dbURL, key: key, readonly: true, expectedCipherMajor: expectedCipherMajor)
-        }
-        // When a non-empty WAL exists without a matching -shm, a read-only open
-        // cannot recover uncheckpointed frames. Probe an isolated temp copy so
-        // the archive on disk stays untouched.
-        return queryClipCountViaTempCopy(
-            from: archiveDirectory, key: key, expectedCipherMajor: expectedCipherMajor)
-    }
-
-    private static func queryClipCountViaTempCopy(
-        from archiveDirectory: URL,
-        key: String,
-        expectedCipherMajor: Int
-    ) -> Int? {
-        let manager = FileManager.default
-        let tempDir = manager.temporaryDirectory.appendingPathComponent(
-            "gancho-probe-\(UUID().uuidString)", isDirectory: true)
-        guard
-            (try? manager.createDirectory(
-                at: tempDir, withIntermediateDirectories: true,
-                attributes: [.posixPermissions: 0o700])) != nil
-        else { return nil }
-        defer { try? manager.removeItem(at: tempDir) }
-
-        for name in ["gancho.sqlite", "gancho.sqlite-wal", "gancho.sqlite-shm"] {
-            let src = archiveDirectory.appendingPathComponent(name)
-            guard manager.fileExists(atPath: src.path) else { continue }
-            guard (try? manager.copyItem(at: src, to: tempDir.appendingPathComponent(name))) != nil
-            else { return nil }
-        }
-        let tempDB = tempDir.appendingPathComponent(GRDBClipboardStore.databaseFilename)
-        return queryClipCount(
-            at: tempDB, key: key, readonly: false, expectedCipherMajor: expectedCipherMajor)
-    }
-
-    private static func queryClipCount(
-        at databaseURL: URL,
-        key: String,
-        readonly: Bool,
-        expectedCipherMajor: Int
-    ) -> Int? {
-        var candidates = [key]
-        #if SQLITE_HAS_CODEC
-            // Probe only the formats the next open will try.
-            if GRDBClipboardStore.rawKeyAdoptionEnabled(),
-                let raw = GRDBClipboardStore.rawKeyLiteral(for: key)
-            {
-                candidates.append(raw)
-            }
-        #endif
-        for candidate in candidates {
-            var configuration = Configuration()
-            configuration.readonly = readonly
-            #if SQLITE_HAS_CODEC
-                configuration.prepareDatabase { db in
-                    try SQLCipherKeying.configure(
-                        db, key: candidate, expectedMajor: expectedCipherMajor)
-                }
-            #endif
-            if let queue = try? DatabaseQueue(
-                path: databaseURL.path, configuration: configuration),
-                let count = try? queue.read({ db in
-                    try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM clip") ?? 0
-                })
-            {
-                return count
             }
         }
         return nil
