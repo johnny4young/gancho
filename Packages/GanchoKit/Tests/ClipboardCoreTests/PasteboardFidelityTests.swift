@@ -142,6 +142,51 @@
                 NSPasteboardReader.readPayload(from: emptyRTFSource)
                     == .html(source: "<b>ok</b>", plainText: "ok"))
         }
+
+        @Test("Notch-shelf accepted JPEG, HEIC, and URL-only sources read valid payloads")
+        func readsJPEGHEICAndURLPayloads() {
+            let jpegType = NSPasteboard.PasteboardType("public.jpeg")
+            let heicType = NSPasteboard.PasteboardType("public.heic")
+            let jpegBytes = Data([0xFF, 0xD8, 0xFF, 0xE0])
+            let heicBytes = Data([0x00, 0x00, 0x00, 0x18])
+
+            let jpegSource = CountingPasteboardSource(
+                types: [jpegType],
+                dataByType: [jpegType: jpegBytes])
+            #expect(
+                NSPasteboardReader.readPayload(from: jpegSource)
+                    == .image(data: jpegBytes, typeIdentifier: "public.jpeg"))
+
+            let heicSource = CountingPasteboardSource(
+                types: [heicType],
+                dataByType: [heicType: heicBytes])
+            #expect(
+                NSPasteboardReader.readPayload(from: heicSource)
+                    == .image(data: heicBytes, typeIdentifier: "public.heic"))
+
+            let urlSource = CountingPasteboardSource(
+                types: [.URL],
+                stringByType: [.URL: "https://gancho.app"])
+            #expect(
+                NSPasteboardReader.readPayload(from: urlSource)
+                    == .text("https://gancho.app"))
+        }
+
+        @Test("allTypes unions types across every pasteboard item")
+        func allTypesUnionsMultiItemPasteboard() {
+            let pasteboard = NSPasteboard.withUniqueName()
+            defer { pasteboard.releaseGlobally() }
+            let first = NSPasteboardItem()
+            first.setString("plain", forType: .string)
+            let second = NSPasteboardItem()
+            second.setString(
+                "1", forType: NSPasteboard.PasteboardType(SensitivePasteboardTypes.concealed))
+            pasteboard.writeObjects([first, second])
+
+            let types = NSPasteboardReader.allTypes(on: pasteboard)
+            #expect(types.contains("public.utf8-plain-text"))
+            #expect(types.contains(SensitivePasteboardTypes.concealed))
+        }
     }
 
     private final class CountingPasteboardSource: PasteboardRepresentationSource {

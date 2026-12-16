@@ -70,5 +70,6 @@ extension ClipPeek {
         secretHideCount += 1
         secretReveal.hide()
         secretText = nil
+        ocrRevealSecret = false
     }
 }

@@ -383,8 +383,11 @@
                 !MenuBarNoticePolicy.shouldOpenPanelOnReopen(
                     inDockFallback: true, hasVisibleWindows: true))
             #expect(
-                !MenuBarNoticePolicy.shouldOpenPanelOnReopen(
+                MenuBarNoticePolicy.shouldOpenPanelOnReopen(
                     inDockFallback: false, hasVisibleWindows: false))
+            #expect(
+                !MenuBarNoticePolicy.shouldOpenPanelOnReopen(
+                    inDockFallback: false, hasVisibleWindows: true))
         }
 
         @Test("The monitor restarts after a menu-bar pause unless pasteboard access is denied")

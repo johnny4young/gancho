@@ -129,6 +129,7 @@ final class IOSAppModel {
     /// the Pro screen instead of letting a transient note dead-end the user.
     var proGateTick = 0
     private let purchases = StoreKitPurchaseHandler()
+    @ObservationIgnored private var tierEnforcementTask: Task<Void, Never>?
     private let editingController = ClipEditingController()
 
     /// Per-device on-device intelligence toggles (the iOS Intelligence screen).
@@ -191,6 +192,9 @@ final class IOSAppModel {
 
     // swiftlint:disable:next function_body_length
     init() {
+        let opened = Self.openStore()
+        store = opened.durable ?? InMemoryClipboardStore()
+        storeDirectory = opened.durable == nil ? nil : opened.directory
         let forceFreeTier = CommandLine.arguments.contains("-force-free-tier")
         SharedCapture.adoptLegacyPreferences(from: defaults)
         intelligence = IntelligencePreferences.load(from: SharedCapture.preferences)
@@ -259,19 +263,20 @@ final class IOSAppModel {
         syncController.diagnostics = diagnostics
         purchases.onTierChange = { [weak self] tier in
             guard !forceFreeTier, let self else { return }
-            self.tier = tier
-            self.syncController.configure(tier: self.tier)
+            Task { await self.applyTier(tier) }
         }
         Task {
+            let resolved: UserTier
             if forceFreeTier {
-                tier = .free
+                resolved = .free
             } else {
-                tier = await purchases.currentTier()
+                var current = await purchases.currentTier()
                 #if DEBUG
-                    if DebugFlags.forcePro { tier = .pro }
+                    if DebugFlags.forcePro { current = .pro }
                 #endif
+                resolved = current
             }
-            syncController.configure(tier: tier)
+            await applyTier(resolved)
         }
         // Log a data-loss-level storage failure eagerly (before any view reads
         // the diagnostics log), so the Privacy Center shows it the moment it
@@ -311,6 +316,32 @@ final class IOSAppModel {
         }
     }
 
+    /// Applies a tier change and enforces free/Pro archiving rules so upgrading
+    /// to Pro immediately releases archived clips.
+    private func applyTier(_ newTier: UserTier) async {
+        tier = newTier
+        syncController.configure(tier: tier)
+        guard let grdb = grdbForEngines else { return }
+        let previous = tierEnforcementTask
+        let task = Task { @MainActor [weak self] in
+            await previous?.value
+            guard let self, self.tier == newTier else { return }
+            _ = try? await TierEnforcement(store: grdb)
+                .enforce(tier: newTier, confirmedTier: Self.confirmedTier)
+            guard self.tier == newTier else { return }
+            await self.search()
+            WidgetCenter.shared.reloadAllTimelines()
+        }
+        tierEnforcementTask = task
+        await task.value
+    }
+
+    /// UI tests force a free tier that StoreKit can't confirm.
+    private static func confirmedTier() async -> UserTier? {
+        if CommandLine.arguments.contains("-force-free-tier") { return .free }
+        return await StoreKitEntitlement.confirmedTier()
+    }
+
     /// Restores a prior Pro purchase (Universal Purchase on this Apple ID) and
     /// reconciles the tier + sync. Returns whether Pro is now active, so the Pro
     /// screen can confirm or explain "nothing to restore". A no-op for keys —
@@ -318,8 +349,7 @@ final class IOSAppModel {
     @discardableResult
     func restorePro() async -> Bool {
         let restored = (try? await purchases.restorePurchases()) ?? false
-        tier = await purchases.currentTier()
-        syncController.configure(tier: tier)
+        await applyTier(await purchases.currentTier())
         return restored
     }
 
@@ -330,8 +360,7 @@ final class IOSAppModel {
         func setDebugForcePro(_ on: Bool) {
             UserDefaults.standard.set(on, forKey: "gancho-force-pro")
             Task {
-                tier = on ? .pro : await purchases.currentTier()
-                syncController.configure(tier: tier)
+                await applyTier(on ? .pro : await purchases.currentTier())
             }
         }
 
@@ -407,8 +436,12 @@ final class IOSAppModel {
             return false
         }
         let policy = RetentionPolicy.load(from: SharedCapture.preferences)
-        await RetentionPass(steps: .live(store: grdb, sync: syncController))
-            .run(policy: policy, tier: { self.tier }, now: Date())
+        var steps = RetentionPass.Steps.live(store: grdb, sync: syncController)
+        steps.enforceTier = { tier in
+            try await TierEnforcement(store: grdb)
+                .enforce(tier: tier, confirmedTier: Self.confirmedTier)
+        }
+        await RetentionPass(steps: steps).run(policy: policy, tier: { self.tier }, now: Date())
         defaults.set(Date(), forKey: Self.lastMaintenanceKey)
         // Also catches an insert the keyboard logged just as the switch went off.
         if !KeyboardUpNextPreference.isEnabled() { try? await grdb.clearPasteEvents() }
@@ -1050,7 +1083,11 @@ final class IOSAppModel {
     private let enrichmentScheduler = EnrichmentScheduler()
     /// Durable store in the App Group container (shared family location);
     /// in-memory fallback keeps the app usable if the container is missing.
-    let store: any ClipboardStore = {
+    let store: any ClipboardStore
+    /// Where the durable store lives; nil on the in-memory fallback.
+    let storeDirectory: URL?
+
+    private static func openStore() -> StoreBootstrap.Opened {
         // Both UI-test hooks and the real open live in `StoreBootstrap`. The
         // throwaway store is deliberately NOT encrypted here: that is what
         // keeps a simulator run away from the user's App Group Keychain. The
@@ -1058,7 +1095,7 @@ final class IOSAppModel {
         // the container on a throwaway launch — the initializer still resolves
         // it further down for `syncController.stateStoreURL`, so the saving is
         // local to the store open, not to the launch.
-        let opened = StoreBootstrap.open(
+        StoreBootstrap.open(
             StoreBootstrap.request(),
             configuration: StoreBootstrap.Configuration(
                 productionDirectory: {
@@ -1067,8 +1104,7 @@ final class IOSAppModel {
                 keychainAccessGroup: KeychainPassphraseStore.iosSharedAccessGroup,
                 throwawayIsEncrypted: false,
                 throwawayDirectoryPrefix: "gancho-ios-uitest-store"))
-        return opened.durable ?? InMemoryClipboardStore()
-    }()
+    }
 
     /// Full first-party store surface, downcast once from `store`; nil on the
     /// in-memory fallback, in which case boards/search/snippets degrade to
@@ -1088,6 +1124,12 @@ final class IOSAppModel {
     /// Content-free log of recent operational issues, shown in the Privacy
     /// Center for support — never any clip text.
     let diagnostics = DiagnosticLog()
+    /// Bytes by folder name of the archived stores the Privacy Center can delete.
+    /// The names stay in memory: never log or show them.
+    var offeredArchives: [String: Int64] = [:]
+    @ObservationIgnored var archiveRefreshGeneration = 0
+    /// One archived-copies delete at a time, however often it is tapped.
+    var archiveActionInFlight = false
     private var recordedStorageHealth = false
     private var recordedKeychainGroupContradiction = false
 

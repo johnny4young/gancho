@@ -1,5 +1,6 @@
 import AppIntents
 import GanchoKit
+import WidgetKit
 
 enum PinClipActionAppEnum: String, AppEnum {
     case pin
@@ -37,8 +38,10 @@ struct PinClipIntent: AppIntent {
             action.action, clipID: clip.id, tier: tier, store: store)
         {
         case .pinned:
+            WidgetCenter.shared.reloadAllTimelines()
             return .result(dialog: "Pinned.")
         case .unpinned:
+            WidgetCenter.shared.reloadAllTimelines()
             return .result(dialog: "Unpinned.")
         case .alreadyPinned:
             return .result(dialog: "Already pinned.")

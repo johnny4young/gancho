@@ -85,6 +85,9 @@ final class KeyboardModel: ObservableObject {
     func load() async {
         guard let store else { return }
         boards = (try? await store.pinboards()) ?? []
+        if let selected = selectedBoardID, !boards.contains(where: { $0.id == selected }) {
+            selectedBoardID = nil
+        }
         let board = selectedBoardID
         if let board {
             // Strictly one small page — the keyboard extension runs under a
@@ -164,6 +167,15 @@ final class KeyboardModel: ObservableObject {
 
     /// Restart the reload for the current query, cancelling the previous one.
     func searchTextChanged() {
+        scheduleReload()
+    }
+
+    /// Refresh on every keyboard appearance so warm-reused instances pick up
+    /// external saves/deletes and drop `upNext` immediately when disabled.
+    func refreshOnAppear() {
+        if !KeyboardUpNextPreference.isEnabled() {
+            upNext = nil
+        }
         scheduleReload()
     }
 

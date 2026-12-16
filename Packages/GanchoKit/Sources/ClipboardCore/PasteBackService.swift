@@ -23,6 +23,12 @@
         /// - Returns: the pasteboard change count right after the write.
         @discardableResult
         func write(_ content: ClipContent, asPlainText: Bool, concealed: Bool) -> Int
+        /// Writes content only while the pasteboard's change count is still
+        /// `changeCount`: anything copied since then is left untouched.
+        @discardableResult
+        func writeIfUnchanged(
+            _ content: ClipContent, asPlainText: Bool, concealed: Bool, since changeCount: Int
+        ) -> Int?
         /// Snapshot of the current general-pasteboard text for restoration.
         func currentText() -> String?
         /// Empties the pasteboard, but only while its change count is still
@@ -35,6 +41,13 @@
         @discardableResult
         public func write(_ content: ClipContent, asPlainText: Bool) -> Int {
             write(content, asPlainText: asPlainText, concealed: false)
+        }
+
+        @discardableResult
+        public func writeIfUnchanged(
+            _ content: ClipContent, asPlainText: Bool, concealed: Bool, since changeCount: Int
+        ) -> Int? {
+            write(content, asPlainText: asPlainText, concealed: concealed)
         }
     }
 
@@ -122,7 +135,8 @@
                 let writer = self.writer
                 Task {
                     try? await Task.sleep(for: .milliseconds(300))
-                    writer.write(.text(previous), asPlainText: true)
+                    writer.writeIfUnchanged(
+                        .text(previous), asPlainText: true, concealed: false, since: written)
                 }
             }
             return .pasted
@@ -214,10 +228,39 @@
                 "1", forType: NSPasteboard.PasteboardType(SensitivePasteboardTypes.transient))
         }
 
+        @discardableResult
+        public func writeIfUnchanged(
+            _ content: ClipContent, asPlainText: Bool, concealed: Bool, since changeCount: Int
+        ) -> Int? {
+            guard NSPasteboard.general.changeCount == changeCount else { return nil }
+            return write(content, asPlainText: asPlainText, concealed: concealed)
+        }
+
         public func currentText() -> String? {
             let pasteboard = NSPasteboard.general
-            let types = Set((pasteboard.types ?? []).map(\.rawValue))
-            return Self.restorableText(pasteboard.string(forType: .string), types: types)
+            return Self.readRestorableText(
+                changeCount: { pasteboard.changeCount },
+                types: { NSPasteboardReader.allTypes(on: pasteboard) },
+                readString: { pasteboard.string(forType: .string) })
+        }
+
+        /// Checks capture-veto markers before reading text, then re-checks
+        /// `changeCount` and `types` after reading so a concurrent swap cannot
+        /// leak a secret into `restorePrevious`.
+        public static func readRestorableText(
+            changeCount: () -> Int,
+            types: () -> Set<String>,
+            readString: () -> String?
+        ) -> String? {
+            let beforeCount = changeCount()
+            let beforeTypes = types()
+            guard beforeTypes.isDisjoint(with: SensitivePasteboardTypes.captureVeto) else {
+                return nil
+            }
+            let text = readString()
+            guard changeCount() == beforeCount else { return nil }
+            let afterTypes = types()
+            return restorableText(text, types: beforeTypes.union(afterTypes))
         }
 
         /// Drops prior pasteboard text carrying capture-veto markers so

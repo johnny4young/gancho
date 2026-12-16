@@ -68,6 +68,53 @@ struct RecipeDeliveryTests {
                 == .text("hola"))
     }
 
+    @Test("readText checks captureVeto before invoking readString and re-checks after reading")
+    func readTextVetoBeforeReadAndPostCheck() {
+        for veto in SensitivePasteboardTypes.captureVeto {
+            var readCalls = 0
+            let outcome = ClipboardTransformInput.readText(
+                changeCount: { 10 },
+                types: { ["public.utf8-plain-text", veto] },
+                readString: {
+                    readCalls += 1
+                    return "secret"
+                })
+            #expect(outcome == .refused(.protectedType))
+            #expect(readCalls == 0, "readString must never be called when \(veto) is present")
+        }
+
+        // Concurrent changeCount bump during readString is refused as .changed.
+        var count = 1
+        let changed = ClipboardTransformInput.readText(
+            changeCount: { count },
+            types: { ["public.utf8-plain-text"] },
+            readString: {
+                count += 1
+                return "hola"
+            })
+        #expect(changed == .refused(.changed))
+
+        // Post-read veto marker appearing even without a count change is refused.
+        var typeReads = 0
+        let lateVeto = ClipboardTransformInput.readText(
+            changeCount: { 1 },
+            types: {
+                typeReads += 1
+                return typeReads == 1
+                    ? ["public.utf8-plain-text"]
+                    : ["public.utf8-plain-text", SensitivePasteboardTypes.transient]
+            },
+            readString: { "hola" })
+        #expect(lateVeto == .refused(.protectedType))
+
+        // Clean read returns the text.
+        let clean = ClipboardTransformInput.readText(
+            changeCount: { 5 },
+            types: { ["public.utf8-plain-text"] },
+            readString: { "hola" })
+        #expect(clean == .text("hola"))
+    }
+
     @Test("A JWT the secret detector misses still stays out, as in the peek")
     func maskedKindsStayOut() throws {
         // Built at run time so no token literal sits in the source. Longer than the

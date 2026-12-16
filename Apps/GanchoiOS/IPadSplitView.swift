@@ -23,6 +23,7 @@ struct IPadSplitView: View {
         } content: {
             List(selection: $selectedID) {
                 if model.storageIsEphemeral { StorageWarningSection() }
+                SyncStatusSection()
                 // The docked card's status moves here with its Paste control.
                 if !sidebarVisible { PasteboardSection() }
                 historyRows

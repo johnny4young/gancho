@@ -35,6 +35,31 @@ struct CLIPolicyTests {
         #expect(CLIPolicy.copyRefusal(for: keptPastExpiry, reveal: false) == nil)
     }
 
+    @Test("searchQuery excludes sensitive and masked kinds by default unless opted in")
+    func searchQueryExcludesSensitiveByDefault() {
+        let safe = CLIPolicy.searchQuery(text: "tok", mode: .fuzzy, includeSensitive: false)
+        #expect(safe.excludesSensitive)
+        #expect(safe.kinds == ClipContentKind.unmaskedKinds)
+        #expect(safe.kinds?.contains(.secret) == false)
+        #expect(safe.kinds?.contains(.jwt) == false)
+
+        let inclusive = CLIPolicy.searchQuery(text: "tok", mode: .regex, includeSensitive: true)
+        #expect(!inclusive.excludesSensitive)
+        #expect(inclusive.kinds == nil)
+    }
+
+    @Test("pin refuses both sensitive and masked-kind clips")
+    func pinRefusesSensitiveAndMaskedClips() {
+        let plain = ClipItem(preview: "ok", contentHash: "p")
+        let sensitive = ClipItem(kind: .text, preview: "•••", contentHash: "s", isSensitive: true)
+        let jwt = ClipItem(kind: .jwt, preview: "•••", contentHash: "j", isSensitive: false)
+
+        #expect(CLIPolicy.pinRefusal(for: plain, pinned: true) == nil)
+        #expect(CLIPolicy.pinRefusal(for: sensitive, pinned: true) != nil)
+        #expect(CLIPolicy.pinRefusal(for: jwt, pinned: true) != nil)
+        #expect(CLIPolicy.pinRefusal(for: jwt, pinned: false) != nil)
+    }
+
     @Test("copy marks its own write and conceals sensitive content")
     func pasteboardMarkers() {
         let plain = ClipItem(preview: "plain", contentHash: "p")

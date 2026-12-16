@@ -27,12 +27,11 @@ extension AppModel {
 
     private func liveClipboardText() -> String? {
         let pasteboard = NSPasteboard.general
-        let before = pasteboard.changeCount
-        let types = Set((pasteboard.types ?? []).map(\.rawValue))
-        let text = pasteboard.string(forType: .string)
         guard
-            case .text(let input) = ClipboardTransformInput.evaluate(
-                types: types, text: text, changed: pasteboard.changeCount != before)
+            case .text(let input) = ClipboardTransformInput.readText(
+                changeCount: { pasteboard.changeCount },
+                types: { NSPasteboardReader.allTypes(on: pasteboard) },
+                readString: { pasteboard.string(forType: .string) })
         else { return nil }
         return input
     }

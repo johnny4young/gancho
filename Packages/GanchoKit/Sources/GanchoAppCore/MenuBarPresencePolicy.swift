@@ -30,13 +30,13 @@ public enum MenuBarNoticePolicy {
         return lastShownVersion != versionKey
     }
 
-    /// Reopening from the Dock surfaces the panel only when Gancho is in Dock fallback
-    /// without a visible window.
+    /// Reopening from the Dock or app icon surfaces the panel whenever Gancho
+    /// has no visible window, whether in Dock fallback or normal Dock mode.
     public static func shouldOpenPanelOnReopen(
         inDockFallback: Bool,
         hasVisibleWindows: Bool
     ) -> Bool {
-        inDockFallback && !hasVisibleWindows
+        !hasVisibleWindows
     }
 }
 

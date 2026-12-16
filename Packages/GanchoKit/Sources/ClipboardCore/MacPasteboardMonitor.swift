@@ -114,6 +114,7 @@
         private let consentWaitThreshold: Duration
         private let frontmostApp: () -> String?
         private var pollTask: Task<Void, Never>?
+        private var activationObserver: (any NSObjectProtocol)?
         private var pendingRead: Task<Void, Never>?
         private struct PendingReadRequest {
             let change: PasteboardCapture.ChangeStamp
@@ -199,10 +200,30 @@
             status = .stopped
         }
 
+        /// Retries denied capture each time the app becomes active, so access
+        /// granted in System Settings resumes it with no window open and no poll.
+        public func recheckAccessOnActivation(
+            center: NotificationCenter = .default,
+            allowed: @escaping @MainActor () -> Bool = { true }
+        ) {
+            activationObserver.map(center.removeObserver)
+            activationObserver = center.addObserver(
+                forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    guard let self, self.status == .deniedByPrivacySettings, allowed() else {
+                        return
+                    }
+                    self.recheckAccess()
+                }
+            }
+        }
+
         /// Re-evaluates the OS pasteboard permission (e.g. after the user
         /// visits System Settings from the Privacy Center). Restarts only a
         /// monitor the denial stopped, never one stopped on purpose.
         public func recheckAccess() {
+            guard status != .stopped else { return }
             let verdict = accessPolicy.currentVerdict()
             if verdict == .denied {
                 // Keeps polling, if it was, so capture still returns by itself.
@@ -298,9 +319,13 @@
 
             // Preference pre-filter: image-only / file-only changes the user
             // opted out of are skipped before any content read.
-            let hasText = types.contains("public.utf8-plain-text")
+            let hasText =
+                types.contains("public.utf8-plain-text") || types.contains("public.url")
             let isImageOnly =
-                !hasText && !types.isDisjoint(with: ["public.png", "public.tiff"])
+                !hasText
+                && !types.isDisjoint(with: [
+                    "public.png", "public.tiff", "public.jpeg", "public.heic"
+                ])
             let isFileOnly = !hasText && types.contains("public.file-url")
             if (isImageOnly && !preferences.captureImages)
                 || (isFileOnly && !preferences.captureFileReferences)

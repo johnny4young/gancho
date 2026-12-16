@@ -16,24 +16,28 @@
 ![Platforms](https://img.shields.io/badge/platforms-macOS%20·%20iOS%20·%20iPadOS-blue)
 ![Swift 6.2](https://img.shields.io/badge/Swift-6.2-orange)
 
-**Status: public v0.12.0; in active development toward 1.0.**
-**Source version: v0.12.0.** The published direct download requires an Apple
-Silicon Mac with macOS 26 (build 24); Macs on Intel or macOS 15 keep v0.10.2.
+**Status: public v0.13.0; in active development toward 1.0.**
+**Source version: v0.13.0.** The published direct download requires an Apple
+Silicon Mac with macOS 26 (build 25); Macs on Intel or macOS 15 keep v0.10.2.
 Local history and manual OCR are Free; Pro activation through Polar is
 included.
 
-![The Gancho panel in its graphite look: rows that show each clip, the selected row's lime Return key, and a link preview that lists what each key pastes](site/assets/v0.12.0-release.png)
+![The Gancho panel in its graphite look: rows that show each clip, the selected row's lime Return key, and a link preview that lists what each key pastes](site/assets/v0.13.0-release.png)
 
-*v0.12.0 with synthetic fixtures.*
+*v0.13.0 with synthetic fixtures.*
 
-[Download v0.12.0](https://github.com/johnny4young/gancho/releases/tag/v0.12.0)
-for a calm graphite look where a single lime accent marks what Return does,
-every clip action on ⌘K, previews that say what each key pastes, a copy that
-costs about 46 ms of processor time instead of 295, windows that open in front
-of the app you're using, a rebuilt panel, peek, Library and Settings, paste runs,
-one Transform list,
+[Download v0.13.0](https://github.com/johnny4young/gancho/releases/tag/v0.13.0)
+for direct-download Pro via Polar (perpetual license + 1 year of included
+updates), archived history recovery and cleanup on Mac and iOS, a
+signature-verified local CLI key broker and one-step MCP client setup, per-type
+capture size caps with GPS-free Retina image transcoding, encrypted iCloud sync
+metadata, and pre-release privacy and reliability hardening — on top of the
+graphite look where a single lime accent marks what Return does, every clip
+action on ⌘K, previews that say what each key pastes, a copy that costs about
+46 ms of processor time instead of 295, windows that open in front of the app
+you're using, paste runs, one Transform list,
 snippet placeholders that fill themselves, and a visible record when a local AI
-client reads your clips, on top of encrypted history, text recipes, meaning
+client reads your clips, plus encrypted history, text recipes, meaning
 suggestions, selected context for AI tools, translation with installed
 languages, protected outbound paths, free OCR from images or screen regions,
 encrypted local saved filters and combined text copying. The signed, notarized DMG, checksum
@@ -44,7 +48,7 @@ TestFlight distribution remain in preparation.
 **Validation boundary:** the signed two-Mac matrix, VoiceOver and
 screen-capture permission/display acceptance remain pending after publication.
 Use disposable data and backups for those checks; green CI and artifact QA do
-not certify them. See the [release notes](docs/releases/v0.12.0.md),
+not certify them. See the [release notes](docs/releases/v0.13.0.md),
 [changelog](CHANGELOG.md), and [release requirements](docs/RELEASING.md).
 
 ## The redesigned panel
@@ -220,7 +224,7 @@ stay in reusable modules.
 
 - `CKSyncEngine` over the user's private iCloud database behind the `SyncEngine`
   boundary (clips, board membership, deletions) with a visible sync status. Earlier
-  development builds passed real-device smoke; the signed v0.12.0 matrix remains
+  development builds passed real-device smoke; the signed v0.13.0 matrix remains
   pending and must use the released bytes.
 - `gancho` CLI and a local, opt-in MCP server with expiring, revocable
   per-client grants, explicit board/time context, independent read/write

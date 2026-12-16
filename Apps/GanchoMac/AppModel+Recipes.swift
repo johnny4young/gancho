@@ -1,4 +1,5 @@
 import AppKit
+import ClipboardCore
 import GanchoAppCore
 import GanchoKit
 import KeyboardShortcuts
@@ -31,12 +32,11 @@ extension AppModel {
             return
         }
         let pasteboard = NSPasteboard.general
-        let before = pasteboard.changeCount
-        let types = Set((pasteboard.types ?? []).map(\.rawValue))
-        let text = pasteboard.string(forType: .string)
         let input: String
-        switch ClipboardTransformInput.evaluate(
-            types: types, text: text, changed: pasteboard.changeCount != before)
+        switch ClipboardTransformInput.readText(
+            changeCount: { pasteboard.changeCount },
+            types: { NSPasteboardReader.allTypes(on: pasteboard) },
+            readString: { pasteboard.string(forType: .string) })
         {
         case .text(let text): input = text
         case .refused(let refusal):
@@ -46,6 +46,7 @@ extension AppModel {
         Task {
             do {
                 let output = try await TextRecipeExecutor().run(recipe, on: input)
+                guard !preferences.isPrivateModePaused else { return }
                 rememberLastTransform(recipe.steps.map(\.actionID))
                 pasteText(output)
             } catch {

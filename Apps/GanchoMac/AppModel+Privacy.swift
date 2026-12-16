@@ -141,15 +141,19 @@ extension AppModel {
         guard generation == archiveRefreshGeneration else { return }
         let stillPending = ArchivedStoreRecovery.hasPendingRestore(in: directory)
         let interrupted = ArchivedStoreRecovery.hasInterruptedRestore(in: directory)
+        let wasInterrupted = lastReportedInterruptedArchiveRestore
+        let wasPending = lastReportedPendingArchiveRestore
         recoverableArchives = archives
         archivedCopies = copies
         pendingArchiveRestore = stillPending
         interruptedArchiveRestore = interrupted
-        if interrupted {
+        lastReportedInterruptedArchiveRestore = interrupted
+        lastReportedPendingArchiveRestore = stillPending
+        if interrupted, !wasInterrupted {
             diagnostics.record(
                 String(localized: "Storage"),
                 String(localized: "Couldn’t finish restoring archived history."))
-        } else if stillPending {
+        } else if stillPending, !interrupted, !wasPending {
             diagnostics.record(
                 String(localized: "Storage"),
                 String(
@@ -182,6 +186,10 @@ extension AppModel {
         diagnostics.record(
             String(localized: "Storage"),
             String(localized: "Couldn’t schedule the archived history restore."))
+        await refreshRecoverableArchives()
+        toasts.show(
+            GanchoToast(
+                message: "Couldn’t schedule the archived history restore.", style: .warning))
         return false
     }
 
@@ -199,14 +207,19 @@ extension AppModel {
             diagnostics.record(
                 String(localized: "Storage"),
                 String(localized: "Couldn’t undo the archived history restore."))
+            await refreshRecoverableArchives()
+            toasts.show(
+                GanchoToast(
+                    message: "Couldn’t undo the archived history restore.", style: .warning))
         }
         return undone
     }
 
     /// Drops a scheduled restore that has not started; CLI and MCP sessions
     /// holding the store keep running.
-    func cancelScheduledArchiveRestore() async {
-        guard !archiveActionInFlight else { return }
+    @discardableResult
+    func cancelScheduledArchiveRestore() async -> Bool {
+        guard !archiveActionInFlight else { return false }
         archiveActionInFlight = true
         defer { archiveActionInFlight = false }
         let directory = mcpConfigDirectory
@@ -217,8 +230,12 @@ extension AppModel {
             diagnostics.record(
                 String(localized: "Storage"),
                 String(localized: "Couldn’t cancel the archived history restore."))
+            toasts.show(
+                GanchoToast(
+                    message: "Couldn’t cancel the archived history restore.", style: .warning))
         }
         await refreshRecoverableArchives()
+        return cancelled
     }
 
     /// Permanently deletes the archived copies, then refreshes the card. Refused

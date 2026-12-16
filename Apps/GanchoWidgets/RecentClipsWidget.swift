@@ -160,6 +160,7 @@ struct RecentClipsView: View {
                     .font(.caption2)
                     .lineLimit(1)
                     .foregroundStyle(.primary)
+                    .privacySensitive()
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, 8)

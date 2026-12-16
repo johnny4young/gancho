@@ -8,8 +8,59 @@ audience would find in five minutes anyway. Copy from here when posting; this
 file is a working record, not the changelog.
 
 Gancho: a local-first, encrypted clipboard history and snippet library for
-Mac (iPhone and iPad apps in the repository, not distributed yet). Free and MIT
-licensed; Pro is a one-time direct purchase. Site: https://gancho.app.
+Mac (iPhone and iPad apps in the repository, not distributed yet). Free and
+FSL-1.1-MIT source-available; Pro is a perpetual direct purchase via Polar with
+1 year of included updates. Site: https://gancho.app.
+
+## v0.13.0 — 2026-12-16
+
+Direct-download Pro via Polar (perpetual license + 1 year of updates), verified local CLI key broker, archived history recovery and cleanup on Mac and iOS, one-step MCP client setup, and deep privacy and capture hardening.
+
+![The Gancho panel in its graphite look, with rows that show each clip and a link preview that lists what each key pastes](https://gancho.app/assets/v0.13.0-release.png) (local asset — attach when publishing)
+
+### X / Bluesky — 265 characters
+
+Gancho 0.13.0 (macOS 26, Apple Silicon): direct Pro via Polar ($19.99 Early Adopter, perpetual + 1 yr updates), archived history recovery/cleanup on Mac & iOS, signature-verified CLI key broker, one-step MCP connect, and stricter secret handling. https://gancho.app
+
+### Hacker News
+
+**Title:** `Show HN: Gancho 0.13 – encrypted Mac clipboard manager with verified CLI key broker and one-step MCP`
+
+**Text:**
+
+Gancho is a local-first clipboard history and snippet library for macOS: SQLCipher-encrypted on device, no intermediary sync server, optional sync through your own private iCloud database.
+
+0.13 focuses on durability, security boundaries, and direct distribution:
+
+- **Signature-verified local CLI key broker:** The bundled `gancho` CLI and `gancho mcp` server now fetch the SQLCipher key from the running Mac app over a peer-verified local Unix socket (`LOCAL_PEERCRED` + `LOCAL_PEERTOKEN` + code signature validation) instead of reading the Keychain directly, failing closed when Gancho isn't running.
+- **One-step MCP setup:** `gancho connect` (and Settings › Integrations) writes the scoped, expiring client grant and client config atomically, with live store-change signals back to the app.
+- **Archived history recovery & cleanup:** Privacy Center on Mac can restore preserved encrypted stores on relaunch, cancel a scheduled restore, or undo an interrupted one; both Mac and iOS Privacy Centers can permanently delete unopenable archived copies.
+- **Stricter secret & capture boundaries:** Pasted secrets, explicit OCR secret copies, and decoded recipe secrets write concealed (`ConcealedType`, `.currentHostOnly`, 60 s auto-clear); snippet placeholders, recipes, and paste-back check veto markers across all pasteboard items before reading; per-type size caps fall back from oversized rich text to plain text and transcode multi-resolution Retina TIFFs to GPS-free PNGs; and CloudKit content hashes and device names now travel encrypted.
+- **Polar direct licensing & FSL-1.1-MIT:** Direct-download Pro moved to Polar with a perpetual license + 1 year of included updates ($19.99 Early Adopter through March 15, 2027; renewing after 12 months is optional and Pro + iCloud sync keep working without it).
+
+Limits, honestly: requires Apple Silicon and macOS 26 (older Macs stay on 0.10.2). The signed two-Mac sync matrix, VoiceOver walkthrough, and real iPhone/iPad acceptance remain pending on the published bytes; iOS/iPadOS apps are in the repo but not yet on the App Store.
+
+### Reddit (r/macapps)
+
+**Title:** `Gancho 0.13.0 — local-first, encrypted Mac clipboard manager (Polar Pro, archived history recovery, verified CLI/MCP, privacy hardening)`
+
+**Text:**
+
+Gancho 0.13.0 is out for Apple Silicon Macs on macOS 26:
+
+- **Direct Pro via Polar:** perpetual Pro license + 1 year of included updates ($19.99 Early Adopter through March 15, 2027, $25 regular; renewing after 12 months is optional, Pro and iCloud sync keep working). Local history and manual OCR stay free forever.
+- **Archived history recovery & cleanup:** restore, cancel, undo, or delete unopenable archived encrypted stores from Privacy Center (Mac + iOS).
+- **Verified CLI key broker & one-step MCP connect:** `gancho` / `gancho mcp` authenticate with the running app over a code-signature-verified local socket, and `gancho connect` wires up Claude Desktop / Cursor / Claude Code / Windsurf in one step.
+- **Capture & privacy hardening:** concealed writes + 60 s auto-clear for pasted, OCR, and decoded recipe secrets; detect-before-read veto checks across all pasteboard items; per-type size caps + Retina TIFF-to-PNG transcoding without GPS; encrypted CloudKit hashes and device names.
+
+Available as a signed, notarized DMG and Homebrew cask (`brew tap johnny4young/tap && brew install --cask gancho`). Source-available under FSL-1.1-MIT. iOS/iPadOS distribution is still in preparation.
+
+### Links
+
+- Release: https://github.com/johnny4young/gancho/releases/tag/v0.13.0
+- Site: https://gancho.app
+- `brew tap johnny4young/tap && brew install --cask gancho`
+- Direct download: signed, notarized DMG on the release page (macOS 26, Apple Silicon)
 
 ## v0.12.0 — 2026-11-21
 

@@ -172,6 +172,19 @@ struct SyncOutboundWork: Sendable {
             })
     }
 
+    /// The given clip records that now hold a pending deletion tombstone (for
+    /// example, a remote secret retracted during apply or conflict resolution).
+    func stillPendingDeletions(_ recordIDs: Set<CKRecord.ID>) async throws -> Set<CKRecord.ID> {
+        let clipIDs = recordIDs.filter { $0.zoneID.zoneName == clipZone.zoneName }
+        guard !clipIDs.isEmpty else { return [] }
+        let deletions = Set(try await store.pendingDeletionRecordIDs())
+        return Set(
+            clipIDs.compactMap { recordID -> CKRecord.ID? in
+                guard deletions.contains(recordID.recordName) else { return nil }
+                return CKRecord.ID(recordName: recordID.recordName, zoneID: clipZone)
+            })
+    }
+
     /// True means the record needs sending again — a verified local win, or a
     /// server copy that applied but left the row dirty — never a failed apply.
     func resolveConflict(_ record: CKRecord) async throws -> Bool {

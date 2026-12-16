@@ -208,4 +208,28 @@ struct PasteStackTests {
         stack.push(clip("c"))
         #expect(usedIDs.contains(stack.entries[0].id) == false, "a cleared id must not be reused")
     }
+
+    @Test("remove(ids:) drops all duplicates, preserves cursor alignment, and ends empty runs")
+    func removeByClipIDs() {
+        var stack = PasteStack()
+        let a = clip("a")
+        let b = clip("b")
+        let c = clip("c")
+        stack.push(contentsOf: [a, b, a, c])
+        stack.takeNext()  // cursor at index 1 (b)
+
+        // Removing a drops both pasted index 0 and waiting index 2; cursor adjusts to 0 (still b).
+        stack.remove(ids: [a.id])
+        #expect(stack.items.map(\.id) == [b.id, c.id])
+        #expect(stack.cursor == 0)
+        #expect(stack.next?.clip.id == b.id)
+        #expect(stack.isRunActive)
+
+        // Advance past b, then remove the only waiting entry c — ends the active run cleanly.
+        stack.takeNext()
+        stack.remove(ids: [c.id])
+        #expect(stack.isEmpty)
+        #expect(!stack.isRunActive)
+        #expect(stack.cursor == 0)
+    }
 }

@@ -47,7 +47,13 @@ enum CLIFormatting {
     /// The result never exceeds ``summaryWidth`` INCLUDING the ellipsis — the
     /// ellipsis replaces a character rather than being appended past the limit.
     static func oneLine(_ item: ClipItem) -> String {
-        let collapsed = flattened(item.title.isEmpty ? item.preview : item.title)
+        let raw: String
+        if ClipSafePresentation.requiresMasking(item) {
+            raw = ClipSafePresentation.maskedTail(for: item)
+        } else {
+            raw = item.title.isEmpty ? item.preview : item.title
+        }
+        let collapsed = flattened(raw)
         guard collapsed.count > summaryWidth else { return collapsed }
         return String(collapsed.prefix(summaryWidth - 1)) + "…"
     }

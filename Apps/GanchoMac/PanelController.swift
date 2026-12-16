@@ -1,4 +1,5 @@
 import AppKit
+import GanchoAppCore
 import GanchoDesign
 import GanchoKit
 import KeyboardShortcuts
@@ -477,8 +478,16 @@ final class PanelController: NSObject, NSWindowDelegate {
             center(panel)
         case .atCursor:
             let mouse = NSEvent.mouseLocation
-            panel.setFrameOrigin(
-                NSPoint(x: mouse.x - panel.frame.width / 2, y: mouse.y - panel.frame.height))
+            if let screen = NSScreen.screens.first(where: { $0.frame.contains(mouse) })
+                ?? Self.targetScreen
+            {
+                let origin = PanelPlacement.clampedAtCursorOrigin(
+                    cursor: mouse, panelSize: panel.frame.size, visibleFrame: screen.visibleFrame)
+                panel.setFrameOrigin(origin)
+            } else {
+                panel.setFrameOrigin(
+                    NSPoint(x: mouse.x - panel.frame.width / 2, y: mouse.y - panel.frame.height))
+            }
         }
     }
 

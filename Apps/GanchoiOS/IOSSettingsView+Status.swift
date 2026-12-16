@@ -72,7 +72,7 @@ extension IOSSettingsView {
                 Text("On").foregroundStyle(.secondary)
             }
             ShareSheetInstantToggle()
-            Link(destination: URL(string: "https://gancho.app/shortcuts")!) {
+            Link(destination: URL(string: "https://gancho.app/#platforms")!) {
                 captureRow(
                     "Shortcuts & Action Button", systemImage: "bolt",
                     detail: "Example Shortcuts gallery")

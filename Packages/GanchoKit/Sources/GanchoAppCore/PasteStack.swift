@@ -103,6 +103,27 @@ public struct PasteStack: Equatable, Sendable {
         if index < cursor { cursor -= 1 }
     }
 
+    /// Removes every entry referencing any clip in `ids`, keeping the cursor
+    /// on the same waiting entry and ending an active run if none remain.
+    public mutating func remove(ids: Set<UUID>) {
+        guard !ids.isEmpty, !entries.isEmpty else { return }
+        var removedBeforeCursor = 0
+        var kept: [Entry] = []
+        kept.reserveCapacity(entries.count)
+        for (index, entry) in entries.enumerated() {
+            if ids.contains(entry.clip.id) {
+                if index < cursor { removedBeforeCursor += 1 }
+            } else {
+                kept.append(entry)
+            }
+        }
+        entries = kept
+        cursor = max(0, cursor - removedBeforeCursor)
+        if entries.isEmpty || (isRunning && remaining == 0) {
+            clear()
+        }
+    }
+
     /// Same contract as SwiftUI's `move(fromOffsets:toOffset:)` — `destination`
     /// is an offset into the list BEFORE the move — implemented here so this
     /// engine module never links SwiftUI (the macOS 27 SDK moved that helper

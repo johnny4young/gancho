@@ -11,9 +11,15 @@ public enum LicenseAuthorityResult: Sendable, Equatable {
 /// rewrites local entitlement, grace, or migration policy.
 public protocol LicenseAuthority: Sendable {
     var provider: LicenseProvider { get }
+    /// Whether this build carries the configuration required to activate new keys.
+    var isConfiguredForActivation: Bool { get }
     func activate(licenseKey: String, instanceName: String) async -> LicenseAuthorityResult
     func validate(licenseKey: String, instanceID: String) async -> LicenseAuthorityResult
     func deactivate(licenseKey: String, instanceID: String) async -> LicenseAuthorityResult
+}
+
+extension LicenseAuthority {
+    public var isConfiguredForActivation: Bool { true }
 }
 
 /// Build-time Polar Customer Portal identifiers injected into `Info.plist`.
@@ -36,7 +42,8 @@ public enum PolarConfiguration: Sendable {
     public static func normalizedValue(_ raw: String?) -> String? {
         guard let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines),
             !trimmed.isEmpty,
-            !trimmed.hasPrefix("$(")
+            !trimmed.hasPrefix("$("),
+            !trimmed.hasPrefix("${")
         else { return nil }
         return trimmed
     }
@@ -49,6 +56,10 @@ public struct PolarValidator: LicenseAuthority, Sendable {
     public typealias Result = LicenseAuthorityResult
 
     public var provider: LicenseProvider { .polar }
+
+    public var isConfiguredForActivation: Bool {
+        organizationID != nil && expectedBenefitID != nil
+    }
 
     /// Performs the HTTP round-trip. The app passes a URLSession-backed closure;
     /// tests pass a canned one.
@@ -455,6 +466,9 @@ public struct LicenseActivationService: Sendable {
 
     /// The provider this service validates against.
     public var provider: LicenseProvider { authority.provider }
+
+    /// Whether the active authority is configured to activate new keys.
+    public var isConfiguredForActivation: Bool { authority.isConfiguredForActivation }
 
     public init(
         authority: any LicenseAuthority,

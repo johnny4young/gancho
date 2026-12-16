@@ -7,16 +7,80 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Align post-release documentation, the bilingual website, the Sparkle feed
+  mirror, and Homebrew cask metadata with the published v0.13.0 DMG.
+  Physical-device acceptance remains pending; the published app, tag, and
+  checksum are unchanged.
+
+## [0.13.0] - 2026-12-16
+
 ### Added
 
-- **Delete archived copies** in Privacy Center on macOS permanently deletes
-  the archived histories Gancho kept on this Mac: stores a key could not open,
-  the history an archived-history restore replaced, and files an undo set
-  aside. It asks first, and is unavailable while a restore is scheduled or
-  under way.
+- **Direct-download Pro licensing via Polar** with a perpetual Pro license plus
+  one year of included updates, Early Adopter pricing ($19.99 vs $25 regular
+  through March 15, 2027 UTC), anonymous seat instance naming, safe
+  license-authority migration, and fail-closed release packaging/QA guards.
+- **Verified local CLI key broker and archived-history recovery**: the signed
+  `gancho` CLI authenticates with the running app over a peer-verified local
+  socket (`StoreKeyBroker`); Privacy Center on macOS can restore preserved
+  encrypted histories on relaunch, cancel a scheduled restore, or undo an
+  interrupted one; and **Delete archived copies** in Privacy Center on macOS,
+  iPhone, and iPad permanently removes unopenable archived histories after
+  confirmation (keeping any store a key can open or could not verify).
+- **One-step MCP client connection** (`gancho connect` and Settings ›
+  Integrations) that writes the client grant and configuration file atomically
+  and notifies the running app when the CLI or MCP server mutates the store.
+- **Per-type capture size caps and image transcoding**: oversized rich text
+  falls back to its plain-text companion, multi-resolution Retina TIFFs
+  transcode to PNG of their largest representation with location metadata
+  stripped, macOS and the iOS Share Extension surface size-cap notices, and
+  oversized clips report clearly that they stay local instead of syncing to
+  iCloud.
+- **Encrypted CloudKit sync metadata**: content hashes (`encryptedContentHash`)
+  and originating device names (`encryptedSourceDeviceName`) now sync in
+  encrypted CloudKit fields instead of plain record metadata.
+
+### Changed
+
+- Switched the repository license to **FSL-1.1-MIT**.
+- Pinned SQLCipher 4 compatibility format across every database open and
+  export so codec mismatches fail closed without triggering recovery.
+- Updated macOS 27.2 pasteboard access state mapping across capture pauses and
+  restarts.
 
 ### Fixed
 
+- Pre-release QA hardening across macOS, iOS, extensions, CLI, sync, and
+  packaging: clean-install onboarding now pre-registers Gancho in Accessibility
+  Settings, opens cleanly after launch finishes, marks completion on window
+  close, and cleans up polling timers; `⌘,` reuses the single Settings window;
+  reopening from Spotlight/Finder surfaces onboarding or the panel; cursor
+  panel placement clamps to visible screen bounds; live language changes reach
+  AppKit chrome and Settings notes; and Wrapped reads durable activity totals
+  with localized clip kinds.
+- Privacy & capture hardening: snippet placeholders, text recipes, and
+  paste-back check concealed/transient/auto-generated pasteboard markers across
+  all items before reading; OCR and decoded recipe secrets write concealed and
+  auto-clear; OCR secret reveals hide on screen share; Notch Shelf re-checks
+  write eligibility after saving, reads `public.jpeg`/`public.heic`/`public.url`
+  drops, and forces secret detection on text extraction; double-copy merge and
+  paste stack skip clips pending deletion; multi-resolution 1x/2x/3x Retina
+  TIFFs transcode cleanly; and `CopyLastURLIntent` requires device
+  authentication while excluding sensitive URLs.
+- Sync, CLI, storage, iOS & release-gate hardening: CloudKit LWW local wins
+  stay marked for upload, retracted remote secrets enqueue CloudKit deletions,
+  failed saves clean up staged asset files, and retired sync engines drop stale
+  status updates; CLI `pin`/`copy`/`export` exclude expired clips and
+  `gancho search` hides sensitive bodies by default; archive recovery guards
+  claimed-journal release behind the exclusive generation lease and extensions
+  open the store in `.auxiliary` role; Share Extension pre-checks image file
+  size before loading bytes and avoids duplicate retries; Keyboard reloads on
+  reappear and widgets redact previews on lock screens; Polar production DMG
+  builds and QA fail closed without valid Polar configuration, release consumed
+  seats on Keychain write failure, and distinguish unconfigured builds from
+  invalid keys.
 - Pasting a secret from the history panel or the menu bar now marks it as
   concealed and transient, keeps it off Universal Clipboard, and clears it
   from the clipboard after a minute unless you have copied something else

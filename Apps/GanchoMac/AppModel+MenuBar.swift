@@ -1,6 +1,7 @@
 import ClipboardCore
 import Foundation
 import GanchoAppCore
+import GanchoDesign
 import GanchoKit
 
 /// The menu-bar glyph's state and what the panel hides while the screen is shared.
@@ -40,10 +41,12 @@ extension AppModel {
     /// The status item's spoken label: the capture state, plus what the badge adds.
     var menuBarAccessibilityLabel: String {
         let base = monitorStatus.menuBarLabel
+        let bundle = AppLanguage.current.localizedBundle(in: .main)
         return switch menuBarBadge {
-        case .ignoreNext: String(localized: "\(base), next copy ignored")
-        case .stack(let count): String(localized: "\(base), \(count) waiting in the paste stack")
-        case .agentRead: String(localized: "\(base), an agent read clips")
+        case .ignoreNext: String(localized: "\(base), next copy ignored", bundle: bundle)
+        case .stack(let count):
+            String(localized: "\(base), \(count) waiting in the paste stack", bundle: bundle)
+        case .agentRead: String(localized: "\(base), an agent read clips", bundle: bundle)
         case .denied, .paused, .privateMode, nil: base
         }
     }

@@ -631,4 +631,48 @@ extension SyncOutboundWorkTests {
                 == pending.boardUploadIDs.count + pending.boardDeletionRecordNames.count)
         #expect(prepared.records.isEmpty && prepared.unreadable.isEmpty)
     }
+
+    @Test("Fresh clip winning conflict against an older server record still requests resend")
+    func freshClipConflictLocalWinResends() async throws {
+        let fixture = try Fixture()
+        defer { fixture.clean() }
+        let newer = Date(timeIntervalSince1970: 2_000)
+        let local = ClipItem(updatedAt: newer, preview: "local newer", contentHash: "h-local")
+        try await fixture.store.insert(local, content: .text("local newer"))
+
+        var older = local
+        older.updatedAt = newer.addingTimeInterval(-60)
+        let serverRecord = try fixture.record(older)
+
+        #expect(try await fixture.work.resolveConflict(serverRecord))
+        #expect(try await fixture.store.pendingUploadIDs() == [local.id])
+    }
+
+    @Test("Retracted remote secrets surface as pending deletions on fetch and conflict")
+    func retractedRemoteSecretQueuesDeletion() async throws {
+        let fixture = try Fixture()
+        defer { fixture.clean() }
+        let fetchedSecret = ClipItem(
+            kind: .secret, preview: "●●●● 1234", contentHash: "sec-1", isSensitive: true)
+        let fetchedRecord = try fixture.record(fetchedSecret)
+        let adapter = CKSyncEngineAdapter(
+            store: fixture.store, containerIdentifier: "iCloud.test.gancho",
+            stateStore: .init(load: { nil }, save: { _ in }))
+
+        try await adapter.applyFetched(records: [fetchedRecord], deletions: [])
+        #expect(
+            try await fixture.work.stillPendingDeletions([fetchedRecord.recordID])
+                == [fetchedRecord.recordID])
+        #expect(try await fixture.work.stillDirty([fetchedRecord.recordID]).isEmpty)
+
+        // Same when a conflict serverRecord turns out to be a remote secret.
+        let conflictSecret = ClipItem(
+            kind: .secret, preview: "●●●● 5678", contentHash: "sec-2", isSensitive: true)
+        let conflictRecord = try fixture.record(conflictSecret)
+        let needsSave = try await fixture.work.resolveConflict(conflictRecord)
+        #expect(!needsSave)
+        #expect(
+            try await fixture.work.stillPendingDeletions([conflictRecord.recordID])
+                == [conflictRecord.recordID])
+    }
 }

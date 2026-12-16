@@ -672,4 +672,74 @@ struct SyncLocalStoreBatchTests {
         }
         #expect(survived == [1, 3], "the failed savepoint took its neighbours with it")
     }
+
+    @Test(
+        "Fresh clip winning LWW against older remote stays pending upload, while sync-skipped stays -1"
+    )
+    func freshClipLocalWinPreservesNeedsUploadAndSkipped() async throws {
+        let store = try makeStore()
+        let base = Date(timeIntervalSince1970: 1_000_000)
+
+        // Fresh clip starts with syncSystemFields == nil and needsUpload == 0.
+        let fresh = ClipItem(updatedAt: base, preview: "local newer", contentHash: "h-fresh")
+        try await store.insert(fresh, content: .text("local newer"))
+        #expect(try await store.systemFields(for: fresh.id) == nil)
+
+        let olderRemote = ClipItem(
+            id: fresh.id, updatedAt: base.addingTimeInterval(-60), preview: "stale remote",
+            contentHash: "h-fresh")
+        let applied = try await store.applyRemoteUpsert(
+            olderRemote, content: .text("stale remote"), systemFields: Data([7]))
+        #expect(!applied)
+        #expect(try await store.systemFields(for: fresh.id) == Data([7]))
+        #expect(
+            try await store.pendingUploadIDs() == [fresh.id],
+            "fresh local winner must stay pending upload after recording remote system fields")
+
+        // A sync-skipped clip (needsUpload == -1) winning LWW keeps -1 and does not re-queue.
+        let skipped = ClipItem(updatedAt: base, preview: "skipped local", contentHash: "h-skip")
+        try await store.insert(skipped, content: .text("skipped local"))
+        try await store.markSyncSkipped(id: skipped.id, editedAt: base)
+        let olderForSkipped = ClipItem(
+            id: skipped.id, updatedAt: base.addingTimeInterval(-60), preview: "stale",
+            contentHash: "h-skip")
+        _ = try await store.applyRemoteUpsert(
+            olderForSkipped, content: .text("stale"), systemFields: Data([9]))
+        #expect(try await store.pendingUploadIDs() == [fresh.id])
+    }
+}
+
+extension SyncLocalStoreTests {
+    @Test("A snippet or keyword edit never beats an older synced pin, and isn't re-uploaded")
+    func localOnlyEditTakesTheRemotePin() async throws {
+        let store = try makeStore()
+        let base = Date(timeIntervalSince1970: 1_000_000)
+        let item = ClipItem(id: UUID(), updatedAt: base, preview: "body", contentHash: "h")
+        try await store.insert(item, content: .text("body"))
+        try await store.markUploaded(id: item.id, systemFields: Data([1]))
+        try await store.promoteToSnippet(id: item.id)
+        try await store.setKeyword(id: item.id, keyword: "sig")
+        let promotedAt = try #require(try await store.item(id: item.id)?.updatedAt)
+        #expect(promotedAt > base)
+
+        let pinned = ClipItem(
+            id: item.id, updatedAt: base.addingTimeInterval(1), preview: "body",
+            contentHash: "h", isPinned: true)
+        let applied = try await store.applyRemoteUpsert(
+            pinned, content: .text("body"), systemFields: Data([9]))
+
+        #expect(applied)
+        let local = try #require(try await store.item(id: item.id))
+        #expect(local.isPinned)
+        #expect(local.keyword == "sig")
+        #expect(local.updatedAt == promotedAt, "the snippet keeps its place in the list")
+        let (isSnippet, needsUpload) = try await store.writer.read { db in
+            let row = try Row.fetchOne(
+                db, sql: "SELECT isSnippet, needsUpload FROM clip WHERE id = ?",
+                arguments: [item.id.uuidString])
+            return (row?["isSnippet"] as Bool?, row?["needsUpload"] as Int?)
+        }
+        #expect(isSnippet == true)
+        #expect(needsUpload == 0)
+    }
 }

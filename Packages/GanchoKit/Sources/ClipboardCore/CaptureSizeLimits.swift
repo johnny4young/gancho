@@ -66,10 +66,13 @@ public struct CaptureSizeLimits: Sendable, Equatable {
         text.unicodeScalars.allSatisfy(blankCompanionCharacters.contains)
     }
 
-    /// With `convertsTIFF` false nothing is decoded: an oversized TIFF is
-    /// accepted unchanged so a later evaluation can convert it.
+    /// With `convertsTIFF` false nothing is decoded: TIFFs up to
+    /// `maxUnconvertedTIFFBytes` (defaulting to ``maxImageBytes``) pass through
+    /// unchanged, and larger TIFFs are skipped without decoding.
     public func evaluate(
-        _ payload: PasteboardCapture.Payload, convertsTIFF: Bool = true
+        _ payload: PasteboardCapture.Payload,
+        convertsTIFF: Bool = true,
+        maxUnconvertedTIFFBytes: Int? = nil
     ) -> CaptureSizeEvaluation {
         switch payload {
         case .text(let text):
@@ -87,7 +90,9 @@ public struct CaptureSizeLimits: Sendable, Equatable {
                 richBytes: source.utf8.count, persistedText: plain ?? source,
                 plainCompanion: plain, original: payload)
         case .image(let data, let typeIdentifier):
-            return evaluateImage(data, typeIdentifier: typeIdentifier, convertsTIFF: convertsTIFF)
+            return evaluateImage(
+                data, typeIdentifier: typeIdentifier, convertsTIFF: convertsTIFF,
+                maxUnconvertedTIFFBytes: maxUnconvertedTIFFBytes)
         case .fileReferences:
             return .accept(payload)
         }
@@ -97,11 +102,22 @@ public struct CaptureSizeLimits: Sendable, Equatable {
     /// image, or one image stored at several resolutions (its largest). A
     /// multi-page TIFF is never cut down to its first page.
     private func evaluateImage(
-        _ data: Data, typeIdentifier: String, convertsTIFF: Bool
+        _ data: Data,
+        typeIdentifier: String,
+        convertsTIFF: Bool,
+        maxUnconvertedTIFFBytes: Int?
     ) -> CaptureSizeEvaluation {
         let isTIFF = UTType(typeIdentifier)?.conforms(to: .tiff) == true
-        if data.count <= maxImageBytes || (isTIFF && !convertsTIFF) {
+        if data.count <= maxImageBytes {
             return .accept(.image(data: data, typeIdentifier: typeIdentifier))
+        }
+        if isTIFF && !convertsTIFF {
+            let ceiling = max(maxImageBytes, maxUnconvertedTIFFBytes ?? maxImageBytes)
+            if data.count <= ceiling {
+                return .accept(.image(data: data, typeIdentifier: typeIdentifier))
+            }
+            return .skipOversized(
+                OversizedCapture(kind: .image, byteCount: data.count, limitBytes: ceiling))
         }
         var byteCount = data.count
         if isTIFF, let index = Self.representativeIndex(of: data),
@@ -140,23 +156,24 @@ public struct CaptureSizeLimits: Sendable, Equatable {
         let ratios = sizes.map { Double($0.width) / Double($0.height) }
         let sameAspect = ratios.allSatisfy { abs($0 / ratios[0] - 1) < 0.01 }
         guard sameAspect, Set(sizes.map(\.width)).count == count else { return nil }
-        guard let largest = sizes.indices.max(by: { sizes[$0].width < sizes[$1].width }),
+        guard let smallest = sizes.indices.min(by: { sizes[$0].width < sizes[$1].width }),
+            let largest = sizes.indices.max(by: { sizes[$0].width < sizes[$1].width }),
             let reference = miniature(source, index: largest)
         else { return nil }
         let sameContent = sizes.indices.allSatisfy {
-            isIntegerFraction(sizes[$0], of: sizes[largest])
+            isIntegerMultiple(sizes[$0], of: sizes[smallest])
                 && (miniature(source, index: $0).map { distance($0, reference) < 8 } ?? false)
         }
         return sameContent ? largest : nil
     }
 
-    /// 1x/2x/3x copies are whole fractions of the largest, within a pixel of rounding.
-    private static func isIntegerFraction(
-        _ size: (width: Int, height: Int), of largest: (width: Int, height: Int)
+    /// 1x/2x/3x copies are whole-number multiples of the smallest representation, within a pixel of rounding.
+    private static func isIntegerMultiple(
+        _ size: (width: Int, height: Int), of base: (width: Int, height: Int)
     ) -> Bool {
-        let scale = max(1, Int((Double(largest.width) / Double(size.width)).rounded()))
-        return abs(largest.width - scale * size.width) <= 1
-            && abs(largest.height - scale * size.height) <= 1
+        let scale = max(1, Int((Double(size.width) / Double(base.width)).rounded()))
+        return abs(size.width - scale * base.width) <= 1
+            && abs(size.height - scale * base.height) <= 1
     }
 
     private static let miniatureSide = 32

@@ -1433,16 +1433,6 @@
         }
       }
     },
-    "Couldn't open Gancho.": {
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No se pudo abrir Gancho."
-          }
-        }
-      }
-    },
     "Save it": {
       "localizations": {
         "es": {
@@ -2172,16 +2162,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Todo aquí corre en este iPhone. Ningún texto de clip se envía a un servidor — gancho no tiene."
-          }
-        }
-      }
-    },
-    "Ask gancho": {
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Pregúntale a gancho"
           }
         }
       }
@@ -2928,10 +2908,60 @@
     },
     "Restored %lld clips (%lld already here).": {
       "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restored %#@clips@ (%2$lld already here)."
+          },
+          "substitutions": {
+            "clips": {
+              "argNum": 1,
+              "formatSpecifier": "lld",
+              "variations": {
+                "plural": {
+                  "one": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg clip"
+                    }
+                  },
+                  "other": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg clips"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Restauré %lld clips (%lld ya estaban)."
+            "value": "%#@clips@ (%2$lld ya estaban)."
+          },
+          "substitutions": {
+            "clips": {
+              "argNum": 1,
+              "formatSpecifier": "lld",
+              "variations": {
+                "plural": {
+                  "one": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "Se restauró %arg clip"
+                    }
+                  },
+                  "other": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "Se restauraron %arg clips"
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -4208,6 +4238,66 @@
           "stringUnit": {
             "state": "translated",
             "value": "Eliminar clips ilegibles"
+          }
+        }
+      }
+    },
+    "Archived copies": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copias archivadas"
+          }
+        }
+      }
+    },
+    "Delete archived copies…": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eliminar copias archivadas…"
+          }
+        }
+      }
+    },
+    "Delete archived copies?": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Eliminar las copias archivadas?"
+          }
+        }
+      }
+    },
+    "These copies can't be read right now. They might become readable later, for example after iCloud Keychain syncs. Deleting them is permanent.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Estas copias no se pueden leer en este momento. Es posible que se puedan leer más adelante, por ejemplo, cuando se sincronice el llavero de iCloud. Si las eliminas, será para siempre."
+          }
+        }
+      }
+    },
+    "Couldn’t delete the archived copies.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudieron eliminar las copias archivadas."
+          }
+        }
+      }
+    },
+    "Couldn’t delete some archived copies.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudieron eliminar algunas copias archivadas."
           }
         }
       }
@@ -5714,6 +5804,38 @@
           "stringUnit": {
             "state": "translated",
             "value": "Demasiado grande para guardar."
+          }
+        }
+      }
+    },
+    "Ask Gancho": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ask Gancho"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pregúntale a Gancho"
+          }
+        }
+      }
+    },
+    "Couldn’t open Gancho.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn’t open Gancho."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo abrir Gancho."
           }
         }
       }

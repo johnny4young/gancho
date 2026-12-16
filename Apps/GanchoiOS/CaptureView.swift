@@ -192,7 +192,7 @@ struct CaptureView: View {
             Button {
                 runAsk()
             } label: {
-                Label("Ask gancho", systemImage: "sparkles")
+                Label("Ask Gancho", systemImage: "sparkles")
                     .font(.callout.weight(.medium))
                     .foregroundStyle(GanchoTokens.Palette.ink2)
             }

@@ -33,6 +33,8 @@ final class StatusItemController: NSObject {
     private var visibilityObservation: NSKeyValueObservation?
     private var visibilityRepairTask: Task<Void, Never>?
     private var isObservingStatus = false
+    private var languageObserver: NSObjectProtocol?
+    private var lastLanguage = AppLanguage.current
 
     /// Called when either input of `hasVisibleAffordance` may have changed.
     var onAffordanceChange: (() -> Void)?
@@ -48,6 +50,10 @@ final class StatusItemController: NSObject {
     func detach() {
         visibilityRepairTask?.cancel()
         visibilityRepairTask = nil
+        if let languageObserver {
+            NotificationCenter.default.removeObserver(languageObserver)
+            self.languageObserver = nil
+        }
         guard let statusItem else { return }
         visibilityObservation = nil
         NSStatusBar.system.removeStatusItem(statusItem)
@@ -80,6 +86,20 @@ final class StatusItemController: NSObject {
         if !isObservingStatus {
             isObservingStatus = true
             observeStatus()
+        }
+        if languageObserver == nil {
+            lastLanguage = AppLanguage.current
+            languageObserver = NotificationCenter.default.addObserver(
+                forName: UserDefaults.didChangeNotification, object: nil, queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    let current = AppLanguage.current
+                    guard current != self.lastLanguage else { return }
+                    self.lastLanguage = current
+                    self.updateStatusPresentation()
+                }
+            }
         }
         observeAffordance(of: item)
         scheduleVisibilityRepair()
@@ -224,13 +244,14 @@ extension MonitorStatus {
     /// The status item's spoken capture state.
     var menuBarLabel: String {
         switch self {
-        case .running: String(localized: "Gancho: capturing")
-        case .pausedByUser: String(localized: "Gancho: private mode")
-        case .pausedByScreenShare: String(localized: "Gancho: paused while sharing")
-        case .stopped, .pausedByScreenLock: String(localized: "Gancho: paused")
-        case .deniedByPrivacySettings: String(localized: "Gancho: pasteboard access denied")
+        case .running: AppLanguage.localizedString("Gancho: capturing")
+        case .pausedByUser: AppLanguage.localizedString("Gancho: private mode")
+        case .pausedByScreenShare: AppLanguage.localizedString("Gancho: paused while sharing")
+        case .stopped, .pausedByScreenLock: AppLanguage.localizedString("Gancho: paused")
+        case .deniedByPrivacySettings:
+            AppLanguage.localizedString("Gancho: pasteboard access denied")
         case .waitingForSystemConsent:
-            String(localized: "Gancho: waiting for clipboard permission")
+            AppLanguage.localizedString("Gancho: waiting for clipboard permission")
         }
     }
 }
