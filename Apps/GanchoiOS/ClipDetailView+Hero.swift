@@ -25,7 +25,7 @@ extension ClipDetailView {
                 alignment: .bottomLeading
             )
             .background(fill.ignoresSafeArea(edges: .top))
-            .clipDragSource(item, model: model, enabled: allowsDragOut)
+            .clipDragSource(activeItem, model: model, enabled: allowsDragOut)
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("detail-color-hero")
         } else if let heroImage {
@@ -40,7 +40,7 @@ extension ClipDetailView {
                 .frame(maxWidth: .infinity, maxHeight: min(340, maxHeight))
                 .background(GanchoTokens.Palette.controlFill.ignoresSafeArea(edges: .top))
                 .contentShape(Rectangle())
-                .clipDragSource(item, model: model, enabled: allowsDragOut)
+                .clipDragSource(activeItem, model: model, enabled: allowsDragOut)
                 .onTapGesture { showFullImage = true }
                 .accessibilityAddTraits(.isButton)
                 .accessibilityHint(Text("Open full screen to zoom"))
@@ -93,7 +93,7 @@ extension ClipDetailView {
     var actionBar: some View {
         HStack(spacing: GanchoTokens.Spacing.sm) {
             Button {
-                Task { await model.copyToPasteboard(item) }
+                Task { await model.copyToPasteboard(activeItem) }
                 dismiss()
             } label: {
                 HStack(spacing: GanchoTokens.Spacing.xs) {
@@ -121,10 +121,10 @@ extension ClipDetailView {
                 }
                 .accessibilityLabel(item.isPinned ? Text("Pinned") : Text("Pin"))
                 .accessibilityIdentifier("detail-pin")
-                ShareLink(item: model.shareItem(for: item), preview: SharePreview("Gancho")) {
+                ShareLink(item: model.shareItem(for: activeItem), preview: SharePreview("Gancho")) {
                     barIcon("square.and.arrow.up")
                 }
-                .disabled(!ClipSafeDelivery.isEligible(item))
+                .disabled(!ClipSafeDelivery.isEligible(activeItem))
                 .accessibilityLabel(Text("Share"))
                 .accessibilityIdentifier("detail-share")
                 Button {

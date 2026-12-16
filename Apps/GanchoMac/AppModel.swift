@@ -1104,11 +1104,7 @@ final class AppModel {
         let kind = RuleClassifier().classify(text)
         let policy = intelligence.secretDetection
         let isCard =
-            kind == .creditCard
-            && intelligence.detectSecrets
-            && policy.isEnabled(.creditCards)
-            && !policy.isAllowed(fullText: text)
-            && !policy.isAllowed(fragment: text)
+            kind == .creditCard && policy.masksCard(text, detectSecrets: intelligence.detectSecrets)
         let isMaskedKind = (kind.prefersMaskedPreview && kind != .creditCard) || isCard
         let isDetectedSecret =
             intelligence.detectSecrets

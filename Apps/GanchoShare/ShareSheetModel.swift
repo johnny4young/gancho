@@ -44,11 +44,7 @@ import SwiftUI
         let text = prepared.capture.textRepresentation.map { String($0.prefix(16_000)) }
         let kind = prepared.kind ?? .text
         if kind == .creditCard {
-            let allowed =
-                text.map {
-                    policy.isAllowed(fullText: $0) || policy.isAllowed(fragment: $0)
-                } ?? false
-            if intelligence.detectSecrets, policy.isEnabled(.creditCards), !allowed {
+            if policy.masksCard(text ?? "", detectSecrets: intelligence.detectSecrets) {
                 return true
             }
         } else if ClipSafePresentation.requiresMasking(kind: kind, isSensitive: false) {

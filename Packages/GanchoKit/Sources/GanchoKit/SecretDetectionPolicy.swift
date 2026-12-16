@@ -156,6 +156,15 @@ public struct SecretDetectionPolicy: Sendable, Equatable, Codable {
         return exceptions.contains { $0.fragmentHashes.contains(hash) }
     }
 
+    /// Whether a card-kind clip still masks. Card exceptions hold the bare
+    /// digits the detector matches, so `4111 1111…` and `4111-1111…` are one card.
+    public func masksCard(_ text: String, detectSecrets: Bool) -> Bool {
+        guard detectSecrets, isEnabled(.creditCards), !isAllowed(fullText: text) else {
+            return false
+        }
+        return !isAllowed(fragment: String(text.filter { $0.isASCII && $0.isNumber }))
+    }
+
     public mutating func clearExceptions() {
         exceptions.removeAll()
     }

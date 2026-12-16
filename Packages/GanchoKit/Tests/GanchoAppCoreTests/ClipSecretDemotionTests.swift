@@ -130,6 +130,43 @@ struct ClipSecretDemotionTests {
         #expect(!rebuilt.isSensitive)
         #expect(rebuilt.kind == .text)
         #expect(rebuilt.preview == text)
+
+        // The same card with other separators is the same allowed card.
+        let (dashed, _) = ClipItemFactory.make(
+            from: PasteboardCapture(payload: .text("4111-1111-1111-1111"), sourceAppBundleID: nil),
+            classifier: RuleClassifier(),
+            detector: SensitiveDataDetector(),
+            sensitiveLifetime: 600,
+            detectSecrets: true,
+            secretPolicy: updatedPolicy,
+            sourceDeviceName: nil)
+        #expect(!dashed.isSensitive)
+        #expect(dashed.kind == .text)
+    }
+
+    @Test("Demoting a private key remembers only its full text, never the shared header")
+    func demotedKeyDoesNotAllowOtherKeys() async throws {
+        let store = try makeStore()
+        let sync = RecordingSyncEngine()
+        let coordinator = ClipIngestionCoordinator()
+        let controller = ClipSecretDemotionController()
+        let header = "-----BEGIN PRIV" + "ATE KEY-----\n"
+        let footer = "\n-----END PRIV" + "ATE KEY-----"
+        let config = ClipIngestionCoordinator.Configuration(
+            tier: .pro, intelligence: IntelligencePreferences())
+        let ingested = try await coordinator.ingest(
+            PasteboardCapture(
+                payload: .text(header + "MIIEvAIBADANBgkqhkiG9w0BAQEFAASC" + footer),
+                sourceAppBundleID: "com.test"),
+            configuration: config, store: store, syncEngine: sync)
+
+        let outcome = await controller.markNotSecret(
+            ingested.item, policy: .default, store: store, syncEngine: sync)
+        guard case .demoted(_, _, let exception) = outcome else {
+            Issue.record("Expected .demoted, got \(outcome)")
+            return
+        }
+        #expect(exception.fragmentHashes.isEmpty)
     }
 
     @Test("Demoting an already non-sensitive clip is a no-op")

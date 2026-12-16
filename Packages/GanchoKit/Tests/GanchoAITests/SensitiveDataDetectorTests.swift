@@ -16,6 +16,16 @@ struct SensitiveDataDetectorTests {
         ("4111-1111-1111-1111", .creditCard),
         ("378282246310005", .creditCard),
         ("card on file: 5555 5555 5555 4444 exp 09/27", .creditCard),
+        // Networks beyond Visa/Mastercard/Amex: Mir, Hipercard, Elo, Troy, RuPay
+        ("2200123456789019", .creditCard),
+        ("6062821234567890", .creditCard),
+        ("6363681234567894", .creditCard),
+        ("9792123456789018", .creditCard),
+        ("8170123456789012", .creditCard),
+        // Glued to letters, as in "No.", "cc", or an expiry suffix
+        ("No4111111111111111", .creditCard),
+        ("cc4111111111111111", .creditCard),
+        ("4111111111111111exp1226", .creditCard),
         // AWS
         ("AKIAIOSFODNN7EXAMPLE", .awsAccessKey),
         ("ASIAY34FZKBOKMUTVV7A", .awsAccessKey),
@@ -57,6 +67,7 @@ struct SensitiveDataDetectorTests {
         ("sk-proj-abc123DEF456" + "ghi789JKL012mno345PQR678", .openAIKey),
         ("OPENAI_API_KEY=sk-abcdefghijkl" + "mnopqrstuvwxyz123456", .openAIKey),
         ("sk-ant-api03-AbCdEfGhIjKl" + "MnOpQrStUvWx-Yz0123456789_AbCd", .openAIKey),
+        ("sk-or-v1-" + "0a1b2c3d4e5f6071" + "8293a4b5c6d7e8f9" + "0a1b2c3d4e5f6071", .openAIKey),
         // npm automation token (split mid-literal)
         ("npm_AbCdEfGhIjKlMnOp" + "QrStUvWxYz0123456789", .npmToken),
         // Azure connection strings (AccountKey / SharedAccessKey values)
@@ -104,6 +115,11 @@ struct SensitiveDataDetectorTests {
         ("passphrase = correct-horse-battery", .probablePassword),
         ("DB_PASSWORD=Sup3r$ecret!", .probablePassword),
         ("dbPassword: Sup3r$ecret!", .probablePassword),
+        ("export PGPASSWORD=hunter2hunter2", .probablePassword),
+        ("dbpassword=hunter2hunter2", .probablePassword),
+        ("rootpassword: hunter2hunter2", .probablePassword),
+        ("DBPassword: hunter2hunter2", .probablePassword),
+        ("MySQLPassword: hunter2hunter2", .probablePassword),
         ("https://admin:Sup3r$ecret1@example.com/api", .probablePassword),
         // Passwords by shape (4 char classes + entropy)
         ("Xk9#mP2$vL5@qR8w", .probablePassword),
@@ -253,6 +269,19 @@ struct SensitiveDataDetectorTests {
         policy.setGroup(.passwords, enabled: false)
         #expect(detector.detect("PASSWORD=Sup3r$ecret!", policy: policy) == nil)
         #expect(detector.detect("AKIAIOSFODNN7EXAMPLE", policy: policy) == .awsAccessKey)
+    }
+
+    @Test("Allowing a private key never allows another key with the same header")
+    func fixedHeaderFragmentsDoNotAllowOtherKeys() {
+        let header = "-----BEGIN PRIV" + "ATE KEY-----\n"
+        let footer = "\n-----END PRIV" + "ATE KEY-----"
+        let first = header + "MIIEvAIBADANBgkqhkiG9w0BAQEFAASC" + footer
+        let second = header + "MIIEvQIBADANBgkqhkiG9w0BAQEFAASD" + footer
+        var policy = SecretDetectionPolicy.default
+        policy.allow(
+            fullText: first, matchedFragments: detector.allFindings(first).map(\.matchedFragment))
+        #expect(detector.detect(first, policy: policy) == nil)
+        #expect(detector.detect(second, policy: policy) == .pemPrivateKey)
     }
 
     @Test("Allowing a clip remembers both the full text and triggering fragment, not other secrets")

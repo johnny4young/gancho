@@ -890,11 +890,7 @@ final class IOSAppModel {
         return ClipShareItem(id: item.id, kind: item.kind, store: store) { text in
             let kind = RuleClassifier().classify(text)
             let isCard =
-                kind == .creditCard
-                && detectSecrets
-                && policy.isEnabled(.creditCards)
-                && !policy.isAllowed(fullText: text)
-                && !policy.isAllowed(fragment: text)
+                kind == .creditCard && policy.masksCard(text, detectSecrets: detectSecrets)
             let isMaskedKind = (kind.prefersMaskedPreview && kind != .creditCard) || isCard
             let isDetectedSecret =
                 detectSecrets && SensitiveDataDetector().detect(text, policy: policy) != nil

@@ -125,7 +125,8 @@ struct ClipDetailView: View {
     @State var demotedItem: ClipItem?
     @State var detectedSecretCategory: SensitiveDataDetector.Category?
 
-    var activeItem: ClipItem { demotedItem ?? item }
+    /// The demoted copy until the caller passes a fresh, no longer sensitive item.
+    var activeItem: ClipItem { item.isSensitive ? demotedItem ?? item : item }
 
     /// Text-like clips (not image / file / colour) — what snippets, Smart Paste
     /// and most dev actions apply to.
@@ -305,9 +306,9 @@ struct ClipDetailView: View {
                 // The hero and the format rows already show the value.
             } else if editableText != nil {
                 ClipTextEditor(
-                    text: editableTextBinding, kind: item.kind, startsEditing: editingLink
+                    text: editableTextBinding, kind: activeItem.kind, startsEditing: editingLink
                 ) { text in
-                    let saved = await model.updateClipText(item, text: text)
+                    let saved = await model.updateClipText(activeItem, text: text)
                     if saved { editingLink = false }
                     return saved
                 }

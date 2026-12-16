@@ -47,6 +47,15 @@ public struct SensitiveDataDetector: Sendable {
             }
         }
 
+        /// False when the match is a fixed header (a PEM or PGP `BEGIN` line, the
+        /// GCP `service_account` type): allowing it would allow every future key.
+        public var allowsFragmentException: Bool {
+            switch self {
+            case .pemPrivateKey, .pgpPrivateKey, .gcpServiceAccount: false
+            default: true
+            }
+        }
+
         /// Short localized key describing the matched rule (content-free).
         public var title: String {
             switch self {
@@ -116,7 +125,8 @@ public struct SensitiveDataDetector: Sendable {
         var findings: [Finding] = []
 
         func collect(_ category: Category, _ matches: [String]) -> Bool {
-            for fragment in matches where !policy.isAllowed(fragment: fragment) {
+            for fragment in matches
+            where !(category.allowsFragmentException && policy.isAllowed(fragment: fragment)) {
                 findings.append(Finding(category: category, matchedFragment: fragment))
                 if stopAfterFirst { return true }
             }
@@ -223,18 +233,18 @@ extension SensitiveDataDetector {
         options: .caseInsensitive)
     private static let bareBearerPattern = compile(
         #"\bbearer\s+([A-Za-z0-9\-._~+/]{20,}=*)"#, options: .caseInsensitive)
-    // Context password assignment: the keyword starts a word or a compound
-    // name (`DB_PASSWORD`, `dbPassword`) so `NOPASSWD:` and `OLDPWD=` never match.
+    // Context password assignment: the keyword ends a name (`DB_PASSWORD`,
+    // `dbPassword`); `NOPASSWD:` and `OLDPWD=` never match.
     private static let passwordContextPattern = compile(
         #"(?:^|[^A-Za-z0-9])("# + SecretNamePattern.compoundPrefix
             + #"(?:password|passwd|pwd|contraseña|passphrase))"#
             + #"\s*[:=]\s*("[^"\n]{8,}"|'[^'\n]{8,}'|\S{8,})"#,
         options: .caseInsensitive)
 
-    /// Digit runs with single spaces/dashes allowed between digits, bounded
-    /// away from identifier characters so filenames/tokens don't leak runs.
+    /// Digit runs with single spaces/dashes between digits. `_` bounds a run so
+    /// snake_case names stay out; letters do not, so `cc4111…` still counts.
     private static let digitRunPattern = compile(
-        #"(?<![A-Za-z0-9_])[0-9](?:[ -]?[0-9])*(?![A-Za-z0-9_])"#)
+        #"(?<![0-9_])[0-9](?:[ -]?[0-9])*(?![0-9_])"#)
 
     private static let envVarExpansionPattern = compile(#"^\$[A-Za-z_][A-Za-z0-9_]*$"#)
     private static let functionCallPattern = compile(#"^[A-Za-z_][A-Za-z0-9_.]*\(.*\)$"#)
@@ -284,8 +294,8 @@ extension SensitiveDataDetector {
     }
 
     /// Rejects kebab/snake slugs like `sk-authentication-middleware-v2` while
-    /// keeping real keys (legacy `sk-`, scoped `sk-proj-`, `sk-ant-`): a slug is
-    /// lowercase words, a key body is random mixed-case base62.
+    /// keeping real keys (`sk-`, `sk-proj-`, `sk-ant-`, `sk-or-`): a key body is
+    /// mixed-case or holds one long alphanumeric run; a slug is short words.
     private func openAIKeyMatches(in text: String) -> [String] {
         let full = NSRange(text.startIndex..., in: text)
         return Self.openAIKeyPattern.matches(in: text, range: full).compactMap { match in
@@ -296,6 +306,10 @@ extension SensitiveDataDetector {
             let looksRandom =
                 body.contains("-")
                 ? body.contains(where: \.isUppercase) && body.contains(where: \.isLowercase)
+                    || body.split(whereSeparator: { $0 == "-" || $0 == "_" }).contains {
+                        $0.count >= 20 && $0.contains(where: \.isNumber)
+                            && $0.contains(where: \.isLetter)
+                    }
                 : body.contains(where: { $0.isNumber || $0.isUppercase })
             guard looksRandom else { return nil }
             return String(text[wholeRange])
@@ -541,11 +555,11 @@ extension SensitiveDataDetector {
     }
 }
 
-/// Regex prefix for a compound secret name (`DB_PASSWORD`, `db-password`,
-/// `dbPassword`), shared by detection and model-input redaction. A glued
-/// all-caps or lowercase run (`NOPASSWD`, `OLDPWD`, `monkey`) never qualifies.
+/// Regex prefix for a compound secret name (`DB_PASSWORD`, `dbPassword`,
+/// `PGPASSWORD`), shared by detection and model-input redaction. The shell
+/// names `NOPASSWD` and `OLDPWD` never qualify.
 enum SecretNamePattern {
-    static let compoundPrefix = #"(?:[A-Za-z0-9_-]+[_-]|(?-i:[A-Za-z0-9_-]*[a-z0-9](?=[A-Z])))?"#
+    static let compoundPrefix = #"(?!(?:NOPASSWD|OLDPWD)\b)[A-Za-z0-9_-]*"#
 }
 
 /// Shared payment-card validation (ISO/IEC 7812 IIN/BIN prefix + length +
@@ -590,6 +604,13 @@ enum CardNumberValidator {
         if (16...19).contains(len), (3528...3589).contains(p4) { return true }
         // UnionPay
         if (16...19).contains(len), p2 == 62 { return true }
+        // Mir, RuPay/Hipercard (60, 81, 82), Hipercard 3841, Elo 636297/636368, Troy
+        if (16...19).contains(len),
+            (2200...2204).contains(p4) || p2 == 60 || p2 == 81 || p2 == 82 || p4 == 3841
+                || p6 == 636297 || p6 == 636368 || p4 == 9792
+        {
+            return true
+        }
         // Maestro
         if (13...19).contains(len),
             p2 == 50 || (56...58).contains(p2) || p4 == 6304 || p2 == 67

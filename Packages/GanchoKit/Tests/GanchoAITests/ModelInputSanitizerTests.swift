@@ -55,6 +55,14 @@ struct ModelInputSanitizerTests {
         let camel = ModelInputSanitizer.sanitized("clientSecret: correcthorsebatterystaple")
         #expect(!camel.contains("correcthorsebatterystaple"))
         #expect(camel.contains("clientSecret"), "the name must survive")
+
+        for name in [
+            "authtoken", "accesstoken", "apitoken", "clientsecret", "APIToken", "AWSSecret",
+            "NPM_AUTHTOKEN"
+        ] {
+            let glued = ModelInputSanitizer.sanitized("\(name)=correcthorsebatterystaple")
+            #expect(!glued.contains("correcthorsebatterystaple"), "must redact: \(name)")
+        }
     }
 
     @Test("Luhn-valid card runs are redacted; non-validating digit runs survive")

@@ -84,7 +84,8 @@ public struct ClipSecretDemotionController: Sendable {
 
             let exception = SecretDetectionPolicy.makeException(
                 fullText: canonical,
-                matchedFragments: findings.map(\.matchedFragment))
+                matchedFragments: findings.filter(\.category.allowsFragmentException)
+                    .map(\.matchedFragment))
             await syncEngine.enqueue([updated])
             return .demoted(updated, content: .text(canonical), exception: exception)
         } catch {

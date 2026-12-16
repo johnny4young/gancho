@@ -83,11 +83,7 @@ public enum ClipItemFactory {
         var canonical = ContentNormalizer.canonicalText(text, kind: kind)
         // If credit-card detection is disabled or the user explicitly allowed
         // this text as non-secret, keep a card-shaped ID unmasked as plain text.
-        if kind == .creditCard,
-            !detectSecrets || !secretPolicy.isEnabled(.creditCards)
-                || secretPolicy.isAllowed(fullText: canonical)
-                || secretPolicy.isAllowed(fragment: canonical)
-        {
+        if kind == .creditCard, !secretPolicy.masksCard(canonical, detectSecrets: detectSecrets) {
             kind = .text
             canonical = ContentNormalizer.canonicalText(text, kind: kind)
         }
