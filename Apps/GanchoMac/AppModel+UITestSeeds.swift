@@ -64,6 +64,7 @@ extension AppModel {
             seedContextSessionIfRequested(),
             seedSnippetSuggestionsIfRequested(),
             seedPanelSectionsIfRequested(),
+            seedCompactDensityClipsIfRequested(),
             seedMarketingShowcaseIfRequested()
         ].compactMap { $0 }
     }
@@ -86,6 +87,50 @@ extension AppModel {
                             createdAt: createdAt, preview: text,
                             contentHash: "panel-section-\(index)", isPinned: index < 2),
                         content: .text(text))
+                }
+                await refreshRecents()
+            }
+        #else
+            return nil
+        #endif
+    }
+
+    /// UI-test hook: seeds 32 diverse same-day clips into a throwaway durable
+    /// store so compact density can verify 25–30 visible rows in one viewport.
+    private func seedCompactDensityClipsIfRequested() -> Task<Void, Never>? {
+        #if DEBUG
+            guard CommandLine.arguments.contains("-seed-compact-density-clips"),
+                CommandLine.arguments.contains("-use-temp-durable-store"), let fullStore
+            else { return nil }
+            return Task {
+                let now = Date()
+                for index in 0..<32 {
+                    let createdAt = now.addingTimeInterval(-TimeInterval(index) * 30)
+                    let label = String(format: "Density clip %02d", index)
+                    let kind: ClipContentKind
+                    let preview: String
+                    switch index % 4 {
+                    case 1:
+                        kind = .url
+                        preview = "https://gancho.app/clips/\(index)"
+                    case 2:
+                        kind = .code
+                        preview = "let densityClip\(index) = \(index)"
+                    case 3:
+                        kind = .color
+                        preview = "#34C759"
+                    default:
+                        kind = .text
+                        preview = label
+                    }
+                    let item = ClipItem(
+                        createdAt: createdAt, kind: kind,
+                        title: kind == .color ? label : "",
+                        preview: preview,
+                        contentHash: "compact-density-\(index)",
+                        sourceAppBundleID: index.isMultiple(of: 2)
+                            ? "com.apple.Safari" : "com.apple.dt.Xcode")
+                    _ = try? await fullStore.insert(item, content: .text(preview))
                 }
                 await refreshRecents()
             }

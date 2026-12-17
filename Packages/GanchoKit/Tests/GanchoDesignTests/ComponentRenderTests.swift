@@ -152,5 +152,62 @@
             renderer.scale = 1
             #expect(try #require(renderer.cgImage).height == 19)
         }
+
+        @Test("A compact key cap is 16 pt high at the standard text size")
+        func compactKeyCapHeight() throws {
+            let renderer = ImageRenderer(content: KeyCap("⌘1", size: .compact))
+            renderer.scale = 1
+            #expect(try #require(renderer.cgImage).height == 16)
+        }
+
+        @Test("A compact row renders at 18 pt height across clip variants")
+        func compactRowHeight() throws {
+            let variants = [
+                Self.sampleItem,
+                ClipItem(kind: .text, preview: "One line", contentHash: "b"),
+                ClipItem(
+                    kind: .code, preview: "let count = items.count",
+                    contentHash: "c", sourceAppBundleID: "com.apple.dt.Xcode", isPinned: true),
+                ClipItem(
+                    kind: .image, preview: "Image (1.2 MB)", contentHash: "d",
+                    imageInfo: ClipImageInfo(
+                        width: 1200, height: 800, typeIdentifier: "public.png"))
+            ]
+            for item in variants {
+                let row = ClipCard(
+                    item: item, isSelected: item.isPinned, shortcutNumber: 1,
+                    match: .words("count"), density: .compact
+                ).frame(width: 420)
+                let renderer = ImageRenderer(content: row)
+                renderer.scale = 1
+                let height = try #require(renderer.cgImage).height
+                #expect(height == Int(PanelListDensity.compact.rowHeight), "kind: \(item.kind)")
+            }
+        }
+
+        @Test("Compact rows scale with panel text size and render in both schemes")
+        func compactRowScalesAndRenders() throws {
+            let heights = try PanelTextSize.allCases.map { size in
+                let row = ClipCard(
+                    item: Self.sampleItem, isSelected: true, shortcutNumber: 2, density: .compact
+                )
+                .environment(\.panelTypeScale, size.scale)
+                return try #require(render(row, dark: false)).height
+            }
+            #expect(zip(heights, heights.dropFirst()).allSatisfy { $0 < $1 }, "\(heights)")
+
+            for dark in [false, true] {
+                for kind in ClipContentKind.allCases {
+                    let item = ClipItem(
+                        kind: kind, preview: kind == .color ? "#FF6B4A" : "let x = \"1\"",
+                        contentHash: "compact-\(kind.rawValue)",
+                        expiresAt: .now.addingTimeInterval(90))
+                    let row = ClipCard(
+                        item: item, isSelected: kind == .url, previewsHidden: kind == .secret,
+                        shortcutNumber: 3, density: .compact)
+                    #expect((render(row, dark: dark)?.width ?? 0) > 0, "compact \(kind)")
+                }
+            }
+        }
     }
 #endif

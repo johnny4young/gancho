@@ -80,4 +80,46 @@ struct PanelDisplayPreferencesTests {
         #expect(standard.height < large.height)
         #expect(compact == CGSize(width: 760, height: 480))
     }
+
+    @Test("List density resolves unknown or missing values to Standard and toggles")
+    func listDensityResolution() {
+        #expect(PanelListDensity.resolved(nil) == .standard)
+        #expect(PanelListDensity.resolved("dense") == .standard)
+        #expect(PanelListDensity.resolved("standard") == .standard)
+        #expect(PanelListDensity.resolved("compact") == .compact)
+        #expect(PanelListDensity.standard.toggled == .compact)
+        #expect(PanelListDensity.compact.toggled == .standard)
+    }
+
+    @Test("List density persists under its UserDefaults storage key")
+    func listDensityPersistence() throws {
+        let suite = "panel-list-density-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        #expect(
+            PanelListDensity.resolved(defaults.string(forKey: PanelListDensity.storageKey))
+                == .standard)
+        defaults.set(PanelListDensity.compact.rawValue, forKey: PanelListDensity.storageKey)
+        #expect(
+            PanelListDensity.resolved(defaults.string(forKey: PanelListDensity.storageKey))
+                == .compact)
+    }
+
+    @Test("Compact density doubles visible capacity into the 25–30 clip target range")
+    func listDensityMetrics() {
+        #expect(PanelListDensity.compact.rowHeight < PanelListDensity.standard.rowHeight)
+        #expect(PanelListDensity.compact.rowPitch() < PanelListDensity.standard.rowPitch())
+        let largeViewport = PanelSizePreset.large.contentSize.height - 155
+        let standardViewport = PanelSizePreset.standard.contentSize.height - 155
+        let compactInLarge = PanelListDensity.visibleRowCapacity(
+            viewportHeight: largeViewport, density: .compact)
+        let compactInStandard = PanelListDensity.visibleRowCapacity(
+            viewportHeight: standardViewport, density: .compact)
+        let standardInLarge = PanelListDensity.visibleRowCapacity(
+            viewportHeight: largeViewport, density: .standard)
+        #expect((25...30).contains(compactInLarge), "compact in large: \(compactInLarge)")
+        #expect(compactInStandard >= 20, "compact in standard: \(compactInStandard)")
+        #expect(compactInLarge >= standardInLarge * 2)
+    }
 }

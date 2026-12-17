@@ -52,10 +52,14 @@ public struct ClipTile: View {
                     .overlay(
                         shape.strokeBorder(.separator, lineWidth: GanchoTokens.Stroke.hairline))
             } else if !hidden, let countdown {
-                TimeRing(countdown, lineWidth: max(1.5, size / 17)) { glyph("lock", scale: 0.34) }
+                TimeRing(countdown, lineWidth: max(1.5, size / 17)) {
+                    glyph("lock", scale: size <= 20 ? 0.5 : 0.34)
+                }
             } else {
                 shape.fill(GanchoTokens.Palette.controlFill)
-                    .overlay { glyph(Self.symbolName(for: item.kind), scale: 0.41) }
+                    .overlay {
+                        glyph(Self.symbolName(for: item.kind), scale: size <= 20 ? 0.58 : 0.41)
+                    }
             }
         }
         .frame(width: size, height: size)

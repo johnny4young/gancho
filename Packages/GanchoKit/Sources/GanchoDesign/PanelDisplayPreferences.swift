@@ -100,3 +100,51 @@ public enum PanelLayout: String, CaseIterable, Sendable {
         max(2, Int(width / 168))
     }
 }
+
+/// Row density for the macOS history panel list: two-line cards by default,
+/// or single-line rows for scanning 25–30 recent clips at once.
+public enum PanelListDensity: String, CaseIterable, Identifiable, Sendable {
+    public static let storageKey = "panel-list-density"
+
+    case standard
+    case compact
+
+    public var id: String { rawValue }
+
+    public var toggled: Self { self == .standard ? .compact : .standard }
+
+    public static func resolved(_ rawValue: String?) -> Self {
+        rawValue.flatMap(Self.init(rawValue:)) ?? .standard
+    }
+
+    /// Target row height at standard text scale (`scale == 1`).
+    nonisolated public var rowHeight: CGFloat {
+        switch self {
+        case .standard: 50
+        case .compact: 18
+        }
+    }
+
+    /// Vertical gap between list rows.
+    nonisolated public var rowSpacing: CGFloat {
+        switch self {
+        case .standard: GanchoTokens.Spacing.xxs
+        case .compact: 1
+        }
+    }
+
+    /// Vertical pitch (row height + gap) at `scale`.
+    nonisolated public func rowPitch(scale: CGFloat = 1) -> CGFloat {
+        (rowHeight * scale) + rowSpacing
+    }
+
+    /// Estimated visible rows fitting inside `viewportHeight` at `scale`.
+    nonisolated public static func visibleRowCapacity(
+        viewportHeight: CGFloat, density: Self, scale: CGFloat = 1
+    ) -> Int {
+        guard viewportHeight > 0 else { return 0 }
+        let pitch = density.rowPitch(scale: scale)
+        guard pitch > 0 else { return 0 }
+        return Int((viewportHeight + density.rowSpacing) / pitch)
+    }
+}
