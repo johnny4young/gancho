@@ -376,10 +376,19 @@ struct ClipDetailView: View {
                 // is still available via Copy.
                 let fallback = requiresMasking ? ClipSafePresentation.masked : activeItem.preview
                 let body = fullText.isEmpty ? fallback : fullText
-                Text(ClipTextPreview.truncated(body, limit: 8_000))
-                    .font(activeItem.kind == .code ? .body.monospaced() : .body)
-                    .textSelection(.enabled)
-                    .accessibilityIdentifier("detail-content")
+                let displayBody = ClipTextPreview.truncated(body, limit: 8_000)
+                if !requiresMasking,
+                    activeItem.kind == .text || activeItem.kind == .richText,
+                    MarkdownTableParser.containsTable(in: displayBody)
+                {
+                    MarkdownPreviewView(text: displayBody)
+                        .accessibilityIdentifier("detail-content")
+                } else {
+                    Text(displayBody)
+                        .font(activeItem.kind == .code ? .body.monospaced() : .body)
+                        .textSelection(.enabled)
+                        .accessibilityIdentifier("detail-content")
+                }
                 if model.canMarkSecret(activeItem) {
                     Button("Mark as secret", systemImage: "lock") {
                         Task {

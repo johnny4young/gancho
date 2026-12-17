@@ -14,6 +14,7 @@ struct ClipTextEditor: View {
     @State private var isEditing = false
     @State private var isSaving = false
     @State private var saveFailed = false
+    @State private var showsRawMarkdown = false
 
     init(
         text: Binding<String>, kind: ClipContentKind, startsEditing: Bool = false,
@@ -31,13 +32,27 @@ struct ClipTextEditor: View {
             if isEditing {
                 editor
             } else {
-                Button("Edit", systemImage: "pencil") { beginEditing() }
-                    .accessibilityLabel(Text("Edit content"))
-                    .accessibilityIdentifier("detail-edit-content")
-                Text(displayText)
-                    .font(kind == .code ? .body.monospaced() : .body)
-                    .textSelection(.enabled)
-                    .accessibilityIdentifier("detail-content")
+                HStack(spacing: GanchoTokens.Spacing.sm) {
+                    Button("Edit", systemImage: "pencil") { beginEditing() }
+                        .buttonStyle(.borderless)
+                        .accessibilityLabel(Text("Edit content"))
+                        .accessibilityIdentifier("detail-edit-content")
+                    if supportsMarkdownTables {
+                        Spacer(minLength: 0)
+                        MarkdownPreviewToggleButton(
+                            showsRaw: $showsRawMarkdown,
+                            identifier: "detail-markdown-toggle")
+                    }
+                }
+                if supportsMarkdownTables, !showsRawMarkdown {
+                    MarkdownPreviewView(text: displayText)
+                        .accessibilityIdentifier("detail-content")
+                } else {
+                    Text(displayText)
+                        .font(kind == .code ? .body.monospaced() : .body)
+                        .textSelection(.enabled)
+                        .accessibilityIdentifier("detail-content")
+                }
             }
         }
         .onChange(of: text) { _, newText in
@@ -82,6 +97,11 @@ struct ClipTextEditor: View {
         text.count > 8000 ? String(text.prefix(8000)) + "\n…" : text
     }
 
+    private var supportsMarkdownTables: Bool {
+        (kind == .text || kind == .richText)
+            && MarkdownTableParser.containsTable(in: displayText)
+    }
+
     private func beginEditing() {
         draft = text
         saveFailed = false
@@ -103,6 +123,7 @@ struct ClipTextEditor: View {
             text = pending
             draft = pending
             isEditing = false
+            showsRawMarkdown = false
         }
     }
 

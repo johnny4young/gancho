@@ -619,13 +619,8 @@ extension ClipPeek {
             )
             .id(item.id)
         } else if linkParts == nil, colorValue == nil {
-            ScrollView {
-                Text(highlighted)
-                    .panelFont(.body, design: item.kind == .code ? .monospaced : .default)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .textSelection(.enabled)
-            }
-            .frame(maxHeight: 200)
+            ScrollView { ClipTextReadBody(text: bodyText, kind: item.kind) }
+                .frame(maxHeight: 200)
         }
     }
 }
@@ -708,19 +703,6 @@ extension ClipPeek {
 // MARK: - Smart Paste & deterministic transforms
 
 extension ClipPeek {
-    /// Fully local syntax tint for code clips, shared with the Library editor
-    /// via `GanchoSyntax` (strings, comments, numbers, keywords, `{placeholder}`
-    /// fields). Non-code clips render as plain text.
-    private var highlighted: AttributedString {
-        // The peek re-renders on every selection change; tokenizing a very
-        // large clip there would lag navigation, so highlight only when the
-        // clip is a reasonable size.
-        guard item.kind == .code, bodyText.count <= 20_000 else {
-            return AttributedString(bodyText)
-        }
-        return GanchoTokens.Syntax.highlighted(bodyText)
-    }
-
     var isInlineEditing: Bool {
         isEditingTitle || isEditingText || isEditingOCR || isEditingTransformField
     }

@@ -152,5 +152,69 @@
             renderer.scale = 1
             #expect(try #require(renderer.cgImage).height == 19)
         }
+
+        @Test("Markdown tables render with ink in light, dark, and solid high-contrast modes")
+        func markdownTableModes() throws {
+            let markdown = """
+                Overview before table.
+
+                | Method | Path | Status |
+                | :--- | :---: | ---: |
+                | **GET** | `/v1/clips` | 200 |
+                | POST | `/v1/clips` | 201 |
+                """
+            for dark in [false, true] {
+                for solid in [false, true] {
+                    let view = MarkdownPreviewView(text: markdown)
+                        .environment(\.ganchoOpaqueSurfaces, solid)
+                    let image = try #require(render(view, dark: dark))
+                    #expect(image.width > 0)
+                    #expect(hasInk(image))
+                }
+            }
+        }
+
+        @Test("Markdown table appearance switches to solid surface and stronger hairlines")
+        func markdownTableAppearanceModes() {
+            let standard = MarkdownTableView.Appearance(
+                opaqueSurfaces: false, reduceTransparency: false, increasedContrast: false)
+            #expect(!standard.usesSolidSurface)
+            #expect(!standard.usesStrongHairline)
+
+            let opaque = MarkdownTableView.Appearance(
+                opaqueSurfaces: true, reduceTransparency: false, increasedContrast: false)
+            #expect(opaque.usesSolidSurface)
+            #expect(!opaque.usesStrongHairline)
+
+            let reduced = MarkdownTableView.Appearance(
+                opaqueSurfaces: false, reduceTransparency: true, increasedContrast: false)
+            #expect(reduced.usesSolidSurface)
+            #expect(!reduced.usesStrongHairline)
+
+            let highContrast = MarkdownTableView.Appearance(
+                opaqueSurfaces: false, reduceTransparency: false, increasedContrast: true)
+            #expect(highContrast.usesSolidSurface)
+            #expect(highContrast.usesStrongHairline)
+        }
+
+        @Test("Markdown tables scale with PanelTextSize and keep wide tables bounded")
+        func markdownTableTextSizeAndWidth() throws {
+            let markdown = """
+                | Col 1 | Col 2 | Col 3 | Col 4 | Col 5 | Col 6 |
+                | :--- | :---: | ---: | --- | --- | --- |
+                | Alpha | Beta | 100 | Delta | Epsilon | Zeta |
+                """
+            let heights = try PanelTextSize.allCases.map { size in
+                let renderer = ImageRenderer(
+                    content: MarkdownPreviewView(text: markdown)
+                        .environment(\.panelTypeScale, size.scale)
+                        .frame(width: 280))
+                renderer.scale = 1
+                let image = try #require(renderer.cgImage)
+                #expect(image.width == 280, "wide table must not overflow 280 pt host width")
+                return image.height
+            }
+            #expect(zip(heights, heights.dropFirst()).allSatisfy { $0 < $1 }, "\(heights)")
+        }
     }
 #endif
