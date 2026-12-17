@@ -17,7 +17,7 @@ class Gancho < Formula
 
   # Builds from source with the Swift toolchain that ships in Xcode 26.
   depends_on xcode: ["26.0", :build]
-  depends_on macos: :tahoe
+  depends_on macos: :sequoia
 
   def install
     system "swift", "build", "--disable-sandbox", "--configuration", "release",

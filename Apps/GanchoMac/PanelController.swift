@@ -429,7 +429,7 @@ final class PanelController: NSObject, NSWindowDelegate {
     }
 
     private func applyBackground(to panel: NSPanel) {
-        var translucent = translucentBackground
+        var translucent = PanelTranslucency.supportsGlass && translucentBackground
         #if DEBUG
             if CommandLine.arguments.contains("-opaque-panel-for-ui-test") { translucent = false }
         #endif

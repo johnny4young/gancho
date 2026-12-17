@@ -1,7 +1,12 @@
 import Foundation
-import FoundationModels
 import NaturalLanguage
-import Translation
+
+#if canImport(FoundationModels)
+    import FoundationModels
+#endif
+#if canImport(Translation)
+    import Translation
+#endif
 
 /// What the platform reports for a (source, target) language pair, mirrored so
 /// routing is decidable — and testable — without the Translation framework or
@@ -85,24 +90,40 @@ public struct TranslationEngines: Sendable {
             return Locale.Language(identifier: language.rawValue)
         },
         pairStatus: { source, target in
-            switch await LanguageAvailability().status(from: source, to: target) {
-            case .installed: return .installed
-            case .supported: return .downloadable
-            case .unsupported: return .unsupported
-            @unknown default: return .undetermined
-            }
+            #if canImport(Translation)
+                guard #available(macOS 26.0, iOS 26.0, *) else { return .undetermined }
+                switch await LanguageAvailability().status(from: source, to: target) {
+                case .installed: return .installed
+                case .supported: return .downloadable
+                case .unsupported: return .unsupported
+                @unknown default: return .undetermined
+                }
+            #else
+                return .undetermined
+            #endif
         },
         native: { text, source, target in
-            try await TranslationSession(installedSource: source, target: target)
-                .translate(text).targetText
+            #if canImport(Translation)
+                guard #available(macOS 26.0, iOS 26.0, *) else {
+                    throw AnnotationError.backendUnavailable
+                }
+                return try await TranslationSession(installedSource: source, target: target)
+                    .translate(text).targetText
+            #else
+                throw AnnotationError.backendUnavailable
+            #endif
         },
         languageModel: { text, englishName in
-            guard SmartPasteService.isAvailable else {
+            #if canImport(FoundationModels)
+                guard #available(macOS 26.0, iOS 26.0, *), SmartPasteService.isAvailable else {
+                    throw AnnotationError.backendUnavailable
+                }
+                let session = LanguageModelSession(
+                    instructions: SmartPasteService.translateInstructions(to: englishName))
+                return try await session.respond(to: text).content
+            #else
                 throw AnnotationError.backendUnavailable
-            }
-            let session = LanguageModelSession(
-                instructions: SmartPasteService.translateInstructions(to: englishName))
-            return try await session.respond(to: text).content
+            #endif
         },
         modelAvailable: { SmartPasteService.isAvailable })
 }

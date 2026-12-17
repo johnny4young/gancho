@@ -1,15 +1,38 @@
 import XCTest
 
-/// `-simulate-model-unavailable` forces the unavailable answer on any host, and
-/// the Intelligence window must say that Apple Intelligence is the reason.
+/// `-simulate-model-unavailable` and `-simulate-sequoia-capabilities` exercise
+/// both non-model states deterministically on any host OS.
 final class IntelligenceCapabilityUITests: XCTestCase {
     @MainActor
+    func testSimulatedSequoiaExplainsTheMacOS26Requirement() throws {
+        try assertCapabilityNotice(
+            argument: "-simulate-sequoia-capabilities",
+            suiteSuffix: "sequoia",
+            expectedSubstring: "macOS 26",
+            failureContext: "the Sequoia notice must name the real requirement")
+    }
+
+    @MainActor
     func testUnavailableModelExplainsAppleIntelligence() throws {
+        try assertCapabilityNotice(
+            argument: "-simulate-model-unavailable",
+            suiteSuffix: "intelligence-capability",
+            expectedSubstring: "Apple Intelligence",
+            failureContext: "the notice must name Apple Intelligence")
+    }
+
+    @MainActor
+    private func assertCapabilityNotice(
+        argument: String,
+        suiteSuffix: String,
+        expectedSubstring: String,
+        failureContext: String
+    ) throws {
         let app = try launchSettingsWindow(extraArguments: [
             "-use-temp-durable-store", "-start-capture-paused",
             "-ui-test-defaults-suite",
-            "com.johnny4young.gancho.uitests.intelligence-capability",
-            "-simulate-model-unavailable"
+            "com.johnny4young.gancho.uitests.\(suiteSuffix)",
+            argument
         ])
         defer { app.terminate() }
 
@@ -31,8 +54,8 @@ final class IntelligenceCapabilityUITests: XCTestCase {
         // accessibility roles may expose the same content through `label`.
         let noticeText = "\(notice.label) \(notice.value as? String ?? "")"
         XCTAssertTrue(
-            noticeText.contains("Apple Intelligence"),
-            "the notice must name Apple Intelligence, got: \(noticeText)")
+            noticeText.contains(expectedSubstring),
+            "\(failureContext), got: \(noticeText)")
     }
 
     @MainActor

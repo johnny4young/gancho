@@ -157,7 +157,7 @@ final class ToastPresenter {
                 // view's otherwise flexible height to the toast's ideal height.
                 .fixedSize(horizontal: false, vertical: true)
                 .environment(
-                    \.ganchoOpaqueSurfaces, !PanelTranslucency.isEnabled(in: defaults)))
+                    \.ganchoOpaqueSurfaces, !PanelTranslucency.isEffective(in: defaults)))
         host.layout()
         let size = host.fittingSize
 

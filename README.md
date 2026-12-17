@@ -18,7 +18,9 @@
 
 **Status: public v0.13.0; in active development toward 1.0.**
 **Source version: v0.13.0.** The published direct download requires an Apple
-Silicon Mac with macOS 26 (build 25); Macs on Intel or macOS 15 keep v0.10.2.
+Silicon Mac with macOS 26 (build 25); source builds support Apple Silicon Macs
+on macOS 15.0 (Sequoia) and later, with model-backed AI and Liquid Glass gated
+on macOS 26+. Macs on Intel keep v0.10.2.
 Local history and manual OCR are Free; Pro activation through Polar is
 included.
 
@@ -254,7 +256,7 @@ stay in reusable modules.
 
 ## Build and run from source
 
-Prerequisites: an Apple Silicon Mac with macOS 26+ to run, Xcode 26+ to build, and
+Prerequisites: an Apple Silicon Mac with macOS 15.0+ to run (macOS 26+ for Liquid Glass and on-device Foundation Models), Xcode 26+ to build, and
 [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`).
 Install SwiftLint (`brew install swiftlint`) for the lint check below.
 

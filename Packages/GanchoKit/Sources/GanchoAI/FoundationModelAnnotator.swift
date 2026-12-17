@@ -1,6 +1,9 @@
 import Foundation
-import FoundationModels
 import GanchoKit
+
+#if canImport(FoundationModels)
+    import FoundationModels
+#endif
 
 /// Errors the tier-1 annotator can surface to the tiered fallback chain.
 public enum AnnotationError: Error, Equatable {
@@ -9,20 +12,23 @@ public enum AnnotationError: Error, Equatable {
     case backendUnavailable
 }
 
-/// The structured output contract for the on-device model. `@Generable`
-/// guarantees the response parses into this shape — no JSON scraping.
-@Generable
-private struct AnnotationDraft {
-    @Guide(description: "Short, specific title for the snippet. At most six words. No quotes.")
-    var title: String
+#if canImport(FoundationModels)
+    /// The structured output contract for the on-device model. `@Generable`
+    /// guarantees the response parses into this shape — no JSON scraping.
+    @available(macOS 26.0, iOS 26.0, *)
+    @Generable
+    private struct AnnotationDraft {
+        @Guide(description: "Short, specific title for the snippet. At most six words. No quotes.")
+        var title: String
 
-    @Guide(
-        description:
-            // swiftlint:disable:next line_length
-            "Best matching category: text, url, email, phoneNumber, color, jwt, json, uuid, code, creditCard, or secret."
-    )
-    var category: String
-}
+        @Guide(
+            description:
+                // swiftlint:disable:next line_length
+                "Best matching category: text, url, email, phoneNumber, color, jwt, json, uuid, code, creditCard, or secret."
+        )
+        var category: String
+    }
+#endif
 
 /// Tier-1 annotator backed by the on-device Foundation Models system model.
 ///
@@ -47,21 +53,27 @@ public struct FoundationModelAnnotator: ClipAnnotating {
     }
 
     public func annotate(_ text: String) async throws -> ClipAnnotation {
-        guard Self.isAvailable else { throw AnnotationError.backendUnavailable }
+        #if canImport(FoundationModels)
+            guard #available(macOS 26.0, iOS 26.0, *), Self.isAvailable else {
+                throw AnnotationError.backendUnavailable
+            }
 
-        // Structural secret redaction BEFORE the model sees the text: a title
-        // deterministically cannot carry a key that never reached the model.
-        // Tier-0 classification already ran on the ORIGINAL text, so kind
-        // detection is unaffected.
-        let safe = ModelInputSanitizer.sanitized(text)
-        let clipped = String(safe.prefix(maxPromptCharacters))
-        let session = LanguageModelSession(instructions: Self.instructions)
-        let response = try await session.respond(
-            to: clipped, generating: AnnotationDraft.self)
+            // Structural secret redaction BEFORE the model sees the text: a title
+            // deterministically cannot carry a key that never reached the model.
+            // Tier-0 classification already ran on the ORIGINAL text, so kind
+            // detection is unaffected.
+            let safe = ModelInputSanitizer.sanitized(text)
+            let clipped = String(safe.prefix(maxPromptCharacters))
+            let session = LanguageModelSession(instructions: Self.instructions)
+            let response = try await session.respond(
+                to: clipped, generating: AnnotationDraft.self)
 
-        return ClipAnnotation(
-            title: HeuristicAnnotator.clampedFirstLine(response.content.title),
-            kind: ClipContentKind(rawValue: response.content.category) ?? .text)
+            return ClipAnnotation(
+                title: HeuristicAnnotator.clampedFirstLine(response.content.title),
+                kind: ClipContentKind(rawValue: response.content.category) ?? .text)
+        #else
+            throw AnnotationError.backendUnavailable
+        #endif
     }
 }
 
@@ -73,11 +85,18 @@ public struct TieredClipAnnotator: ClipAnnotating {
     private let fallback: any ClipAnnotating
 
     public init(
-        primary: any ClipAnnotating = FoundationModelAnnotator(),
+        primary: (any ClipAnnotating)? = nil,
         fallback: any ClipAnnotating = HeuristicAnnotator()
     ) {
-        self.primary = primary
+        self.primary = primary ?? Self.defaultPrimary(fallback: fallback)
         self.fallback = fallback
+    }
+
+    private static func defaultPrimary(fallback: any ClipAnnotating) -> any ClipAnnotating {
+        if #available(macOS 26.0, iOS 26.0, *) {
+            return FoundationModelAnnotator()
+        }
+        return fallback
     }
 
     public func annotate(_ text: String) async throws -> ClipAnnotation {

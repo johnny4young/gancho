@@ -21,6 +21,18 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
   settings on macOS and iOS, plus a label on masked secret cards naming the
   rule that matched.
 
+### Changed
+
+- Lower the macOS deployment target back to **macOS 15.0 (Sequoia)** on Apple
+  Silicon (`iOS 26` unchanged), guarding `FoundationModels`,
+  `TranslationSession(installedSource:target:)`, and Liquid Glass behind
+  `#available(macOS 26.0, *)`, `NSPasteboard.accessBehavior` behind
+  `macOS 15.4`, and screen-region OCR `SCScreenshotManager.captureImage(in:)`
+  behind `macOS 15.2` with an `SCShareableContent` capture fallback on
+  15.0–15.1. Restore `.requiresMacOS26` and `-simulate-sequoia-capabilities`
+  in `IntelligenceCapability`, hide the Liquid Glass translucency toggle below
+  macOS 26, and keep opaque panels shadowed on macOS 15.
+
 ### Fixed
 
 - Tightened on-device secret detection and model input sanitization to stop

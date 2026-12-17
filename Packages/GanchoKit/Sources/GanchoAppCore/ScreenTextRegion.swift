@@ -21,4 +21,24 @@ public enum ScreenTextRegion {
             x: selected.minX, y: primaryDisplayTop - selected.maxY, width: selected.width,
             height: selected.height)
     }
+
+    /// Display-local `sourceRect` and pixel dimensions for `SCScreenshotManager`
+    /// on macOS versions before `captureImage(in:)`.
+    public static func displayLocalCapture(
+        for rect: CGRect, displayFrame: CGRect, scale: CGFloat
+    ) -> (sourceRect: CGRect, pixelWidth: Int, pixelHeight: Int)? {
+        let clamped = rect.intersection(displayFrame)
+        guard !clamped.isNull, clamped.width >= 1, clamped.height >= 1 else { return nil }
+        let safeScale = max(1, scale)
+        let local = CGRect(
+            x: clamped.minX - displayFrame.minX,
+            y: clamped.minY - displayFrame.minY,
+            width: clamped.width,
+            height: clamped.height)
+        return (
+            sourceRect: local,
+            pixelWidth: max(1, Int((local.width * safeScale).rounded())),
+            pixelHeight: max(1, Int((local.height * safeScale).rounded()))
+        )
+    }
 }

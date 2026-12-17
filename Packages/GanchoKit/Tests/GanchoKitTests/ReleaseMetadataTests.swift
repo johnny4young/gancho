@@ -98,20 +98,24 @@ struct ReleaseMetadataTests {
         }
     }
 
-    /// The floor is Apple Silicon on macOS 26: the build settings, the package
-    /// manifest, the appcast guard and the floor document must all say so.
-    @Test func deploymentFloorIsAppleSiliconOnMacOS26() throws {
+    /// The floor is Apple Silicon on macOS 15: the build settings, the package
+    /// manifest, the appcast guard, the CLI formula, and the floor document
+    /// must all say so.
+    @Test func deploymentFloorIsAppleSiliconOnMacOS15() throws {
         let project = try Self.text("project.yml")
-        #expect(project.contains("macOS: \"26.0\""))
+        #expect(project.contains("macOS: \"15.0\""))
         #expect(project.contains("ARCHS[sdk=macosx*]: arm64"))
+        #expect(!project.contains("macOS: \"26.0\""))
         #expect(!project.contains("\"15.4\""))
         let package = try Self.text("Packages", "GanchoKit", "Package.swift")
-        #expect(package.contains(".macOS(.v26)"))
+        #expect(package.contains(".macOS(.v15)"))
         let appcast = try Self.text("scripts", "generate-appcast.sh")
         #expect(appcast.contains("sparkle:hardwareRequirements"))
         #expect(appcast.contains("sparkle:minimumSystemVersion"))
+        let formula = try Self.text("scripts", "homebrew", "gancho.rb")
+        #expect(formula.contains("depends_on macos: :sequoia"))
         let doc = try Self.text("docs", "DEPLOYMENT-FLOOR.md")
-        #expect(doc.contains("`macOS 26 / iOS 26`"))
+        #expect(doc.contains("`macOS 15.0 / iOS 26`"))
         #expect(doc.contains("The deployment target itself is the gate"))
     }
 
@@ -248,7 +252,7 @@ struct ReleaseMetadataTests {
             in: project,
             pattern: #"(?m)^\s*MARKETING_VERSION:\s*"?([0-9]+\.[0-9]+\.[0-9]+)"?\s*$"#)
 
-        #expect(project.contains("macOS: \"26.0\""))
+        #expect(project.contains("macOS: \"15.0\""))
         #expect(project.contains("iOS: \"26.0\""))
         let publishedVersion = try Self.firstCapture(
             in: readme, pattern: #"\*\*Status: public v([0-9]+\.[0-9]+\.[0-9]+);"#)

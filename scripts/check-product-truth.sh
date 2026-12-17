@@ -34,7 +34,7 @@ forbid_regex() {
 	fi
 }
 
-require_literal project.yml 'macOS: "26.0"'
+require_literal project.yml 'macOS: "15.0"'
 require_literal project.yml 'iOS: "26.0"'
 # Publication is independent of MARKETING_VERSION. The README names the verified
 # public tag; its retained release notes define that download's supported floor.
