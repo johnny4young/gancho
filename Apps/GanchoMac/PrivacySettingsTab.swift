@@ -46,7 +46,10 @@ struct PrivacySettingsTab: View {
                         PrivateModeRowStatus(preferences: model.preferences)
                     }
                 }
-                ShortcutRecorder("Private mode shortcut:", name: .togglePrivateMode)
+                .accessibilityIdentifier("privacy-private-mode-toggle")
+                ShortcutRecorder(
+                    "Private mode shortcut:", name: .togglePrivateMode,
+                    accessibilityIdentifier: "privacy-private-mode-shortcut")
                 Picker(selection: $model.privateModeAutoOff) {
                     ForEach(PrivateModeAutoOff.allCases) { option in
                         Text(option.title).tag(option)
@@ -60,6 +63,7 @@ struct PrivacySettingsTab: View {
                     Text("Pause automatically while sharing the screen")
                     Text("Zoom, Teams and Screen Sharing are detected.")
                 }
+                .accessibilityIdentifier("privacy-auto-pause-screen-share")
                 footnote("Secrets and card numbers stay masked; revealing one takes a click.")
             }
 
@@ -70,6 +74,7 @@ struct PrivacySettingsTab: View {
                         "Recall recent panel searches with ⌘↑. Stored only on this Mac; turning this off erases them."
                     )
                 }
+                .accessibilityIdentifier("privacy-remember-searches")
                 Toggle("Show snippets and pins in Spotlight", isOn: $model.spotlightIndexing)
                     .accessibilityIdentifier("spotlight-indexing-toggle")
                 footnote(
@@ -93,6 +98,7 @@ struct PrivacySettingsTab: View {
                 .accessibilityIdentifier("telemetry-consent-toggle")
                 HStack {
                     Button("Save support bundle…") { saveSupportBundle() }
+                        .accessibilityIdentifier("privacy-save-support-bundle")
                     footnote("Versions, settings and counters — never clipboard content.")
                 }
                 if let supportNote {

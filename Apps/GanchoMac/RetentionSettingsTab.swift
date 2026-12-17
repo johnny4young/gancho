@@ -138,6 +138,7 @@ struct RetentionSettingsTab: View {
 
 /// Every lifetime in one line, shortest first; a picker change moves its marker.
 private struct RetentionTimelineCard: View {
+    @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.locale) private var locale
     let policy: RetentionPolicy
 
@@ -146,7 +147,10 @@ private struct RetentionTimelineCard: View {
         VStack(alignment: .leading, spacing: 18) {
             GeometryReader { proxy in
                 ZStack(alignment: .topLeading) {
-                    Capsule().fill(.quaternary).frame(height: 3).offset(y: 6)
+                    Capsule()
+                        .fill(GanchoTokens.Palette.hairline2)
+                        .frame(height: 3)
+                        .offset(y: 6)
                     ForEach(Array(markers.enumerated()), id: \.offset) { index, marker in
                         let fraction = RetentionTimeline.position(of: index, in: markers.count)
                         let labelWidth = Self.labelWidth(
@@ -172,9 +176,15 @@ private struct RetentionTimelineCard: View {
         .background(.background, in: RoundedRectangle(cornerRadius: GanchoTokens.Radius.md))
         .overlay(
             RoundedRectangle(cornerRadius: GanchoTokens.Radius.md)
-                .strokeBorder(.separator, lineWidth: GanchoTokens.Stroke.hairline)
+                .strokeBorder(
+                    contrast == .increased
+                        ? GanchoTokens.Palette.hairline2 : GanchoTokens.Palette.hairline,
+                    lineWidth: GanchoTokens.Stroke.hairline
+                )
+                .allowsHitTesting(false)
         )
         .accessibilityElement(children: .contain)
+        .accessibilityLabel(Text("Retention timeline"))
         .accessibilityIdentifier("retention-timeline")
     }
 
@@ -256,7 +266,7 @@ private struct RetentionTimelineCard: View {
         let first = marker.groups.first
         switch first {
         case .secrets: return GanchoTokens.Palette.danger
-        case .text: return Color.secondary
+        case .text: return GanchoTokens.Palette.ink3
         case .images, .everything: return GanchoTokens.Palette.ink2
         case .keptForever, nil: return Color.primary
         }
@@ -265,7 +275,7 @@ private struct RetentionTimelineCard: View {
     private func ink(_ marker: RetentionTimeline.Marker) -> AnyShapeStyle {
         switch marker.groups.first {
         case .secrets: AnyShapeStyle(GanchoTokens.Palette.danger)
-        case .text: AnyShapeStyle(.secondary)
+        case .text: AnyShapeStyle(GanchoTokens.Palette.ink3)
         case .images, .everything: AnyShapeStyle(GanchoTokens.Palette.ink2)
         case .keptForever, nil: AnyShapeStyle(.primary)
         }

@@ -90,13 +90,16 @@ struct MigrationImportView: View {
                     .keyboardShortcut(.cancelAction)
             case .checking, .importing:
                 Button("Cancel") { cancelOperation() }
+                    .keyboardShortcut(.cancelAction)
                     .accessibilityIdentifier("migration-cancel")
                 Spacer()
             case .review(let plan):
                 Button("Cancel") { phase = .choose }
+                    .keyboardShortcut(.cancelAction)
                     .accessibilityIdentifier("migration-cancel")
                 Spacer()
                 Button("Import") { execute(plan) }
+                    .keyboardShortcut(.defaultAction)
                     .ganchoButtonStyle(.primary)
                     .disabled(plan.preview.readyCount == 0)
                     .accessibilityIdentifier("migration-confirm")
@@ -105,6 +108,7 @@ struct MigrationImportView: View {
                     .accessibilityIdentifier("migration-reset")
                 Spacer()
                 Button("Done") { dismiss() }
+                    .keyboardShortcut(.defaultAction)
                     .ganchoButtonStyle(.primary)
                     .accessibilityIdentifier("migration-done")
             case .failed:
@@ -112,6 +116,7 @@ struct MigrationImportView: View {
                     .accessibilityIdentifier("migration-back")
                 Spacer()
                 Button("Done") { dismiss() }
+                    .keyboardShortcut(.cancelAction)
             }
         }
         .padding(.horizontal, GanchoTokens.Spacing.md)

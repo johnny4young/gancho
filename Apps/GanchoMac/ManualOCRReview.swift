@@ -45,8 +45,22 @@ struct ManualOCRReview: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
+                let shape = RoundedRectangle(
+                    cornerRadius: GanchoTokens.Radius.sm, style: .continuous)
                 TextEditor(text: $draft)
-                    .font(.body).accessibilityIdentifier("ocr-review-text")
+                    .font(.body)
+                    .padding(4)
+                    .background(GanchoTokens.Palette.controlFill, in: shape)
+                    .overlay(
+                        shape.strokeBorder(
+                            GanchoTokens.Palette.hairline2,
+                            lineWidth: GanchoTokens.Stroke.hairline
+                        )
+                        .allowsHitTesting(false)
+                    )
+                    .clipShape(shape)
+                    .accessibilityLabel(Text("Recognized text"))
+                    .accessibilityIdentifier("ocr-review-text")
                     .disabled(isWorking)
             }
             if clipboardChanged {

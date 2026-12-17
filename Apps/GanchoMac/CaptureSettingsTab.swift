@@ -78,6 +78,8 @@ struct CaptureSettingsTab: View {
 /// transient or auto-generated are sensed and never read. No switch, because
 /// there is nothing to turn off.
 private struct ConcealedRuleCard: View {
+    @Environment(\.colorSchemeContrast) private var contrast
+
     var body: some View {
         HStack(alignment: .top, spacing: GanchoTokens.Spacing.xs) {
             VStack(alignment: .leading, spacing: 4) {
@@ -99,7 +101,18 @@ private struct ConcealedRuleCard: View {
                             .frame(height: 20)
                             .background(
                                 GanchoTokens.Palette.controlFill,
-                                in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+                                in: RoundedRectangle(cornerRadius: 5, style: .continuous)
+                            )
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 5, style: .continuous)
+                                    .strokeBorder(
+                                        contrast == .increased
+                                            ? GanchoTokens.Palette.hairline2
+                                            : GanchoTokens.Palette.hairline,
+                                        lineWidth: GanchoTokens.Stroke.hairline
+                                    )
+                                    .allowsHitTesting(false)
+                            )
                     }
                 }
                 .padding(.top, 4)
@@ -108,6 +121,7 @@ private struct ConcealedRuleCard: View {
             Image(systemName: "lock")
                 .foregroundStyle(GanchoTokens.Palette.ink2)
                 .padding(.top, 2)
+                .accessibilityHidden(true)
         }
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("capture-concealed-rule-card")

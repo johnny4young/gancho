@@ -130,18 +130,20 @@ struct IOSIntelligenceView: View {
                     VStack(spacing: 5) {
                         Image(systemName: stage.symbol)
                             .font(.system(size: 17))
-                            .foregroundStyle(stage.tint)
+                            .foregroundStyle(ReadableInk(base: stage.tint, onWash: 0.13))
                             .frame(width: 38, height: 38)
                             .background(stage.tint.opacity(0.13), in: .rect(cornerRadius: 11))
                         Text(stage.title).font(.caption2.weight(.semibold))
                             .multilineTextAlignment(.center)
-                        Text(stage.sub).font(.caption2).foregroundStyle(.tertiary)
+                        Text(stage.sub).font(.caption2).foregroundStyle(GanchoTokens.Palette.ink3)
                             .multilineTextAlignment(.center)
                     }
                     .frame(width: 92)
+                    .accessibilityElement(children: .combine)
                     if index < stages.count - 1 {
                         Image(systemName: "chevron.right")
-                            .font(.caption2).foregroundStyle(.tertiary)
+                            .font(.caption2).foregroundStyle(GanchoTokens.Palette.ink3)
+                            .accessibilityHidden(true)
                     }
                 }
             }
@@ -155,7 +157,10 @@ struct IOSIntelligenceView: View {
     ) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: GanchoTokens.Spacing.xs) {
-                Image(systemName: symbol).foregroundStyle(tint).frame(width: 20)
+                Image(systemName: symbol)
+                    .foregroundStyle(ReadableInk(base: tint))
+                    .frame(width: 20)
+                    .accessibilityHidden(true)
                 Text(title).font(.callout.weight(.medium))
                 Spacer(minLength: 0)
                 if alwaysOn {
@@ -178,10 +183,14 @@ struct IOSIntelligenceView: View {
         VStack(alignment: .leading, spacing: 4) {
             Toggle(isOn: isOn) {
                 HStack(spacing: GanchoTokens.Spacing.xs) {
-                    Image(systemName: symbol).foregroundStyle(tint).frame(width: 20)
+                    Image(systemName: symbol)
+                        .foregroundStyle(ReadableInk(base: tint))
+                        .frame(width: 20)
+                        .accessibilityHidden(true)
                     Text(title).font(.callout.weight(.medium))
                 }
             }
+            .accessibilityHint(Text(description))
             Text(description).font(.caption).foregroundStyle(.secondary)
         }
     }
@@ -193,34 +202,35 @@ struct IOSIntelligenceView: View {
                 Button {
                     model.intelligence.secretDetection.setGroup(group, enabled: !isEnabled)
                 } label: {
-                    HStack(spacing: 4) {
+                    let chipContent = HStack(spacing: 4) {
                         Image(systemName: isEnabled ? "checkmark" : "xmark")
                             .font(.system(size: 9, weight: .bold))
+                            .accessibilityHidden(true)
                         Text(LocalizedStringKey(group.title))
                             .font(.caption2.weight(.semibold))
                     }
                     .padding(.horizontal, GanchoTokens.Spacing.xs)
                     .padding(.vertical, 3)
-                    .foregroundStyle(
-                        isEnabled
-                            ? GanchoTokens.Palette.kindTint(for: .secret)
-                            : GanchoTokens.Palette.ink3
-                    )
-                    .background(
-                        isEnabled
-                            ? GanchoTokens.Palette.kindTint(for: .secret).opacity(0.1)
-                            : GanchoTokens.Palette.controlFill,
-                        in: Capsule()
-                    )
-                    .overlay(
-                        Capsule().strokeBorder(
-                            isEnabled
-                                ? GanchoTokens.Palette.kindTint(for: .secret).opacity(0.28)
-                                : GanchoTokens.Palette.hairline,
-                            lineWidth: GanchoTokens.Stroke.hairline)
-                    )
+
+                    if isEnabled {
+                        chipContent.ganchoTintedPill(GanchoTokens.Palette.danger, wash: 0.12)
+                    } else {
+                        chipContent
+                            .foregroundStyle(GanchoTokens.Palette.ink2)
+                            .background(GanchoTokens.Palette.controlFill, in: Capsule())
+                            .overlay(
+                                Capsule().strokeBorder(
+                                    GanchoTokens.Palette.hairline,
+                                    lineWidth: GanchoTokens.Stroke.hairline
+                                )
+                                .allowsHitTesting(false)
+                            )
+                    }
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel(Text(LocalizedStringKey(group.title)))
+                .accessibilityValue(Text(isEnabled ? "Enabled" : "Disabled"))
+                .accessibilityHint(Text("Toggles detection for this category"))
                 .accessibilityAddTraits(isEnabled ? .isSelected : [])
                 .accessibilityIdentifier("intelligence-secret-group-\(group.rawValue)")
             }

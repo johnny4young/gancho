@@ -172,11 +172,14 @@ struct TextRecipeReview: View {
                     Text(actionTitle(step)).lineLimit(1)
                     Spacer()
                     Button("Move up") { move(index, by: -1) }.disabled(index == 0)
+                        .accessibilityHint(Text(verbatim: actionTitle(step)))
                         .accessibilityIdentifier("text-recipe-move-up-button")
                     Button("Move down") { move(index, by: 1) }
+                        .accessibilityHint(Text(verbatim: actionTitle(step)))
                         .accessibilityIdentifier("text-recipe-move-down-button")
                         .disabled(index + 1 == draft?.steps.count)
                     Button("Remove") { draft?.steps.remove(at: index) }
+                        .accessibilityHint(Text(verbatim: actionTitle(step)))
                         .accessibilityIdentifier("text-recipe-remove-step-button")
                 }
                 .panelFont(.caption)
@@ -211,14 +214,26 @@ struct TextRecipeReview: View {
     private func preview(
         _ title: LocalizedStringKey, _ text: String, identifier: String
     ) -> some View {
-        VStack(alignment: .leading) {
+        let shape = RoundedRectangle(cornerRadius: GanchoTokens.Radius.sm, style: .continuous)
+        return VStack(alignment: .leading) {
             Text(title).panelFont(.subheadline)
+                .accessibilityAddTraits(.isHeader)
             ScrollView {
                 Text(verbatim: TextRecipePreview.make(text)).panelFont(.body).textSelection(
                     .disabled
                 )
                 .frame(maxWidth: .infinity, alignment: .leading)
-            }.accessibilityElement(children: .contain).accessibilityIdentifier(identifier)
+                .padding(GanchoTokens.Spacing.xs)
+            }
+            .background(GanchoTokens.Palette.controlFill, in: shape)
+            .overlay(
+                shape.strokeBorder(
+                    GanchoTokens.Palette.hairline, lineWidth: GanchoTokens.Stroke.hairline
+                )
+                .allowsHitTesting(false)
+            )
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier(identifier)
         }.frame(maxWidth: .infinity, minHeight: 120, maxHeight: 180)
     }
     private func title(_ record: StoredTextRecipe) -> String {

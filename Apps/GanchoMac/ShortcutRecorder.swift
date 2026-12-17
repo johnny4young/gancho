@@ -1,4 +1,5 @@
 import AppKit
+import GanchoDesign
 import KeyboardShortcuts
 import SwiftUI
 
@@ -8,6 +9,7 @@ struct ShortcutRecorder: View {
     private let name: KeyboardShortcuts.Name
     private let conflictPolicy: KeyboardShortcuts.ConflictPolicy
     private let accessibilityIdentifier: String?
+    private let accessibilityLabelOverride: String?
     private let onChange: ((KeyboardShortcuts.Shortcut?) -> Void)?
 
     init(
@@ -15,12 +17,14 @@ struct ShortcutRecorder: View {
         name: KeyboardShortcuts.Name,
         conflictPolicy: KeyboardShortcuts.ConflictPolicy = .default,
         accessibilityIdentifier: String? = nil,
+        accessibilityLabel: String? = nil,
         onChange: ((KeyboardShortcuts.Shortcut?) -> Void)? = nil
     ) {
         self.title = title
         self.name = name
         self.conflictPolicy = conflictPolicy
         self.accessibilityIdentifier = accessibilityIdentifier
+        self.accessibilityLabelOverride = accessibilityLabel
         self.onChange = onChange
     }
 
@@ -28,8 +32,26 @@ struct ShortcutRecorder: View {
         LabeledContent(title) {
             NativeShortcutRecorder(
                 name: name, conflictPolicy: conflictPolicy,
-                accessibilityIdentifier: accessibilityIdentifier, onChange: onChange)
+                accessibilityIdentifier: accessibilityIdentifier,
+                accessibilityLabel: resolvedAccessibilityLabel,
+                accessibilityHelp: AppLanguage.localizedString(
+                    "Press keys to set shortcut, Delete to clear, or Escape to cancel"),
+                onChange: onChange)
         }
+    }
+
+    private var resolvedAccessibilityLabel: String {
+        if let accessibilityLabelOverride, !accessibilityLabelOverride.isEmpty {
+            return accessibilityLabelOverride
+        }
+        if let rawKey = Mirror(reflecting: title).children.first(where: { $0.label == "key" })?
+            .value as? String
+        {
+            let localized = AppLanguage.localizedString(rawKey)
+            let trimmed = localized.trimmingCharacters(in: CharacterSet(charactersIn: ":： "))
+            if !trimmed.isEmpty { return trimmed }
+        }
+        return AppLanguage.localizedString("Shortcut recorder")
     }
 }
 
@@ -37,6 +59,8 @@ private struct NativeShortcutRecorder: NSViewRepresentable {
     let name: KeyboardShortcuts.Name
     let conflictPolicy: KeyboardShortcuts.ConflictPolicy
     let accessibilityIdentifier: String?
+    let accessibilityLabel: String
+    let accessibilityHelp: String
     let onChange: ((KeyboardShortcuts.Shortcut?) -> Void)?
 
     final class Coordinator {
@@ -56,6 +80,8 @@ private struct NativeShortcutRecorder: NSViewRepresentable {
         }
         recorder.conflictPolicy = conflictPolicy
         recorder.setAccessibilityIdentifier(accessibilityIdentifier)
+        recorder.setAccessibilityLabel(accessibilityLabel)
+        recorder.setAccessibilityHelp(accessibilityHelp)
         return ShortcutRecorderHostView(recorder: recorder)
     }
 
@@ -64,6 +90,8 @@ private struct NativeShortcutRecorder: NSViewRepresentable {
         host.recorder.shortcutName = name
         host.recorder.conflictPolicy = conflictPolicy
         host.recorder.setAccessibilityIdentifier(accessibilityIdentifier)
+        host.recorder.setAccessibilityLabel(accessibilityLabel)
+        host.recorder.setAccessibilityHelp(accessibilityHelp)
     }
 
     static func dismantleNSView(_ host: ShortcutRecorderHostView, coordinator: Coordinator) {

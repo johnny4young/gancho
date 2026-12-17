@@ -51,9 +51,15 @@ struct InsertPlaceholderChips: View {
                 .padding(.horizontal, GanchoTokens.Spacing.xs)
                 .padding(.vertical, 3)
                 .ganchoTintedPill(
-                    placeholder.map(GanchoTokens.Syntax.color(for:)) ?? .secondary, wash: 0.15)
+                    placeholder.map(GanchoTokens.Syntax.color(for:)) ?? GanchoTokens.Palette.ink2,
+                    wash: 0.15)
         }
-        .buttonStyle(.plain)
+        .ganchoPlainButton(cornerRadius: 999)
+        .accessibilityHint(
+            Text(
+                placeholder != nil
+                    ? "Inserts placeholder at cursor" : "Applies modifier to placeholder")
+        )
         .accessibilityIdentifier("insert-placeholder-\(id)")
     }
 }

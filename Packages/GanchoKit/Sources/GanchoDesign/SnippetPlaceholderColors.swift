@@ -29,5 +29,14 @@ extension GanchoTokens.Syntax {
             let t = triples(for: placeholder)
             return GanchoTokens.ColorPair(light: t.light, dark: t.dark).nsColor
         }
+
+        public static func nsBackgroundColor(
+            for placeholder: SnippetTemplate.Placeholder, alpha: Double = 0.16
+        ) -> NSColor {
+            let t = triples(for: placeholder)
+            return GanchoTokens.ColorPair(
+                light: t.light, dark: t.dark, lightAlpha: alpha, darkAlpha: alpha
+            ).nsColor
+        }
     #endif
 }

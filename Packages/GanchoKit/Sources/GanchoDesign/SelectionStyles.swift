@@ -14,12 +14,9 @@ extension View {
     /// selected, `idle` text on nothing otherwise.
     public func ganchoTab(
         selected: Bool, idle: some ShapeStyle = HierarchicalShapeStyle.secondary,
-        in shape: some Shape = Capsule()
+        in shape: some InsettableShape = Capsule()
     ) -> some View {
-        foregroundStyle(
-            selected ? AnyShapeStyle(GanchoTokens.Palette.ink) : AnyShapeStyle(idle)
-        )
-        .background(selected ? GanchoTokens.Palette.selectionWash : Color.clear, in: shape)
+        modifier(GanchoTabModifier(selected: selected, idle: AnyShapeStyle(idle), shape: shape))
     }
 
     #if os(macOS)
@@ -36,5 +33,26 @@ extension View {
     public func ganchoInverseBadge(in shape: some Shape = Capsule()) -> some View {
         foregroundStyle(GanchoTokens.Palette.inverseText)
             .background(GanchoTokens.Palette.inverseFill, in: shape)
+    }
+}
+
+private struct GanchoTabModifier<S: InsettableShape>: ViewModifier {
+    @Environment(\.colorSchemeContrast) private var contrast
+    let selected: Bool
+    let idle: AnyShapeStyle
+    let shape: S
+
+    func body(content: Content) -> some View {
+        content
+            .foregroundStyle(selected ? AnyShapeStyle(GanchoTokens.Palette.ink) : idle)
+            .background(selected ? GanchoTokens.Palette.selectionWash : Color.clear, in: shape)
+            .overlay {
+                if selected, contrast == .increased {
+                    shape.strokeBorder(
+                        GanchoTokens.Palette.hairline2, lineWidth: GanchoTokens.Stroke.hairline
+                    )
+                    .allowsHitTesting(false)
+                }
+            }
     }
 }

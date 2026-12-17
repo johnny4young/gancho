@@ -39,6 +39,67 @@ extension View {
             .environment(\.ganchoDrawsFocusRing, true)
             .focusEffectDisabled()
     }
+
+    /// Interactive plain button with hover/pressed wash, disabled dimming, and a visible focus ring.
+    public func ganchoPlainButton(cornerRadius: CGFloat = GanchoTokens.Radius.md) -> some View {
+        buttonStyle(GanchoPlainButtonStyle(cornerRadius: cornerRadius))
+            .focusEffectDisabled()
+    }
+
+    /// Draws the design system's 2 pt keyboard focus ring 2 pt outside `cornerRadius`.
+    public func ganchoFocusRing(
+        _ isFocused: Bool,
+        cornerRadius: CGFloat,
+        color: AnyShapeStyle = AnyShapeStyle(GanchoTokens.Palette.ink)
+    ) -> some View {
+        overlay {
+            if isFocused {
+                let pad = GanchoTokens.Stroke.focus * 2
+                RoundedRectangle(cornerRadius: cornerRadius + pad, style: .continuous)
+                    .strokeBorder(color, lineWidth: GanchoTokens.Stroke.focus)
+                    .padding(-pad)
+                    .allowsHitTesting(false)
+            }
+        }
+    }
+}
+
+private struct GanchoPlainButtonStyle: ButtonStyle {
+    let cornerRadius: CGFloat
+    @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.isFocused) private var isFocused
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var isHovering = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        let washOpacity: Double =
+            if !isEnabled {
+                0
+            } else if configuration.isPressed {
+                contrast == .increased ? 0.14 : 0.09
+            } else if isHovering {
+                contrast == .increased ? 0.09 : 0.05
+            } else {
+                0
+            }
+        configuration.label
+            .overlay {
+                if washOpacity > 0 {
+                    shape.fill(.primary.opacity(washOpacity)).allowsHitTesting(false)
+                }
+            }
+            .contentShape(shape)
+            .ganchoFocusRing(isFocused, cornerRadius: cornerRadius)
+            .opacity(isEnabled ? 1 : ButtonStates.disabledOpacity)
+            #if os(macOS)
+                .onHover { isHovering = $0 }
+            #endif
+            .animation(GanchoMotion.quick(reduceMotion: reduceMotion), value: isHovering)
+            .animation(
+                GanchoMotion.quick(reduceMotion: reduceMotion), value: configuration.isPressed)
+    }
 }
 
 extension EnvironmentValues {
@@ -93,6 +154,7 @@ private struct GanchoButtonBody: View {
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.isFocused) private var isFocused
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.ganchoDrawsFocusRing) private var drawsFocusRing
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isHovering = false
@@ -111,17 +173,16 @@ private struct GanchoButtonBody: View {
             .overlay {
                 if role == .secondary {
                     shape.strokeBorder(
-                        .primary.opacity(0.1), lineWidth: GanchoTokens.Stroke.hairline)
+                        contrast == .increased
+                            ? AnyShapeStyle(GanchoTokens.Palette.hairline2)
+                            : AnyShapeStyle(.primary.opacity(0.1)),
+                        lineWidth: GanchoTokens.Stroke.hairline
+                    )
+                    .allowsHitTesting(false)
                 }
             }
             .shadow(color: shadowColor(fill), radius: 6, y: 4)
-            .overlay {
-                if drawsFocusRing, isFocused {
-                    RoundedRectangle(cornerRadius: radius + 4, style: .continuous)
-                        .strokeBorder(ringColor, lineWidth: GanchoTokens.Stroke.focus)
-                        .padding(-(GanchoTokens.Stroke.focus * 2))
-                }
-            }
+            .ganchoFocusRing(drawsFocusRing && isFocused, cornerRadius: radius, color: ringColor)
             .contentShape(shape)
             .opacity(isEnabled ? 1 : ButtonStates.disabledOpacity)
             #if os(macOS)
@@ -162,7 +223,11 @@ private struct GanchoButtonBody: View {
             return stepped(GanchoTokens.Palette.surface(.control))
         case .tertiary, .neutral:
             guard step > 0 else { return nil }
-            return Color.primary.opacity(configuration.isPressed ? 0.09 : 0.05)
+            let alpha =
+                configuration.isPressed
+                ? (contrast == .increased ? 0.16 : 0.09)
+                : (contrast == .increased ? 0.10 : 0.05)
+            return Color.primary.opacity(alpha)
         case .destructive:
             guard step > 0 else { return nil }
             return GanchoTokens.Palette.danger.opacity(configuration.isPressed ? 0.15 : 0.08)

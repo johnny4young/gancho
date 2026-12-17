@@ -23,7 +23,10 @@ struct GeneralSettingsTab: View {
     var body: some View {
         @Bindable var model = model
         Form {
-            ShortcutRecorder("Panel shortcut:", name: .togglePanel) { shortcut in
+            ShortcutRecorder(
+                "Panel shortcut:", name: .togglePanel,
+                accessibilityIdentifier: "general-panel-shortcut"
+            ) { shortcut in
                 shortcutWarning = shortcut.flatMap {
                     ShortcutConflicts.conflict(with: "\($0)")
                 }
@@ -33,9 +36,12 @@ struct GeneralSettingsTab: View {
                     Text("This shortcut is used by the system (\(shortcutWarning)).")
                 } icon: {
                     Image(systemName: "exclamationmark.triangle.fill")
-                        .foregroundStyle(GanchoTokens.Palette.ink2)
+                        .foregroundStyle(GanchoTokens.Palette.warningInk)
+                        .accessibilityHidden(true)
                 }
                 .font(.callout)
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("general-shortcut-warning")
             }
 
             Toggle(
@@ -56,19 +62,31 @@ struct GeneralSettingsTab: View {
                     .accessibilityIdentifier("launch-at-login-note")
             }
 
-            ShortcutRecorder("Cyclic paste shortcut:", name: .cyclicPaste)
-            ShortcutRecorder("Paste from stack shortcut:", name: .pasteFromStack)
-            ShortcutRecorder("Skip in stack shortcut:", name: .pasteStackSkip)
-            ShortcutRecorder("Back in stack shortcut:", name: .pasteStackBack)
             ShortcutRecorder(
-                "Paste through last transform shortcut:", name: .pasteWithLastTransform)
-            ShortcutRecorder("Copy screen text shortcut:", name: .copyScreenText)
+                "Cyclic paste shortcut:", name: .cyclicPaste,
+                accessibilityIdentifier: "general-cyclic-paste-shortcut")
+            ShortcutRecorder(
+                "Paste from stack shortcut:", name: .pasteFromStack,
+                accessibilityIdentifier: "general-paste-stack-shortcut")
+            ShortcutRecorder(
+                "Skip in stack shortcut:", name: .pasteStackSkip,
+                accessibilityIdentifier: "general-skip-stack-shortcut")
+            ShortcutRecorder(
+                "Back in stack shortcut:", name: .pasteStackBack,
+                accessibilityIdentifier: "general-back-stack-shortcut")
+            ShortcutRecorder(
+                "Paste through last transform shortcut:", name: .pasteWithLastTransform,
+                accessibilityIdentifier: "general-last-transform-shortcut")
+            ShortcutRecorder(
+                "Copy screen text shortcut:", name: .copyScreenText,
+                accessibilityIdentifier: "general-copy-screen-text-shortcut")
 
             Picker("Panel position", selection: positionBinding) {
                 Text("Centered").tag(PanelPosition.centered)
                 Text("At mouse cursor").tag(PanelPosition.atCursor)
                 Text("Last position").tag(PanelPosition.lastPosition)
             }
+            .accessibilityIdentifier("general-panel-position")
 
             SettingsSection("Panel") {
                 Picker("Text size", selection: textSizeBinding) {
@@ -122,12 +140,14 @@ struct GeneralSettingsTab: View {
                 Text("Dark").tag(AppearancePreference.dark)
             }
             .ganchoSegmented()
+            .accessibilityIdentifier("general-appearance")
 
             Picker("Language", selection: $appLanguage) {
                 ForEach(AppLanguage.allCases) { language in
                     Text(verbatim: language.displayName).tag(language.rawValue)
                 }
             }
+            .accessibilityIdentifier("general-language")
 
             Section {
                 Button("Import clipboard history…", systemImage: "arrow.down.doc") {
@@ -136,11 +156,15 @@ struct GeneralSettingsTab: View {
                 .accessibilityIdentifier("open-migration-importer")
                 HStack {
                     Button("Export settings…") { exportSettings() }
+                        .accessibilityIdentifier("general-export-settings")
                     Button("Import settings…") { importSettings() }
+                        .accessibilityIdentifier("general-import-settings")
                 }
                 HStack {
                     Button("Back up history…") { backupHistory() }
+                        .accessibilityIdentifier("general-backup-history")
                     Button("Restore from backup…") { restoreHistory() }
+                        .accessibilityIdentifier("general-restore-history")
                 }
                 Text("Backups are portable archives on YOUR disk — never uploaded.")
                     .font(.footnote)

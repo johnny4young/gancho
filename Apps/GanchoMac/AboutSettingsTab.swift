@@ -23,7 +23,8 @@ struct AboutSettingsTab: View {
                 links
                 #if GANCHO_DIRECT_DOWNLOAD
                     Button("Check for Updates…") { model.updater.checkForUpdates() }
-                        .buttonStyle(.bordered)
+                        .ganchoButtonStyle(.secondary)
+                        .accessibilityIdentifier("about-check-updates")
                 #endif
             }
             .padding(GanchoTokens.Spacing.lg)
@@ -85,18 +86,18 @@ struct AboutSettingsTab: View {
 
     private var links: some View {
         VStack(spacing: GanchoTokens.Spacing.xxs) {
-            aboutLink("Website", systemImage: "safari", url: Self.website)
+            aboutLink("Website", systemImage: "safari", url: Self.website, id: "website")
             aboutLink(
                 "Source code on GitHub", systemImage: "chevron.left.forwardslash.chevron.right",
-                url: Self.repository)
+                url: Self.repository, id: "github")
             aboutLink(
                 "Report an issue", systemImage: "exclamationmark.bubble",
-                url: Self.issues)
+                url: Self.issues, id: "issues")
         }
     }
 
     private func aboutLink(
-        _ title: LocalizedStringKey, systemImage: String, url: URL
+        _ title: LocalizedStringKey, systemImage: String, url: URL, id: String
     ) -> some View {
         Link(destination: url) {
             HStack(spacing: GanchoTokens.Spacing.sm) {
@@ -108,15 +109,17 @@ struct AboutSettingsTab: View {
                 Spacer(minLength: 0)
                 Image(systemName: "arrow.up.right")
                     .font(.caption)
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(GanchoTokens.Palette.ink3)
                     .accessibilityHidden(true)
             }
             .font(.callout)
             .padding(.horizontal, GanchoTokens.Spacing.md)
             .padding(.vertical, GanchoTokens.Spacing.sm)
+            .ganchoSurface(radius: GanchoTokens.Radius.sm)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
-        .ganchoSurface(radius: GanchoTokens.Radius.sm)
+        .ganchoPlainButton(cornerRadius: GanchoTokens.Radius.sm)
+        .accessibilityHint(Text("Opens in your web browser"))
+        .accessibilityIdentifier("about-link-\(id)")
     }
 }

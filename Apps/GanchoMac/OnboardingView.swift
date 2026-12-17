@@ -106,7 +106,11 @@ struct OnboardingView: View {
         return HStack(spacing: 4) {
             ForEach(OnboardingStep.allCases, id: \.self) { dot in
                 Circle()
-                    .fill(dot == step ? AnyShapeStyle(.primary) : AnyShapeStyle(.quaternary))
+                    .fill(
+                        dot == step
+                            ? AnyShapeStyle(.primary)
+                            : AnyShapeStyle(GanchoTokens.Palette.hairline2)
+                    )
                     .frame(width: 6, height: 6)
             }
         }

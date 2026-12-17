@@ -7,6 +7,7 @@ import SwiftUI
 /// encrypted, what did it refuse this week, and does it sync.
 struct PrivacyStatusTiles: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.colorSchemeContrast) private var contrast
     let overview: PrivacyOverview
 
     var body: some View {
@@ -34,13 +35,13 @@ struct PrivacyStatusTiles: View {
                 : Text("\(overview.clips) clips · \(size) on this Mac"))
     }
 
-    private var dotColor: Color? {
+    private var dotColor: AnyShapeStyle? {
         switch chip {
-        case .capturing: GanchoTokens.Palette.ink
+        case .capturing: AnyShapeStyle(GanchoTokens.Palette.ink)
         case .privateMode: nil
-        case .paused: GanchoTokens.Palette.ink3
-        case .denied: GanchoTokens.Palette.danger
-        case .waitingForConsent: GanchoTokens.Palette.warning
+        case .paused: AnyShapeStyle(GanchoTokens.Palette.ink3)
+        case .denied: AnyShapeStyle(GanchoTokens.Palette.danger)
+        case .waitingForConsent: AnyShapeStyle(GanchoTokens.Palette.warningInk)
         }
     }
 
@@ -110,14 +111,19 @@ struct PrivacyStatusTiles: View {
     }
 
     private func tile(
-        id: String, symbol: String? = nil, dot: Color? = nil, ring: ModeRing? = nil,
+        id: String, symbol: String? = nil, dot: AnyShapeStyle? = nil, ring: ModeRing? = nil,
         ink: some ShapeStyle, value: Text, detail: Text
     ) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 6) {
-                if let dot { Circle().fill(dot).frame(width: 8, height: 8) }
+                if let dot {
+                    Circle().fill(dot).frame(width: 8, height: 8).accessibilityHidden(true)
+                }
                 if let ring { ring.frame(width: 11, height: 11).accessibilityHidden(true) }
-                if let symbol { Image(systemName: symbol).font(.caption.weight(.semibold)) }
+                if let symbol {
+                    Image(systemName: symbol).font(.caption.weight(.semibold))
+                        .accessibilityHidden(true)
+                }
                 value.font(.callout.weight(.bold)).lineLimit(2)
             }
             .foregroundStyle(ink)
@@ -131,7 +137,11 @@ struct PrivacyStatusTiles: View {
         .overlay(
             RoundedRectangle(cornerRadius: GanchoTokens.Radius.md)
                 .strokeBorder(
-                    GanchoTokens.Palette.hairline, lineWidth: GanchoTokens.Stroke.hairline)
+                    contrast == .increased
+                        ? GanchoTokens.Palette.hairline2 : GanchoTokens.Palette.hairline,
+                    lineWidth: GanchoTokens.Stroke.hairline
+                )
+                .allowsHitTesting(false)
         )
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier(id)

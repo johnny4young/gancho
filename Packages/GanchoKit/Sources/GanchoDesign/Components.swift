@@ -16,7 +16,9 @@ public struct GanchoSurface: ViewModifier {
     public func body(content: Content) -> some View {
         // Increased contrast ALSO opts out of glass: translucency is the
         // main legibility cost, regardless of which setting flagged it.
-        if !opaqueSurfaces, !reduceTransparency, contrast != .increased {
+        if #available(macOS 26, iOS 26, *),
+            !opaqueSurfaces, !reduceTransparency, contrast != .increased
+        {
             content.glassEffect(.regular, in: shape)
         } else {
             // An opaque card can match a dark window's grey; the hairline keeps its edge.
@@ -25,7 +27,10 @@ public struct GanchoSurface: ViewModifier {
                     if level != .panel {
                         // Decoration only: an overlay otherwise takes the card's clicks.
                         shape.strokeBorder(
-                            GanchoTokens.Palette.hairline, lineWidth: GanchoTokens.Stroke.hairline
+                            contrast == .increased
+                                ? GanchoTokens.Palette.hairline2
+                                : GanchoTokens.Palette.hairline,
+                            lineWidth: GanchoTokens.Stroke.hairline
                         )
                         .allowsHitTesting(false)
                     }
@@ -667,8 +672,47 @@ public struct ActionButton: View {
                 .padding(.horizontal, GanchoTokens.Spacing.sm)
                 .padding(.vertical, GanchoTokens.Spacing.xxs)
         }
-        .buttonStyle(.plain)
-        .ganchoSurface(radius: GanchoTokens.Radius.md)
+        .buttonStyle(ActionButtonStyle())
+        .focusEffectDisabled()
         .accessibilityIdentifier(identifier)
+    }
+}
+
+private struct ActionButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.isFocused) private var isFocused
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var isHovering = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        let radius = GanchoTokens.Radius.md
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        let washOpacity: Double =
+            if !isEnabled {
+                0
+            } else if configuration.isPressed {
+                contrast == .increased ? 0.14 : 0.09
+            } else if isHovering {
+                contrast == .increased ? 0.09 : 0.05
+            } else {
+                0
+            }
+        configuration.label
+            .ganchoSurface(radius: radius)
+            .overlay {
+                if washOpacity > 0 {
+                    shape.fill(.primary.opacity(washOpacity)).allowsHitTesting(false)
+                }
+            }
+            .contentShape(shape)
+            .ganchoFocusRing(isFocused, cornerRadius: radius)
+            .opacity(isEnabled ? 1 : ButtonStates.disabledOpacity)
+            #if os(macOS)
+                .onHover { isHovering = $0 }
+            #endif
+            .animation(GanchoMotion.quick(reduceMotion: reduceMotion), value: isHovering)
+            .animation(
+                GanchoMotion.quick(reduceMotion: reduceMotion), value: configuration.isPressed)
     }
 }

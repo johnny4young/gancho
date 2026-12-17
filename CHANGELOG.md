@@ -23,6 +23,11 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Light Mode and Increased Contrast legibility, keyboard navigation, and
+  VoiceOver labels across Settings, Privacy Center, Intelligence, MCP Access,
+  Migration Import, and snippet/collection editors (including dynamic syntax
+  tokens, line-number gutters, focus rings, shortcut-recorder accessibility
+  labels, and native popup menus inside Settings and MCP Access).
 - Tightened on-device secret detection and model input sanitization to stop
   false positives on sudoers/shell scripts (`NOPASSWD:`, `PWD=`, `OLDPWD=`,
   env expansions, paths, placeholders, and code expressions), mixed-case URLs,

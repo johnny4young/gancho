@@ -31,6 +31,7 @@ struct SnippetFillSheet: View {
     let request: SnippetFillRequest
     let onInsert: ([String: String], [Int: Date]) -> Void
     let onCancel: () -> Void
+    @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.panelTypeScale) private var typeScale
     @State private var values: [String: String] = [:]
     @State private var dates: [Int: Date] = [:]
@@ -52,6 +53,8 @@ struct SnippetFillSheet: View {
                 )
                 .panelFont(.headline).lineLimit(1)
             }
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isHeader)
 
             ScrollView {
                 VStack(alignment: .leading, spacing: GanchoTokens.Spacing.xs) {
@@ -64,6 +67,7 @@ struct SnippetFillSheet: View {
                                 .textFieldStyle(.roundedBorder)
                                 .panelFont(.body)
                                 .focused($focusedField, equals: field.name)
+                                .accessibilityLabel(Text(verbatim: field.name))
                                 .accessibilityIdentifier("fill-field-\(field.name)")
                         }
                     }
@@ -86,14 +90,25 @@ struct SnippetFillSheet: View {
                 .frame(maxHeight: 120)
                 .padding(GanchoTokens.Spacing.xs)
                 .background(
-                    .quaternary,
-                    in: RoundedRectangle(cornerRadius: GanchoTokens.Radius.sm, style: .continuous))
+                    GanchoTokens.Palette.controlFill,
+                    in: RoundedRectangle(cornerRadius: GanchoTokens.Radius.sm, style: .continuous)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: GanchoTokens.Radius.sm, style: .continuous)
+                        .strokeBorder(
+                            contrast == .increased
+                                ? GanchoTokens.Palette.hairline2 : GanchoTokens.Palette.hairline,
+                            lineWidth: GanchoTokens.Stroke.hairline
+                        )
+                        .allowsHitTesting(false)
+                )
             }
 
             HStack {
                 Spacer()
                 Button("Cancel") { onCancel() }
                     .keyboardShortcut(.cancelAction)
+                    .accessibilityIdentifier("fill-cancel")
                 Button("Insert") { onInsert(values, dates) }
                     .keyboardShortcut(.defaultAction)
                     .ganchoButtonStyle(.primary)
