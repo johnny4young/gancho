@@ -44,6 +44,7 @@ extension ClipPeek {
                     .accessibilityHidden(true)
                 PeekActionPanel(
                     groups: panelGroups(actions),
+                    searchableExtraGroups: searchableExtraGroups,
                     title: { transformTitle($0) }, groupTitle: groupTitle,
                     symbol: { transformSymbol($0, dock: actions) },
                     key: { rowKey($0, dock: actions) }, footnote: panelFootnote,
@@ -86,9 +87,10 @@ extension ClipPeek {
 
     var pipelineSection: some View {
         PeekTransformPipeline(
-            pipeline: $transformPipeline, source: presentedText,
-            availableSteps: TransformCatalog.steps(for: item.kind),
+            session: $transformSession, source: presentedText,
+            clipKind: item.kind,
             title: { String(localized: String.LocalizationValue($0.title)) },
+            applyStep: { applyTransformStep($0) },
             paste: { result in
                 rememberPipeline()
                 model.pasteText(result)
@@ -106,8 +108,8 @@ extension ClipPeek {
     var pendingResult: String? {
         guard !hidesPreview else { return nil }
         if describeMode { return describedChange?.output }
-        if !transformPipeline.isEmpty,
-            case .text(let result) = transformPipeline.run(on: presentedText)
+        if transformSession.isActive,
+            let result = transformSession.snapshot(on: presentedText).validResult
         {
             return result
         }
@@ -117,11 +119,11 @@ extension ClipPeek {
 
     /// The pipeline that just delivered is what ⌃⌘V repeats.
     func rememberPipeline() {
-        model.rememberLastTransform(transformPipeline.steps.map(\.recipeActionID))
+        model.rememberLastTransform(transformSession.pipeline.steps.map(\.recipeActionID))
     }
 
     private func saveRecipe(named name: String) {
-        let recipe = transformPipeline.recipe(named: name)
+        let recipe = transformSession.pipeline.recipe(named: name)
         Task {
             guard let store = model.textRecipeStore else { return }
             do {
@@ -136,7 +138,7 @@ extension ClipPeek {
     }
 
     func closeTransform() {
-        transformPipeline = TransformPipeline()
+        transformSession.close()
         translationTask?.cancel()
         translationTask = nil
         translationRequestID = UUID()
@@ -193,6 +195,20 @@ extension ClipPeek {
         }
     }
 
+    /// Effective clip kind for `⌘K`: re-classified from current output while chaining.
+    private var activeTransformKind: ClipContentKind {
+        guard transformSession.isActive else { return item.kind }
+        let output = transformSession.snapshot(on: presentedText).displayedOutput
+        return TransformCatalog.inferredKind(for: output, fallbackKind: item.kind)
+    }
+
+    /// Extra DevActions exposed in `⌘K` when filtering a fresh clip.
+    private var searchableExtraGroups: [TransformGroup] {
+        guard offersTransforms, canTransform, !transformSession.isActive else { return [] }
+        let extra = TransformCatalog.moreDevActionsGroup(excludingKind: item.kind)
+        return extra.rows.isEmpty ? [] : [extra]
+    }
+
     /// The clip's verbs first, then what it can be turned into.
     private func panelGroups(_ dock: [PeekAction]) -> [TransformGroup] {
         let clip = TransformCatalog.clipGroup(
@@ -203,13 +219,22 @@ extension ClipPeek {
 
     private var transformGroups: [TransformGroup] {
         guard canTransform || canSmartPaste else { return [] }
-        let groups = TransformCatalog.groups(
-            kind: item.kind,
+        let kind = activeTransformKind
+        var groups = TransformCatalog.groups(
+            kind: kind,
             includesRecipes: isTextEditable && !hidesPreview && model.fullStore != nil,
             smartPaste: canSmartPaste, modelAvailable: model.smartPasteModelAvailable,
             translationCodes: translationTargets.filter(\.isAvailable).map(\.code),
             describeChange: model.canDescribeChange(presentedText),
             savedPrompts: model.savedChangePrompts)
+        // While chaining, keep all remaining DevActions directly reachable after Text.
+        if transformSession.isActive, canTransform {
+            let extra = TransformCatalog.moreDevActionsGroup(excludingKind: kind)
+            if !extra.rows.isEmpty {
+                let insertAt = groups.firstIndex(where: { $0.kind == .text }).map { $0 + 1 } ?? 0
+                groups.insert(extra, at: insertAt)
+            }
+        }
         // A clip that only reaches Smart paste (a colour) keeps its transforms off.
         return canTransform ? groups : groups.filter { $0.kind == .smartPaste }
     }
@@ -281,6 +306,7 @@ extension ClipPeek {
         case .clip: Text("Clip")
         case .clipKind(let clipKind): Text(clipKind.cardName)
         case .text: Text("Text · \(group.rows.count) transforms")
+        case .moreDevActions: Text("More dev actions")
         case .recipes: Text("Recipes")
         case .smartPaste: Text("Smart paste · on-device")
         }
@@ -318,17 +344,12 @@ extension ClipPeek {
             actionResult = nil
             smartPasteFailed = false
             translationFailed = false
-            transformPipeline = TransformPipeline(steps: [step])
-            if case .dev = step {
-                model.defaults.set(
-                    model.defaults.integer(forKey: "dev-actions-run") + 1,
-                    forKey: "dev-actions-run")
-            }
+            applyTransformStep(step)
         case .smartPaste(let action):
-            transformPipeline = TransformPipeline()
+            transformSession.close()
             runSmartPaste(action)
         case .translate(let code):
-            transformPipeline = TransformPipeline()
+            transformSession.close()
             runTranslate(to: Locale.Language(identifier: code))
         case .describeChange:
             closeTransform()
@@ -337,6 +358,14 @@ extension ClipPeek {
             closeTransform()
             describeMode = true
             runDescribe(prompt)
+        }
+    }
+    private func applyTransformStep(_ step: TransformStep) {
+        let applied = transformSession.apply(step, on: presentedText)
+        if applied, case .dev = step {
+            model.defaults.set(
+                model.defaults.integer(forKey: "dev-actions-run") + 1,
+                forKey: "dev-actions-run")
         }
     }
 }
@@ -349,7 +378,7 @@ enum PeekResultSection: Hashable {
 extension ClipPeek {
     var shownResult: PeekResultSection? {
         if describeMode { return describedChange == nil ? nil : .describe }
-        if !transformPipeline.isEmpty { return .pipeline }
+        if transformSession.isActive { return .pipeline }
         if let actionResult, !actionResult.isEmpty, !isThinking { return .result }
         return nil
     }

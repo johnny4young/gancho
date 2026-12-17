@@ -49,6 +49,7 @@ extension AppModel {
             seedSourceAppsIfRequested(),
             seedReuseSuggestionIfRequested(),
             seedClipEditingIfRequested(),
+            seedDevActionChainingIfRequested(),
             seedVisualLibraryIfRequested(),
             seedPeekLinkIfRequested(),
             seedPeekSecretIfRequested(),
@@ -560,6 +561,27 @@ extension AppModel {
                     "Yesterday: fixed search\nToday: improve editing\nBlockers: none"))
             await refreshRecents()
         }
+    }
+
+    /// UI-test hook: one synthetic Base64-encoded JSON clip for sequential DevActions chaining.
+    private func seedDevActionChainingIfRequested() -> Task<Void, Never>? {
+        #if DEBUG
+            guard CommandLine.arguments.contains("-seed-dev-action-chaining"),
+                CommandLine.arguments.contains("-use-temp-durable-store"),
+                let fullStore,
+                let id = UUID(uuidString: "00000000-0000-4000-8000-000000000106")
+            else { return nil }
+            let payload = Data(#"{"b":2,"a":1}"#.utf8).base64EncodedString()
+            return Task {
+                let item = ClipItem(
+                    id: id, kind: .text, title: "Encoded payload", preview: payload,
+                    contentHash: "mac-ui-dev-action-chaining")
+                _ = try? await fullStore.insert(item, content: .text(payload))
+                await refreshRecents()
+            }
+        #else
+            return nil
+        #endif
     }
 
     /// UI-test hook: seed ONE synthetic image clip carrying known rendered text

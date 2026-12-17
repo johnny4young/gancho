@@ -72,6 +72,16 @@ public struct TransformPipeline: Equatable, Sendable {
         steps.append(step)
     }
 
+    @discardableResult
+    public mutating func popLast() -> TransformStep? {
+        guard !steps.isEmpty else { return nil }
+        return steps.removeLast()
+    }
+
+    public mutating func reset() {
+        steps.removeAll()
+    }
+
     public mutating func remove(at index: Int) {
         guard steps.indices.contains(index) else { return }
         steps.remove(at: index)
@@ -95,13 +105,195 @@ public struct TransformPipeline: Equatable, Sendable {
         case failed(stepIndex: Int)
     }
 
-    public func run(on text: String) -> Outcome {
-        var current = text
-        for (index, step) in steps.enumerated() {
-            guard let next = try? step.apply(to: current) else { return .failed(stepIndex: index) }
-            current = next
+    /// Per-step evaluation preserving the last valid output ahead of any failure.
+    public struct Evaluation: Equatable, Sendable {
+        public let stepOutputs: [String]
+        public let lastValidOutput: String
+        public let failedStepIndex: Int?
+
+        public var hasTransformedOutput: Bool { !stepOutputs.isEmpty }
+
+        public var resultText: String? {
+            guard failedStepIndex == nil else { return nil }
+            return stepOutputs.last
         }
-        return .text(current)
+    }
+
+    public enum StepAttemptFailure: Equatable, Sendable {
+        case pipelineFull
+        case existingStepFailed(Int)
+        case stepFailed(TransformStep)
+    }
+
+    public enum StepAttemptOutcome: Equatable, Sendable {
+        case applied(output: String)
+        case failed(failure: StepAttemptFailure, preservedOutput: String, hadPriorSteps: Bool)
+    }
+
+    public func evaluate(on text: String) -> Evaluation {
+        var current = text
+        var outputs: [String] = []
+        for (index, step) in steps.enumerated() {
+            guard let next = try? step.apply(to: current) else {
+                return Evaluation(
+                    stepOutputs: outputs, lastValidOutput: current, failedStepIndex: index)
+            }
+            current = next
+            outputs.append(next)
+        }
+        return Evaluation(stepOutputs: outputs, lastValidOutput: current, failedStepIndex: nil)
+    }
+
+    public func run(on text: String) -> Outcome {
+        let evaluation = evaluate(on: text)
+        if let failed = evaluation.failedStepIndex {
+            return .failed(stepIndex: failed)
+        }
+        return .text(evaluation.lastValidOutput)
+    }
+
+    /// Applies `step` to the current pipeline output and appends it only if it succeeds.
+    @discardableResult
+    public mutating func tryAppend(_ step: TransformStep, on source: String) -> StepAttemptOutcome {
+        let evaluation = evaluate(on: source)
+        if let failedIndex = evaluation.failedStepIndex {
+            return .failed(
+                failure: .existingStepFailed(failedIndex),
+                preservedOutput: evaluation.lastValidOutput,
+                hadPriorSteps: evaluation.hasTransformedOutput)
+        }
+        guard !isFull else {
+            return .failed(
+                failure: .pipelineFull,
+                preservedOutput: evaluation.lastValidOutput,
+                hadPriorSteps: !steps.isEmpty)
+        }
+        guard let next = try? step.apply(to: evaluation.lastValidOutput) else {
+            return .failed(
+                failure: .stepFailed(step),
+                preservedOutput: evaluation.lastValidOutput,
+                hadPriorSteps: !steps.isEmpty)
+        }
+        steps.append(step)
+        return .applied(output: next)
+    }
+}
+
+/// Active peek transform session: chains steps onto prior output, preserves
+/// the last valid result on error, and exposes step-back / reset controls.
+public struct TransformPipelineSession: Equatable, Sendable {
+    public enum ErrorReason: Equatable, Sendable {
+        case stepFailed(TransformStep)
+        case existingStepFailed(stepIndex: Int, step: TransformStep)
+        case pipelineFull
+    }
+
+    public struct Snapshot: Equatable, Sendable {
+        public let steps: [TransformStep]
+        public let displayedOutput: String
+        public let validResult: String?
+        public let error: ErrorReason?
+        public let errorPreservedPriorOutput: Bool
+        public let isFull: Bool
+
+        public var canStepBack: Bool { !steps.isEmpty || error != nil }
+        public var canReset: Bool { !steps.isEmpty || error != nil }
+    }
+
+    public private(set) var isActive = false
+    public private(set) var pipeline = TransformPipeline()
+    public private(set) var attemptError: ErrorReason?
+    public private(set) var attemptErrorHadPriorSteps = false
+
+    public init() {}
+
+    public func snapshot(on source: String) -> Snapshot {
+        let evaluation = pipeline.evaluate(on: source)
+        let error: ErrorReason?
+        let preservedPrior: Bool
+        if let failedIndex = evaluation.failedStepIndex,
+            pipeline.steps.indices.contains(failedIndex)
+        {
+            error = .existingStepFailed(
+                stepIndex: failedIndex, step: pipeline.steps[failedIndex])
+            preservedPrior = evaluation.hasTransformedOutput
+        } else {
+            error = attemptError
+            preservedPrior = attemptErrorHadPriorSteps
+        }
+        return Snapshot(
+            steps: pipeline.steps,
+            displayedOutput: evaluation.lastValidOutput,
+            validResult: evaluation.resultText,
+            error: error,
+            errorPreservedPriorOutput: preservedPrior,
+            isFull: pipeline.isFull)
+    }
+
+    /// Starts a session or chains onto the active one; returns `true` when applied.
+    @discardableResult
+    public mutating func apply(_ step: TransformStep, on source: String) -> Bool {
+        if !isActive {
+            pipeline = TransformPipeline()
+            attemptError = nil
+            attemptErrorHadPriorSteps = false
+            isActive = true
+        }
+        switch pipeline.tryAppend(step, on: source) {
+        case .applied:
+            attemptError = nil
+            attemptErrorHadPriorSteps = false
+            return true
+        case .failed(let failure, _, let hadPriorSteps):
+            attemptErrorHadPriorSteps = hadPriorSteps
+            switch failure {
+            case .pipelineFull:
+                attemptError = .pipelineFull
+            case .existingStepFailed(let index):
+                let failedStep =
+                    pipeline.steps.indices.contains(index) ? pipeline.steps[index] : step
+                attemptError = .existingStepFailed(stepIndex: index, step: failedStep)
+            case .stepFailed(let failedStep):
+                attemptError = .stepFailed(failedStep)
+            }
+            return false
+        }
+    }
+
+    public mutating func stepBack() {
+        attemptError = nil
+        attemptErrorHadPriorSteps = false
+        pipeline.popLast()
+    }
+
+    public mutating func reset() {
+        pipeline.reset()
+        attemptError = nil
+        attemptErrorHadPriorSteps = false
+    }
+
+    public mutating func removeStep(at index: Int) {
+        pipeline.remove(at: index)
+        attemptError = nil
+        attemptErrorHadPriorSteps = false
+    }
+
+    public mutating func moveStep(from source: Int, to destination: Int) {
+        pipeline.move(from: source, to: destination)
+        attemptError = nil
+        attemptErrorHadPriorSteps = false
+    }
+
+    public mutating func clearError() {
+        attemptError = nil
+        attemptErrorHadPriorSteps = false
+    }
+
+    public mutating func close() {
+        isActive = false
+        pipeline = TransformPipeline()
+        attemptError = nil
+        attemptErrorHadPriorSteps = false
     }
 }
 
@@ -171,7 +363,7 @@ public struct TransformGroup: Equatable, Sendable, Identifiable {
         case clip
         /// The clip's own developer actions, titled by its kind.
         case clipKind(ClipContentKind)
-        case text, recipes, smartPaste
+        case text, moreDevActions, recipes, smartPaste
     }
 
     public let kind: Kind
@@ -265,7 +457,57 @@ public enum TransformCatalog {
 
     /// The deterministic steps "+ step" can add for a clip kind.
     public static func steps(for kind: ClipContentKind) -> [TransformStep] {
-        DevActions.actions(for: kind).map { .dev($0.id) }
-            + PasteTransform.allCases.filter { $0 != .plainText }.map { .text($0) }
+        stepSections(for: kind).flatMap(\.steps)
+    }
+
+    public enum StepSectionKind: Hashable, Sendable {
+        case suggested(ClipContentKind)
+        case text
+        case moreDevActions
+    }
+
+    public struct StepSection: Equatable, Sendable, Identifiable {
+        public let kind: StepSectionKind
+        public let steps: [TransformStep]
+        public var id: StepSectionKind { kind }
+    }
+
+    /// Groups every deterministic step so kind-matched actions appear first and
+    /// all 26 DevActions remain reachable across multi-step chains.
+    public static func stepSections(for kind: ClipContentKind) -> [StepSection] {
+        let suggested = DevActions.actions(for: kind).map { TransformStep.dev($0.id) }
+        let suggestedIDs = Set(DevActions.actions(for: kind).map(\.id))
+        let textSteps = PasteTransform.allCases.filter { $0 != .plainText }.map {
+            TransformStep.text($0)
+        }
+        let remaining = DevActions.ActionID.allCases
+            .filter { !suggestedIDs.contains($0) }
+            .map { TransformStep.dev($0) }
+        var sections: [StepSection] = []
+        if !suggested.isEmpty {
+            sections.append(StepSection(kind: .suggested(kind), steps: suggested))
+        }
+        sections.append(StepSection(kind: .text, steps: textSteps))
+        if !remaining.isEmpty {
+            sections.append(StepSection(kind: .moreDevActions, steps: remaining))
+        }
+        return sections
+    }
+
+    public static func moreDevActionsGroup(excludingKind kind: ClipContentKind) -> TransformGroup {
+        let shown = Set(DevActions.actions(for: kind).map(\.id))
+        let rows = DevActions.ActionID.allCases
+            .filter { !shown.contains($0) }
+            .map { TransformRow.step(.dev($0)) }
+        return TransformGroup(kind: .moreDevActions, rows: rows)
+    }
+
+    /// Infers the kind of an intermediate transform output for prioritizing next
+    /// steps, bounded so large payloads stay responsive.
+    public static func inferredKind(
+        for text: String, fallbackKind: ClipContentKind
+    ) -> ClipContentKind {
+        guard !text.isEmpty, text.utf8.count <= 50_000 else { return fallbackKind }
+        return RuleClassifier().classify(text)
     }
 }

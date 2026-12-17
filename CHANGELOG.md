@@ -20,6 +20,12 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Interactive secret-category toggles and exception reset** in Intelligence
   settings on macOS and iOS, plus a label on masked secret cards naming the
   rule that matched.
+- **Sequential DevActions transform chaining** in the macOS peek transform
+  pipeline and iOS clip detail actions: each step applies to the previous step's
+  output, dynamically reprioritizes matching DevActions while keeping all 26
+  actions reachable, preserves the last valid output with inline error
+  feedback on failure, and offers one-click step-back and reset-to-original
+  controls without polluting clipboard history.
 
 ### Fixed
 

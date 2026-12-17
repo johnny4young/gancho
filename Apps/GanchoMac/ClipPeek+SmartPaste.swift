@@ -43,6 +43,7 @@ extension ClipPeek {
     }
 
     func runSmartPaste(_ action: SmartPasteAction) {
+        transformSession.close()
         translationTask?.cancel()
         let request = UUID()
         translationRequestID = request
@@ -60,6 +61,7 @@ extension ClipPeek {
     }
 
     func runTranslate(to target: Locale.Language) {
+        transformSession.close()
         translationTask?.cancel()
         let request = UUID()
         translationRequestID = request
