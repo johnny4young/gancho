@@ -439,32 +439,7 @@ extension LibraryView {
     }
 
     private func copy(_ clip: ClipItem) {
-        let revision = NSPasteboard.general.changeCount
-        Task {
-            guard !model.preferences.isPrivateModePaused,
-                !model.pendingDeletionIDs.contains(clip.id),
-                let current = try? await model.store.item(id: clip.id),
-                !ClipSafePresentation.requiresMasking(current),
-                current.expiresAt.map({ $0 > .now }) ?? true,
-                let content = try? await model.store.content(for: clip.id),
-                let latest = try? await model.store.item(id: clip.id),
-                !Task.isCancelled, !model.preferences.isPrivateModePaused,
-                !model.pendingDeletionIDs.contains(clip.id),
-                !ClipSafePresentation.requiresMasking(latest),
-                latest.expiresAt.map({ $0 > .now }) ?? true,
-                latest.updatedAt == current.updatedAt, latest.kind == current.kind,
-                latest.contentHash == current.contentHash,
-                revision == NSPasteboard.general.changeCount
-            else { return }
-            #if DEBUG
-                if !CommandLine.arguments.contains("-ui-test-paste-sink") {
-                    SystemPasteboardWriter().write(content, asPlainText: false)
-                }
-            #else
-                SystemPasteboardWriter().write(content, asPlainText: false)
-            #endif
-            model.toasts.show(GanchoToast(message: "Copied"))
-        }
+        model.copyClip(clip)
     }
 
     // MARK: - Board management

@@ -137,6 +137,7 @@ struct PanelView: View {
     /// Bumped by ⌘K (and ⌘T); the peek opens its action panel on each change.
     @State private var transformRequest = 0
     @State private var revealRequest = 0
+    @State private var popOutRequest = 0
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.colorScheme) private var colorScheme
@@ -178,6 +179,12 @@ struct PanelView: View {
                 }
             }
             .keyboardShortcut("y", modifiers: .command)
+            Button("") {
+                if !stackIsShown, search.selectedItem != nil, !model.previewsHidden {
+                    popOutRequest += 1
+                }
+            }
+            .keyboardShortcut("o", modifiers: .command)
             // ⌘G flips list ↔ gallery. As a command it beats the field editor,
             // which would otherwise take ⌘G as "find next".
             Button("") { panelLayoutRaw = layout.toggled.rawValue }
@@ -1725,9 +1732,17 @@ struct PanelView: View {
                 transformRequest: transformRequest,
                 revealRequest: revealRequest,
                 isShort: peekIsShort,
+                popOutRequest: popOutRequest,
                 addToBoard: presentBoardPicker,
                 addToLastBoard: { model.assignToLastBoard(search.selectedItems) },
-                showContext: peekShowContext
+                showContext: peekShowContext,
+                onPopOut: { seed, currentText in
+                    model.detachPeek(
+                        item: selected,
+                        text: currentText,
+                        isTextEditable: presentation.isTextEditable,
+                        seed: seed)
+                }
             )
             // Drafts, async save callbacks, and action state belong to
             // one clip only. A new selection gets a fresh preview identity.

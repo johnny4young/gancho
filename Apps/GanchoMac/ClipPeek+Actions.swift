@@ -34,6 +34,12 @@ extension ClipPeek {
                 model.paste(item, asPlainText: true)
             }
         ]
+        if isDetached, model.pasteTarget.label != .copy {
+            actions.append(
+                PeekAction(id: "preview-copy", title: "Copy", symbol: "doc.on.doc") {
+                    model.copyClip(item)
+                })
+        }
         if let convertAction { actions.append(convertAction) }
         // APPENDED, never inserted at 0: `actionIndex` resets to 0 whenever peek
         // takes focus and Return runs `navActions[actionIndex]`, so position 0 IS
@@ -100,5 +106,128 @@ extension ClipPeek {
 
     var canPickColor: Bool {
         item.kind == .image && !hidesPreview && model.thumbnails.cached(for: item) != nil
+    }
+}
+
+// MARK: - Action dock and board suggestion
+
+extension ClipPeek {
+    /// The action dock, one row: Return's verb is the only filled control, the
+    /// others are quiet text with their keys, and Actions closes the row. The
+    /// widest tier that fits wins; Actions lists every verb either way.
+    var dock: some View {
+        let actions = dockActions
+        let tiers = PeekDockFold.tiers(
+            for: actions.map(\.id), primaryHasShortTitle: actions.first?.shortTitle != nil)
+        // A slot of the row's own height: in the overlay the tiers are measured
+        // once, at the final width, not for every width the peek's stacks probe.
+        return Color.clear
+            .frame(maxWidth: .infinity)
+            .frame(height: PeekActionButton.dockHeight * typeScale)
+            .overlay {
+                ViewThatFits(in: .horizontal) {
+                    ForEach(tiers, id: \.self) { tier in
+                        dockRow(actions, tier: tier)
+                    }
+                }
+            }
+            .onPreferenceChange(DockVisibleIDs.self) { [shown = $visibleDockIDs] ids in
+                shown.wrappedValue = ids
+            }
+            .sheet(item: $recipeRequest) { request in
+                TextRecipeReview(clipID: request.clipID).environment(model)
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("peek-dock")
+    }
+
+    private func dockRow(_ actions: [PeekAction], tier: PeekDockFold.Tier) -> some View {
+        let visible = tier.visible
+        let shown = actions.filter { visible.contains($0.id) }
+        return HStack(spacing: GanchoTokens.Spacing.xxs) {
+            ForEach(Array(shown.enumerated()), id: \.element.id) { index, action in
+                actionButton(
+                    action, index: index,
+                    style: .dock(isPrimary: index == 0, short: tier.shortPrimary))
+            }
+            Spacer(minLength: 0)
+            actionsButton
+        }
+        .preference(key: DockVisibleIDs.self, value: visible)
+    }
+
+    /// The dock verbs in the row right now: the keyboard moves among these.
+    var shownDockActions: [PeekAction] {
+        let actions = dockActions
+        let shown = actions.filter { visibleDockIDs.contains($0.id) }
+        return shown.isEmpty ? actions : shown
+    }
+
+    /// Arrowing through rows must not compute an embedding per row.
+    func loadSuggestedBoard() async {
+        try? await Task.sleep(for: .milliseconds(350))
+        guard !Task.isCancelled else { return }
+        suggestedBoard = await model.suggestedBoard(for: item)
+    }
+
+    func actionButton(
+        _ action: PeekAction, index: Int, style: PeekActionButton.Style
+    ) -> some View {
+        PeekActionButton(
+            action: action, style: style,
+            isFocused: focus.wrappedValue == .peek && index == actionIndex
+        ) {
+            actionIndex = index
+            action.run()
+        }
+    }
+
+    /// The board suggestion, the hero card's last row. Accepting files the
+    /// clip; the ✕ dismisses it. Auto-board never files silently.
+    func suggestionRow(_ board: Pinboard) -> some View {
+        let name = Text(verbatim: board.name).fontWeight(.semibold)
+            .foregroundStyle(GanchoTokens.Palette.ink)
+        return HStack(spacing: GanchoTokens.Spacing.xs) {
+            Image(systemName: "tray")
+            Text("Looks like your \(name) board").lineLimit(1)
+            Spacer(minLength: 0)
+            Button("Add") {
+                model.assign(item, toBoard: board)
+                suggestedBoard = nil
+            }
+            .ganchoTextButton()
+            Button {
+                suggestedBoard = nil
+            } label: {
+                Image(systemName: "xmark")
+            }
+            .buttonStyle(.borderless).foregroundStyle(GanchoTokens.Palette.ink3)
+            .accessibilityLabel(Text("Dismiss"))
+        }
+        .panelFont(.subheadline)
+        .foregroundStyle(GanchoTokens.Palette.ink2)
+        .padding(.horizontal, GanchoTokens.Spacing.sm)
+        .frame(minHeight: 36)
+        .background(
+            GanchoTokens.Palette.controlFill,
+            in: UnevenRoundedRectangle(
+                bottomLeadingRadius: GanchoTokens.Radius.lg,
+                bottomTrailingRadius: GanchoTokens.Radius.lg, style: .continuous)
+        )
+        .overlay(alignment: .top) {
+            Rectangle().fill(GanchoTokens.Palette.hairline)
+                .frame(height: GanchoTokens.Stroke.hairline)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("board-suggestion")
+    }
+}
+
+/// The ids of the dock tier on screen, reported by the row that fits.
+private struct DockVisibleIDs: PreferenceKey {
+    static let defaultValue: [String] = []
+
+    static func reduce(value: inout [String], nextValue: () -> [String]) {
+        value += nextValue()
     }
 }
