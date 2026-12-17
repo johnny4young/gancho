@@ -41,18 +41,12 @@ let package = Package(
         .executable(name: "gancho", targets: ["gancho"])
     ],
     dependencies: [
-        // Storage engine (SQLite) — SQLCipher-enabled fork for whole-database
-        // encryption. Upstream GRDB can't turn on SQLCipher without a fork
-        // (package traits need Xcode-UI support it still lacks); the fork only
-        // uncomments the marked `// GRDB+SQLCipher:` lines on the v7.11.1 tag,
-        // pulling Zetetic's official SQLCipher.swift. Rationale: docs/ARCHITECTURE.md.
-        // Pinned to an exact revision (not the moving `sqlcipher-7.11.1` branch)
-        // so the encryption layer can never silently change under a re-resolve.
-        // When rebasing the fork onto an upstream GRDB/SQLCipher security
-        // release, update this revision hash deliberately in the same commit.
+        // SQLCipher-enabled GRDB fork (branch `sqlcipher-7.12.1`, exact revision so
+        // the encryption layer cannot silently drift on re-resolve). See
+        // docs/DEPENDENCIES.md for the rebase runbook and docs/ARCHITECTURE.md.
         .package(
             url: "https://github.com/johnny4young/GRDB.swift.git",
-            revision: "d036a07fd43b5302443f2c2c0e0e3ca84f8b7ebf"),
+            revision: "55926b2ec8768c085ce14e18741c4fc61a0766f0"),
         // Layout-aware keycodes for the synthetic ⌘V (covers Dvorak-QWERTY⌘).
         // Inherited practice from years of Maccy/community plumbing (MIT).
         .package(url: "https://github.com/Clipy/Sauce.git", from: "2.4.0"),

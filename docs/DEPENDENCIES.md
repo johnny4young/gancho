@@ -9,7 +9,7 @@ the storage, encryption, signing, or updater path.
 | --- | --- | --- |
 | Dependabot | GitHub Actions; safe SwiftPM packages | Weekly grouped PRs (`.github/dependabot.yml`); security advisories arrive separately, ungrouped |
 | Upstream canary | GRDB, SQLCipher.swift, Sparkle, Sauce, KeyboardShortcuts | Weekly workflow (`upstream-canary.yml`) compares `scripts/upstream-pins.env` against the latest upstream releases and opens ONE deduplicated issue on drift |
-| Hand-rebased fork | `johnny4young/GRDB.swift` (branch `sqlcipher-7.11.1`) | This runbook only — excluded from Dependabot by name |
+| Hand-rebased fork | `johnny4young/GRDB.swift` (branch `sqlcipher-7.12.1`) | This runbook only — excluded from Dependabot by name |
 
 **Nothing auto-merges.** The repository has no auto-merge workflow, and the
 encrypted store (GRDB fork + SQLCipher.swift), the signing pipeline, and the
@@ -57,7 +57,7 @@ resolved into the app-wide lock with this command.
 ## Runbook: rebasing the GRDB fork
 
 The fork exists because SQLCipher support requires trait edits GRDB does not
-ship. Its branch name encodes the upstream base (`sqlcipher-7.11.1`).
+ship. Its branch name encodes the upstream base (`sqlcipher-7.12.1`).
 
 1. **Fetch + branch.** In a clone of `johnny4young/GRDB.swift`:
    `git remote add upstream https://github.com/groue/GRDB.swift` →
@@ -212,6 +212,27 @@ the file with the upstream one unmodified (the OFL reserves the font names for
 unmodified copies), update this table and the checksum, and run `make test`:
 `GanchoFontsTests` proves each face still registers and that every weight the
 interface uses resolves its own instance.
+
+## December 2026 storage stack refresh
+
+- **GRDB fork `7.11.1` → `7.12.1`.** Rebased `johnny4young/GRDB.swift` onto
+  upstream `v7.12.1` on branch `sqlcipher-7.12.1`
+  (`55926b2ec8768c085ce14e18741c4fc61a0766f0`), leaving `sqlcipher-7.11.1`
+  untouched for rollback. The diff against `v7.12.1` touches only `Package.swift`
+  to enable `GRDBSQLCipher` with `SQLCipher.swift` `from: "4.22.0"`. Brings the
+  WAL snapshot ordering workaround, `SharedValueObservation` deadlock/ordering
+  fixes, schema-change statement recompilation, and read reentrancy
+  optimizations. Verified `Database.validateFormat()` still executes
+  `SELECT * FROM sqlite_master LIMIT 1`, matching
+  `SQLCipherKeying.formatValidationSQL`.
+- **SQLCipher.swift `4.19.0` → `4.22.0`.** Both canonical locks pin `4.22.0`
+  (`356aa093b6b29a66b015f6adb11cf08663504a48`). Updates the SQLite baseline to
+  3.55.0, registers `sqlcipher_export()` on connection init, improves `rekey`
+  error handling, and updates the manifest `watchOS` floor to v9 for Xcode 27.
+  Storage format remains SQLCipher 4 (`SQLCipherKeying.expectedMajorVersion == 4`)
+  and the frozen 4.19.0 reference fixture (`SQLCipher4ReferenceFixture.swift`)
+  continues to open cleanly. SQLCipher 5 (`5.0.0-rc.1`) stays out of scope until
+  an explicit migration path is built.
 
 ## October 2026 maintenance review
 
