@@ -94,6 +94,7 @@
     transition: color var(--dur-fast), background var(--dur-fast); }
   .seg button:hover { color: var(--text-primary); }
   .seg button[aria-pressed="true"] { background: var(--surface-card); color: var(--text-primary); box-shadow: var(--shadow-card); }
+  .seg button:focus-visible { outline-offset: 2px; border-radius: var(--radius-pill); }
   .seg .ico { width: 15px; height: 15px; }
 
   /* ---- HERO ---- */
@@ -108,11 +109,30 @@
   .hero-foot { margin-top: 22px; font-size: var(--text-footnote); color: var(--text-tertiary); display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; }
   .hero-foot .sep { width: 3px; height: 3px; border-radius: 50%; background: var(--text-tertiary); opacity: 0.6; }
 
-  /* ---- floating glass clipboard panel (signature interactive mock) ---- */
-  .panel { position: relative; width: 100%; max-width: 430px; margin-left: auto; border-radius: var(--radius-lg);
-    background: var(--glass-tint); border: 1px solid var(--glass-stroke);
-    backdrop-filter: blur(var(--glass-blur)) saturate(180%); -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(180%);
-    box-shadow: var(--shadow-panel); overflow: hidden; }
+  /* ---- floating clipboard panel (signature interactive showcase) ---- */
+  .hero-showcase { width: 100%; max-width: 430px; margin-left: auto; display: flex; flex-direction: column; gap: 12px; }
+  .panel-controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
+  .panel-controls .seg { border: 1px solid var(--hairline); }
+  .panel-stage { position: relative; }
+  .panel-backdrop { position: absolute; inset: -36px -38px; z-index: 0; pointer-events: none;
+    background:
+      radial-gradient(48% 52% at 76% 24%, color-mix(in srgb, var(--green-500) 52%, transparent), transparent 62%),
+      radial-gradient(50% 54% at 24% 76%, color-mix(in srgb, var(--kind-url) 44%, transparent), transparent 64%),
+      linear-gradient(132deg, transparent 22%, color-mix(in srgb, var(--green-500) 24%, transparent) 46%, color-mix(in srgb, var(--kind-url) 22%, transparent) 62%, transparent 82%);
+    mask-image: radial-gradient(70% 70% at 50% 50%, #000 30%, transparent 86%);
+    -webkit-mask-image: radial-gradient(70% 70% at 50% 50%, #000 30%, transparent 86%); }
+  .panel { position: relative; z-index: 1; width: 100%; border-radius: var(--radius-lg);
+    color: var(--text-primary); accent-color: var(--accent);
+    background: linear-gradient(180deg, var(--panel-glass-sheen), transparent 36%), var(--panel-glass-bg);
+    border: 1px solid var(--panel-glass-border);
+    backdrop-filter: blur(var(--glass-blur)) saturate(185%); -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(185%);
+    box-shadow: 0 0 0 1px var(--panel-glass-ring), var(--shadow-panel); overflow: hidden;
+    transition: background var(--dur-normal) var(--ease-standard), border-color var(--dur-normal) var(--ease-standard), color var(--dur-normal) var(--ease-standard), box-shadow var(--dur-normal) var(--ease-standard); }
+  .panel[data-panel-surface="solid"] {
+    background: var(--panel-solid-bg);
+    border-color: var(--panel-solid-border);
+    backdrop-filter: none; -webkit-backdrop-filter: none;
+    box-shadow: var(--shadow-panel); }
   .panel::before { content: ""; position: absolute; inset: 0; pointer-events: none; opacity: 0;
     background: radial-gradient(280px circle at var(--mx, 50%) var(--my, 30%), color-mix(in srgb, var(--accent) 14%, transparent), transparent 65%);
     transition: opacity var(--dur-normal) var(--ease-standard); }
@@ -421,7 +441,8 @@
   @media (max-width: 900px) {
     .hero-grid { grid-template-columns: 1fr; gap: 36px; }
     .release-grid { grid-template-columns: 1fr; gap: 30px; }
-    .panel { margin: 0 auto; }
+    .hero-showcase { margin: 0 auto; }
+    .panel-controls { justify-content: center; }
     .grid.f3 { grid-template-columns: repeat(3, 1fr); gap: 14px; }
     .worlds { grid-template-columns: 1fr; }
     .bridge { flex-direction: row; justify-content: center; }
@@ -473,6 +494,23 @@
     .nav-inner { width: calc(100% - 32px); }
     .price-card { padding: 20px 16px; }
     .cta-inner { padding: 32px 18px; }
+  }
+  @media (pointer: coarse) {
+    .panel-controls .seg button { min-height: 40px; padding: 0 12px; }
+  }
+  @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+    .panel:not([data-panel-surface="solid"]) { background: var(--panel-glass-fallback); }
+  }
+  @media (prefers-reduced-transparency: reduce) {
+    .panel:not([data-panel-surface="solid"]) {
+      background: var(--panel-glass-fallback);
+      backdrop-filter: none; -webkit-backdrop-filter: none;
+    }
+  }
+  @media (forced-colors: active) {
+    .seg { border: 1px solid ButtonBorder; }
+    .seg button[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
+    .panel { border: 1px solid CanvasText; }
   }
   @media (prefers-reduced-motion: reduce) {
     html { scroll-behavior: auto; }
@@ -539,8 +577,33 @@
       </div>
     </div>
 
-    <!-- signature interactive glass panel -->
-    <div class="panel" id="hero-panel" role="region" aria-label="Panel interactivo de gancho" data-i18n-aria="hero.panel_aria">
+    <!-- signature interactive showcase panel -->
+    <div class="hero-showcase">
+      <div class="panel-controls">
+        <div class="seg" id="seg-panel-theme" role="group" aria-label="Apariencia del panel" data-i18n-aria="panel.theme_aria">
+          <button type="button" data-panel-theme-val="dark" aria-pressed="true">
+            <svg class="ico i" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4 7 7 0 1 0 20 14.5Z"/></svg>
+            <span data-i18n="panel.theme.dark">Oscuro</span>
+          </button>
+          <button type="button" data-panel-theme-val="light" aria-pressed="false">
+            <svg class="ico i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.4M12 19.1v2.4M2.5 12h2.4M19.1 12h2.4M5.4 5.4l1.7 1.7M16.9 16.9l1.7 1.7M18.6 5.4l-1.7 1.7M7.1 16.9l-1.7 1.7"/></svg>
+            <span data-i18n="panel.theme.light">Claro</span>
+          </button>
+        </div>
+        <div class="seg" id="seg-panel-surface" role="group" aria-label="Superficie del panel" data-i18n-aria="panel.surface_aria">
+          <button type="button" data-panel-surface-val="solid" aria-pressed="false">
+            <svg class="ico i" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="4"/></svg>
+            <span data-i18n="panel.surface.solid">Sólido</span>
+          </button>
+          <button type="button" data-panel-surface-val="glass" aria-pressed="true">
+            <svg class="ico i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="4" fill="currentColor" fill-opacity="0.22"/><path d="M8.5 14.5l6-6M13.5 15.5l2-2"/></svg>
+            <span data-i18n="panel.surface.glass">Cristal</span>
+          </button>
+        </div>
+      </div>
+      <div class="panel-stage">
+        <div class="panel-backdrop" aria-hidden="true"></div>
+        <div class="panel" id="hero-panel" data-panel-surface="glass" role="region" aria-label="Panel interactivo de gancho" data-i18n-aria="hero.panel_aria">
       <div class="panel-search">
         <svg class="i" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="var(--text-tertiary)" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>
         <span class="field" data-i18n="panel.search">Busca en tu portapapeles…</span>
@@ -578,6 +641,8 @@
           <span id="hero-panel-foot" data-i18n="panel.foot">Cifrado en este Mac · código</span>
         </span>
         <span class="panel-foot-hint" id="hero-panel-hint">↩ · ⌘K</span>
+      </div>
+        </div>
       </div>
     </div>
   </div>
@@ -1338,6 +1403,8 @@
       "hero.cta1": "Download for macOS", "hero.cta2": "See the features",
       "hero.f1": "macOS 26+ · iOS/iPadOS: not yet available", "hero.f2": "Free & open source", "hero.f3": "No middle servers · no content telemetry",
       "hero.panel_aria": "Interactive gancho panel preview",
+      "panel.theme_aria": "Panel appearance", "panel.theme.dark": "Dark", "panel.theme.light": "Light",
+      "panel.surface_aria": "Panel surface", "panel.surface.solid": "Solid", "panel.surface.glass": "Glass",
       "panel.search": "Search your clipboard…", "panel.foot": "Local · encrypted on this Mac",
       "clip.code.t": "useEffect cleanup", "clip.secret.t": "OpenAI API key", "clip.url.t": "Privacy policy", "clip.color.t": "Brand green", "clip.image.t": "Launch mark", "clip.image.p": "PNG · 248 KB · 1640×1024 · encrypted",
       "trust.1": "Local-first", "trust.2": "Encrypted on device", "trust.3": "No middle servers", "trust.4": "No content telemetry",
@@ -1683,6 +1750,7 @@
   };
 
   const html = document.documentElement;
+  const heroPanel = document.getElementById("hero-panel");
   const LS_THEME = "gancho.site.theme", LS_LANG = "gancho.site.lang";
   // capture Spanish defaults straight from the DOM
   const ES = {};
@@ -1692,6 +1760,9 @@
   let activeSaKind = "jwt";
   let activeSaAction = 0;
   let saCopyTimer = 0;
+  let panelTheme = "dark";
+  let panelSurface = "glass";
+  let panelThemePinned = false;
 
   function renderHeroClip(index) {
     activeHeroClip = index;
@@ -1776,20 +1847,54 @@
     try { localStorage.setItem(LS_LANG, lang); } catch (e) {}
   }
 
+  function resolvedPageDark(theme = html.getAttribute("data-theme") || "auto") {
+    return theme === "dark" || (theme === "auto" && window.matchMedia("(prefers-color-scheme: dark)").matches);
+  }
+
+  function applyPanelAppearance(nextTheme, nextSurface, { pinTheme = false } = {}) {
+    if (nextTheme === "dark" || nextTheme === "light") {
+      panelTheme = nextTheme;
+      if (pinTheme) panelThemePinned = true;
+    }
+    if (nextSurface === "solid" || nextSurface === "glass") {
+      panelSurface = nextSurface;
+    }
+    if (heroPanel) {
+      heroPanel.setAttribute("data-panel-theme", panelTheme);
+      heroPanel.setAttribute("data-panel-surface", panelSurface);
+    }
+    document.querySelectorAll("#seg-panel-theme button").forEach(b => {
+      b.setAttribute("aria-pressed", String(b.dataset.panelThemeVal === panelTheme));
+    });
+    document.querySelectorAll("#seg-panel-surface button").forEach(b => {
+      b.setAttribute("aria-pressed", String(b.dataset.panelSurfaceVal === panelSurface));
+    });
+  }
+
   function applyTheme(theme) {
     if (theme === "auto") html.removeAttribute("data-theme"); else html.setAttribute("data-theme", theme);
-    const resolvedDark = theme === "dark" || (theme === "auto" && window.matchMedia("(prefers-color-scheme: dark)").matches);
+    const resolvedDark = resolvedPageDark(theme);
     document.querySelectorAll('meta[name="theme-color"]').forEach(tc => { tc.content = resolvedDark ? "#1c1c1e" : "#f5f5f7"; });
     document.querySelectorAll("#seg-theme button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.themeVal === theme)));
+    if (!panelThemePinned) {
+      applyPanelAppearance(resolvedDark ? "dark" : "light", panelSurface);
+    }
     try { localStorage.setItem(LS_THEME, theme); } catch (e) {}
   }
 
   document.getElementById("seg-theme").addEventListener("click", e => { const b = e.target.closest("button"); if (b) applyTheme(b.dataset.themeVal); });
   document.getElementById("seg-lang").addEventListener("click", e => { const b = e.target.closest("button"); if (b) applyLang(b.dataset.langVal); });
+  document.getElementById("seg-panel-theme")?.addEventListener("click", e => {
+    const b = e.target.closest("button");
+    if (b) applyPanelAppearance(b.dataset.panelThemeVal, panelSurface, { pinTheme: true });
+  });
+  document.getElementById("seg-panel-surface")?.addEventListener("click", e => {
+    const b = e.target.closest("button");
+    if (b) applyPanelAppearance(panelTheme, b.dataset.panelSurfaceVal);
+  });
   window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { if (!html.hasAttribute("data-theme")) applyTheme("auto"); });
 
   /* ---------- interactive Hero glass panel ---------- */
-  const heroPanel = document.getElementById("hero-panel");
   if (heroPanel) {
     heroPanel.addEventListener("click", e => {
       const btn = e.target.closest("[data-hero-clip]");
