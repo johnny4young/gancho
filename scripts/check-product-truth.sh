@@ -134,6 +134,7 @@ require_literal site/index.html "Código fuente disponible bajo FSL-1.1-MIT · v
 require_literal site/index.html "Source-available under FSL-1.1-MIT · public v${release_series}."
 require_literal site/index.html "data-i18n=\"pro.free\">El DMG v${published_version} "
 require_literal site/index.html "\"pro.free\": \"The v${published_version} DMG "
+python3 scripts/sync-site-dmg.py --check >/dev/null
 
 forbid_regex README.md 'seven library products'
 forbid_regex README.md 'Status:.*pre-release'

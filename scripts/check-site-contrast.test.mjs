@@ -86,6 +86,7 @@ const PAIRS = [
   ['.price-note', '--text-secondary', '--surface-card', false],
   ['.price-badge', '--green-600', '--surface-card', false, true],
   ['.foot-note', '--text-tertiary', '--surface-app', false],
+  ['.hero-foot', '--text-tertiary', '--surface-app', false],
   ['.sa-note', '--text-tertiary', '--surface-app', false],
   ['.ph-search', '--text-tertiary', '--surface-app', true],
   ['.ic-card .tier', '--text-tertiary', '--surface-card', true],
@@ -132,5 +133,27 @@ test('small-text pairs meet 4.5:1 without rounding', () => {
       const ratio = contrast(color(palette[foreground], palette), surface);
       assert.ok(ratio >= 4.5, `${theme} ${selector}: ${ratio.toFixed(6)}:1`);
     }
+  }
+});
+
+test('download CTA accent and DMG size badge meet 4.5:1 across themes', () => {
+  const accentBody = style('.btn-accent');
+  assert.ok(accentBody.includes('background: var(--accent)'));
+  assert.ok(accentBody.includes('color: var(--text-on-accent)'));
+
+  const metaBody = style('.btn-meta');
+  assert.ok(metaBody.includes('color: var(--text-on-accent)'));
+  const bgMatch = metaBody.match(/background:\s*(rgba\([^)]+\))/);
+  assert.ok(bgMatch, '.btn-meta rgba background');
+
+  for (const [theme, palette] of Object.entries(themeTokens())) {
+    const ink = color(palette['--text-on-accent'], palette);
+    const accent = color(palette['--accent'], palette);
+    const btnRatio = contrast(ink, accent);
+    assert.ok(btnRatio >= 4.5, `${theme} .btn-accent: ${btnRatio.toFixed(6)}:1`);
+
+    const metaSurface = over(color(bgMatch[1], palette), accent);
+    const metaRatio = contrast(ink, metaSurface);
+    assert.ok(metaRatio >= 4.5, `${theme} .btn-meta: ${metaRatio.toFixed(6)}:1`);
   }
 });
