@@ -260,7 +260,7 @@ struct TransformCatalogTests {
             .dev(.base64Decode), .dev(.decodeJWT), .dev(.jsonPretty)
         ])
         let evaluation = pipeline.evaluate(on: source)
-        #expect(evaluation.stepOutputs == [#"{"a":1}"#])
+        #expect(evaluation.completedSteps == 1)
         #expect(evaluation.lastValidOutput == #"{"a":1}"#)
         #expect(evaluation.failedStepIndex == 1)
         #expect(evaluation.resultText == nil)
@@ -268,8 +268,8 @@ struct TransformCatalogTests {
         pipeline.move(from: 1, to: 2)
         #expect(pipeline.steps == [.dev(.base64Decode), .dev(.jsonPretty), .dev(.decodeJWT)])
         let moved = pipeline.evaluate(on: source)
-        #expect(moved.stepOutputs.count == 2)
-        #expect(moved.stepOutputs[1].contains("\"a\" : 1"))
+        #expect(moved.completedSteps == 2)
+        #expect(moved.lastValidOutput.contains("\"a\" : 1"))
         #expect(moved.failedStepIndex == 2)
     }
 

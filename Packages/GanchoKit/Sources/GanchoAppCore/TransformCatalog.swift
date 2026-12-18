@@ -105,17 +105,17 @@ public struct TransformPipeline: Equatable, Sendable {
         case failed(stepIndex: Int)
     }
 
-    /// Per-step evaluation preserving the last valid output ahead of any failure.
+    /// How far the steps got: the last valid output ahead of any failure.
     public struct Evaluation: Equatable, Sendable {
-        public let stepOutputs: [String]
+        public let completedSteps: Int
         public let lastValidOutput: String
         public let failedStepIndex: Int?
 
-        public var hasTransformedOutput: Bool { !stepOutputs.isEmpty }
+        public var hasTransformedOutput: Bool { completedSteps > 0 }
 
         public var resultText: String? {
-            guard failedStepIndex == nil else { return nil }
-            return stepOutputs.last
+            guard failedStepIndex == nil, completedSteps > 0 else { return nil }
+            return lastValidOutput
         }
     }
 
@@ -130,51 +130,21 @@ public struct TransformPipeline: Equatable, Sendable {
         case failed(failure: StepAttemptFailure, preservedOutput: String, hadPriorSteps: Bool)
     }
 
-    fileprivate struct EvaluationSummary {
-        let completedSteps: Int
-        let lastValidOutput: String
-        let failedStepIndex: Int?
-
-        var hasTransformedOutput: Bool { completedSteps > 0 }
-
-        var resultText: String? {
-            guard failedStepIndex == nil, completedSteps > 0 else { return nil }
-            return lastValidOutput
-        }
-    }
-
-    fileprivate func evaluateSummary(on text: String) -> EvaluationSummary {
-        var current = text
-        var completed = 0
-        for (index, step) in steps.enumerated() {
-            guard let next = try? step.apply(to: current) else {
-                return EvaluationSummary(
-                    completedSteps: completed, lastValidOutput: current, failedStepIndex: index)
-            }
-            current = next
-            completed += 1
-        }
-        return EvaluationSummary(
-            completedSteps: completed, lastValidOutput: current, failedStepIndex: nil)
-    }
-
     public func evaluate(on text: String) -> Evaluation {
         var current = text
-        var outputs: [String] = []
-        outputs.reserveCapacity(steps.count)
         for (index, step) in steps.enumerated() {
             guard let next = try? step.apply(to: current) else {
                 return Evaluation(
-                    stepOutputs: outputs, lastValidOutput: current, failedStepIndex: index)
+                    completedSteps: index, lastValidOutput: current, failedStepIndex: index)
             }
             current = next
-            outputs.append(next)
         }
-        return Evaluation(stepOutputs: outputs, lastValidOutput: current, failedStepIndex: nil)
+        return Evaluation(
+            completedSteps: steps.count, lastValidOutput: current, failedStepIndex: nil)
     }
 
     public func run(on text: String) -> Outcome {
-        let evaluation = evaluateSummary(on: text)
+        let evaluation = evaluate(on: text)
         if let failed = evaluation.failedStepIndex {
             return .failed(stepIndex: failed)
         }
@@ -184,7 +154,7 @@ public struct TransformPipeline: Equatable, Sendable {
     /// Applies `step` to the current pipeline output and appends it only if it succeeds.
     @discardableResult
     public mutating func tryAppend(_ step: TransformStep, on source: String) -> StepAttemptOutcome {
-        let evaluation = evaluateSummary(on: source)
+        let evaluation = evaluate(on: source)
         if let failedIndex = evaluation.failedStepIndex {
             return .failed(
                 failure: .existingStepFailed(failedIndex),
@@ -237,7 +207,7 @@ public struct TransformPipelineSession: Equatable, Sendable {
     public init() {}
 
     public func snapshot(on source: String) -> Snapshot {
-        let evaluation = pipeline.evaluateSummary(on: source)
+        let evaluation = pipeline.evaluate(on: source)
         let error: ErrorReason?
         let preservedPrior: Bool
         if let failedIndex = evaluation.failedStepIndex,
