@@ -112,9 +112,9 @@
 
   /* ---- floating clipboard panel (signature interactive showcase) ---- */
   .hero-showcase { width: 100%; max-width: 430px; margin-left: auto; display: flex; flex-direction: column; gap: 12px; }
-  .panel-controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
+  .panel-controls { position: relative; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
   .panel-controls .seg { border: 1px solid var(--hairline); }
-  .panel-stage { position: relative; }
+  .panel-stage { position: relative; isolation: isolate; z-index: 1; }
   .panel-backdrop { position: absolute; inset: -36px -38px; z-index: 0; pointer-events: none;
     background:
       radial-gradient(48% 52% at 76% 24%, color-mix(in srgb, var(--green-500) 52%, transparent), transparent 62%),
@@ -551,7 +551,8 @@
   }
   @media (forced-colors: active) {
     .seg { border: 1px solid ButtonBorder; }
-    .seg button[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
+    .seg button[aria-pressed="true"] { background: SelectedItem; color: SelectedItemText; }
+    .seg button:focus-visible { outline: 2px solid Highlight; outline-offset: 2px; }
     .panel { border: 1px solid CanvasText; }
   }
   @media (prefers-reduced-motion: reduce) {
@@ -645,7 +646,7 @@
       </div>
       <div class="panel-stage">
         <div class="panel-backdrop" aria-hidden="true"></div>
-        <div class="panel" id="hero-panel" data-panel-surface="glass" role="region" aria-label="Panel interactivo de gancho" data-i18n-aria="hero.panel_aria">
+        <div class="panel" id="hero-panel" data-panel-theme="dark" data-panel-surface="glass" role="region" aria-label="Panel interactivo de gancho" data-i18n-aria="hero.panel_aria">
       <div class="panel-search">
         <svg class="i" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="var(--text-tertiary)" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>
         <span class="field" data-i18n="panel.search">Busca en tu portapapeles…</span>

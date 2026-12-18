@@ -104,10 +104,10 @@
     --glass-fallback: rgba(28, 28, 30, 0.96);
     --panel-solid-bg:       #1c1c1e;
     --panel-solid-border:   rgba(255, 255, 255, 0.14);
-    --panel-glass-bg:       rgba(18, 18, 21, 0.85);
+    --panel-glass-bg:       rgba(18, 18, 21, 0.90);
     --panel-glass-border:   rgba(255, 255, 255, 0.22);
     --panel-glass-ring:     rgba(0, 0, 0, 0.35);
-    --panel-glass-sheen:    rgba(255, 255, 255, 0.10);
+    --panel-glass-sheen:    rgba(255, 255, 255, 0.04);
     --panel-glass-fallback: rgba(28, 28, 30, 0.96);
     --green-500:      #30d158;
     --green-600:      #4ade80;
@@ -196,10 +196,10 @@
   --glass-fallback: rgba(28, 28, 30, 0.96);
   --panel-solid-bg:       #1c1c1e;
   --panel-solid-border:   rgba(255, 255, 255, 0.14);
-  --panel-glass-bg:       rgba(18, 18, 21, 0.85);
+  --panel-glass-bg:       rgba(18, 18, 21, 0.90);
   --panel-glass-border:   rgba(255, 255, 255, 0.22);
   --panel-glass-ring:     rgba(0, 0, 0, 0.35);
-  --panel-glass-sheen:    rgba(255, 255, 255, 0.10);
+  --panel-glass-sheen:    rgba(255, 255, 255, 0.04);
   --panel-glass-fallback: rgba(28, 28, 30, 0.96);
   --green-500:      #30d158;
   --green-600:      #4ade80;
@@ -241,11 +241,11 @@
   --green-600:       #0d5422;
   --accent:          #34c759;
   --accent-text:     #0d5422;
-  --kind-url:        #0277b5;
-  --kind-color:      #0284c7;
-  --kind-code:       #0369a1;
-  --kind-image:      #c2410c;
-  --kind-secret:     #c92a2a;
+  --kind-url:        #036296;
+  --kind-color:      #0369a1;
+  --kind-code:       #035e8f;
+  --kind-image:      #9a3412;
+  --kind-secret:     #b42318;
   --panel-solid-bg:       #ffffff;
   --panel-solid-border:   rgba(0, 0, 0, 0.10);
   --panel-glass-bg:       rgba(255, 255, 255, 0.84);
@@ -258,8 +258,8 @@
 
 .panel[data-panel-theme="dark"] {
   --text-primary:    rgba(255, 255, 255, 0.92);
-  --text-secondary:  rgba(255, 255, 255, 0.72);
-  --text-tertiary:   rgba(255, 255, 255, 0.68);
+  --text-secondary:  rgba(255, 255, 255, 0.78);
+  --text-tertiary:   rgba(255, 255, 255, 0.72);
   --surface-card:    var(--gray-800);
   --surface-selection: rgba(255, 255, 255, 0.10);
   --hairline:        rgba(255, 255, 255, 0.12);
@@ -269,15 +269,15 @@
   --accent-text:     #4ade80;
   --kind-url:        #38bdf8;
   --kind-color:      #38bdf8;
-  --kind-code:       #60a5fa;
+  --kind-code:       #78b4ff;
   --kind-image:      #fb923c;
   --kind-secret:     #ff8078;
   --panel-solid-bg:       #1c1c1e;
   --panel-solid-border:   rgba(255, 255, 255, 0.14);
-  --panel-glass-bg:       rgba(18, 18, 21, 0.85);
+  --panel-glass-bg:       rgba(18, 18, 21, 0.90);
   --panel-glass-border:   rgba(255, 255, 255, 0.22);
   --panel-glass-ring:     rgba(0, 0, 0, 0.35);
-  --panel-glass-sheen:    rgba(255, 255, 255, 0.10);
+  --panel-glass-sheen:    rgba(255, 255, 255, 0.04);
   --panel-glass-fallback: rgba(28, 28, 30, 0.96);
   color-scheme: only dark;
 }

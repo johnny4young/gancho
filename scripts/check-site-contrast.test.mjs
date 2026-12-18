@@ -185,11 +185,20 @@ test('showcase panel styles and switcher controls meet 4.5:1 across all appearan
 
   for (const [panelTheme, palette] of Object.entries(panelThemes())) {
     const selection = color(palette['--surface-selection'], palette);
+    const sheen = color(palette['--panel-glass-sheen'], palette);
     const textTokens = ['--text-primary', '--text-secondary', '--text-tertiary', '--accent-text'];
-    for (const surfaceKind of ['solid', 'glass']) {
-      const panelColor = color(palette[surfaceKind === 'solid' ? '--panel-solid-bg' : '--panel-glass-bg'], palette);
+    const kindTokens = ['--kind-url', '--kind-color', '--kind-code', '--kind-image', '--kind-secret'];
+    const surfaceKinds = [
+      ['solid', '--panel-solid-bg', false],
+      ['glass', '--panel-glass-bg', false],
+      ['glass-sheen', '--panel-glass-bg', true],
+      ['glass-fallback', '--panel-glass-fallback', false],
+    ];
+    for (const [surfaceKind, bgToken, applySheen] of surfaceKinds) {
+      const panelColor = color(palette[bgToken], palette);
       for (const [bgName, pageBg] of Object.entries(backdrops)) {
-        const base = over(panelColor, pageBg);
+        let base = over(panelColor, pageBg);
+        if (applySheen) base = over(sheen, base);
         const selected = over(selection, base);
         const [primary, secondary, tertiary] = ['--text-primary', '--text-secondary', '--text-tertiary']
           .map((t) => contrast(color(palette[t], palette), base));
@@ -200,6 +209,12 @@ test('showcase panel styles and switcher controls meet 4.5:1 across all appearan
           const selRatio = contrast(fg, selected);
           assert.ok(baseRatio >= 4.5, `${panelTheme}-${surfaceKind} over ${bgName} ${token}: ${baseRatio.toFixed(6)}:1`);
           assert.ok(selRatio >= 4.5, `${panelTheme}-${surfaceKind} selected over ${bgName} ${token}: ${selRatio.toFixed(6)}:1`);
+        }
+        for (const token of kindTokens) {
+          const fg = color(palette[token], palette);
+          const iconBg = over([fg[0], fg[1], fg[2], 0.16], selected);
+          const iconRatio = contrast(fg, iconBg);
+          assert.ok(iconRatio >= 3.0, `${panelTheme}-${surfaceKind} over ${bgName} ${token} icon: ${iconRatio.toFixed(6)}:1`);
         }
       }
     }
