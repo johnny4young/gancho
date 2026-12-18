@@ -12,7 +12,6 @@ fail() {
 
 [ -f site/index.html ] || fail "site/index.html is missing"
 [ -f site/styles.css ] || fail "site/styles.css is missing"
-[ -f site/rss.xml ] || fail "site/rss.xml is missing"
 [ -f site/assets/gancho-mark.svg ] || fail "site/assets/gancho-mark.svg is missing"
 marketing_version="$(sed -nE 's/^[[:space:]]*MARKETING_VERSION:[[:space:]]*"?([^"[:space:]]+)"?.*/\1/p' project.yml | head -1)"
 [ -n "$marketing_version" ] || fail "project.yml must declare MARKETING_VERSION"
@@ -27,6 +26,12 @@ grep -q 'data-lang=' site/index.html || fail "site/index.html must carry the bil
 grep -qi '<title>gancho' site/index.html || fail "site/index.html must set a gancho title"
 grep -qi 'private by design' site/index.html || fail "site/index.html must carry the privacy-first product position"
 grep -q 'CHANGELOG.md' site/index.html || fail "site/index.html must link release notes/changelog"
+# site/rss.xml is generated from CHANGELOG.md at deploy time (not committed);
+# prove the generator still produces a feed.
+rss_tmp="$(mktemp)"
+trap 'rm -f "$rss_tmp"' EXIT
+node scripts/generate-rss.mjs --output "$rss_tmp" >/dev/null || fail "scripts/generate-rss.mjs failed to build the feed from CHANGELOG.md"
+grep -q '<item>' "$rss_tmp" || fail "generated RSS feed has no items"
 grep -Fq 'type="application/rss+xml"' site/index.html || fail "site/index.html must declare the RSS alternate feed link"
 grep -Fq 'href="/rss.xml"' site/index.html || fail "site/index.html must link /rss.xml"
 grep -Fq 'data-turnstile-site-key="__TURNSTILE_SITE_KEY__"' site/index.html \
