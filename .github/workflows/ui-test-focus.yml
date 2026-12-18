@@ -20,12 +20,6 @@ on:
         description: Repetitions of each test, from 1 to 50
         type: string
         default: "1"
-  # A dispatch can only start once this file is on main, so a change to it proves
-  # itself on one known test per platform.
-  pull_request:
-    paths:
-      - .github/workflows/ui-test-focus.yml
-      - scripts/ui-test-focus.sh
 
 permissions:
   contents: read
