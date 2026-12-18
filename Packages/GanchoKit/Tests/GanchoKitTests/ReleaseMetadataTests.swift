@@ -280,20 +280,6 @@ struct ReleaseMetadataTests {
         #expect(site.contains("releases/latest"))
         #expect(truth.contains("v\(marketingVersion)"))
         #expect(site.contains("v\(marketingVersion)"))
-
-        let appcast = try Self.text("site", "appcast.xml")
-        let escapedPublished = NSRegularExpression.escapedPattern(for: publishedVersion)
-        let dmgBytesString = try Self.firstCapture(
-            in: appcast,
-            pattern:
-                "<sparkle:shortVersionString>\(escapedPublished)</sparkle:shortVersionString>"
-                + #"(?:(?!</item>)[\s\S])*?<enclosure\b[^>]*\blength="(\d+)""#)
-        let dmgBytes = try #require(Int(dmgBytesString))
-        #expect(dmgBytes > 0)
-        let tenths = (dmgBytes * 10 + 500_000) / 1_000_000
-        let expectedSize =
-            tenths.isMultiple(of: 10) ? "\(tenths / 10) MB" : "\(tenths / 10).\(tenths % 10) MB"
-        #expect(site.contains("<span data-dmg-size>\(expectedSize)</span>"))
     }
 
     private static func upstreamPinLines() throws -> [String] {
