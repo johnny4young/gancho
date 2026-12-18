@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import vm from 'node:vm';
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
 const CSS = read('site/styles.css');
@@ -32,6 +33,16 @@ function themeTokens() {
     themes[`explicit-${theme}`] = { ...base, ...tokens(block(CSS, pattern, `${theme} theme`)) };
   }
   return themes;
+}
+
+function panelThemes() {
+  const base = tokens(block(CSS, /:root\s*\{([^{}]+)\}/, ':root tokens'));
+  const result = {};
+  for (const theme of ['light', 'dark']) {
+    const pattern = new RegExp(`\\.panel\\[data-panel-theme="${theme}"\\]\\s*\\{([^{}]+)\\}`);
+    result[theme] = { ...base, ...tokens(block(CSS, pattern, `.panel ${theme} tokens`)) };
+  }
+  return result;
 }
 
 function color(value, palette) {
@@ -149,6 +160,69 @@ test('small-text pairs meet 4.5:1 without rounding', () => {
   }
 });
 
+test('showcase panel styles and switcher controls meet 4.5:1 across all appearance states', () => {
+  const panelRule = style('.panel');
+  assert.ok(panelRule.includes('var(--panel-glass-bg)'), '.panel uses --panel-glass-bg');
+  assert.ok(panelRule.includes('color: var(--text-primary)'), '.panel sets color: var(--text-primary)');
+  const solidRule = style('.panel[data-panel-surface="solid"]');
+  assert.ok(solidRule.includes('var(--panel-solid-bg)'), 'solid panel uses --panel-solid-bg');
+
+  for (const [theme, palette] of Object.entries(themeTokens())) {
+    const appBg = color(palette['--surface-app'], palette);
+    const segBg = over(color(palette['--surface-selection'], palette), appBg);
+    const inactiveRatio = contrast(color(palette['--text-secondary'], palette), segBg);
+    assert.ok(inactiveRatio >= 4.5, `${theme} .seg button: ${inactiveRatio.toFixed(6)}:1`);
+    const activeBg = color(palette['--surface-card'], palette);
+    const activeRatio = contrast(color(palette['--text-primary'], palette), activeBg);
+    assert.ok(activeRatio >= 4.5, `${theme} .seg button[aria-pressed=true]: ${activeRatio.toFixed(6)}:1`);
+  }
+
+  const backdrops = {
+    lightPage: color('#f5f5f7', {}),
+    darkPage: color('#1c1c1e', {}),
+    white: color('#ffffff', {}),
+    greenOrb: color('#34c759', {}),
+    blueOrb: color('#0277b5', {}),
+  };
+
+  for (const [panelTheme, palette] of Object.entries(panelThemes())) {
+    const selection = color(palette['--surface-selection'], palette);
+    const sheen = color(palette['--panel-glass-sheen'], palette);
+    const textTokens = ['--text-primary', '--text-secondary', '--text-tertiary', '--accent-text'];
+    const kindTokens = ['--kind-url', '--kind-color', '--kind-code', '--kind-image', '--kind-secret'];
+    const surfaceKinds = [
+      ['solid', '--panel-solid-bg', false],
+      ['glass', '--panel-glass-bg', false],
+      ['glass-sheen', '--panel-glass-bg', true],
+      ['glass-fallback', '--panel-glass-fallback', false],
+    ];
+    for (const [surfaceKind, bgToken, applySheen] of surfaceKinds) {
+      const panelColor = color(palette[bgToken], palette);
+      for (const [bgName, pageBg] of Object.entries(backdrops)) {
+        let base = over(panelColor, pageBg);
+        if (applySheen) base = over(sheen, base);
+        const selected = over(selection, base);
+        const [primary, secondary, tertiary] = ['--text-primary', '--text-secondary', '--text-tertiary']
+          .map((t) => contrast(color(palette[t], palette), base));
+        assert.ok(primary > secondary && secondary > tertiary, `${panelTheme}-${surfaceKind} over ${bgName} hierarchy`);
+        for (const token of textTokens) {
+          const fg = color(palette[token], palette);
+          const baseRatio = contrast(fg, base);
+          const selRatio = contrast(fg, selected);
+          assert.ok(baseRatio >= 4.5, `${panelTheme}-${surfaceKind} over ${bgName} ${token}: ${baseRatio.toFixed(6)}:1`);
+          assert.ok(selRatio >= 4.5, `${panelTheme}-${surfaceKind} selected over ${bgName} ${token}: ${selRatio.toFixed(6)}:1`);
+        }
+        for (const token of kindTokens) {
+          const fg = color(palette[token], palette);
+          const iconBg = over([fg[0], fg[1], fg[2], 0.16], selected);
+          const iconRatio = contrast(fg, iconBg);
+          assert.ok(iconRatio >= 3.0, `${panelTheme}-${surfaceKind} over ${bgName} ${token} icon: ${iconRatio.toFixed(6)}:1`);
+        }
+      }
+    }
+  }
+});
+
 test('download CTA accent and DMG size badge meet 4.5:1 across themes', () => {
   const accentBody = style('.btn-accent');
   assert.ok(accentBody.includes('background: var(--accent)'));
@@ -173,5 +247,25 @@ test('download CTA accent and DMG size badge meet 4.5:1 across themes', () => {
       const metaRatio = contrast(ink, metaSurface);
       assert.ok(metaRatio >= 4.5, `${theme} .btn-meta (${state}): ${metaRatio.toFixed(6)}:1`);
     }
+  }
+});
+
+test('hero panel theme is resolved before first paint', () => {
+  const boot = HTML.match(/<script data-panel-boot>([\s\S]*?)<\/script>/);
+  assert.ok(boot, 'Missing panel boot script');
+  for (const [stored, osDark, expected] of [[null, false, 'light'], [null, true, 'dark'], ['light', true, 'light'], ['dark', false, 'dark']]) {
+    const attrs = {};
+    const pressed = [];
+    const buttons = ['dark', 'light'].map((v) => ({ dataset: { panelThemeVal: v }, setAttribute: (_, x) => pressed.push([v, x]) }));
+    vm.runInNewContext(boot[1], {
+      localStorage: { getItem: () => stored },
+      matchMedia: () => ({ matches: osDark }),
+      document: {
+        getElementById: () => ({ setAttribute: (k, v) => { attrs[k] = v; } }),
+        querySelectorAll: () => buttons,
+      },
+    });
+    assert.equal(attrs['data-panel-theme'], expected, `stored=${stored} osDark=${osDark}`);
+    assert.deepEqual(pressed.find(([, x]) => x === 'true')?.[0], expected);
   }
 });
