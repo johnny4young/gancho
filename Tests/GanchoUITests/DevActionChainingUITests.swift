@@ -1,6 +1,8 @@
+import AppKit
 import XCTest
 
 final class DevActionChainingUITests: XCTestCase {
+    private static let seededBase64 = Data(#"{"b":2,"a":1}"#.utf8).base64EncodedString()
     @MainActor
     func testDevActionsChainRecoverErrorsStepBackAndReset() throws {
         continueAfterFailure = false
@@ -22,13 +24,14 @@ final class DevActionChainingUITests: XCTestCase {
 
         // Pretty-print JSON surfaces directly for the decoded JSON output.
         runTransform("transform-row-dev-jsonPretty", in: app)
+        XCTAssertTrue(chips.element(boundBy: 1).appears(within: 5))
         XCTAssertEqual(chips.count, 2)
 
         let afterBox = app.descendants(matching: .any)["transform-after"].firstMatch
         let prettyPredicate = NSPredicate(
             format: "value CONTAINS %@ OR label CONTAINS %@", "\"a\" : 1", "\"a\" : 1")
         XCTAssertTrue(
-            afterBox.staticTexts.containing(prettyPredicate).firstMatch.appears(within: 5))
+            afterBox.staticTexts.matching(prettyPredicate).firstMatch.appears(within: 5))
 
         // Invalid step fails cleanly while preserving prior valid output and chain.
         try runFilteredTransform("decode jwt", rowID: "transform-row-dev-decodeJWT", in: app)
@@ -36,7 +39,7 @@ final class DevActionChainingUITests: XCTestCase {
             app.descendants(matching: .any)["transform-error"].firstMatch.appears(within: 5))
         XCTAssertEqual(chips.count, 2, "failed step must not enter the active chain")
         XCTAssertTrue(
-            afterBox.staticTexts.containing(prettyPredicate).firstMatch.exists,
+            afterBox.staticTexts.matching(prettyPredicate).firstMatch.exists,
             "previous valid output must remain intact")
 
         verifyCopyPasteAndUnwind(
@@ -53,6 +56,13 @@ final class DevActionChainingUITests: XCTestCase {
         let copyResult = app.buttons["transform-copy-result"].firstMatch
         XCTAssertTrue(copyResult.isHittable)
         copyResult.click()
+        let copyDeadline = Date().addingTimeInterval(3)
+        var copied = NSPasteboard.general.string(forType: .string) ?? ""
+        while !copied.contains("\"a\" : 1"), Date() < copyDeadline {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+            copied = NSPasteboard.general.string(forType: .string) ?? ""
+        }
+        XCTAssertTrue(copied.contains("\"a\" : 1"), "Copy result must write transformed JSON")
         XCTAssertEqual(rows.count, initialClipCount)
 
         let stepBack = app.buttons["transform-step-back"].firstMatch
@@ -66,15 +76,21 @@ final class DevActionChainingUITests: XCTestCase {
             format: "value CONTAINS %@ OR label CONTAINS %@",
             #"{"b":2,"a":1}"#, #"{"b":2,"a":1}"#)
         XCTAssertTrue(
-            afterBox.staticTexts.containing(decodedPredicate).firstMatch.appears(within: 5))
+            afterBox.staticTexts.matching(decodedPredicate).firstMatch.appears(within: 5))
 
         let reset = app.buttons["transform-reset"].firstMatch
         XCTAssertTrue(reset.isHittable)
         reset.click()
+        XCTAssertTrue(chips.firstMatch.waitForNonexistence(timeout: 5))
         XCTAssertTrue(
             app.descendants(matching: .any)["transform-original-chip"].firstMatch.appears(within: 5)
         )
         XCTAssertEqual(chips.count, 0)
+        let originalPredicate = NSPredicate(
+            format: "value CONTAINS %@ OR label CONTAINS %@",
+            Self.seededBase64, Self.seededBase64)
+        XCTAssertTrue(
+            afterBox.staticTexts.matching(originalPredicate).firstMatch.appears(within: 5))
     }
 
     @MainActor
@@ -113,7 +129,7 @@ final class DevActionChainingUITests: XCTestCase {
             "-panel-content-width", "720", "-panel-content-height", "640",
             "-ui-test-paste-sink", "copy-only",
             "-ui-test-defaults-suite",
-            "com.johnny4young.gancho.uitests.peek-chain.\(UUID().uuidString)"
+            "com.johnny4young.gancho.uitests.dev-action-chaining.\(UUID().uuidString)"
         ]
         app.launch()
         return app

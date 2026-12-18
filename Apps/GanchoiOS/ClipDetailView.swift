@@ -214,7 +214,25 @@ struct ClipDetailView: View {
         .task(id: translationAvailabilityRequest) { await refreshTranslationTargets() }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { translationRefresh += 1 }
-            if phase == .background { ocrRevealed = [] }
+            if phase == .background {
+                ocrRevealed = []
+                if requiresMasking {
+                    transformSession.close()
+                    actionResult = nil
+                }
+            }
+        }
+        .onChange(of: revealed) { _, isRevealed in
+            if !isRevealed, requiresMasking {
+                transformSession.close()
+                actionResult = nil
+            }
+        }
+        .onChange(of: requiresMasking) { _, masked in
+            if masked, !revealed {
+                transformSession.close()
+                actionResult = nil
+            }
         }
         .onDisappear {
             translationTask?.cancel()

@@ -235,19 +235,22 @@ struct TransformCatalogTests {
         #expect(emptyPop == nil)
     }
 
-    @Test("Appending past maximumSteps fails without altering the eight-step chain")
+    @Test("Appending past maximumSteps fails without altering the full chain")
     func tryAppendRespectsMaximumSteps() {
         var pipeline = TransformPipeline()
         for _ in 0..<TransformPipeline.maximumSteps {
-            let outcome = pipeline.tryAppend(.text(.trimmed), on: "hello")
+            let outcome = pipeline.tryAppend(.text(.trimmed), on: " hello ")
             #expect(outcome == .applied(output: "hello"))
         }
-        let overflow = pipeline.tryAppend(.text(.uppercase), on: "hello")
+        let overflow = pipeline.tryAppend(.text(.uppercase), on: " hello ")
         #expect(
             overflow
                 == .failed(
                     failure: .pipelineFull, preservedOutput: "hello", hadPriorSteps: true))
-        #expect(pipeline.steps.count == TransformPipeline.maximumSteps)
+        #expect(
+            pipeline.steps
+                == Array(repeating: .text(.trimmed), count: TransformPipeline.maximumSteps)
+        )
     }
 
     @Test("Evaluate preserves prefix outputs even when a reordered middle or trailing step fails")
@@ -263,8 +266,10 @@ struct TransformCatalogTests {
         #expect(evaluation.resultText == nil)
 
         pipeline.move(from: 1, to: 2)
+        #expect(pipeline.steps == [.dev(.base64Decode), .dev(.jsonPretty), .dev(.decodeJWT)])
         let moved = pipeline.evaluate(on: source)
         #expect(moved.stepOutputs.count == 2)
+        #expect(moved.stepOutputs[1].contains("\"a\" : 1"))
         #expect(moved.failedStepIndex == 2)
     }
 
@@ -310,10 +315,26 @@ struct TransformCatalogTests {
         session.clearError()
         #expect(session.snapshot(on: source).error == nil)
 
+        let secondInvalid = session.apply(.dev(.decodeJWT), on: source)
+        #expect(!secondInvalid)
+        #expect(session.snapshot(on: source).error == .stepFailed(.dev(.decodeJWT)))
+
         session.stepBack()
         let backed = session.snapshot(on: source)
+        #expect(backed.error == nil)
         #expect(backed.steps == [.dev(.base64Decode)])
         #expect(backed.validResult == #"{"a":1}"#)
+
+        // A cached existing-step failure from an incompatible source must not stick
+        // once snapshot evaluates against a compatible source.
+        let incompatible = session.apply(.dev(.jsonPretty), on: "not-base64!!!")
+        #expect(!incompatible)
+        #expect(
+            session.snapshot(on: "not-base64!!!").error
+                == .existingStepFailed(stepIndex: 0, step: .dev(.base64Decode)))
+        let recovered = session.snapshot(on: source)
+        #expect(recovered.error == nil)
+        #expect(recovered.validResult == #"{"a":1}"#)
 
         session.reset()
         let reset = session.snapshot(on: source)
@@ -324,13 +345,15 @@ struct TransformCatalogTests {
         #expect(!reset.canReset)
     }
 
-    @Test("All 26 DevActions and text transforms remain reachable while prioritizing inferred kind")
+    @Test("All DevActions and text transforms remain reachable while prioritizing inferred kind")
     func stepSectionsAndInferredKind() {
         #expect(TransformCatalog.inferredKind(for: #"{"a":1}"#, fallbackKind: .text) == .json)
         #expect(TransformCatalog.inferredKind(for: "", fallbackKind: .url) == .url)
-        let huge = String(repeating: "a", count: 60_000)
-        #expect(TransformCatalog.inferredKind(for: huge, fallbackKind: .code) == .code)
+        let hugeJSON = #"{"a":""# + String(repeating: "a", count: 60_000) + #""}"#
+        #expect(TransformCatalog.inferredKind(for: hugeJSON, fallbackKind: .code) == .code)
 
+        let expectedTextSteps = Set(
+            PasteTransform.allCases.filter { $0 != .plainText }.map(TransformStep.text))
         for kind in ClipContentKind.allCases {
             let sections = TransformCatalog.stepSections(for: kind)
             let devSteps = sections.flatMap(\.steps).compactMap { step -> DevActions.ActionID? in
@@ -340,12 +363,26 @@ struct TransformCatalogTests {
             #expect(Set(devSteps).count == DevActions.ActionID.allCases.count)
             #expect(devSteps.count == DevActions.ActionID.allCases.count)
 
+            let textSteps = Set(
+                sections.flatMap(\.steps).filter {
+                    if case .text = $0 { return true }
+                    return false
+                })
+            #expect(textSteps == expectedTextSteps)
+
+            let kindDevList = DevActions.actions(for: kind).map(\.id)
+            if !kindDevList.isEmpty {
+                #expect(sections.first?.kind == .suggested(kind))
+                #expect(sections.first?.steps == kindDevList.map(TransformStep.dev))
+            }
+
             let extra = TransformCatalog.moreDevActionsGroup(excludingKind: kind)
-            let kindDev = Set(DevActions.actions(for: kind).map(\.id))
+            let kindDev = Set(kindDevList)
             let extraIDs = extra.rows.compactMap { row -> DevActions.ActionID? in
                 guard case .step(.dev(let id)) = row else { return nil }
                 return id
             }
+            #expect(extraIDs.count == Set(extraIDs).count)
             #expect(Set(extraIDs).isDisjoint(with: kindDev))
             #expect(Set(extraIDs).union(kindDev) == Set(DevActions.ActionID.allCases))
         }

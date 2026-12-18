@@ -130,9 +130,38 @@ public struct TransformPipeline: Equatable, Sendable {
         case failed(failure: StepAttemptFailure, preservedOutput: String, hadPriorSteps: Bool)
     }
 
+    fileprivate struct EvaluationSummary {
+        let completedSteps: Int
+        let lastValidOutput: String
+        let failedStepIndex: Int?
+
+        var hasTransformedOutput: Bool { completedSteps > 0 }
+
+        var resultText: String? {
+            guard failedStepIndex == nil, completedSteps > 0 else { return nil }
+            return lastValidOutput
+        }
+    }
+
+    fileprivate func evaluateSummary(on text: String) -> EvaluationSummary {
+        var current = text
+        var completed = 0
+        for (index, step) in steps.enumerated() {
+            guard let next = try? step.apply(to: current) else {
+                return EvaluationSummary(
+                    completedSteps: completed, lastValidOutput: current, failedStepIndex: index)
+            }
+            current = next
+            completed += 1
+        }
+        return EvaluationSummary(
+            completedSteps: completed, lastValidOutput: current, failedStepIndex: nil)
+    }
+
     public func evaluate(on text: String) -> Evaluation {
         var current = text
         var outputs: [String] = []
+        outputs.reserveCapacity(steps.count)
         for (index, step) in steps.enumerated() {
             guard let next = try? step.apply(to: current) else {
                 return Evaluation(
@@ -145,7 +174,7 @@ public struct TransformPipeline: Equatable, Sendable {
     }
 
     public func run(on text: String) -> Outcome {
-        let evaluation = evaluate(on: text)
+        let evaluation = evaluateSummary(on: text)
         if let failed = evaluation.failedStepIndex {
             return .failed(stepIndex: failed)
         }
@@ -155,7 +184,7 @@ public struct TransformPipeline: Equatable, Sendable {
     /// Applies `step` to the current pipeline output and appends it only if it succeeds.
     @discardableResult
     public mutating func tryAppend(_ step: TransformStep, on source: String) -> StepAttemptOutcome {
-        let evaluation = evaluate(on: source)
+        let evaluation = evaluateSummary(on: source)
         if let failedIndex = evaluation.failedStepIndex {
             return .failed(
                 failure: .existingStepFailed(failedIndex),
@@ -208,7 +237,7 @@ public struct TransformPipelineSession: Equatable, Sendable {
     public init() {}
 
     public func snapshot(on source: String) -> Snapshot {
-        let evaluation = pipeline.evaluate(on: source)
+        let evaluation = pipeline.evaluateSummary(on: source)
         let error: ErrorReason?
         let preservedPrior: Bool
         if let failedIndex = evaluation.failedStepIndex,
@@ -217,6 +246,9 @@ public struct TransformPipelineSession: Equatable, Sendable {
             error = .existingStepFailed(
                 stepIndex: failedIndex, step: pipeline.steps[failedIndex])
             preservedPrior = evaluation.hasTransformedOutput
+        } else if case .existingStepFailed = attemptError {
+            error = nil
+            preservedPrior = false
         } else {
             error = attemptError
             preservedPrior = attemptErrorHadPriorSteps
@@ -473,15 +505,14 @@ public enum TransformCatalog {
     }
 
     /// Groups every deterministic step so kind-matched actions appear first and
-    /// all 26 DevActions remain reachable across multi-step chains.
+    /// all DevActions remain reachable across multi-step chains.
     public static func stepSections(for kind: ClipContentKind) -> [StepSection] {
-        let suggested = DevActions.actions(for: kind).map { TransformStep.dev($0.id) }
-        let suggestedIDs = Set(DevActions.actions(for: kind).map(\.id))
+        let suggestedActions = DevActions.actions(for: kind)
+        let suggested = suggestedActions.map { TransformStep.dev($0.id) }
         let textSteps = PasteTransform.allCases.filter { $0 != .plainText }.map {
             TransformStep.text($0)
         }
-        let remaining = DevActions.ActionID.allCases
-            .filter { !suggestedIDs.contains($0) }
+        let remaining = remainingDevActionIDs(excluding: Set(suggestedActions.map(\.id)))
             .map { TransformStep.dev($0) }
         var sections: [StepSection] = []
         if !suggested.isEmpty {
@@ -496,10 +527,14 @@ public enum TransformCatalog {
 
     public static func moreDevActionsGroup(excludingKind kind: ClipContentKind) -> TransformGroup {
         let shown = Set(DevActions.actions(for: kind).map(\.id))
-        let rows = DevActions.ActionID.allCases
-            .filter { !shown.contains($0) }
-            .map { TransformRow.step(.dev($0)) }
+        let rows = remainingDevActionIDs(excluding: shown).map { TransformRow.step(.dev($0)) }
         return TransformGroup(kind: .moreDevActions, rows: rows)
+    }
+
+    private static func remainingDevActionIDs(
+        excluding shown: Set<DevActions.ActionID>
+    ) -> [DevActions.ActionID] {
+        DevActions.ActionID.allCases.filter { !shown.contains($0) }
     }
 
     /// Infers the kind of an intermediate transform output for prioritizing next

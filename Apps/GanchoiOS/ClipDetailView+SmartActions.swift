@@ -16,12 +16,14 @@ extension ClipDetailView {
     /// Dev actions, Transform, Smart Paste and Translate as one chip group, all
     /// on device; chaining builds a step sequence over the previous valid output.
     @ViewBuilder var smartActionsSection: some View {
-        let snapshot = transformSession.snapshot(on: fullText)
-        let effectiveKind = TransformCatalog.inferredKind(
-            for: snapshot.displayedOutput, fallbackKind: activeItem.kind)
-        let actions =
-            (!requiresMasking || (revealed && hasLoadedFullText))
-            ? DevActions.actions(for: effectiveKind) : []
+        let canRevealOutput = !requiresMasking || (revealed && hasLoadedFullText)
+        let snapshot = canRevealOutput ? transformSession.snapshot(on: fullText) : nil
+        let effectiveKind =
+            snapshot.map {
+                TransformCatalog.inferredKind(
+                    for: $0.displayedOutput, fallbackKind: activeItem.kind)
+            } ?? activeItem.kind
+        let actions = canRevealOutput ? DevActions.actions(for: effectiveKind) : []
         if !actions.isEmpty || canTransform || canSmartPaste {
             Section {
                 FlowLayout(spacing: 6) {
@@ -40,13 +42,13 @@ extension ClipDetailView {
                     if canTransform {
                         transformMenu(
                             sections: TransformCatalog.stepSections(for: effectiveKind),
-                            isFull: snapshot.isFull)
+                            isFull: snapshot?.isFull ?? false)
                     }
                     if canSmartPaste { smartPasteChips }
                 }
                 .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
                 .listRowBackground(Color.clear)
-                results(snapshot: snapshot)
+                results(snapshot: snapshot, canRevealOutput: canRevealOutput)
             } header: {
                 HStack {
                     Text("Smart actions")
@@ -96,6 +98,11 @@ extension ClipDetailView {
     }
 
     private func applyTransformStep(_ step: TransformStep) {
+        translationTask?.cancel()
+        translationTask = nil
+        translationRequestID = UUID()
+        isThinking = false
+        smartResult = nil
         actionResult = nil
         smartPasteFailed = false
         translationFailed = false
@@ -145,7 +152,9 @@ extension ClipDetailView {
     }
 
     @ViewBuilder
-    private func results(snapshot: TransformPipelineSession.Snapshot) -> some View {
+    private func results(
+        snapshot: TransformPipelineSession.Snapshot?, canRevealOutput: Bool
+    ) -> some View {
         if canSmartPaste, !translationTargets.isEmpty,
             !translationTargets.contains(where: { $0.isAvailable })
         {
@@ -158,9 +167,9 @@ extension ClipDetailView {
                 .foregroundStyle(.secondary)
                 .accessibilityIdentifier("smart-paste-failed-message")
         }
-        if transformSession.isActive {
+        if canRevealOutput, transformSession.isActive, let snapshot {
             pipelineResultSection(snapshot)
-        } else if let actionResult, !actionResult.isEmpty {
+        } else if canRevealOutput, let actionResult, !actionResult.isEmpty {
             Text(actionResult).font(.body.monospaced()).textSelection(.enabled)
             Button("Copy result", systemImage: "doc.on.doc") {
                 UIPasteboard.general.string = actionResult
@@ -196,6 +205,7 @@ extension ClipDetailView {
                     UIPasteboard.general.string = result
                     UINotificationFeedbackGenerator().notificationOccurred(.success)
                 }
+                .buttonStyle(.borderless)
                 .accessibilityIdentifier("transform-copy-result")
             }
         }
@@ -214,16 +224,45 @@ extension ClipDetailView {
             }
             .font(.caption.weight(.semibold))
             .foregroundStyle(.secondary)
+            .lineLimit(1)
+            .layoutPriority(1)
             Spacer(minLength: 0)
-            Button("Step back", systemImage: "arrow.uturn.backward") {
+            ViewThatFits(in: .horizontal) {
+                pipelineHeaderControls(snapshot, compact: false)
+                pipelineHeaderControls(snapshot, compact: true)
+            }
+        }
+        .buttonStyle(.borderless)
+    }
+
+    private func pipelineHeaderControls(
+        _ snapshot: TransformPipelineSession.Snapshot, compact: Bool
+    ) -> some View {
+        HStack(spacing: GanchoTokens.Spacing.sm) {
+            Button {
                 transformSession.stepBack()
+            } label: {
+                if compact {
+                    Image(systemName: "arrow.uturn.backward")
+                } else {
+                    Label("Step back", systemImage: "arrow.uturn.backward")
+                        .lineLimit(1)
+                }
             }
             .font(.caption.weight(.medium))
             .disabled(!snapshot.canStepBack)
+            .accessibilityLabel(Text("Step back"))
             .accessibilityIdentifier("transform-step-back")
 
-            Button("Reset", systemImage: "arrow.counterclockwise") {
+            Button {
                 transformSession.reset()
+            } label: {
+                if compact {
+                    Image(systemName: "arrow.counterclockwise")
+                } else {
+                    Label("Reset", systemImage: "arrow.counterclockwise")
+                        .lineLimit(1)
+                }
             }
             .font(.caption.weight(.medium))
             .disabled(!snapshot.canReset)
@@ -239,7 +278,6 @@ extension ClipDetailView {
             .accessibilityLabel(Text("Close"))
             .accessibilityIdentifier("transform-close")
         }
-        .buttonStyle(.borderless)
     }
 
     private func pipelineChips(_ snapshot: TransformPipelineSession.Snapshot) -> some View {
@@ -254,29 +292,35 @@ extension ClipDetailView {
                     .accessibilityIdentifier("transform-original-chip")
             } else {
                 ForEach(Array(snapshot.steps.enumerated()), id: \.offset) { index, step in
-                    if index > 0 {
-                        Image(systemName: "arrow.right")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                    }
-                    HStack(spacing: 4) {
-                        Text(verbatim: "\(index + 1). \(stepTitle(step))")
-                        Button {
-                            transformSession.removeStep(at: index)
-                        } label: {
-                            Image(systemName: "xmark")
+                    HStack(spacing: 6) {
+                        if index > 0 {
+                            Image(systemName: "arrow.right")
                                 .font(.caption2)
+                                .foregroundStyle(.secondary)
+                                .accessibilityHidden(true)
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(Text("Remove step"))
+                        HStack(spacing: 4) {
+                            Text(verbatim: "\(index + 1). \(stepTitle(step))")
+                            Button {
+                                transformSession.removeStep(at: index)
+                            } label: {
+                                Image(systemName: "xmark")
+                                    .font(.caption2)
+                                    .padding(4)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel(Text("Remove step"))
+                        }
+                        .font(.caption.weight(.medium))
+                        .padding(.leading, 8)
+                        .padding(.trailing, 4)
+                        .padding(.vertical, 4)
+                        .background(.quaternary, in: Capsule())
+                        .accessibilityElement(children: .contain)
+                        .accessibilityLabel(Text(verbatim: "\(index + 1). \(stepTitle(step))"))
+                        .accessibilityIdentifier("transform-step-chip")
                     }
-                    .font(.caption.weight(.medium))
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
-                    .background(.quaternary, in: Capsule())
-                    .accessibilityElement(children: .contain)
-                    .accessibilityLabel(Text(verbatim: "\(index + 1). \(stepTitle(step))"))
-                    .accessibilityIdentifier("transform-step-chip")
                 }
             }
         }
@@ -285,14 +329,19 @@ extension ClipDetailView {
     private func pipelineErrorBanner(
         _ error: TransformPipelineSession.ErrorReason, preservedPrior: Bool
     ) -> some View {
-        HStack(spacing: GanchoTokens.Spacing.xs) {
+        let isDismissible: Bool =
+            switch error {
+            case .stepFailed, .pipelineFull: true
+            case .existingStepFailed: false
+            }
+        return HStack(spacing: GanchoTokens.Spacing.xs) {
             Image(systemName: "exclamationmark.triangle.fill")
                 .font(.caption)
                 .accessibilityHidden(true)
             pipelineErrorMessage(error, preservedPrior: preservedPrior)
                 .font(.caption)
             Spacer(minLength: 0)
-            if transformSession.attemptError != nil {
+            if isDismissible {
                 Button {
                     transformSession.clearError()
                 } label: {
@@ -337,7 +386,7 @@ extension ClipDetailView {
                 Text("Step \(index + 1) (\(name)) can’t transform this text.")
             }
         case .pipelineFull:
-            Text("Up to 8 steps can be chained at once.")
+            Text("Up to \(TransformPipeline.maximumSteps) steps can be chained at once.")
         }
     }
 

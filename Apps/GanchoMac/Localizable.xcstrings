@@ -13096,16 +13096,6 @@
         }
       }
     },
-    "Step %lld can’t transform this text.": {
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "El paso %lld no puede transformar este texto."
-          }
-        }
-      }
-    },
     "Paste result": {
       "localizations": {
         "es": {
@@ -16298,12 +16288,12 @@
         }
       }
     },
-    "Up to 8 steps can be chained at once.": {
+    "Up to %lld steps can be chained at once.": {
       "localizations": {
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Se pueden encadenar hasta 8 pasos a la vez."
+            "value": "Se pueden encadenar hasta %lld pasos a la vez."
           }
         }
       }

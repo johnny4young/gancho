@@ -44,6 +44,12 @@ struct PeekTransformPipeline: View {
             }
         }
         .onChange(of: nameFocused, initial: true) { _, focused in isEditing = focused }
+        .onChange(of: isNamingRecipe) { _, naming in
+            if !naming {
+                nameFocused = false
+                isEditing = false
+            }
+        }
         .onChange(of: snapshot.validResult == nil) { _, empty in
             if empty { isNamingRecipe = false }
         }
@@ -56,6 +62,7 @@ struct PeekTransformPipeline: View {
         HStack(spacing: GanchoTokens.Spacing.xs) {
             headerLabel(stepCount: snapshot.steps.count)
                 .foregroundStyle(GanchoTokens.Palette.ink2)
+                .layoutPriority(1)
                 .accessibilityIdentifier("transform-header")
             Spacer(minLength: 0)
             ViewThatFits(in: .horizontal) {
@@ -177,6 +184,11 @@ struct PeekTransformPipeline: View {
         _ error: TransformPipelineSession.ErrorReason, preservedPrior: Bool
     ) -> some View {
         let shape = RoundedRectangle(cornerRadius: GanchoTokens.Radius.md, style: .continuous)
+        let isDismissible: Bool =
+            switch error {
+            case .stepFailed, .pipelineFull: true
+            case .existingStepFailed: false
+            }
         return HStack(spacing: GanchoTokens.Spacing.xs) {
             Image(systemName: "exclamationmark.triangle.fill")
                 .panelFont(.caption)
@@ -185,7 +197,7 @@ struct PeekTransformPipeline: View {
                 .panelFont(.caption)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
-            if session.attemptError != nil {
+            if isDismissible {
                 Button {
                     session.clearError()
                 } label: {
@@ -231,7 +243,7 @@ struct PeekTransformPipeline: View {
                 Text("Step \(index + 1) (\(name)) can’t transform this text.")
             }
         case .pipelineFull:
-            Text("Up to 8 steps can be chained at once.")
+            Text("Up to \(TransformPipeline.maximumSteps) steps can be chained at once.")
         }
     }
 
@@ -330,7 +342,9 @@ struct PeekTransformPipeline: View {
         )
         .draggable(String(index))
         .dropDestination(for: String.self) { items, _ in
-            guard let source = items.first.flatMap(Int.init) else { return false }
+            guard let source = items.first.flatMap(Int.init),
+                session.pipeline.steps.indices.contains(source)
+            else { return false }
             isNamingRecipe = false
             session.moveStep(from: source, to: index)
             return true

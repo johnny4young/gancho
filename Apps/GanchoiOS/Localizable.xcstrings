@@ -6270,16 +6270,6 @@
         }
       }
     },
-    "Up to 8 steps can be chained at once.": {
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Se pueden encadenar hasta 8 pasos a la vez."
-          }
-        }
-      }
-    },
     "SHA-256 hash": {
       "localizations": {
         "es": {
@@ -6436,6 +6426,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Quitar escape de cadena JSON"
+          }
+        }
+      }
+    },
+    "Up to %lld steps can be chained at once.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se pueden encadenar hasta %lld pasos a la vez."
           }
         }
       }

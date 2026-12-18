@@ -418,7 +418,11 @@ extension ClipPeek {
                 } else if press.modifiers.contains(.option) {
                     model.paste(item, asPlainText: true)
                 } else if press.modifiers.contains(.shift), let result = pendingResult {
-                    if transformSession.isActive { rememberPipeline() }
+                    if !describeMode, transformSession.isActive,
+                        !transformSession.pipeline.steps.isEmpty
+                    {
+                        rememberPipeline()
+                    }
                     model.pasteText(result)
                 } else if press.modifiers.contains(.shift), let convert = convertAction {
                     convert.run()

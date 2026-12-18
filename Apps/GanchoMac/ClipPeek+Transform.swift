@@ -108,10 +108,8 @@ extension ClipPeek {
     var pendingResult: String? {
         guard !hidesPreview else { return nil }
         if describeMode { return describedChange?.output }
-        if transformSession.isActive,
-            let result = transformSession.snapshot(on: presentedText).validResult
-        {
-            return result
+        if transformSession.isActive {
+            return transformSession.snapshot(on: presentedText).validResult
         }
         guard let actionResult, !actionResult.isEmpty else { return nil }
         return actionResult
@@ -341,9 +339,6 @@ extension ClipPeek {
         case .recipes:
             recipeRequest = TextRecipeReviewRequest(clipID: item.id)
         case .step(let step):
-            actionResult = nil
-            smartPasteFailed = false
-            translationFailed = false
             applyTransformStep(step)
         case .smartPaste(let action):
             transformSession.close()
@@ -361,6 +356,16 @@ extension ClipPeek {
         }
     }
     private func applyTransformStep(_ step: TransformStep) {
+        translationTask?.cancel()
+        translationTask = nil
+        translationRequestID = UUID()
+        actionResult = nil
+        smartPasteFailed = false
+        translationFailed = false
+        describeMode = false
+        describedChange = nil
+        describeRequest = UUID()
+        isThinking = false
         let applied = transformSession.apply(step, on: presentedText)
         if applied, case .dev = step {
             model.defaults.set(
