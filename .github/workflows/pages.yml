@@ -45,11 +45,12 @@ jobs:
           node-version-file: .nvmrc
           check-latest: true
 
-      - name: Generate RSS feed
-        run: node scripts/generate-rss.mjs
-
       - name: Check site structure
         run: ./scripts/check-site.sh
+
+      # After the structure check, so quoted CHANGELOG text is not held to its site/ rules.
+      - name: Generate RSS feed
+        run: node scripts/generate-rss.mjs
 
       # Stage the landing WITHOUT the appcast: the appcast lives on GitHub Pages
       # (published by the Release workflow), not on the marketing domain.

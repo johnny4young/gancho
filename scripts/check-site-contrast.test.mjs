@@ -92,6 +92,10 @@ const PAIRS = [
   ['.updates-label', '--text-secondary', '--surface-card', false],
   ['.updates-check-label', '--text-secondary', '--surface-card', false],
   ['.updates-status', '--text-secondary', '--surface-card', false],
+  ['.updates-status[data-tone="ok"]', '--accent-text', '--surface-card', false],
+  ['.updates-status[data-tone="err"]', '--danger', '--surface-card', false],
+  ['.updates-rss', '--accent-text', '--surface-card', false],
+  ['.updates-input::placeholder', '--text-tertiary', '--surface-app', false],
 ];
 
 test('formula matches known values', () => {

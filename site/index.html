@@ -1319,8 +1319,7 @@
       <form
         id="updates-form"
         class="updates-form"
-        action="https://updates.johnny4young.dev/api/subscribe"
-        method="POST"
+        method="dialog"
         data-turnstile-site-key="__TURNSTILE_SITE_KEY__"
         novalidate
       >
@@ -1857,6 +1856,7 @@
     renderHeroClip(activeHeroClip);
     renderSa(activeSaKind, activeSaAction);
     renderUpdatesStatus();
+    refreshTurnstileWidget();
     try { localStorage.setItem(LS_LANG, lang); } catch (e) {}
   }
 
@@ -1865,6 +1865,7 @@
     const resolvedDark = theme === "dark" || (theme === "auto" && window.matchMedia("(prefers-color-scheme: dark)").matches);
     document.querySelectorAll('meta[name="theme-color"]').forEach(tc => { tc.content = resolvedDark ? "#1c1c1e" : "#f5f5f7"; });
     document.querySelectorAll("#seg-theme button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.themeVal === theme)));
+    refreshTurnstileWidget();
     try { localStorage.setItem(LS_THEME, theme); } catch (e) {}
   }
 
@@ -2056,8 +2057,10 @@
     if (turnstileLoadPromise) return turnstileLoadPromise;
 
     turnstileLoadPromise = new Promise(resolve => {
+      let script = null;
+      const giveUp = () => { script?.remove(); turnstileLoadPromise = null; resolve(false); };
       const mount = () => {
-        if (!window.turnstile) { resolve(false); return; }
+        if (!window.turnstile) { giveUp(); return; }
         updatesTurnstile.hidden = false;
         turnstileWidgetId = window.turnstile.render(updatesTurnstile, {
           sitekey: siteKey,
@@ -2083,21 +2086,24 @@
       };
 
       if (window.turnstile) { mount(); return; }
-      const existing = document.querySelector(`script[src="${TURNSTILE_SCRIPT_URL}"]`);
-      if (existing) {
-        existing.addEventListener("load", mount, { once: true });
-        existing.addEventListener("error", () => { turnstileLoadPromise = null; resolve(false); }, { once: true });
-        return;
-      }
-      const script = document.createElement("script");
+      script = document.createElement("script");
       script.src = TURNSTILE_SCRIPT_URL;
       script.async = true;
       script.defer = true;
       script.addEventListener("load", mount, { once: true });
-      script.addEventListener("error", () => { turnstileLoadPromise = null; resolve(false); }, { once: true });
+      script.addEventListener("error", giveUp, { once: true });
       document.head.append(script);
     });
     return turnstileLoadPromise;
+  }
+
+  function refreshTurnstileWidget() {
+    if (turnstileWidgetId === null) return;
+    try { window.turnstile?.remove(turnstileWidgetId); } catch (e) {}
+    turnstileWidgetId = null;
+    turnstileLoadPromise = null;
+    turnstileToken = "";
+    void ensureTurnstileWidget();
   }
 
   async function submitUpdatesRequest() {

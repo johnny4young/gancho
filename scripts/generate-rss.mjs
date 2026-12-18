@@ -68,13 +68,17 @@ function formatInlineMarkdown(raw) {
 
   // Preserve inline code first so markdown syntax inside backticks stays literal.
   text = text.replace(/`([^`]+)`/g, (_, code) => stash(`<code>${code}</code>`));
+  // One level of balanced parentheses is allowed inside a URL.
   text = text.replace(
-    /\[([^\]]+)\]\((https:\/\/[^)\s]+)\)/g,
-    (_, label, url) => stash(`<a href="${url}">${label}</a>`),
+    /\[([^\]]+)\]\((https:\/\/(?:[^()\s]|\([^()\s]*\))+)\)/g,
+    (_, label, url) => stash(`<a href="${url}">${label.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')}</a>`),
   );
   text = text.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
 
-  return text.replace(/\uE000(\d+)\uE001/g, (_, idx) => tokens[Number(idx)]);
+  // Stashed link labels can hold stashed code tokens, so restore until none remain.
+  const restore = /\uE000(\d+)\uE001/g;
+  while (restore.test(text)) text = text.replace(restore, (_, idx) => tokens[Number(idx)]);
+  return text;
 }
 
 function renderSectionHtml(lines) {
@@ -144,14 +148,17 @@ function parseChangelog(markdown) {
   let current = null;
 
   for (const line of lines) {
-    const header = /^##\s+\[([^\]]+)\](?:\s*-\s*(\d{4}-\d{2}-\d{2}))?\s*$/.exec(line.trim());
+    const header = /^##\s+\[([^\]]+)\]\s*(.*)$/.exec(line.trim());
     if (header) {
       if (current) releases.push(current);
       const rawVersion = header[1].trim();
-      const dateStr = header[2]?.trim() || '';
-      if (rawVersion.toLowerCase() === 'unreleased' || !dateStr) {
+      const dateStr = /\d{4}-\d{2}-\d{2}/.exec(header[2])?.[0] || '';
+      if (rawVersion.toLowerCase() === 'unreleased') {
         current = null;
         continue;
+      }
+      if (!dateStr) {
+        throw new Error(`Release heading without a date: ${line.trim()}`);
       }
       const pubDate = toRfc822Date(dateStr);
       if (!pubDate) {

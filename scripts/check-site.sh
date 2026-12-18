@@ -89,6 +89,12 @@ while IFS= read -r key; do
 done < <(grep -oE 'data-i18n="[^"]+"' site/index.html \
 	| sed -E 's/data-i18n="([^"]+)"/\1/' \
 	| sort -u)
+while IFS= read -r key; do
+	grep -Fq "\"${key}\":" site/index.html \
+		|| fail "site/index.html is missing the English translation for ${key}"
+done < <(grep -oE 'data-i18n-placeholder="[^"]+"' site/index.html \
+	| sed -E 's/data-i18n-placeholder="([^"]+)"/\1/' \
+	| sort -u)
 # XML feeds declare standard XML namespace URIs using http:// (Sparkle in
 # site/appcast.xml, Atom in site/rss.xml) — namespace identifiers, not network
 # fetches. Allow those two; reject any other http:// URL outside SVG namespaces.
@@ -100,5 +106,6 @@ fi
 
 ./scripts/check-product-truth.sh
 node --test scripts/check-site-contrast.test.mjs >&2
+node --test scripts/generate-rss.test.mjs >&2
 
 printf '✓ site/ structural checks passed\n'
