@@ -544,7 +544,7 @@ public struct ClipCard: View {
     var leadingTile: some View {
         ClipTile(
             item: item, size: tileSize, previewsHidden: masking == .hidden, thumbnail: thumbnail,
-            sensitiveLifetime: sensitiveLifetime)
+            sensitiveLifetime: sensitiveLifetime, dense: density == .compact)
     }
 
     /// "Safari · 12 minutes ago" ("Safari · 12 min" on iOS), hidden in private mode.

@@ -117,38 +117,11 @@ public enum PanelListDensity: String, CaseIterable, Identifiable, Sendable {
         rawValue.flatMap(Self.init(rawValue:)) ?? .standard
     }
 
-    /// Target row height at standard text scale (`scale == 1`).
-    nonisolated public var rowHeight: CGFloat {
-        switch self {
-        case .standard: 50
-        case .compact: 18
-        }
-    }
-
     /// Vertical gap between list rows.
     nonisolated public var rowSpacing: CGFloat {
         switch self {
         case .standard: GanchoTokens.Spacing.xxs
         case .compact: 1
         }
-    }
-
-    /// Vertical pitch (row height + gap) at `scale`.
-    nonisolated public func rowPitch(scale: CGFloat = 1) -> CGFloat {
-        (rowHeight * scale) + rowSpacing
-    }
-
-    /// Estimated visible rows fitting inside `viewportHeight` at `scale`.
-    nonisolated public static func visibleRowCapacity(
-        viewportHeight: CGFloat, density: Self, scale: CGFloat = 1
-    ) -> Int {
-        guard viewportHeight.isFinite, viewportHeight > 0, scale.isFinite, scale > 0 else {
-            return 0
-        }
-        let pitch = density.rowPitch(scale: scale)
-        guard pitch.isFinite, pitch > 0 else { return 0 }
-        let rows = (viewportHeight + density.rowSpacing) / pitch
-        guard rows.isFinite, rows > 0 else { return 0 }
-        return Int(rows)
     }
 }

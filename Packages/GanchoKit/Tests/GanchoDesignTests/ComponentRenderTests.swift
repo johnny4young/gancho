@@ -213,9 +213,7 @@
                 let renderer = ImageRenderer(content: row)
                 renderer.scale = 1
                 let height = try #require(renderer.cgImage).height
-                #expect(
-                    height == Int(PanelListDensity.compact.rowHeight),
-                    "kind: \(item.kind), hidden: \(hidden)")
+                #expect(height == 18, "kind: \(item.kind), hidden: \(hidden)")
             }
         }
 

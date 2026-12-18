@@ -12,16 +12,19 @@ public struct ClipTile: View {
     let hidden: Bool
     let thumbnail: Image?
     let countdown: Countdown?
+    /// A compact list row's 16 pt tile, whose glyph fills more of it.
+    let dense: Bool
 
     public init(
         item: ClipItem, size: CGFloat, previewsHidden: Bool, thumbnail: Image? = nil,
-        sensitiveLifetime: TimeInterval? = nil
+        sensitiveLifetime: TimeInterval? = nil, dense: Bool = false
     ) {
         self.item = item
         self.size = size
         self.hidden = previewsHidden
         self.thumbnail = thumbnail
         self.countdown = Countdown(item: item, lifetime: sensitiveLifetime)
+        self.dense = dense
     }
 
     private static let cornerRatio: CGFloat = ClipCard.isTouchRow ? 11 / 40 : 8 / 34
@@ -53,14 +56,12 @@ public struct ClipTile: View {
                         shape.strokeBorder(.separator, lineWidth: GanchoTokens.Stroke.hairline))
             } else if !hidden, let countdown {
                 TimeRing(countdown, lineWidth: max(1.5, size / 17)) {
-                    glyph("lock", scale: Self.glyphScale(for: size, compact: 0.5, standard: 0.34))
+                    glyph("lock", scale: glyphScale(lock: true))
                 }
             } else {
                 shape.fill(GanchoTokens.Palette.controlFill)
                     .overlay {
-                        glyph(
-                            Self.symbolName(for: item.kind),
-                            scale: Self.glyphScale(for: size, compact: 0.58, standard: 0.41))
+                        glyph(Self.symbolName(for: item.kind), scale: glyphScale(lock: false))
                     }
             }
         }
@@ -73,10 +74,12 @@ public struct ClipTile: View {
             .foregroundStyle(GanchoTokens.Palette.ink2)
     }
 
-    nonisolated private static func glyphScale(
-        for size: CGFloat, compact: CGFloat, standard: CGFloat
-    ) -> CGFloat {
-        let progress = min(max((size - 16) / (34 - 16), 0), 1)
-        return compact + (standard - compact) * progress
+    func glyphScale(lock: Bool) -> CGFloat {
+        switch (dense, lock) {
+        case (false, false): 0.41
+        case (false, true): 0.34
+        case (true, false): 0.58
+        case (true, true): 0.5
+        }
     }
 }

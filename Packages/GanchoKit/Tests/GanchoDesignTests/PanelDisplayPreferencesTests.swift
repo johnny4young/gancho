@@ -106,39 +106,4 @@ struct PanelDisplayPreferencesTests {
             PanelListDensity.resolved(defaults.string(forKey: PanelListDensity.storageKey))
                 == .compact)
     }
-
-    @Test("Compact density doubles visible capacity into the 25–30 clip target range")
-    func listDensityMetrics() {
-        #expect(PanelListDensity.compact.rowHeight < PanelListDensity.standard.rowHeight)
-        #expect(PanelListDensity.compact.rowPitch() < PanelListDensity.standard.rowPitch())
-        let largeViewport = PanelSizePreset.large.contentSize.height - 155
-        let standardViewport = PanelSizePreset.standard.contentSize.height - 155
-        let compactInLarge = PanelListDensity.visibleRowCapacity(
-            viewportHeight: largeViewport, density: .compact)
-        let compactInStandard = PanelListDensity.visibleRowCapacity(
-            viewportHeight: standardViewport, density: .compact)
-        let standardInLarge = PanelListDensity.visibleRowCapacity(
-            viewportHeight: largeViewport, density: .standard)
-        #expect((25...30).contains(compactInLarge), "compact in large: \(compactInLarge)")
-        #expect(compactInStandard >= 20, "compact in standard: \(compactInStandard)")
-        #expect(compactInLarge >= standardInLarge * 2)
-    }
-
-    @Test("Visible row capacity returns zero for non-positive or non-finite inputs")
-    func listDensityCapacityGuards() {
-        #expect(PanelListDensity.visibleRowCapacity(viewportHeight: 0, density: .compact) == 0)
-        #expect(PanelListDensity.visibleRowCapacity(viewportHeight: -100, density: .compact) == 0)
-        #expect(
-            PanelListDensity.visibleRowCapacity(viewportHeight: .infinity, density: .compact) == 0)
-        #expect(PanelListDensity.visibleRowCapacity(viewportHeight: .nan, density: .compact) == 0)
-        #expect(
-            PanelListDensity.visibleRowCapacity(viewportHeight: 500, density: .compact, scale: 0)
-                == 0)
-        #expect(
-            PanelListDensity.visibleRowCapacity(viewportHeight: 500, density: .compact, scale: -1)
-                == 0)
-        #expect(
-            PanelListDensity.visibleRowCapacity(
-                viewportHeight: 500, density: .compact, scale: .infinity) == 0)
-    }
 }
