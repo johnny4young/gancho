@@ -15,8 +15,6 @@ on:
           - interaction-stress
           - ios-interaction-stress
           - feature-stress
-  schedule:
-    - cron: "0 8 * * 3" # weekly, Wednesday 08:00 UTC
 
 permissions:
   contents: read
