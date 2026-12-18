@@ -46,7 +46,7 @@ export DEVELOPER_DIR := /Applications/Xcode.app/Contents/Developer
 endif
 endif
 
-.PHONY: help catalog-noise project fetch-sparkle resolve-dependencies dependency-check build build-signed build-ios install-ios test test-storekit coverage coverage-check test-ui capture-snapshots test-snapshots record-snapshots bench-ui test-ui-ios test-sync-e2e test-shortcuts-menu test-shortcuts-recorder ui-evidence bench format lint swiftlint warnings-check release-check package-macos package-dmg appcast qa-release site-check hooks clean open
+.PHONY: help catalog-noise project fetch-sparkle resolve-dependencies dependency-check build build-signed build-ios install-ios test check-pr test-storekit coverage coverage-check test-ui capture-snapshots test-snapshots record-snapshots bench-ui test-ui-ios test-sync-e2e test-shortcuts-menu test-shortcuts-recorder ui-evidence bench format lint swiftlint warnings-check release-check package-macos package-dmg appcast qa-release site-check hooks clean open
 
 help: ## List available targets
 	@grep -E '^[a-zA-Z0-9_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  make %-24s %s\n", $$1, $$2}'
@@ -95,6 +95,8 @@ catalog-noise: ## Restore String Catalogs changed only by Xcode's rewrite
 
 test: catalog-noise ## Run package unit tests (Swift Testing)
 	swift test $(SWIFT_PACKAGE_FLAGS) --package-path $(PACKAGE)
+
+check-pr: lint coverage ## Run the full local pre-PR gate (lint + package tests with coverage)
 
 test-shortcuts-menu: ## Verify consumed shortcut events in an isolated signed native menu fixture
 	bash scripts/test-keyboard-shortcuts-menu.sh
