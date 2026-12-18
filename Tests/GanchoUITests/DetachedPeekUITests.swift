@@ -5,7 +5,6 @@ final class DetachedPeekUITests: XCTestCase {
     func testPopOutFromTransformHeaderPreservesPipelineAndSupportsLiveActions() throws {
         let nonce = UUID().uuidString
         let app = launchPanel(nonce: nonce)
-        defer { app.terminate() }
 
         let codeRow = app.descendants(matching: .any).matching(identifier: "clip-row")
             .matching(NSPredicate(format: "label BEGINSWITH %@", "code,")).firstMatch
@@ -51,6 +50,8 @@ final class DetachedPeekUITests: XCTestCase {
         GanchoUITestCommands.post("openPanel", token: nonce)
         XCTAssertTrue(panel.appears(within: 5))
         XCTAssertTrue(detached.exists)
+        XCTAssertTrue(codeRow.appears(within: 5))
+        codeRow.click()
         let peekPopOut = panel.buttons["peek-pop-out"].firstMatch
         XCTAssertTrue(peekPopOut.appears(within: 5))
         peekPopOut.click()
@@ -84,12 +85,13 @@ final class DetachedPeekUITests: XCTestCase {
         XCTAssertTrue(
             detached.descendants(matching: .any)["transform-popover"].firstMatch
                 .waitForNonexistence(timeout: 3))
+        XCTAssertTrue(
+            detached.exists, "Escape on action popover must not close the detached window")
     }
 
     @MainActor
     func testPopOutViaShortcutAndCloseWithCmdW() throws {
         let app = launchPanel(nonce: UUID().uuidString)
-        defer { app.terminate() }
 
         let panel = app.dialogs["history-panel"].firstMatch
         XCTAssertTrue(panel.buttons["peek-pop-out"].firstMatch.appears(within: 15))
@@ -112,7 +114,6 @@ final class DetachedPeekUITests: XCTestCase {
     func testPrivateModeMasksDetachedWindowAndRestoresAfter() throws {
         let nonce = UUID().uuidString
         let app = launchPanel(nonce: nonce)
-        defer { app.terminate() }
 
         let panel = app.dialogs["history-panel"].firstMatch
         let popOut = panel.buttons["peek-pop-out"].firstMatch
@@ -128,6 +129,9 @@ final class DetachedPeekUITests: XCTestCase {
         XCTAssertTrue(
             detached.descendants(matching: .any)["peek-private-mode"].firstMatch
                 .appears(within: 5))
+        XCTAssertFalse(detached.title.contains("let greeting"))
+        XCTAssertFalse(detached.descendants(matching: .any)["preview-content"].firstMatch.exists)
+        XCTAssertFalse(detached.descendants(matching: .any)["transform-after"].firstMatch.exists)
 
         GanchoUITestCommands.post("togglePrivateMode", token: nonce)
         XCTAssertTrue(
@@ -138,14 +142,14 @@ final class DetachedPeekUITests: XCTestCase {
     @MainActor
     private func waitForValue(_ value: String, of element: XCUIElement) -> Bool {
         if element.exists, (element.value as? String) == value { return true }
-        let predicate = NSPredicate(format: "value == %@", value)
+        let predicate = NSPredicate(format: "exists == true AND value == %@", value)
         let expectation = XCTNSPredicateExpectation(predicate: predicate, object: element)
         return XCTWaiter.wait(for: [expectation], timeout: 5) == .completed
     }
 
     @MainActor
     private func detachedWindows(in app: XCUIApplication) -> XCUIElementQuery {
-        app.descendants(matching: .any).matching(
+        app.children(matching: .any).matching(
             NSPredicate(
                 format: "(elementType == %lu OR elementType == %lu) AND identifier == %@",
                 XCUIElement.ElementType.window.rawValue,
@@ -161,6 +165,7 @@ final class DetachedPeekUITests: XCTestCase {
     @MainActor
     private func launchPanel(nonce: String) -> XCUIApplication {
         continueAfterFailure = false
+        let suite = "com.johnny4young.gancho.uitests.detached.\(UUID().uuidString)"
         let app = GanchoUITestApplication()
         app.launchArguments = [
             "-open-panel-on-launch", "-use-temp-durable-store",
@@ -171,10 +176,13 @@ final class DetachedPeekUITests: XCTestCase {
             "-suppress-storage-notice-for-ui-test", "-telemetry-consent", "disabled",
             "-AppleLanguages", "(en)",
             "-panel-content-width", "720", "-panel-content-height", "460",
-            "-ui-test-defaults-suite",
-            "com.johnny4young.gancho.uitests.detached.\(UUID().uuidString)"
+            "-ui-test-defaults-suite", suite
         ]
         app.launch()
+        addTeardownBlock {
+            app.terminate()
+            UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite)
+        }
         app.activate()
         XCTAssertTrue(app.wait(for: .runningForeground, timeout: 5))
         return app

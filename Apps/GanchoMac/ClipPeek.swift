@@ -377,7 +377,8 @@ extension ClipPeek {
                                 PeekImageTextSection(
                                     item: item, hoveredLine: $ocrHoveredLine,
                                     copiedLine: $ocrCopiedLine,
-                                    revealSecret: $ocrRevealSecret, isEditing: $isEditingOCR)
+                                    revealSecret: isDetached ? .constant(false) : $ocrRevealSecret,
+                                    isEditing: $isEditingOCR)
                             }
                             if !transformPipeline.isEmpty {
                                 pipelineSection.id(PeekResultSection.pipeline)
@@ -642,7 +643,8 @@ extension ClipPeek {
         {
             PeekImageStage(
                 item: item, thumbnail: thumbnail, hoveredLine: $ocrHoveredLine,
-                copiedLine: $ocrCopiedLine, revealSecret: $ocrRevealSecret,
+                copiedLine: $ocrCopiedLine,
+                revealSecret: isDetached ? .constant(false) : $ocrRevealSecret,
                 isPickingColor: $isPickingColor, maxHeight: isDetached ? 320 : 240)
         } else if isTextEditable {
             ClipTextEditor(

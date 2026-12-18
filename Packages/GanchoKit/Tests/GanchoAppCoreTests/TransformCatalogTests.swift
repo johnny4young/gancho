@@ -148,7 +148,7 @@ struct TransformCatalogTests {
             TransformCatalog.clipGroup(
                 dockIDs: ["preview-paste"], markdownLink: false, popOut: true)
         ]
-        for query in ["detach", "float", "window"] {
+        for query in ["detach", "float", "window", "separar", "flotante", "ventana"] {
             let matches = TransformCatalog.matching(popOutGroups, query: query) { row in
                 row == .verb(.popOut) ? "Pop out" : ""
             }

@@ -81,13 +81,14 @@ public enum DetachedPeekPlacement {
         let rawY = visibleFrame.midY - windowSize.height / 2 - centeredSlot * cascadeOffset
 
         let minX = visibleFrame.minX
-        let maxX = max(minX, visibleFrame.maxX - windowSize.width)
+        let maxX = visibleFrame.maxX - windowSize.width
         let minY = visibleFrame.minY
-        let maxY = max(minY, visibleFrame.maxY - windowSize.height)
+        let maxY = visibleFrame.maxY - windowSize.height
 
-        return CGPoint(
-            x: min(max(rawX, minX), maxX),
-            y: min(max(rawY, minY), maxY))
+        let clampedX = maxX >= minX ? min(max(rawX, minX), maxX) : minX
+        let clampedY = maxY >= minY ? min(max(rawY, minY), maxY) : maxY
+
+        return CGPoint(x: clampedX, y: clampedY)
     }
 }
 
@@ -96,7 +97,7 @@ public enum DetachedPeekPlacement {
 /// Keyed by clip id so re-detaching an already open clip focuses its existing
 /// window instead of spawning duplicates.
 @MainActor @Observable public final class DetachedPeekCoordinator {
-    public static let pinnedOnTopPreferenceKey = "detached-peek-pinned-on-top"
+    nonisolated public static let pinnedOnTopPreferenceKey = "detached-peek-pinned-on-top"
 
     public enum DetachOutcome: Equatable, Sendable {
         case blocked
@@ -123,7 +124,7 @@ public enum DetachedPeekPlacement {
 
     /// Masked secrets and Private Mode / unrevealed screen share never leave the
     /// ephemeral panel for a persistent window.
-    public static func canDetach(_ item: ClipItem, previewsHidden: Bool) -> Bool {
+    nonisolated public static func canDetach(_ item: ClipItem, previewsHidden: Bool) -> Bool {
         !previewsHidden && !ClipSafePresentation.requiresMasking(item)
     }
 
@@ -142,6 +143,9 @@ public enum DetachedPeekPlacement {
         previewsHidden: Bool
     ) -> DetachOutcome {
         guard Self.canDetach(item, previewsHidden: previewsHidden) else {
+            if ClipSafePresentation.requiresMasking(item) {
+                close(clipID: item.id)
+            }
             return .blocked
         }
 
@@ -206,9 +210,16 @@ public enum DetachedPeekPlacement {
 
     /// Closes an open detached window if its underlying clip became masked.
     public func reconcileClip(_ item: ClipItem?) -> [UUID] {
-        guard let item, isDetached(item.id), ClipSafePresentation.requiresMasking(item) else {
-            return []
+        guard let item else { return [] }
+        return reconcileClip(id: item.id, item: item)
+    }
+
+    /// Closes an open detached window if its underlying clip was removed or became masked.
+    public func reconcileClip(id clipID: UUID, item: ClipItem?) -> [UUID] {
+        guard isDetached(clipID) else { return [] }
+        guard let item, !ClipSafePresentation.requiresMasking(item) else {
+            return close(clipID: clipID) ? [clipID] : []
         }
-        return close(clipID: item.id) ? [item.id] : []
+        return []
     }
 }

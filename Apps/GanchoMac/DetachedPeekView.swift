@@ -29,6 +29,8 @@ struct DetachedPeekView: View {
     @State private var transformRequest = 0
     @State private var revealRequest = 0
     @State private var showBoardPicker = false
+    @State private var refreshGeneration: UInt64 = 0
+    @State private var undoRestoreToken = 0
 
     nonisolated private static let shortPeekHeight: CGFloat = 500
 
@@ -74,7 +76,6 @@ struct DetachedPeekView: View {
         .overlay { boardPickerOverlay }
         .onAppear {
             model.refreshPasteTarget()
-            DispatchQueue.main.async { focus = .peek }
         }
         .onReceive(
             NSWorkspace.shared.notificationCenter.publisher(
@@ -89,16 +90,29 @@ struct DetachedPeekView: View {
             _, blocked in
             model.detachedPeekWindows.setEscapeCloseAllowed(!blocked, for: clipID)
         }
-        .onChange(of: model.pendingDeletionIDs) { _, pending in
-            if pending.contains(clipID) {
+        .onChange(of: model.pendingDeletionIDs) { oldPending, newPending in
+            let wasPending = oldPending.contains(clipID)
+            let isPending = newPending.contains(clipID)
+            guard wasPending != isPending else { return }
+            if isPending {
                 showBoardPicker = false
+                isEditingInline = false
+                actionPanelIsOpen = false
             } else {
-                Task { await refreshFromStore(forceContent: true) }
+                // Keep content hidden until store re-verification confirms restore vs purge.
+                isAvailable = false
+                undoRestoreToken &+= 1
             }
         }
-        .task {
+        .task(id: undoRestoreToken) {
+            guard undoRestoreToken > 0 else { return }
             await refreshFromStore(forceContent: true)
+        }
+        .task {
             let changes = model.storeChanges.subscribe()
+            await Task.yield()
+            focus = .peek
+            await refreshFromStore(forceContent: true)
             for await _ in StoreChangeCoalescer().batches(of: changes) {
                 await refreshFromStore(forceContent: false)
             }
@@ -140,7 +154,11 @@ struct DetachedPeekView: View {
         }
         .buttonStyle(.plain)
         .focusable(false)
-        .help(isPinned ? "Unpin floating window" : "Keep window on top of other apps")
+        .help(
+            isPinned
+                ? Text("Unpin floating window")
+                : Text("Keep window on top of other apps")
+        )
         .accessibilityLabel(Text("Always on top"))
         .accessibilityValue(isPinned ? Text("On") : Text("Off"))
         .accessibilityAddTraits(isPinned ? .isSelected : [])
@@ -217,6 +235,7 @@ struct DetachedPeekView: View {
 
     private var commandsDisabled: Bool {
         isEditingInline || showBoardPicker || !isAvailable || isDeletedPendingUndo
+            || model.previewsHidden
     }
 
     private var commandShortcutButtons: some View {
@@ -241,8 +260,6 @@ struct DetachedPeekView: View {
                     .keyboardShortcut("b", modifiers: [.command, .shift])
                 Button("") { model.copyImageText(item, surface: .peek) }
                     .keyboardShortcut("c", modifiers: [.command, .shift])
-                Button("") { revealRequest += 1 }
-                    .keyboardShortcut("r", modifiers: .command)
             }
             .disabled(commandsDisabled)
         }
@@ -257,19 +274,25 @@ struct DetachedPeekView: View {
     }
 
     private func refreshFromStore(forceContent: Bool) async {
+        refreshGeneration &+= 1
+        let generation = refreshGeneration
         let store = model.store
         let loaded = try? await store.item(id: clipID)
-        guard !Task.isCancelled else { return }
+        guard !Task.isCancelled, generation == refreshGeneration else { return }
         guard let fresh = loaded else {
             if !model.pendingDeletionIDs.contains(clipID) {
                 isAvailable = false
                 text = ""
                 isTextEditable = false
                 showBoardPicker = false
+                isEditingInline = false
+                actionPanelIsOpen = false
             }
             return
         }
-        if ClipSafePresentation.requiresMasking(fresh) {
+        if ClipSafePresentation.requiresMasking(fresh)
+            || fresh.expiresAt.map({ $0 <= .now }) == true
+        {
             text = ""
             isTextEditable = false
             showBoardPicker = false
@@ -289,21 +312,27 @@ struct DetachedPeekView: View {
         let payload = await ClipPreviewLoader().load(fresh) { id in
             try await store.content(for: id)
         }
-        guard !Task.isCancelled else { return }
+        guard !Task.isCancelled, generation == refreshGeneration else { return }
         switch payload {
         case .text(let loadedText):
             if text != loadedText { text = loadedText }
             isTextEditable =
                 !ClipSafePresentation.requiresMasking(fresh) && fresh.kind.allowsTextEditing
-        case .masked(let masked):
-            text = masked
+        case .masked:
+            text = ""
             isTextEditable = false
+            showBoardPicker = false
+            isEditingInline = false
+            actionPanelIsOpen = false
+            onClose()
         case .binary, .fileReferences:
             isTextEditable = false
         case .unavailable:
             isAvailable = false
             text = ""
             isTextEditable = false
+            isEditingInline = false
+            actionPanelIsOpen = false
         }
     }
 }

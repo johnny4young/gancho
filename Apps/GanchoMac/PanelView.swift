@@ -180,7 +180,9 @@ struct PanelView: View {
             }
             .keyboardShortcut("y", modifiers: .command)
             Button("") {
-                if !stackIsShown, search.selectedItem != nil, !model.previewsHidden {
+                if !stackIsShown, !peekIsEditingInline, search.selectedItem != nil,
+                    !model.previewsHidden
+                {
                     popOutRequest += 1
                 }
             }

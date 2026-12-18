@@ -84,7 +84,7 @@ struct ClipTextEditor: View {
             TextEditor(text: $draft)
                 .panelFont(.body, design: kind == .code ? .monospaced : .default)
                 .focused($isEditorFocused)
-                .frame(minHeight: max(160, maxHeight - 40), maxHeight: max(220, maxHeight))
+                .frame(minHeight: 160, maxHeight: max(220, maxHeight))
                 .padding(GanchoTokens.Spacing.xxs)
                 .background(.quaternary.opacity(0.45))
                 .clipShape(

@@ -9,7 +9,12 @@ extension ClipPeek {
     var defaultFocus: PanelFocus { isDetached ? .peek : .search }
 
     var canPopOut: Bool {
-        !isDetached && !hidesPreview && !showsSecretHero && onPopOut != nil
+        !isDetached && !isInlineEditing && !hidesPreview && !showsSecretHero
+            && !ClipSafePresentation.requiresMasking(item)
+            && !model.shouldConcealText(presentedText)
+            && (actionResult.map { !model.shouldConcealText($0) } ?? true)
+            && (describedChange.map { !model.shouldConcealText($0.output) } ?? true)
+            && onPopOut != nil
     }
 
     var currentTransformSeed: DetachedPeekTransformSeed {
@@ -22,13 +27,22 @@ extension ClipPeek {
 
     func popOutCurrentPeek() {
         guard canPopOut, let onPopOut else { return }
-        showsActionPanel = false
+        closeActionPanel(restoringFocus: false)
         actionPanelIsOpen = false
         onPopOut(currentTransformSeed, presentedText)
     }
 
     func applyExternalSeed() {
         guard isDetached, externalSeedRevision > 0, !externalSeed.isEmpty else { return }
+        translationTask?.cancel()
+        translationTask = nil
+        translationRequestID = UUID()
+        describeRequest = UUID()
+        isThinking = false
+        smartPasteFailed = false
+        translationFailed = false
+        showsActionPanel = false
+        actionPanelIsOpen = false
         transformPipeline = externalSeed.pipeline
         actionResult = externalSeed.actionResult
         describeMode = externalSeed.describeMode

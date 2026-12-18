@@ -140,6 +140,14 @@ struct DetachedPeekCoordinatorTests {
             contentHash: "token", isSensitive: true)
         #expect(coordinator.reconcileClip(masked) == [clip.id])
         #expect(!coordinator.isDetached(clip.id))
+
+        coordinator.detach(clip, previewsHidden: false)
+        #expect(coordinator.reconcileClip(id: clip.id, item: nil) == [clip.id])
+        #expect(!coordinator.isDetached(clip.id))
+
+        coordinator.detach(clip, previewsHidden: false)
+        #expect(coordinator.detach(masked, previewsHidden: false) == .blocked)
+        #expect(!coordinator.isDetached(clip.id))
     }
 
     @Test("Placement cascades multiple windows and clamps inside visible screen bounds")
@@ -162,6 +170,13 @@ struct DetachedPeekCoordinatorTests {
         #expect(clamped.y >= tightFrame.minY)
         #expect(clamped.x + size.width <= tightFrame.maxX)
         #expect(clamped.y + size.height <= tightFrame.maxY)
+
+        // When the window exceeds the visible height, keep the title bar on-screen.
+        let shortFrame = CGRect(x: 10, y: 20, width: 400, height: 300)
+        let oversized = DetachedPeekPlacement.frameOrigin(
+            windowSize: size, visibleFrame: shortFrame, cascadeIndex: 0)
+        #expect(oversized.x == shortFrame.minX)
+        #expect(oversized.y + size.height == shortFrame.maxY)
     }
 
     @Test("Transform seed reports emptiness accurately across pipeline, result, and describe")

@@ -20,6 +20,10 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Interactive secret-category toggles and exception reset** in Intelligence
   settings on macOS and iOS, plus a label on masked secret cards naming the
   rule that matched.
+- **Detachable floating peek windows** on macOS (`⌘O`, peek header, transform
+  header, and `⌘K` Actions): pop any non-sensitive clip or active transform
+  session into a persistent floating window with an **Always on top** toggle,
+  per-clip deduplication, live store sync, and Private Mode masking.
 
 ### Fixed
 

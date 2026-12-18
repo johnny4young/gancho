@@ -37,9 +37,15 @@ final class DetachedPeekWindowController: NSObject, NSWindowDelegate {
         model: AppModel
     ) {
         self.model = model
+        guard !model.pendingDeletionIDs.contains(item.id),
+            item.expiresAt.map({ $0 > .now }) ?? true
+        else { return }
         let outcome = coordinator.detach(item, seed: seed, previewsHidden: model.previewsHidden)
         switch outcome {
         case .blocked:
+            if ClipSafePresentation.requiresMasking(item) {
+                close(clipID: item.id)
+            }
             return
         case .focusedExisting(let state):
             model.panel.hide()
@@ -90,7 +96,16 @@ final class DetachedPeekWindowController: NSObject, NSWindowDelegate {
     /// Hands key focus back to the frontmost target app before posting ⌘V,
     /// keeping every detached floating window open and visible.
     func yieldKeyFocusIfNeeded() {
-        guard panels.values.contains(where: \.isKeyWindow) else { return }
+        let keyPanels = panels.values.filter(\.isKeyWindow)
+        guard !keyPanels.isEmpty else { return }
+        if !Self.isUITestLaunch {
+            for panel in keyPanels {
+                // Dropping and re-ordering without makeKey resigns key status on a
+                // nonactivating panel so synthetic ⌘V lands in the target app.
+                panel.orderOut(nil)
+                panel.orderFront(nil)
+            }
+        }
         guard let frontmost = NSWorkspace.shared.frontmostApplication,
             frontmost.bundleIdentifier != Bundle.main.bundleIdentifier
         else { return }
@@ -103,9 +118,11 @@ final class DetachedPeekWindowController: NSObject, NSWindowDelegate {
         guard let panel = notification.object as? DetachedPeekPanel else { return }
         let clipID = panel.clipID
         panel.delegate = nil
-        panel.contentViewController = nil
         panels.removeValue(forKey: clipID)
         coordinator.close(clipID: clipID)
+        Task { @MainActor in
+            panel.contentViewController = nil
+        }
     }
 
     // MARK: - Window setup
@@ -131,6 +148,7 @@ final class DetachedPeekWindowController: NSObject, NSWindowDelegate {
         .ganchoTinted()
 
         let hosting = NSHostingController(rootView: view)
+        hosting.sizingOptions = []
         let styleMask: NSWindow.StyleMask =
             Self.isUITestLaunch
             ? [.titled, .closable, .resizable, .fullSizeContentView]
@@ -142,6 +160,7 @@ final class DetachedPeekWindowController: NSObject, NSWindowDelegate {
             styleMask: styleMask,
             backing: .buffered,
             defer: false)
+        panels[item.id] = panel
         panel.contentViewController = hosting
         panel.title = AppLanguage.localizedString("Clip Peek")
         panel.setAccessibilityIdentifier("detached-peek-window")
@@ -149,12 +168,11 @@ final class DetachedPeekWindowController: NSObject, NSWindowDelegate {
         panel.titlebarAppearsTransparent = true
         panel.isMovableByWindowBackground = false
         panel.hidesOnDeactivate = false
-        panel.isFloatingPanel = true
         panel.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
         panel.standardWindowButton(.miniaturizeButton)?.isHidden = true
         panel.standardWindowButton(.zoomButton)?.isHidden = true
-        panel.isOpaque = true
-        panel.backgroundColor = NSColor(GanchoTokens.Palette.surface(.panel))
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
         panel.hasShadow = true
         panel.isReleasedWhenClosed = false
         panel.setContentSize(Self.defaultContentSize)
@@ -163,20 +181,22 @@ final class DetachedPeekWindowController: NSObject, NSWindowDelegate {
         place(panel, sequence: state.sequence)
         panel.delegate = self
 
-        panels[item.id] = panel
         orderPanelFront(panel)
     }
 
     private func applyWindowLevel(to panel: DetachedPeekPanel, pinnedOnTop: Bool) {
+        panel.isFloatingPanel = pinnedOnTop
         panel.level = pinnedOnTop ? .floating : .normal
     }
 
     private func place(_ panel: DetachedPeekPanel, sequence: UInt64) {
-        if CommandLine.arguments.contains("-place-panel-for-ui-test") {
-            let offset = CGFloat(sequence % 4) * 26
-            panel.setFrameOrigin(NSPoint(x: 540 + offset, y: 140 - offset))
-            return
-        }
+        #if DEBUG
+            if CommandLine.arguments.contains("-place-panel-for-ui-test") {
+                let offset = CGFloat(sequence % 4) * 26
+                panel.setFrameOrigin(NSPoint(x: 540 + offset, y: 140 - offset))
+                return
+            }
+        #endif
         guard let screen = NSScreen.underPointer ?? NSScreen.main ?? NSScreen.screens.first else {
             panel.center()
             return
@@ -196,8 +216,12 @@ final class DetachedPeekWindowController: NSObject, NSWindowDelegate {
     }
 
     private static var isUITestLaunch: Bool {
-        CommandLine.arguments.contains("-open-panel-on-launch")
-            || CommandLine.arguments.contains("-regular-activation-for-ui-tests")
+        #if DEBUG
+            CommandLine.arguments.contains("-open-panel-on-launch")
+                || CommandLine.arguments.contains("-regular-activation-for-ui-tests")
+        #else
+            false
+        #endif
     }
 }
 

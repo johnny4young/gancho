@@ -1118,12 +1118,19 @@ final class AppModel {
         isTextEditable: Bool,
         seed: DetachedPeekTransformSeed = DetachedPeekTransformSeed()
     ) {
+        guard !ClipSafePresentation.requiresMasking(item),
+            !pendingDeletionIDs.contains(item.id),
+            item.expiresAt.map({ $0 > .now }) ?? true,
+            !shouldConcealText(text),
+            seed.actionResult.map({ !shouldConcealText($0) }) ?? true,
+            seed.describedChange.map({ !shouldConcealText($0.output) }) ?? true
+        else { return }
         detachedPeekWindows.open(
             item: item, text: text, isTextEditable: isTextEditable, seed: seed, model: self)
     }
 
     /// Writes a clip's stored content to the system pasteboard after re-checking
-    /// that it is still non-sensitive, unpaused, and unedited.
+    /// that it is still non-sensitive, unpaused, and unedited during the read.
     func copyClip(_ clip: ClipItem) {
         let revision = NSPasteboard.general.changeCount
         Task {

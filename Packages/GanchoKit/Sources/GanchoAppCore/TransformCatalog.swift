@@ -165,7 +165,7 @@ public enum TransformRow: Hashable, Sendable, Identifiable {
     var aliases: String {
         switch self {
         case .verb(.markdownLink): "md"
-        case .verb(.popOut): "detach float window"
+        case .verb(.popOut): "detach float window separar desacoplar flotar flotante ventana"
         default: ""
         }
     }
@@ -187,7 +187,7 @@ public struct TransformGroup: Equatable, Sendable, Identifiable {
 
 public enum TransformCatalog {
     /// The clip's verbs in panel order: the dock's actions on offer, a link's
-    /// Markdown copy, then Delete unless an inline edit is open.
+    /// Markdown copy, Pop out when detachable, then Delete unless an inline edit is open.
     public static func clipGroup(
         dockIDs: [String], markdownLink: Bool, popOut: Bool = false, deletes: Bool = true
     ) -> TransformGroup {

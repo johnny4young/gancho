@@ -14,5 +14,10 @@ struct WindowActivationGuardTests {
                 "DetachedPeekWindowController.swift"
             ])
         #expect(offenders.isEmpty, "use bringToFront(): \(offenders)")
+
+        let detachedURL = LocalizationTests.repoRoot
+            .appendingPathComponent("Apps/GanchoMac/DetachedPeekWindowController.swift")
+        let detachedSource = try String(contentsOf: detachedURL, encoding: .utf8)
+        #expect(detachedSource.contains(".nonactivatingPanel"))
     }
 }
