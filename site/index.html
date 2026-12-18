@@ -20,6 +20,7 @@
 <meta name="twitter:image" content="https://gancho.app/assets/v0.13.0-release.png" />
 <meta name="twitter:image:alt" content="Gancho v0.13.0 on macOS" />
 <link rel="icon" href="assets/gancho-mark.svg" type="image/svg+xml" />
+<link rel="alternate" type="application/rss+xml" title="Gancho Releases" href="/rss.xml" />
 <link rel="stylesheet" href="styles.css" />
 <style>
   *, *::before, *::after { box-sizing: border-box; }
@@ -323,6 +324,33 @@
   .log-body li a:hover { text-decoration: underline; text-underline-offset: 3px; }
   .log-body li b { color: var(--text-primary); font-weight: var(--weight-semibold); }
 
+  /* release-updates signup card */
+  .updates-card { margin-top: 36px; padding: 24px; background: var(--surface-card); border: 1px solid var(--hairline); border-radius: var(--radius-lg); box-shadow: var(--shadow-card); }
+  .updates-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px 16px; margin-bottom: 16px; }
+  .updates-title { margin: 0; font-size: var(--text-headline); font-weight: var(--weight-semibold); letter-spacing: -0.01em; color: var(--text-primary); }
+  .updates-rss { font-size: var(--text-footnote); font-weight: var(--weight-semibold); color: var(--accent-text); }
+  .updates-rss:hover { text-decoration: underline; text-underline-offset: 3px; }
+  .updates-form { display: flex; flex-direction: column; gap: 12px; }
+  .updates-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; }
+  .updates-field { flex: 1 1 260px; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+  .updates-label { font-size: var(--text-footnote); font-weight: var(--weight-semibold); color: var(--text-secondary); }
+  .updates-input { width: 100%; min-height: 44px; padding: 10px 14px; border-radius: var(--radius-md); border: 1px solid color-mix(in srgb, var(--text-primary) 20%, var(--hairline)); background: var(--surface-app); color: var(--text-primary); font: inherit; font-size: max(1rem, 1em); line-height: 1.3; transition: border-color var(--dur-fast), box-shadow var(--dur-fast); }
+  .updates-input::placeholder { color: var(--text-tertiary); opacity: 1; }
+  .updates-input:focus-visible { border-color: var(--accent-text); outline: 2.5px solid var(--accent-text); outline-offset: 2px; }
+  .updates-input:user-invalid, .updates-input[aria-invalid="true"] { border-color: var(--danger); }
+  .updates-btn { flex: none; min-height: 44px; }
+  .updates-btn:disabled { opacity: 0.65; cursor: wait; }
+  .updates-opt { display: flex; align-items: center; gap: 10px; }
+  .updates-check { width: 18px; height: 18px; margin: 0; flex: none; accent-color: var(--accent); cursor: pointer; }
+  .updates-check-label { font-size: var(--text-footnote); color: var(--text-secondary); cursor: pointer; padding: 6px 0; }
+  .updates-fine { margin: 0; font-size: var(--text-footnote); color: var(--text-secondary); }
+  .updates-turnstile { min-height: 65px; }
+  .updates-status { margin: 0; font-size: var(--text-footnote); color: var(--text-secondary); min-height: 1.4em; }
+  .updates-status:empty { display: none; }
+  .updates-status[data-tone="ok"] { color: var(--accent-text); font-weight: var(--weight-medium); }
+  .updates-status[data-tone="err"] { color: var(--danger); font-weight: var(--weight-medium); }
+  .updates-status a { color: var(--accent-text); font-weight: var(--weight-semibold); text-decoration: underline; text-underline-offset: 3px; }
+
   /* CTA band */
   .cta { padding: 70px 0; }
   .cta-inner { border-radius: var(--radius-xl); padding: 52px 40px; text-align: center;
@@ -352,7 +380,7 @@
   .price-row { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; margin-top: 10px; }
   .price-now { font-size: 46px; font-weight: var(--weight-bold); letter-spacing: -0.03em; line-height: 1; }
   .price-was { font-size: 20px; color: var(--text-tertiary); text-decoration: line-through; }
-  .price-was .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .price-was .sr-only, .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .price-badge { font-size: var(--text-footnote); font-weight: var(--weight-semibold); color: var(--green-600); border: 1px solid color-mix(in srgb, var(--accent) 40%, transparent); background: color-mix(in srgb, var(--accent) 10%, transparent); border-radius: var(--radius-pill); padding: 4px 11px; }
   .price-note { margin: 12px 0 0; font-size: var(--text-title); color: var(--text-secondary); }
   .price-list { list-style: none; margin: 22px 0; padding: 0; display: grid; gap: 12px; }
@@ -361,6 +389,16 @@
   .price-list li b { font-weight: var(--weight-semibold); }
   .price-actions { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
   .price-fine { margin-top: 14px; font-size: var(--text-footnote); color: var(--text-tertiary); }
+  .bundle-card { margin-top: 16px; padding: 20px 24px; background: var(--surface-card); border: 1px solid var(--hairline); border-radius: var(--radius-lg); box-shadow: var(--shadow-card); display: flex; align-items: center; justify-content: space-between; gap: 20px; }
+  .bundle-card[hidden] { display: none; }
+  .bundle-copy { min-width: 0; }
+  .bundle-title { margin: 0; font-size: var(--text-headline); font-weight: var(--weight-semibold); letter-spacing: -0.01em; color: var(--text-primary); }
+  .bundle-summary { margin: 4px 0 0; font-size: var(--text-title); color: var(--text-secondary); }
+  .bundle-meta { margin: 6px 0 0; font-size: var(--text-footnote); color: var(--text-tertiary); }
+  .bundle-side { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 10px; }
+  .bundle-price { display: flex; align-items: baseline; gap: 8px; }
+  .bundle-now { font-size: 24px; font-weight: var(--weight-bold); letter-spacing: -0.02em; line-height: 1; color: var(--text-primary); }
+  .bundle-was { font-size: 15px; color: var(--text-tertiary); text-decoration: line-through; }
   .price-free { margin: 18px auto 0; max-width: 580px; display: flex; align-items: flex-start; gap: 10px; justify-content: center; font-size: var(--text-footnote); color: var(--text-secondary); text-align: left; }
   .price-free .mk { color: var(--accent-text); flex: none; margin-top: 2px; }
 
@@ -469,8 +507,11 @@
     .board-grid { grid-template-columns: 1fr; }
     .seg .lbl-long { display: none; }
     .price-card { padding: 24px 20px; }
+    .bundle-card { flex-direction: column; align-items: stretch; padding: 18px 20px; gap: 14px; }
+    .bundle-side { align-items: flex-start; }
     .price-actions { flex-direction: column; align-items: stretch; }
-    .price-actions .btn, .cta-actions .btn, .hero-cta .btn { width: 100%; white-space: normal; height: auto; min-height: 44px; padding: 11px 16px; text-align: center; }
+    .price-actions .btn, .bundle-cta, .cta-actions .btn, .hero-cta .btn, .updates-btn { width: 100%; white-space: normal; height: auto; min-height: 44px; padding: 11px 16px; text-align: center; }
+    .updates-card { padding: 20px 18px; }
   }
   @media (max-width: 640px) {
     .win-body { grid-template-columns: 1fr; min-height: 0; }
@@ -493,6 +534,7 @@
     .wrap { padding: 0 16px; }
     .nav-inner { width: calc(100% - 32px); }
     .price-card { padding: 20px 16px; }
+    .bundle-card { padding: 16px; }
     .cta-inner { padding: 32px 18px; }
   }
   @media (pointer: coarse) {
@@ -1139,6 +1181,20 @@
         </div>
         <p class="price-fine" data-i18n="pro.fine">La licencia se valida con Polar; ninguna clave privada de firma se distribuye con Gancho.</p>
       </div>
+      <aside class="bundle-card" data-mac-bundle-card hidden aria-labelledby="mac-bundle-title">
+        <div class="bundle-copy">
+          <h3 class="bundle-title" id="mac-bundle-title" data-i18n="bundle.title">Suite Mac Local-First</h3>
+          <p class="bundle-summary" data-i18n="bundle.summary">Gancho Pro + Vitrine PRO + Portavoz PRO — 3 licencias perpetuas + 1 año de actualizaciones cada una.</p>
+          <p class="bundle-meta" data-i18n="bundle.meta">Early Adopter hasta el 15 de marzo de 2027 · $88.98 early / $119 por separado.</p>
+        </div>
+        <div class="bundle-side">
+          <div class="bundle-price">
+            <span class="bundle-now">$59</span>
+            <del class="bundle-was"><span class="sr-only" data-i18n="bundle.regularLabel">Precio regular </span>$79</del>
+          </div>
+          <a class="btn btn-ghost btn-sm bundle-cta" data-mac-bundle-cta href="__POLAR_CHECKOUT_MAC_BUNDLE__" data-i18n="bundle.cta">Obtener el bundle de 3 apps</a>
+        </div>
+      </aside>
       <div class="price-free">
         <svg class="mk i" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v5c0 4.5-3 7.6-7 9-4-1.4-7-4.5-7-9V6l7-3Z"/></svg>
         <span data-i18n="pro.free">El DMG v0.13.0 mantiene gratis el historial local y el OCR manual. Pro desbloquea hoy historial, pins, boards, OCR automático e IA on-device, e incluye sincronización iCloud y las apps de iOS/iPadOS sin costo extra al salir.</span>
@@ -1348,6 +1404,49 @@
         </ul></div>
       </details>
     </div>
+    <div class="updates-card" id="updates">
+      <div class="updates-head">
+        <h3 class="updates-title" data-i18n="updates.title">Avisos de lanzamiento</h3>
+        <a class="updates-rss" href="/rss.xml" data-i18n="updates.rss">Feed RSS</a>
+      </div>
+      <form
+        id="updates-form"
+        class="updates-form"
+        method="dialog"
+        data-turnstile-site-key="__TURNSTILE_SITE_KEY__"
+        novalidate
+      >
+        <div class="updates-row">
+          <div class="updates-field">
+            <label class="updates-label" for="updates-email" data-i18n="updates.emailLabel">Correo electrónico</label>
+            <input
+              id="updates-email"
+              class="updates-input"
+              type="email"
+              name="email"
+              required
+              autocomplete="email"
+              inputmode="email"
+              autocorrect="off"
+              autocapitalize="none"
+              spellcheck="false"
+              enterkeyhint="send"
+              placeholder="tu@correo.com"
+              data-i18n-placeholder="updates.emailPlaceholder"
+              aria-invalid="false"
+            />
+          </div>
+          <button id="updates-submit" type="submit" class="btn btn-accent updates-btn" data-i18n="updates.submit">Suscribirme</button>
+        </div>
+        <div class="updates-opt">
+          <input id="updates-cross-promo" class="updates-check" type="checkbox" name="crossPromo" value="true" />
+          <label class="updates-check-label" for="updates-cross-promo" data-i18n="updates.crossPromo">También avísame cuando lance nuevas apps</label>
+        </div>
+        <p class="updates-fine" data-i18n="updates.privacy">Tu correo lo recibe updates.johnny4young.dev, operado por el mantenedor, y solo se usa para avisos de lanzamiento. Cada correo incluye un enlace para cancelar.</p>
+        <div id="updates-turnstile" class="updates-turnstile" hidden></div>
+        <p id="updates-status" class="updates-status" role="status" aria-live="polite"></p>
+      </form>
+    </div>
   </div>
 </section>
 
@@ -1374,7 +1473,7 @@
         <svg class="mark" viewBox="0 0 96 96" fill="none" aria-hidden="true"><circle cx="50" cy="24" r="8" stroke="currentColor" stroke-width="7"/><path d="M50 32 L50 57 A15 15 0 1 1 35 57 L31.5 47.5" stroke="currentColor" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/></svg>
         gancho
       </a>
-      <p class="foot-note" data-i18n="foot.note">Código fuente disponible bajo FSL-1.1-MIT · versión pública 0.13. Sin trackers ni analítica de contenido; los diagnósticos anónimos de la app son opcionales y están desactivados por defecto.</p>
+      <p class="foot-note" data-i18n="foot.note">Código fuente disponible bajo FSL-1.1-MIT · versión pública 0.13. Sin analítica de contenido ni rastreadores publicitarios; los diagnósticos anónimos de la app son opcionales y están desactivados por defecto.</p>
     </div>
     <div class="foot-links">
       <a href="#privacy" data-i18n="nav.privacy">Privacidad</a>
@@ -1383,6 +1482,7 @@
       <a href="#changelog" data-i18n="nav.changelog">Novedades</a>
       <a href="https://github.com/johnny4young/gancho">GitHub</a>
       <a href="https://github.com/johnny4young/gancho/blob/main/CHANGELOG.md">CHANGELOG</a>
+      <a href="/rss.xml">RSS</a>
       <a href="https://johnny4young.github.io/gancho/appcast.xml">Sparkle appcast</a>
     </div>
   </div>
@@ -1615,9 +1715,21 @@
       "pro.cta": "Get Gancho Pro on Polar", "pro.cta2": "Download for free",
       "pro.fine": "The license is validated by Polar; no private signing key is distributed with Gancho.",
       "pro.free": "The v0.13.0 DMG keeps local history and manual OCR free. Pro unlocks unlimited history, pins, boards, automatic OCR, and on-device AI today — and includes iCloud sync and upcoming iOS/iPadOS apps at no extra cost.",
+      "bundle.title": "Mac Local-First Suite",
+      "bundle.summary": "Gancho Pro + Vitrine PRO + Portavoz PRO — 3 perpetual licenses + 1 year of updates each.",
+      "bundle.meta": "Early Adopter through March 15, 2027 · $88.98 early / $119 separately.",
+      "bundle.regularLabel": "Regular price ",
+      "bundle.cta": "Get the 3-app bundle",
+      "updates.title": "Release updates",
+      "updates.rss": "RSS feed",
+      "updates.emailLabel": "Email",
+      "updates.emailPlaceholder": "you@example.com",
+      "updates.submit": "Subscribe",
+      "updates.crossPromo": "Also notify me when new apps launch",
+      "updates.privacy": "Your email goes to updates.johnny4young.dev, run by the maintainer, and is only used for release updates. Every email has an unsubscribe link.",
       "cta.title": "Try gancho today.", "cta.lede": "A signed and notarized macOS release is available now; TestFlight and the App Store launch remain in preparation.",
       "cta.1": "Download the latest build", "cta.2": "View on GitHub",
-      "foot.note": "Source-available under FSL-1.1-MIT · public v0.13. No trackers or content analytics; optional anonymous app diagnostics are off by default."
+      "foot.note": "Source-available under FSL-1.1-MIT · public v0.13. No content analytics or ad trackers; optional anonymous app diagnostics are off by default."
     }
   };
 
@@ -1835,6 +1947,11 @@
       if (!el.dataset.esTitle) el.dataset.esTitle = el.getAttribute("title") || "";
       el.setAttribute("title", lang === "en" ? (I18N.en[k] || el.dataset.esTitle) : el.dataset.esTitle);
     });
+    document.querySelectorAll("[data-i18n-placeholder]").forEach(el => {
+      const k = el.getAttribute("data-i18n-placeholder");
+      if (!el.dataset.esPlaceholder) el.dataset.esPlaceholder = el.getAttribute("placeholder") || "";
+      el.setAttribute("placeholder", lang === "en" ? (I18N.en[k] || el.dataset.esPlaceholder) : el.dataset.esPlaceholder);
+    });
     clearTimeout(saCopyTimer);
     const meta = PAGE_META[lang] || PAGE_META.es;
     document.title = meta.title;
@@ -1844,6 +1961,8 @@
     document.querySelectorAll("#seg-lang button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.langVal === lang)));
     renderHeroClip(activeHeroClip);
     renderSa(activeSaKind, activeSaAction);
+    renderUpdatesStatus();
+    refreshTurnstileWidget();
     try { localStorage.setItem(LS_LANG, lang); } catch (e) {}
   }
 
@@ -1879,6 +1998,7 @@
     if (!panelThemePinned) {
       applyPanelAppearance(resolvedDark ? "dark" : "light", panelSurface);
     }
+    refreshTurnstileWidget();
     try { localStorage.setItem(LS_THEME, theme); } catch (e) {}
   }
 
@@ -1965,6 +2085,272 @@
     window.addEventListener("scroll", queueNav, { passive: true });
     window.addEventListener("resize", queueNav, { passive: true });
     syncNav();
+  }
+
+  /* ---------- release-updates signup (privacy-first lazy Turnstile) ---------- */
+  const UPDATES_ENDPOINT = "https://updates.johnny4young.dev/api/subscribe";
+  const TURNSTILE_SCRIPT_URL = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
+  const TURNSTILE_PLACEHOLDER = "__TURNSTILE_SITE_KEY__";
+  const UPDATES_MSG = {
+    unconfigured: {
+      tone: "info",
+      es: 'Los avisos por correo aún no están activos aquí. Mientras tanto, sigue las novedades en <a href="/rss.xml">/rss.xml</a>.',
+      en: 'Email updates aren’t active here yet. Meanwhile, follow releases via <a href="/rss.xml">/rss.xml</a>.'
+    },
+    invalidEmail: {
+      tone: "err",
+      es: "Ingresa un correo electrónico válido.",
+      en: "Enter a valid email address."
+    },
+    verifying: {
+      tone: "info",
+      es: "Verificando…",
+      en: "Verifying…"
+    },
+    submitting: {
+      tone: "info",
+      es: "Enviando…",
+      en: "Subscribing…"
+    },
+    challengeRequired: {
+      tone: "err",
+      es: "Completa la verificación y vuelve a intentarlo.",
+      en: "Complete the verification check and try again."
+    },
+    subscribed: {
+      tone: "ok",
+      es: "¡Listo! Revisa tu correo para confirmar la suscripción.",
+      en: "Subscribed! Check your inbox to confirm your email."
+    },
+    alreadySubscribed: {
+      tone: "ok",
+      es: "Ese correo ya está suscrito a los avisos de gancho.",
+      en: "That email is already subscribed to gancho updates."
+    },
+    rateLimited: {
+      tone: "err",
+      es: "Demasiados intentos. Intenta de nuevo en un momento.",
+      en: "Too many attempts. Please try again in a moment."
+    },
+    rejected: {
+      tone: "err",
+      es: "No se pudo verificar la solicitud. Revisa tu correo e intenta de nuevo.",
+      en: "Couldn’t verify the request. Check your email and try again."
+    },
+    failed: {
+      tone: "err",
+      es: 'No pudimos completar la suscripción ahora. Intenta más tarde o usa <a href="/rss.xml">/rss.xml</a>.',
+      en: 'Couldn’t complete signup right now. Try again later or use <a href="/rss.xml">/rss.xml</a>.'
+    }
+  };
+
+  const updatesForm = document.getElementById("updates-form");
+  const updatesEmail = document.getElementById("updates-email");
+  const updatesCrossPromo = document.getElementById("updates-cross-promo");
+  const updatesSubmit = document.getElementById("updates-submit");
+  const updatesTurnstile = document.getElementById("updates-turnstile");
+  const updatesStatus = document.getElementById("updates-status");
+  let updatesStatusKey = "";
+  let turnstileLoadPromise = null;
+  let turnstileWidgetId = null;
+  let turnstileToken = "";
+  let pendingUpdatesSubmit = false;
+  let updatesInFlight = false;
+
+  function renderUpdatesStatus() {
+    if (!updatesStatus) return;
+    const entry = UPDATES_MSG[updatesStatusKey];
+    if (!entry) {
+      updatesStatus.textContent = "";
+      updatesStatus.removeAttribute("data-tone");
+      return;
+    }
+    const lang = html.dataset.lang === "en" ? "en" : "es";
+    updatesStatus.dataset.tone = entry.tone;
+    updatesStatus.innerHTML = entry[lang];
+  }
+
+  function setUpdatesStatus(key) {
+    updatesStatusKey = key;
+    renderUpdatesStatus();
+  }
+
+  function getTurnstileSiteKey() {
+    const raw = (updatesForm?.dataset.turnstileSiteKey || "").trim();
+    return raw && raw !== TURNSTILE_PLACEHOLDER ? raw : "";
+  }
+
+  function isValidEmail(value) {
+    return Boolean(updatesEmail && updatesEmail.validity.valid && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value));
+  }
+
+  function resolvedTurnstileTheme() {
+    const attr = html.getAttribute("data-theme");
+    if (attr === "dark" || attr === "light") return attr;
+    return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  }
+
+  function ensureTurnstileWidget() {
+    const siteKey = getTurnstileSiteKey();
+    if (!siteKey || !updatesTurnstile) return Promise.resolve(false);
+    if (turnstileWidgetId !== null) return Promise.resolve(true);
+    if (turnstileLoadPromise) return turnstileLoadPromise;
+
+    turnstileLoadPromise = new Promise(resolve => {
+      let script = null;
+      const giveUp = () => { script?.remove(); turnstileLoadPromise = null; resolve(false); };
+      const mount = () => {
+        if (!window.turnstile) { giveUp(); return; }
+        updatesTurnstile.hidden = false;
+        turnstileWidgetId = window.turnstile.render(updatesTurnstile, {
+          sitekey: siteKey,
+          theme: resolvedTurnstileTheme(),
+          language: html.dataset.lang === "en" ? "en" : "es",
+          callback: token => {
+            turnstileToken = token || "";
+            if (pendingUpdatesSubmit && turnstileToken) {
+              pendingUpdatesSubmit = false;
+              void submitUpdatesRequest();
+            }
+          },
+          "expired-callback": () => { turnstileToken = ""; },
+          "error-callback": () => {
+            turnstileToken = "";
+            if (pendingUpdatesSubmit) {
+              pendingUpdatesSubmit = false;
+              setUpdatesStatus("challengeRequired");
+            }
+          }
+        });
+        resolve(true);
+      };
+
+      if (window.turnstile) { mount(); return; }
+      script = document.createElement("script");
+      script.src = TURNSTILE_SCRIPT_URL;
+      script.async = true;
+      script.defer = true;
+      script.addEventListener("load", mount, { once: true });
+      script.addEventListener("error", giveUp, { once: true });
+      document.head.append(script);
+    });
+    return turnstileLoadPromise;
+  }
+
+  function refreshTurnstileWidget() {
+    if (turnstileWidgetId === null) return;
+    try { window.turnstile?.remove(turnstileWidgetId); } catch (e) {}
+    turnstileWidgetId = null;
+    turnstileLoadPromise = null;
+    turnstileToken = "";
+    void ensureTurnstileWidget();
+  }
+
+  async function submitUpdatesRequest() {
+    if (!updatesForm || !updatesEmail || !updatesSubmit || updatesInFlight) return;
+    const email = updatesEmail.value.trim();
+    if (!isValidEmail(email)) {
+      updatesEmail.setAttribute("aria-invalid", "true");
+      setUpdatesStatus("invalidEmail");
+      updatesEmail.focus();
+      return;
+    }
+
+    const token = turnstileToken || (turnstileWidgetId !== null && window.turnstile?.getResponse?.(turnstileWidgetId)) || "";
+    if (!token) {
+      setUpdatesStatus(pendingUpdatesSubmit ? "challengeRequired" : "verifying");
+      pendingUpdatesSubmit = true;
+      return;
+    }
+
+    updatesInFlight = true;
+    updatesSubmit.disabled = true;
+    updatesSubmit.setAttribute("aria-busy", "true");
+    setUpdatesStatus("submitting");
+
+    try {
+      const res = await fetch(UPDATES_ENDPOINT, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "Accept": "application/json" },
+        body: JSON.stringify({
+          email,
+          product: "gancho",
+          lang: html.dataset.lang === "en" ? "en" : "es",
+          crossPromo: Boolean(updatesCrossPromo?.checked),
+          source: "site",
+          turnstileToken: token
+        })
+      });
+      let data = null;
+      try { data = await res.json(); } catch (e) {}
+
+      if (res.ok) {
+        updatesForm.reset();
+        updatesEmail.setAttribute("aria-invalid", "false");
+        setUpdatesStatus(data?.alreadySubscribed ? "alreadySubscribed" : "subscribed");
+      } else if (res.status === 429) {
+        setUpdatesStatus("rateLimited");
+      } else if (res.status === 400 || res.status === 403) {
+        setUpdatesStatus("rejected");
+      } else {
+        setUpdatesStatus("failed");
+      }
+    } catch (e) {
+      setUpdatesStatus("failed");
+    } finally {
+      turnstileToken = "";
+      if (turnstileWidgetId !== null && window.turnstile?.reset) {
+        try { window.turnstile.reset(turnstileWidgetId); } catch (e) {}
+      }
+      updatesInFlight = false;
+      updatesSubmit.disabled = false;
+      updatesSubmit.removeAttribute("aria-busy");
+    }
+  }
+
+  if (updatesForm && updatesEmail) {
+    const lazyInitTurnstile = () => {
+      if (getTurnstileSiteKey()) void ensureTurnstileWidget();
+    };
+    updatesForm.addEventListener("focusin", lazyInitTurnstile, { once: true });
+    updatesForm.addEventListener("pointerdown", lazyInitTurnstile, { once: true });
+
+    updatesEmail.addEventListener("blur", () => {
+      const value = updatesEmail.value.trim();
+      if (!value) return;
+      const valid = isValidEmail(value);
+      updatesEmail.setAttribute("aria-invalid", String(!valid));
+      if (!valid) setUpdatesStatus("invalidEmail");
+    });
+
+    updatesEmail.addEventListener("input", () => {
+      if (updatesEmail.getAttribute("aria-invalid") === "true" && isValidEmail(updatesEmail.value.trim())) {
+        updatesEmail.setAttribute("aria-invalid", "false");
+        if (updatesStatusKey === "invalidEmail") setUpdatesStatus("");
+      }
+    });
+
+    updatesForm.addEventListener("submit", async e => {
+      e.preventDefault();
+      if (!getTurnstileSiteKey()) {
+        setUpdatesStatus("unconfigured");
+        return;
+      }
+      const email = updatesEmail.value.trim();
+      if (!isValidEmail(email)) {
+        updatesEmail.setAttribute("aria-invalid", "true");
+        setUpdatesStatus("invalidEmail");
+        updatesEmail.focus();
+        return;
+      }
+      updatesEmail.setAttribute("aria-invalid", "false");
+      const loaded = await ensureTurnstileWidget();
+      if (!loaded) {
+        setUpdatesStatus("failed");
+        return;
+      }
+      await submitUpdatesRequest();
+    });
   }
 
   /* ---------- release deep links ---------- */
