@@ -85,11 +85,24 @@ const PAIRS = [
   ['.price-was', '--text-tertiary', '--surface-card', false],
   ['.price-note', '--text-secondary', '--surface-card', false],
   ['.price-badge', '--green-600', '--surface-card', false, true],
+  ['.bundle-title', '--text-primary', '--surface-card', false],
+  ['.bundle-summary', '--text-secondary', '--surface-card', false],
+  ['.bundle-meta', '--text-tertiary', '--surface-card', false],
+  ['.bundle-now', '--text-primary', '--surface-card', false],
+  ['.bundle-was', '--text-tertiary', '--surface-card', false],
   ['.foot-note', '--text-tertiary', '--surface-app', false],
   ['.hero-foot', '--text-tertiary', '--surface-app', false],
   ['.sa-note', '--text-tertiary', '--surface-app', false],
   ['.ph-search', '--text-tertiary', '--surface-app', true],
   ['.ic-card .tier', '--text-tertiary', '--surface-card', true],
+  ['.updates-label', '--text-secondary', '--surface-card', false],
+  ['.updates-check-label', '--text-secondary', '--surface-card', false],
+  ['.updates-status', '--text-secondary', '--surface-card', false],
+  ['.updates-status[data-tone="ok"]', '--accent-text', '--surface-card', false],
+  ['.updates-status[data-tone="err"]', '--danger', '--surface-card', false],
+  ['.updates-fine', '--text-secondary', '--surface-card', false],
+  ['.updates-rss', '--accent-text', '--surface-card', false],
+  ['.updates-input::placeholder', '--text-tertiary', '--surface-app', false],
 ];
 
 test('formula matches known values', () => {
@@ -107,8 +120,8 @@ test('pairs still describe the actual small-text styles', () => {
     if (tinted) assert.ok(accentTint(body), `${selector} accent tint`);
     if (selected) assert.ok(body.includes('background: var(--surface-selection)'), selector);
   }
-  for (const [selector, background] of [['.price-card', '--surface-card'], ['.ic-card', '--surface-card'],
-    ['.phone-scr', '--surface-app'], ['body', '--surface-app']]) {
+  for (const [selector, background] of [['.price-card', '--surface-card'], ['.bundle-card', '--surface-card'], ['.ic-card', '--surface-card'],
+    ['.updates-card', '--surface-card'], ['.phone-scr', '--surface-app'], ['body', '--surface-app']]) {
     assert.ok(style(selector).includes(`background: var(${background})`), selector);
   }
 });
