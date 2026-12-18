@@ -109,6 +109,11 @@ struct PanelResultsView<RowContent: View>: View {
                     guard let id else { return }
                     reveal(id, with: proxy)
                 }
+                // Rows change height, so the kept scroll offset lands elsewhere.
+                .onChange(of: density) {
+                    guard let selectedID else { return }
+                    reveal(selectedID, with: proxy)
+                }
                 .onScrollPhaseChange { _, phase in
                     listIsScrolling = phase != .idle
                     if phase == .interacting { onUserScroll() }

@@ -117,7 +117,8 @@ final class PanelDisplayPreferencesUITests: XCTestCase {
             "-force-free-tier", "-start-capture-paused",
             "-opaque-panel-for-ui-test", "-place-panel-for-ui-test",
             "-suppress-storage-notice-for-ui-test", "-AppleLanguages", "(en)",
-            "-panel-content-width", "1080", "-panel-content-height", "680",
+            // Fits the hosted runner's 1024×768 display from the (100, 100) origin.
+            "-panel-content-width", "864", "-panel-content-height", "560",
             "-ui-test-defaults-suite", suite
         ])
         defer { app.terminate() }
@@ -130,6 +131,10 @@ final class PanelDisplayPreferencesUITests: XCTestCase {
             waitUntil { rows.firstMatch.frame.height > 0 },
             "standard rows must report a non-zero layout height")
         let standardHeight = rows.firstMatch.frame.height
+        let listScroll = panel.scrollViews.containing(.any, identifier: "clip-row").firstMatch
+        let visibleBounds =
+            listScroll.exists && !listScroll.frame.isEmpty ? listScroll.frame : panel.frame
+        let standardVisible = visibleRows(rows, in: visibleBounds).count
 
         let toggle = app.buttons["panel-density-toggle"].firstMatch
         XCTAssertTrue(toggle.appears(within: 3))
@@ -143,16 +148,10 @@ final class PanelDisplayPreferencesUITests: XCTestCase {
         let compactHeight = rows.firstMatch.frame.height
         XCTAssertGreaterThan(standardHeight, compactHeight + 20)
 
-        let listScroll = panel.scrollViews.containing(.any, identifier: "clip-row").firstMatch
-        let visibleBounds =
-            listScroll.exists && !listScroll.frame.isEmpty ? listScroll.frame : panel.frame
-        let visibleRows = rows.allElementsBoundByIndex.filter { row in
-            !row.frame.isEmpty && row.frame.minY >= visibleBounds.minY
-                && row.frame.maxY <= visibleBounds.maxY
-        }
+        let compactVisible = visibleRows(rows, in: visibleBounds).count
         XCTAssertGreaterThanOrEqual(
-            visibleRows.count, 25,
-            "compact density in a large panel must fit 25+ visible rows without scrolling")
+            compactVisible, standardVisible * 2,
+            "compact rows must fit at least twice the standard rows (\(standardVisible))")
 
         try focusSearch(in: app, before: "navigating compact rows")
         app.typeKey(.downArrow, modifierFlags: [])
@@ -173,14 +172,35 @@ final class PanelDisplayPreferencesUITests: XCTestCase {
             "toggling density off must restore standard two-line rows")
         XCTAssertEqual(toggle.value as? String, "Off")
 
+        try assertCommandDKeepsDeepSelectionVisible(
+            in: app, rows: rows, toggle: toggle, bounds: visibleBounds)
+
+        try keepRender(of: "history-panel", in: app, named: "panel-list-density-compact")
+    }
+
+    /// Selects a row far below the first screen, where the shorter compact rows
+    /// would otherwise leave it outside the kept scroll offset, then presses ⌘D.
+    @MainActor
+    private func assertCommandDKeepsDeepSelectionVisible(
+        in app: XCUIApplication, rows: XCUIElementQuery, toggle: XCUIElement, bounds: CGRect
+    ) throws {
         try focusSearch(in: app, before: "⌘D")
+        for _ in 0..<40 { app.typeKey(.downArrow, modifierFlags: []) }
         app.typeKey("d", modifierFlags: .command)
         XCTAssertTrue(
             waitUntil { self.hasCompactRowHeight(rows) },
             "⌘D must toggle back to compact single-line rows")
         XCTAssertEqual(toggle.value as? String, "On")
+        XCTAssertTrue(
+            waitUntil { self.visibleRows(rows, in: bounds).contains(where: \.isSelected) },
+            "switching density must keep the selected row on screen")
+    }
 
-        try keepRender(of: "history-panel", in: app, named: "panel-list-density-compact")
+    @MainActor
+    private func visibleRows(_ rows: XCUIElementQuery, in bounds: CGRect) -> [XCUIElement] {
+        rows.allElementsBoundByIndex.filter { row in
+            !row.frame.isEmpty && row.frame.minY >= bounds.minY && row.frame.maxY <= bounds.maxY
+        }
     }
 
     @MainActor

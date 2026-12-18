@@ -39,9 +39,11 @@ extension ClipCard {
                     .foregroundStyle(GanchoTokens.Palette.ink3)
                     .lineLimit(1)
             }
-        } else if case .kindName = content.headline, !content.details.isEmpty {
+        } else if !content.details.isEmpty {
+            // The details truncate first so the clip itself stays readable.
             HStack(spacing: 4) {
                 compactHeadline
+                    .layoutPriority(1)
                 Text(verbatim: "·")
                     .panelFont(.caption)
                     .foregroundStyle(GanchoTokens.Palette.ink3)

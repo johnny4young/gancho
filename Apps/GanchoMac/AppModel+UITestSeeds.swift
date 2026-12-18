@@ -95,8 +95,8 @@ extension AppModel {
         #endif
     }
 
-    /// UI-test hook: seeds 32 diverse same-day clips into a throwaway durable
-    /// store so compact density can verify 25–30 visible rows in one viewport.
+    /// UI-test hook: seeds 120 diverse same-day clips into a throwaway durable
+    /// store, enough to fill a compact viewport and scroll well past it.
     private func seedCompactDensityClipsIfRequested() -> Task<Void, Never>? {
         #if DEBUG
             guard CommandLine.arguments.contains("-seed-compact-density-clips"),
@@ -105,9 +105,10 @@ extension AppModel {
             return Task {
                 let now = Date()
                 let startOfToday = Calendar.current.startOfDay(for: now)
-                let latest = max(now, startOfToday.addingTimeInterval(32))
-                let step = min(30.0, latest.timeIntervalSince(startOfToday) / 32.0)
-                for index in 0..<32 {
+                let count = 120
+                let latest = max(now, startOfToday.addingTimeInterval(TimeInterval(count)))
+                let step = min(30.0, latest.timeIntervalSince(startOfToday) / Double(count))
+                for index in 0..<count {
                     let createdAt = latest.addingTimeInterval(-TimeInterval(index) * step)
                     let label = String(format: "Density clip %02d", index)
                     let kind: ClipContentKind

@@ -241,5 +241,18 @@
                 }
             }
         }
+
+        @Test("A compact row still shows the details line after its headline")
+        func compactRowShowsDetails() throws {
+            func pixels(title: String) throws -> Data? {
+                let item = ClipItem(
+                    kind: .url, title: title, preview: "https://gancho.app/docs",
+                    contentHash: "compact-details")
+                let image = try #require(
+                    render(ClipCard(item: item, density: .compact), dark: false))
+                return image.dataProvider?.data as Data?
+            }
+            #expect(try pixels(title: "Release checklist") != pixels(title: ""))
+        }
     }
 #endif
