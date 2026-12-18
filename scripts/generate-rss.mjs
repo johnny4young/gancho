@@ -1,5 +1,9 @@
 #!/usr/bin/env node
 // Generate site/rss.xml (RSS 2.0) from Keep a Changelog entries in CHANGELOG.md.
+// Only versions with a git tag v<version> are published, since each item links
+// to its release page. --tags v1,v2 overrides `git tag --list`; --include-untagged
+// skips the filter (structure checks on shallow clones).
+import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -12,17 +16,23 @@ const RELEASE_TAG_BASE = 'https://github.com/johnny4young/gancho/releases/tag/v'
 function parseArgs(argv) {
   let input = resolve(REPO_ROOT, 'CHANGELOG.md');
   let output = resolve(REPO_ROOT, 'site/rss.xml');
+  let tags = null;
+  let includeUntagged = false;
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === '--input' && argv[i + 1]) {
       input = resolve(argv[++i]);
     } else if (arg === '--output' && argv[i + 1]) {
       output = resolve(argv[++i]);
+    } else if (arg === '--tags' && argv[i + 1]) {
+      tags = new Set(argv[++i].split(',').filter(Boolean));
+    } else if (arg === '--include-untagged') {
+      includeUntagged = true;
     } else {
       throw new Error(`Unknown or incomplete argument: ${arg}`);
     }
   }
-  return { input, output };
+  return { input, output, tags, includeUntagged };
 }
 
 function stripInvalidXmlChars(text) {
@@ -215,12 +225,21 @@ function buildRssXml(releases) {
 }
 
 function main() {
-  const { input, output } = parseArgs(process.argv.slice(2));
+  const { input, output, tags, includeUntagged } = parseArgs(process.argv.slice(2));
   const markdown = readFileSync(input, 'utf8');
-  const releases = parseChangelog(markdown);
+  const tagged =
+    tags ??
+    new Set(
+      execFileSync('git', ['tag', '--list', 'v*'], { cwd: REPO_ROOT, encoding: 'utf8' })
+        .split('\n')
+        .filter(Boolean),
+    );
+  const releases = parseChangelog(markdown).filter(
+    (release) => includeUntagged || tagged.has(`v${release.version}`),
+  );
 
   if (releases.length === 0) {
-    console.error(`generate-rss: no dated release entries found in ${input}`);
+    console.error(`generate-rss: no dated, tagged release entries found in ${input}`);
     process.exit(1);
   }
 

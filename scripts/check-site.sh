@@ -30,12 +30,14 @@ grep -q 'CHANGELOG.md' site/index.html || fail "site/index.html must link releas
 # prove the generator still produces a feed.
 rss_tmp="$(mktemp)"
 trap 'rm -f "$rss_tmp"' EXIT
-node scripts/generate-rss.mjs --output "$rss_tmp" >/dev/null || fail "scripts/generate-rss.mjs failed to build the feed from CHANGELOG.md"
+node scripts/generate-rss.mjs --include-untagged --output "$rss_tmp" >/dev/null || fail "scripts/generate-rss.mjs failed to build the feed from CHANGELOG.md"
 grep -q '<item>' "$rss_tmp" || fail "generated RSS feed has no items"
 grep -Fq 'type="application/rss+xml"' site/index.html || fail "site/index.html must declare the RSS alternate feed link"
 grep -Fq 'href="/rss.xml"' site/index.html || fail "site/index.html must link /rss.xml"
 grep -Fq 'data-turnstile-site-key="__TURNSTILE_SITE_KEY__"' site/index.html \
 	|| fail "site/index.html must include the Turnstile site-key placeholder"
+grep -Fq '<div class="updates-card" id="updates">' site/index.html \
+	|| fail "site/index.html must keep the signup card markup that pages.yml strips when no Turnstile key is set"
 ! grep -Eiq '<script[^>]+src="https://challenges\.cloudflare\.com/turnstile' site/index.html \
 	|| fail "site/index.html must lazy-load Turnstile on interaction, not eagerly in markup"
 grep -q 'property="og:image"' site/index.html || fail "site/index.html must set a social preview image"

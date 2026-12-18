@@ -323,6 +323,7 @@
   .updates-opt { display: flex; align-items: center; gap: 10px; }
   .updates-check { width: 18px; height: 18px; margin: 0; flex: none; accent-color: var(--accent); cursor: pointer; }
   .updates-check-label { font-size: var(--text-footnote); color: var(--text-secondary); cursor: pointer; padding: 6px 0; }
+  .updates-fine { margin: 0; font-size: var(--text-footnote); color: var(--text-secondary); }
   .updates-turnstile { min-height: 65px; }
   .updates-status { margin: 0; font-size: var(--text-footnote); color: var(--text-secondary); min-height: 1.4em; }
   .updates-status:empty { display: none; }
@@ -1349,6 +1350,7 @@
           <input id="updates-cross-promo" class="updates-check" type="checkbox" name="crossPromo" value="true" />
           <label class="updates-check-label" for="updates-cross-promo" data-i18n="updates.crossPromo">También avísame cuando lance nuevas apps</label>
         </div>
+        <p class="updates-fine" data-i18n="updates.privacy">Tu correo lo recibe updates.johnny4young.dev, operado por el mantenedor, y solo se usa para avisos de lanzamiento. Cada correo incluye un enlace para cancelar.</p>
         <div id="updates-turnstile" class="updates-turnstile" hidden></div>
         <p id="updates-status" class="updates-status" role="status" aria-live="polite"></p>
       </form>
@@ -1379,7 +1381,7 @@
         <svg class="mark" viewBox="0 0 96 96" fill="none" aria-hidden="true"><circle cx="50" cy="24" r="8" stroke="currentColor" stroke-width="7"/><path d="M50 32 L50 57 A15 15 0 1 1 35 57 L31.5 47.5" stroke="currentColor" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/></svg>
         gancho
       </a>
-      <p class="foot-note" data-i18n="foot.note">Código fuente disponible bajo FSL-1.1-MIT · versión pública 0.13. Sin trackers ni analítica de contenido; los diagnósticos anónimos de la app son opcionales y están desactivados por defecto.</p>
+      <p class="foot-note" data-i18n="foot.note">Código fuente disponible bajo FSL-1.1-MIT · versión pública 0.13. Sin analítica de contenido ni rastreadores publicitarios; los diagnósticos anónimos de la app son opcionales y están desactivados por defecto.</p>
     </div>
     <div class="foot-links">
       <a href="#privacy" data-i18n="nav.privacy">Privacidad</a>
@@ -1625,9 +1627,10 @@
       "updates.emailPlaceholder": "you@example.com",
       "updates.submit": "Subscribe",
       "updates.crossPromo": "Also notify me when new apps launch",
+      "updates.privacy": "Your email goes to updates.johnny4young.dev, run by the maintainer, and is only used for release updates. Every email has an unsubscribe link.",
       "cta.title": "Try gancho today.", "cta.lede": "A signed and notarized macOS release is available now; TestFlight and the App Store launch remain in preparation.",
       "cta.1": "Download the latest build", "cta.2": "View on GitHub",
-      "foot.note": "Source-available under FSL-1.1-MIT · public v0.13. No trackers or content analytics; optional anonymous app diagnostics are off by default."
+      "foot.note": "Source-available under FSL-1.1-MIT · public v0.13. No content analytics or ad trackers; optional anonymous app diagnostics are off by default."
     }
   };
 
