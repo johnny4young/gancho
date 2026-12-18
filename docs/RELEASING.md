@@ -121,8 +121,10 @@ bottom; the sections below hold the detail behind each step.
     - `site/appcast.xml`: the release's `appcast.xml` asset. This mirror is the
       base the next release's `generate_appcast` extends, so keep it current.
     - README `**Status: public vX.Y.Z…**`, `docs/PRODUCT-TRUTH.md`,
-      `docs/DEPLOYMENT-FLOOR.md` and the site kicker (`Disponible · vX.Y.Z`,
-      `Available now · vX.Y.Z`).
+      `docs/DEPLOYMENT-FLOOR.md`, the site kicker (`Disponible · vX.Y.Z`,
+      `Available now · vX.Y.Z`) and the three landing DMG size badges
+      (`data-dmg-size`, the appcast length in decimal MB;
+      `scripts/check-product-truth.sh` prints the expected value).
     - The `CHANGELOG.md` date set to the publication day, plus an
       `[Unreleased]` `### Fixed` entry for the alignment itself.
     - `docs/releases/vX.Y.Z.md` `## Release verification`: publication date,

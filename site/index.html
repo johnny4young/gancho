@@ -4,13 +4,13 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>gancho — tu portapapeles, en todas partes · privado por diseño</title>
-<meta name="description" content="gancho es un gestor de historial del portapapeles y biblioteca de snippets para Mac, iPhone y iPad: cifrado local, búsqueda instantánea, OCR e IA en el dispositivo sin telemetría de contenido." />
+<meta name="description" content="gancho es un gestor de historial del portapapeles y biblioteca de snippets nativo y ligero para Mac, iPhone y iPad: local-first, cifrado, búsqueda instantánea, OCR e IA en el dispositivo sin telemetría de contenido." />
 <meta name="theme-color" content="#f5f5f7" media="(prefers-color-scheme: light)" />
 <meta name="theme-color" content="#1c1c1e" media="(prefers-color-scheme: dark)" />
 <link rel="canonical" href="https://gancho.app/" />
 <meta property="og:type" content="website" />
 <meta property="og:title" content="gancho — your clipboard, everywhere" />
-<meta property="og:description" content="A private-by-design clipboard history and snippet library for Mac, iPhone, and iPad. Local-first, encrypted, on-device AI." />
+<meta property="og:description" content="A private-by-design, native clipboard history and snippet library for Mac, iPhone, and iPad. Local-first, encrypted, on-device AI." />
 <meta property="og:url" content="https://gancho.app/" />
 <meta property="og:image" content="https://gancho.app/assets/v0.13.0-release.png" />
 <meta property="og:image:width" content="1200" />
@@ -68,6 +68,8 @@
   .btn-ghost { background: var(--surface-card); color: var(--text-primary); border-color: var(--hairline); box-shadow: var(--shadow-card); }
   .btn-ghost:hover { background: var(--surface-selection); border-color: color-mix(in srgb, var(--text-primary) 22%, var(--hairline)); }
   .btn-sm { height: 36px; padding: 0 14px; font-size: var(--text-title); }
+  .btn-dl { gap: 10px; max-width: 100%; }
+  .btn-meta { display: inline-flex; align-items: center; padding: 3px 9px; border-radius: var(--radius-pill); background: rgba(7, 28, 12, 0.12); color: var(--text-on-accent); font-size: var(--text-footnote); font-weight: var(--weight-semibold); line-height: 1.25; font-variant-numeric: tabular-nums; white-space: nowrap; }
 
   /* ---- NAV ---- */
   header.nav { position: sticky; top: 0; z-index: 100; padding-top: 10px; }
@@ -510,7 +512,7 @@
     .bundle-card { flex-direction: column; align-items: stretch; padding: 18px 20px; gap: 14px; }
     .bundle-side { align-items: flex-start; }
     .price-actions { flex-direction: column; align-items: stretch; }
-    .price-actions .btn, .bundle-cta, .cta-actions .btn, .hero-cta .btn, .updates-btn { width: 100%; white-space: normal; height: auto; min-height: 44px; padding: 11px 16px; text-align: center; }
+    .price-actions .btn, .bundle-cta, .cta-actions .btn, .hero-cta .btn, .updates-btn { width: 100%; white-space: normal; height: auto; min-height: 44px; padding: 11px 16px; text-align: center; flex-wrap: wrap; }
     .updates-card { padding: 20px 18px; }
   }
   @media (max-width: 640px) {
@@ -608,15 +610,18 @@
     <div>
       <span class="eyebrow"><span class="dot"></span><span data-i18n="hero.badge">Privado por diseño · versión pública 0.13</span></span>
       <h1 class="display"><span data-i18n="hero.title">Tu portapapeles, en todas partes</span><span style="color:var(--text-tertiary)" data-i18n="hero.title2"> — privado por diseño.</span></h1>
-      <p class="lede" data-i18n="hero.lede">gancho convierte lo que copias en memoria privada, cifrada y buscable al instante en tu Mac. En v0.13.0 suma Pro vía Polar, recuperación de copias archivadas, broker verificado para la CLI y MCP en un paso, sobre el panel en grafito con un acento lima y OCR gratuito. La validación entre dispositivos sigue pendiente.</p>
+      <p class="lede" data-i18n="hero.lede">Memoria cifrada y buscable al instante para lo que copias en tu Mac. App nativa de Swift y SwiftUI con huella mínima: local-first, OCR gratuito y sin telemetría de contenido.</p>
       <div class="hero-cta">
-        <a class="btn btn-accent" href="https://github.com/johnny4young/gancho/releases/latest" data-i18n="hero.cta1">Descargar para macOS</a>
+        <a class="btn btn-accent btn-dl" href="https://github.com/johnny4young/gancho/releases/latest">
+          <span data-i18n="hero.cta1">Descargar para macOS</span>
+          <span class="btn-meta">DMG · <span data-dmg-size>15.1 MB</span></span>
+        </a>
         <a class="btn btn-ghost" href="#features" data-i18n="hero.cta2">Ver las funciones</a>
       </div>
       <div class="hero-foot">
         <span data-i18n="hero.f1">macOS 26+ · iOS/iPadOS: aún no disponible</span><span class="sep"></span>
-        <span data-i18n="hero.f2">Gratis y de código abierto</span><span class="sep"></span>
-        <span data-i18n="hero.f3">Sin servidores intermedios · sin telemetría de contenido</span>
+        <span data-i18n="hero.f2">DMG notarizado · app nativa de Swift</span><span class="sep"></span>
+        <span data-i18n="hero.f3">Gratis en local · FSL-1.1-MIT</span>
       </div>
     </div>
 
@@ -1456,9 +1461,12 @@
   <div class="wrap">
     <div class="cta-inner">
       <h2 class="h2" data-i18n="cta.title">Prueba gancho hoy.</h2>
-      <p class="lede" data-i18n="cta.lede">Ya hay un release de macOS firmado y notarizado; TestFlight y el lanzamiento en la App Store siguen en preparación.</p>
+      <p class="lede"><span data-i18n="cta.lede1">Un DMG notarizado de </span><span data-dmg-size>15.1 MB</span><span data-i18n="cta.lede2">: app nativa de Swift, local-first desde el primer arranque. TestFlight y App Store siguen en preparación.</span></p>
       <div class="cta-actions">
-        <a class="btn btn-accent" href="https://github.com/johnny4young/gancho/releases/latest" data-i18n="cta.1">Descargar la última build</a>
+        <a class="btn btn-accent btn-dl" href="https://github.com/johnny4young/gancho/releases/latest">
+          <span data-i18n="cta.1">Descargar para macOS</span>
+          <span class="btn-meta">DMG · <span data-dmg-size>15.1 MB</span></span>
+        </a>
         <a class="btn btn-ghost" href="https://github.com/johnny4young/gancho" data-i18n="cta.2">Ver en GitHub</a>
       </div>
     </div>
@@ -1500,9 +1508,9 @@
       "nav.privacy": "Privacy", "nav.features": "Features", "nav.worlds": "How it works", "nav.platforms": "Platforms", "nav.pricing": "Pricing", "nav.changelog": "Changelog", "nav.download": "Download",
       "hero.badge": "Private by design · public v0.13",
       "hero.title": "Your clipboard, everywhere", "hero.title2": " — private by design.",
-      "hero.lede": "gancho turns what you copy into private, encrypted, instantly searchable memory on your Mac. v0.13.0 adds Polar Pro licensing, archived history recovery, a verified CLI key broker, and one-step MCP setup on top of the graphite panel, ⌘K actions, and free manual OCR. Cross-device validation remains pending.",
+      "hero.lede": "Encrypted, instantly searchable memory for what you copy on Mac. A native Swift and SwiftUI app with a minimal footprint: local-first storage, free OCR, and no content telemetry.",
       "hero.cta1": "Download for macOS", "hero.cta2": "See the features",
-      "hero.f1": "macOS 26+ · iOS/iPadOS: not yet available", "hero.f2": "Free & open source", "hero.f3": "No middle servers · no content telemetry",
+      "hero.f1": "macOS 26+ · iOS/iPadOS: not yet available", "hero.f2": "Notarized DMG · native Swift app", "hero.f3": "Free locally · FSL-1.1-MIT",
       "hero.panel_aria": "Interactive gancho panel preview",
       "panel.theme_aria": "Panel appearance", "panel.theme.dark": "Dark", "panel.theme.light": "Light",
       "panel.surface_aria": "Panel surface", "panel.surface.solid": "Solid", "panel.surface.glass": "Glass",
@@ -1728,8 +1736,8 @@
       "updates.submit": "Subscribe",
       "updates.crossPromo": "Also notify me when new apps launch",
       "updates.privacy": "Your email goes to updates.johnny4young.dev, run by the maintainer, and is only used for release updates. Every email has an unsubscribe link.",
-      "cta.title": "Try gancho today.", "cta.lede": "A signed and notarized macOS release is available now; TestFlight and the App Store launch remain in preparation.",
-      "cta.1": "Download the latest build", "cta.2": "View on GitHub",
+      "cta.title": "Try gancho today.", "cta.lede1": "A ", "cta.lede2": " notarized DMG of a native Swift app, local-first out of the box. TestFlight and the App Store launch remain in preparation.",
+      "cta.1": "Download for macOS", "cta.2": "View on GitHub",
       "foot.note": "Source-available under FSL-1.1-MIT · public v0.13. No content analytics or ad trackers; optional anonymous app diagnostics are off by default."
     }
   };
@@ -1741,7 +1749,7 @@
     },
     en: {
       title: "gancho — your clipboard, everywhere · private by design",
-      desc: "gancho is a private-by-design clipboard history and snippet library for Mac, iPhone, and iPad: local encrypted history, instant recall, offline OCR, and on-device AI."
+      desc: "gancho is a lightweight native Swift clipboard history and snippet library for Mac, iPhone, and iPad: local-first encrypted history, instant recall, offline OCR, and on-device AI."
     }
   };
 
