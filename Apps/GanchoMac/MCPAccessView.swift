@@ -175,13 +175,13 @@ struct MCPAccessView: View {
                         model.toasts.show(GanchoToast(message: "Copied"))
                     }
                     .controlSize(.small)
-                    .accessibilityHint(Text(verbatim: grant.safeClientName))
+                    .accessibilityLabel(Text("Copy server command for \(grant.safeClientName)"))
                     .accessibilityIdentifier("mcp-copy-command-\(slug)")
                     Button("Revoke", role: .destructive) {
                         model.revokeMCPGrant(id: grant.id)
                     }
                     .controlSize(.small)
-                    .accessibilityHint(Text(verbatim: grant.safeClientName))
+                    .accessibilityLabel(Text("Revoke \(grant.safeClientName)"))
                     .accessibilityIdentifier("mcp-revoke-client-\(slug)")
                 } else if state == .expired, grant.canRenew {
                     Menu("Renew") {
@@ -194,7 +194,7 @@ struct MCPAccessView: View {
                     .buttonStyle(.automatic)
                     .controlSize(.small)
                     .fixedSize()
-                    .accessibilityHint(Text(verbatim: grant.safeClientName))
+                    .accessibilityLabel(Text("Renew \(grant.safeClientName)"))
                     .accessibilityIdentifier("mcp-renew-client-\(slug)")
                 }
             }

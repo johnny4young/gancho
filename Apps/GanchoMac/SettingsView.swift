@@ -136,21 +136,11 @@ private struct SettingsSidebar: View {
             privacyCenterCard
         }
         .focusSection()
-        .onKeyPress(.upArrow, phases: [.down, .repeat]) { press in
-            guard focusedTab != nil, press.modifiers.isEmpty else { return .ignored }
-            moveSelection(by: -1)
-            return .handled
-        }
-        .onKeyPress(.downArrow, phases: [.down, .repeat]) { press in
-            guard focusedTab != nil, press.modifiers.isEmpty else { return .ignored }
-            moveSelection(by: 1)
-            return .handled
-        }
         .onMoveCommand { direction in
-            guard focusedTab != nil else { return }
+            guard let currentTab = focusedTab else { return }
             switch direction {
-            case .up: moveSelection(by: -1)
-            case .down: moveSelection(by: 1)
+            case .up: moveSelection(from: currentTab, by: -1)
+            case .down: moveSelection(from: currentTab, by: 1)
             default: break
             }
         }
@@ -168,10 +158,10 @@ private struct SettingsSidebar: View {
         .background(Color(nsColor: .windowBackgroundColor))
     }
 
-    private func moveSelection(by delta: Int) {
+    private func moveSelection(from currentTab: SettingsTab, by delta: Int) {
         let tabs = SettingsTab.allCases
-        guard let currentIndex = tabs.firstIndex(of: selection) else { return }
-        let nextIndex = (currentIndex + delta + tabs.count) % tabs.count
+        guard let currentIndex = tabs.firstIndex(of: currentTab) else { return }
+        let nextIndex = min(max(currentIndex + delta, 0), tabs.count - 1)
         let nextTab = tabs[nextIndex]
         selection = nextTab
         focusedTab = nextTab
@@ -230,6 +220,7 @@ private struct SettingsSidebar: View {
         return Button {
             selection = tab
             Task { @MainActor in
+                guard selection == tab else { return }
                 focusedTab = tab
             }
         } label: {

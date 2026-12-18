@@ -7,6 +7,15 @@ public enum ButtonStates {
     public static let hoverStep = 0.08
     public static let pressedStep = 0.16
     public static let disabledOpacity = 0.4
+
+    static func washOpacity(
+        isEnabled: Bool, isPressed: Bool, isHovering: Bool, contrast: ColorSchemeContrast
+    ) -> Double {
+        guard isEnabled else { return 0 }
+        if isPressed { return contrast == .increased ? 0.14 : 0.09 }
+        if isHovering { return contrast == .increased ? 0.09 : 0.05 }
+        return 0
+    }
 }
 
 /// One saturated control per surface: `primary` is the verb Return runs, and
@@ -66,24 +75,27 @@ extension View {
 
 private struct GanchoPlainButtonStyle: ButtonStyle {
     let cornerRadius: CGFloat
+
+    func makeBody(configuration: Configuration) -> some View {
+        GanchoPlainButtonBody(cornerRadius: cornerRadius, configuration: configuration)
+    }
+}
+
+private struct GanchoPlainButtonBody: View {
+    let cornerRadius: CGFloat
+    let configuration: ButtonStyleConfiguration
+
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.isFocused) private var isFocused
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isHovering = false
 
-    func makeBody(configuration: Configuration) -> some View {
+    var body: some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-        let washOpacity: Double =
-            if !isEnabled {
-                0
-            } else if configuration.isPressed {
-                contrast == .increased ? 0.14 : 0.09
-            } else if isHovering {
-                contrast == .increased ? 0.09 : 0.05
-            } else {
-                0
-            }
+        let washOpacity = ButtonStates.washOpacity(
+            isEnabled: isEnabled, isPressed: configuration.isPressed,
+            isHovering: isHovering, contrast: contrast)
         configuration.label
             .overlay {
                 if washOpacity > 0 {

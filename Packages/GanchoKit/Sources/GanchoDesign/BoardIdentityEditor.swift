@@ -145,7 +145,6 @@ public struct BoardIdentityEditor: View {
                 }
             }
             .accessibilityElement(children: .combine)
-            .accessibilityLabel(Text("\(board.name), Preview"))
         }
     }
 

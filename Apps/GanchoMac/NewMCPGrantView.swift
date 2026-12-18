@@ -78,13 +78,6 @@ struct NewMCPGrantView: View {
         .onAppear { boardID = boardID ?? model.boards.first?.id }
         .onChange(of: client) {
             failure = nil
-            if client == nil {
-                Task { @MainActor in
-                    await Task.yield()
-                    guard client == nil else { return }
-                    isClientNameFocused = true
-                }
-            }
         }
     }
 
@@ -101,6 +94,7 @@ struct NewMCPGrantView: View {
             if client == nil {
                 TextField("Client name", text: $clientName)
                     .focused($isClientNameFocused)
+                    .onAppear { isClientNameFocused = true }
                     .accessibilityIdentifier("mcp-new-client-name-field")
             }
         }

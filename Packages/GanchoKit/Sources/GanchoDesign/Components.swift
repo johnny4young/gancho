@@ -671,48 +671,9 @@ public struct ActionButton: View {
                 .lineLimit(1)
                 .padding(.horizontal, GanchoTokens.Spacing.sm)
                 .padding(.vertical, GanchoTokens.Spacing.xxs)
+                .ganchoSurface(radius: GanchoTokens.Radius.md)
         }
-        .buttonStyle(ActionButtonStyle())
-        .focusEffectDisabled()
+        .ganchoPlainButton(cornerRadius: GanchoTokens.Radius.md)
         .accessibilityIdentifier(identifier)
-    }
-}
-
-private struct ActionButtonStyle: ButtonStyle {
-    @Environment(\.isEnabled) private var isEnabled
-    @Environment(\.isFocused) private var isFocused
-    @Environment(\.colorSchemeContrast) private var contrast
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var isHovering = false
-
-    func makeBody(configuration: Configuration) -> some View {
-        let radius = GanchoTokens.Radius.md
-        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
-        let washOpacity: Double =
-            if !isEnabled {
-                0
-            } else if configuration.isPressed {
-                contrast == .increased ? 0.14 : 0.09
-            } else if isHovering {
-                contrast == .increased ? 0.09 : 0.05
-            } else {
-                0
-            }
-        configuration.label
-            .ganchoSurface(radius: radius)
-            .overlay {
-                if washOpacity > 0 {
-                    shape.fill(.primary.opacity(washOpacity)).allowsHitTesting(false)
-                }
-            }
-            .contentShape(shape)
-            .ganchoFocusRing(isFocused, cornerRadius: radius)
-            .opacity(isEnabled ? 1 : ButtonStates.disabledOpacity)
-            #if os(macOS)
-                .onHover { isHovering = $0 }
-            #endif
-            .animation(GanchoMotion.quick(reduceMotion: reduceMotion), value: isHovering)
-            .animation(
-                GanchoMotion.quick(reduceMotion: reduceMotion), value: configuration.isPressed)
     }
 }

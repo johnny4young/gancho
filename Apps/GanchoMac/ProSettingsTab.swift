@@ -5,8 +5,8 @@ import SwiftUI
 struct ProSettingsTab: View {
     @Environment(AppModel.self) private var model
     @State private var clipCount: Int?
-    @FocusState private var isMigrationFieldFocused: Bool
     #if GANCHO_DIRECT_DOWNLOAD
+        @FocusState private var isMigrationFieldFocused: Bool
         /// Result of the last deactivation, so a Polar outage is
         /// reported rather than swallowed — the slot may still be held.
         @State private var deactivationNote: LicenseNote?
@@ -167,6 +167,7 @@ struct ProSettingsTab: View {
                     TextField("New license key", text: $migrationKey)
                         .textFieldStyle(.roundedBorder)
                         .focused($isMigrationFieldFocused)
+                        .onAppear { isMigrationFieldFocused = true }
                         .disabled(isSubmittingMigration)
                         .accessibilityIdentifier("migrate-license-key-field")
                     Button("Activate new key") {
@@ -189,11 +190,6 @@ struct ProSettingsTab: View {
                 Button("Migrate license") {
                     isMigratingLicense = true
                     migrationNote = nil
-                    Task { @MainActor in
-                        await Task.yield()
-                        guard isMigratingLicense else { return }
-                        isMigrationFieldFocused = true
-                    }
                 }
                 .accessibilityIdentifier("migrate-license")
             }

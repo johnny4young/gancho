@@ -6130,23 +6130,6 @@
         }
       }
     },
-    "%@, Preview": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@, Preview"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@, Vista previa"
-          }
-        }
-      }
-    },
     "Disabled": {
       "extractionState": "manual",
       "localizations": {

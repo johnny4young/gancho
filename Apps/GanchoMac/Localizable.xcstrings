@@ -16148,23 +16148,6 @@
         }
       }
     },
-    "%@, Preview": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@, Preview"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@, Vista previa"
-          }
-        }
-      }
-    },
     "%@, not installed": {
       "extractionState": "manual",
       "localizations": {
@@ -16246,6 +16229,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Comando-S guarda los cambios"
+          }
+        }
+      }
+    },
+    "Copy server command for %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy server command for %@"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copiar comando del servidor para %@"
           }
         }
       }
@@ -16381,7 +16381,7 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Presiona las teclas para asignar el atajo, Supr para borrar o Escape para cancelar"
+            "value": "Presiona las teclas para asignar el atajo, Borrar para eliminar o Escape para cancelar"
           }
         }
       }
@@ -16433,6 +16433,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "Línea de tiempo de retención"
+          }
+        }
+      }
+    },
+    "Renew %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Renew %@"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Renovar %@"
+          }
+        }
+      }
+    },
+    "Revoke %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Revoke %@"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Revocar %@"
           }
         }
       }

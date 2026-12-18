@@ -4,7 +4,8 @@ final class SettingsAccessibilityUITests: XCTestCase {
     @MainActor
     func testSettingsTabsControlsAndModalDismissalAccessibility() throws {
         let app = try launchSettingsWindow(extraArguments: [
-            "-use-temp-durable-store", "-start-capture-paused", "-AppleLanguages", "(en)",
+            "-use-temp-durable-store", "-seed-sample-boards", "-start-capture-paused",
+            "-AppleLanguages", "(en)",
             "-ui-test-defaults-suite",
             "com.johnny4young.gancho.uitests.settings-a11y.\(UUID().uuidString)"
         ])
@@ -47,17 +48,22 @@ final class SettingsAccessibilityUITests: XCTestCase {
             .matching(identifier: "denylist-built-in").firstMatch
         XCTAssertTrue(builtIn.appears(within: 3))
 
+        let retentionTimeline = settings.descendants(matching: .any)
+            .matching(identifier: "retention-timeline").firstMatch
         app.typeKey(.downArrow, modifierFlags: [])
-        XCTAssertTrue(
-            settings.descendants(matching: .any)
-                .matching(identifier: "retention-timeline").firstMatch.appears(within: 3))
+        XCTAssertTrue(retentionTimeline.appears(within: 3))
 
         app.typeKey(.upArrow, modifierFlags: [])
         XCTAssertTrue(builtIn.appears(within: 3))
+        XCTAssertTrue(retentionTimeline.waitForNonexistence(timeout: 3))
     }
 
     @MainActor
     private func verifyGeneralTab(in settings: XCUIElement) {
+        let generalTab = settings.buttons["settings-tab-general"].firstMatch
+        XCTAssertTrue(generalTab.appears(within: 3))
+        generalTab.click()
+
         let appearancePicker = settings.descendants(matching: .any)
             .matching(identifier: "general-appearance").firstMatch
         XCTAssertTrue(appearancePicker.appears(within: 3))
@@ -93,9 +99,11 @@ final class SettingsAccessibilityUITests: XCTestCase {
         let builtIn = settings.descendants(matching: .any)
             .matching(identifier: "denylist-built-in").firstMatch
         XCTAssertTrue(builtIn.appears(within: 3))
-        XCTAssertEqual(builtIn.value as? Int, 0)
+        XCTAssertTrue(
+            waitForValue(0, of: builtIn, timeout: 2), "denylist-built-in starts collapsed")
         builtIn.click()
-        XCTAssertEqual(builtIn.value as? Int, 1)
+        XCTAssertTrue(
+            waitForValue(1, of: builtIn, timeout: 2), "denylist-built-in expands on click")
 
         let addMenu = settings.descendants(matching: .any)
             .matching(identifier: "denylist-add-menu").firstMatch
@@ -108,10 +116,11 @@ final class SettingsAccessibilityUITests: XCTestCase {
         let idField = settings.textFields["denylist-add-field"].firstMatch
         XCTAssertTrue(idField.appears(within: 3))
         try SynthesizedInput.requireForeground(app)
-        if SynthesizedInput.waitForKeyboardFocus(idField, timeout: 2) {
-            app.typeKey(.escape, modifierFlags: [])
-            XCTAssertTrue(idField.waitForNonexistence(timeout: 3))
-        }
+        XCTAssertTrue(
+            SynthesizedInput.waitForKeyboardFocus(idField, timeout: 2),
+            "denylist-add-field did not acquire keyboard focus")
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(idField.waitForNonexistence(timeout: 3))
 
         let openIntelligence = settings.buttons["open-intelligence"].firstMatch
         XCTAssertTrue(openIntelligence.appears(within: 3))
@@ -127,12 +136,31 @@ final class SettingsAccessibilityUITests: XCTestCase {
         }
         let awsKeysChip = intelligence.buttons["intelligence-secret-group-awsKeys"].firstMatch
         XCTAssertTrue(awsKeysChip.appears(within: 3))
-        XCTAssertEqual(awsKeysChip.value as? String, "Enabled")
+        XCTAssertTrue(
+            waitForValue("Enabled", of: awsKeysChip, timeout: 2),
+            "awsKeys chip should start Enabled")
         awsKeysChip.click()
-        XCTAssertEqual(awsKeysChip.value as? String, "Disabled")
+        XCTAssertTrue(
+            waitForValue("Disabled", of: awsKeysChip, timeout: 2),
+            "awsKeys chip should toggle to Disabled")
         awsKeysChip.click()
-        XCTAssertEqual(awsKeysChip.value as? String, "Enabled")
+        XCTAssertTrue(
+            waitForValue("Enabled", of: awsKeysChip, timeout: 2),
+            "awsKeys chip should toggle back to Enabled")
         intelligence.buttons[XCUIIdentifierCloseWindow].firstMatch.click()
+        XCTAssertTrue(intelligence.waitForNonexistence(timeout: 3))
+    }
+
+    @MainActor
+    private func waitForValue<T: Equatable>(
+        _ expected: T, of element: XCUIElement, timeout: TimeInterval
+    ) -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            if (element.value as? T) == expected { return true }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+        }
+        return (element.value as? T) == expected
     }
 
     @MainActor
@@ -168,6 +196,7 @@ final class SettingsAccessibilityUITests: XCTestCase {
             privacyCenter.descendants(matching: .any)
                 .matching(identifier: "privacy-hero-claim").firstMatch.appears(within: 3))
         privacyCenter.buttons[XCUIIdentifierCloseWindow].firstMatch.click()
+        XCTAssertTrue(privacyCenter.waitForNonexistence(timeout: 3))
     }
 
     @MainActor
@@ -184,16 +213,16 @@ final class SettingsAccessibilityUITests: XCTestCase {
 
         let addClient = mcpAccess.buttons["mcp-add-client-button"].firstMatch
         XCTAssertTrue(addClient.appears(within: 3))
-        if addClient.isEnabled {
-            addClient.click()
-            let sheetHeader = mcpAccess.descendants(matching: .any)
-                .matching(identifier: "mcp-new-client-header").firstMatch
-            XCTAssertTrue(sheetHeader.appears(within: 3))
-            try SynthesizedInput.requireForeground(app)
-            app.typeKey(.escape, modifierFlags: [])
-            XCTAssertTrue(sheetHeader.waitForNonexistence(timeout: 3))
-        }
+        XCTAssertTrue(addClient.isEnabled, "Add client must be enabled when boards exist")
+        addClient.click()
+        let sheetHeader = mcpAccess.descendants(matching: .any)
+            .matching(identifier: "mcp-new-client-header").firstMatch
+        XCTAssertTrue(sheetHeader.appears(within: 3))
+        try SynthesizedInput.requireForeground(app)
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(sheetHeader.waitForNonexistence(timeout: 3))
         mcpAccess.buttons[XCUIIdentifierCloseWindow].firstMatch.click()
+        XCTAssertTrue(mcpAccess.waitForNonexistence(timeout: 3))
     }
 
     @MainActor

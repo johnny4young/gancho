@@ -49,18 +49,20 @@ struct ManualOCRReview: View {
                     cornerRadius: GanchoTokens.Radius.sm, style: .continuous)
                 TextEditor(text: $draft)
                     .font(.body)
+                    .scrollContentBackground(.hidden)
+                    .accessibilityLabel(Text("Recognized text"))
+                    .accessibilityIdentifier("ocr-review-text")
                     .padding(4)
                     .background(GanchoTokens.Palette.controlFill, in: shape)
+                    .clipShape(shape)
                     .overlay(
                         shape.strokeBorder(
                             GanchoTokens.Palette.hairline2,
                             lineWidth: GanchoTokens.Stroke.hairline
                         )
                         .allowsHitTesting(false)
+                        .accessibilityHidden(true)
                     )
-                    .clipShape(shape)
-                    .accessibilityLabel(Text("Recognized text"))
-                    .accessibilityIdentifier("ocr-review-text")
                     .disabled(isWorking)
             }
             if clipboardChanged {

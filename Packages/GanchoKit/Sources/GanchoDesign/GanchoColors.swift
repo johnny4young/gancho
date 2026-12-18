@@ -224,6 +224,9 @@ extension GanchoTokens {
             return attributed
         }
 
+        /// Default opacity for placeholder highlight washes in the code editor.
+        public static let placeholderWashAlpha: Double = 0.16
+
         #if canImport(AppKit)
             /// Appearance-dynamic `NSColor` for a token kind (used by the AppKit
             /// Library editor so the tint updates live on a theme switch).
@@ -234,7 +237,7 @@ extension GanchoTokens {
 
             /// Appearance-dynamic background wash for highlighted tokens in the editor.
             public static func nsBackgroundColor(
-                for kind: GanchoSyntax.TokenKind, alpha: Double = 0.16
+                for kind: GanchoSyntax.TokenKind, alpha: Double = placeholderWashAlpha
             ) -> NSColor {
                 let t = triples(for: kind)
                 return ColorPair(
@@ -280,7 +283,9 @@ extension View {
 struct AccentText: ShapeStyle {
     func resolve(in environment: EnvironmentValues) -> Color.Resolved {
         if GanchoTokens.Palette.accentIsBrand {
-            return GanchoTokens.ColorPair.accentText.resolved(environment.colorScheme)
+            return GanchoTokens.ColorPair.accentText.resolved(
+                environment.colorScheme,
+                highContrast: environment.colorSchemeContrast == .increased)
         }
         return ReadableInk(base: GanchoTokens.Palette.accent).resolve(in: environment)
     }
@@ -418,12 +423,26 @@ extension GanchoTokens {
 
         /// This pair drawn over an opaque `base`, as an opaque pair.
         func composited(over base: ColorPair) -> ColorPair {
-            func bytes(_ scheme: ColorScheme) -> (Int, Int, Int) {
-                let c = Contrast.composited(resolved(scheme), over: base.resolved(scheme))
+            func bytes(_ scheme: ColorScheme, highContrast: Bool) -> (Int, Int, Int) {
+                let c = Contrast.composited(
+                    resolved(scheme, highContrast: highContrast),
+                    over: base.resolved(scheme, highContrast: highContrast))
                 let byte = { (value: Float) in Int((value * 255).rounded()) }
                 return (byte(c.red), byte(c.green), byte(c.blue))
             }
-            return ColorPair(light: bytes(.light), dark: bytes(.dark))
+            let hasHighContrastLight =
+                highContrastLight != nil || highContrastLightAlpha != nil
+                || base.highContrastLight != nil || base.highContrastLightAlpha != nil
+            let hasHighContrastDark =
+                highContrastDark != nil || highContrastDarkAlpha != nil
+                || base.highContrastDark != nil || base.highContrastDarkAlpha != nil
+            return ColorPair(
+                light: bytes(.light, highContrast: false),
+                dark: bytes(.dark, highContrast: false),
+                highContrastLight: hasHighContrastLight
+                    ? bytes(.light, highContrast: true) : nil,
+                highContrastDark: hasHighContrastDark
+                    ? bytes(.dark, highContrast: true) : nil)
         }
 
         #if canImport(AppKit)

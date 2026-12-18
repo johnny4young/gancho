@@ -30,6 +30,9 @@ struct MigrationImportView: View {
         .frame(width: 520, height: 430)
         .background(Color(nsColor: .windowBackgroundColor))
         .task { applyUITestSeedIfRequested() }
+        .onExitCommand {
+            if case .complete = phase { dismiss() }
+        }
         .onDisappear { operation?.cancel() }
     }
 

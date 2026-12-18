@@ -89,11 +89,6 @@ struct DenylistSettingsSection: View {
                     .accessibilityIdentifier("denylist-choose-app")
                 Button("By bundle identifier…") {
                     isAddingByIdentifier = true
-                    Task { @MainActor in
-                        await Task.yield()
-                        guard isAddingByIdentifier else { return }
-                        identifierFieldFocused = true
-                    }
                 }
                 .accessibilityIdentifier("denylist-add-by-id")
             } label: {
@@ -117,6 +112,7 @@ struct DenylistSettingsSection: View {
                 TextField("Bundle identifier", text: $newDenylistEntry)
                     .textFieldStyle(.roundedBorder)
                     .focused($identifierFieldFocused)
+                    .onAppear { identifierFieldFocused = true }
                     .onSubmit(addTypedIdentifier)
                     .accessibilityIdentifier("denylist-add-field")
                 Button("Add", action: addTypedIdentifier)

@@ -37,7 +37,7 @@ struct OnboardingShortcutsStep: View {
 }
 
 private struct OnboardingShortcutRow: View {
-    let title: LocalizedStringKey
+    let title: LocalizedStringResource
     let name: KeyboardShortcuts.Name
     let id: String
     @State private var shortcut: KeyboardShortcuts.Shortcut?

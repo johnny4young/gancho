@@ -194,6 +194,7 @@ struct IntelligenceView: View {
                                 )
                                 .allowsHitTesting(false)
                         )
+                        .accessibilityHidden(true)
                     Text(stage.title).font(.caption2.weight(.semibold))
                         .multilineTextAlignment(.center)
                         .fixedSize(horizontal: false, vertical: true)
@@ -265,7 +266,6 @@ struct IntelligenceView: View {
                     Text(title).font(.callout.weight(.medium))
                 }
             }
-            .accessibilityHint(Text(description))
             .accessibilityIdentifier(identifier)
             Text(description).font(.caption).foregroundStyle(.secondary)
         }
@@ -307,7 +307,7 @@ struct IntelligenceView: View {
                 }
                 .ganchoPlainButton(cornerRadius: 999)
                 .accessibilityLabel(Text(LocalizedStringKey(group.title)))
-                .accessibilityValue(Text(isEnabled ? "Enabled" : "Disabled"))
+                .accessibilityValue(isEnabled ? Text("Enabled") : Text("Disabled"))
                 .accessibilityHint(Text("Toggles detection for this category"))
                 .accessibilityAddTraits(isEnabled ? .isSelected : [])
                 .accessibilityIdentifier("intelligence-secret-group-\(group.rawValue)")

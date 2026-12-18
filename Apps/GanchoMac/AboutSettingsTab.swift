@@ -7,6 +7,7 @@ import SwiftUI
 /// direct-download build. Scrolls so nothing is clipped in the short window.
 struct AboutSettingsTab: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.openURL) private var openURL
 
     private var versionLine: String {
         let info = Bundle.main.infoDictionary
@@ -99,7 +100,9 @@ struct AboutSettingsTab: View {
     private func aboutLink(
         _ title: LocalizedStringKey, systemImage: String, url: URL, id: String
     ) -> some View {
-        Link(destination: url) {
+        Button {
+            openURL(url)
+        } label: {
             HStack(spacing: GanchoTokens.Spacing.sm) {
                 Image(systemName: systemImage)
                     .foregroundStyle(GanchoTokens.Palette.ink2)
@@ -119,6 +122,7 @@ struct AboutSettingsTab: View {
             .contentShape(Rectangle())
         }
         .ganchoPlainButton(cornerRadius: GanchoTokens.Radius.sm)
+        .accessibilityAddTraits(.isLink)
         .accessibilityHint(Text("Opens in your web browser"))
         .accessibilityIdentifier("about-link-\(id)")
     }

@@ -59,16 +59,19 @@ struct SyntaxTextView: NSViewRepresentable {
     @Binding var text: String
     var accessibilityID: String
     var accessibilityLabel: String?
+    var accessibilityHelp: String?
     var handle: SnippetBodyEditorHandle?
 
     init(
         text: Binding<String>, accessibilityID: String = "snippet-editor",
         accessibilityLabel: String? = nil,
+        accessibilityHelp: String? = nil,
         handle: SnippetBodyEditorHandle? = nil
     ) {
         self._text = text
         self.accessibilityID = accessibilityID
         self.accessibilityLabel = accessibilityLabel
+        self.accessibilityHelp = accessibilityHelp
         self.handle = handle
     }
 
@@ -103,7 +106,9 @@ struct SyntaxTextView: NSViewRepresentable {
         textView.setAccessibilityLabel(
             accessibilityLabel ?? AppLanguage.localizedString("Snippet body"))
         textView.setAccessibilityHelp(
-            AppLanguage.localizedString("Command-S saves changes"))
+            accessibilityHelp ?? AppLanguage.localizedString("Command-S saves changes"))
+        textView.setAccessibilityHelp(
+            accessibilityHelp ?? AppLanguage.localizedString("Command-S saves changes"))
         textView.string = text
 
         let scrollView = SyntaxScrollView { [weak coordinator = context.coordinator] in
@@ -132,6 +137,8 @@ struct SyntaxTextView: NSViewRepresentable {
         textView.setAccessibilityIdentifier(accessibilityID)
         textView.setAccessibilityLabel(
             accessibilityLabel ?? AppLanguage.localizedString("Snippet body"))
+        textView.setAccessibilityHelp(
+            accessibilityHelp ?? AppLanguage.localizedString("Command-S saves changes"))
         // Only push external (model-driven) changes back into the view — never
         // the value the user is typing, which would fight the cursor.
         if textView.string != text {
@@ -190,7 +197,7 @@ struct SyntaxTextView: NSViewRepresentable {
                     storage.addAttribute(
                         .backgroundColor,
                         value: GanchoTokens.Syntax.nsBackgroundColor(
-                            for: .placeholder, alpha: 0.16),
+                            for: .placeholder, alpha: GanchoTokens.Syntax.placeholderWashAlpha),
                         range: nsRange)
                 default:
                     break
@@ -200,7 +207,7 @@ struct SyntaxTextView: NSViewRepresentable {
             for token in SnippetTemplate.tokens(in: string) {
                 let color = GanchoTokens.Syntax.nsColor(for: token.placeholder)
                 let background = GanchoTokens.Syntax.nsBackgroundColor(
-                    for: token.placeholder, alpha: 0.16)
+                    for: token.placeholder, alpha: GanchoTokens.Syntax.placeholderWashAlpha)
                 let nsRange = NSRange(token.range, in: string)
                 storage.addAttribute(.foregroundColor, value: color, range: nsRange)
                 storage.addAttribute(.backgroundColor, value: background, range: nsRange)
@@ -224,7 +231,9 @@ private final class SyntaxScrollView: NSScrollView {
 
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
-        onAppearanceChange()
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            onAppearanceChange()
+        }
     }
 }
 

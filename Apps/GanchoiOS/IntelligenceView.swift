@@ -133,6 +133,7 @@ struct IOSIntelligenceView: View {
                             .foregroundStyle(ReadableInk(base: stage.tint, onWash: 0.13))
                             .frame(width: 38, height: 38)
                             .background(stage.tint.opacity(0.13), in: .rect(cornerRadius: 11))
+                            .accessibilityHidden(true)
                         Text(stage.title).font(.caption2.weight(.semibold))
                             .multilineTextAlignment(.center)
                         Text(stage.sub).font(.caption2).foregroundStyle(GanchoTokens.Palette.ink3)
@@ -190,7 +191,6 @@ struct IOSIntelligenceView: View {
                     Text(title).font(.callout.weight(.medium))
                 }
             }
-            .accessibilityHint(Text(description))
             Text(description).font(.caption).foregroundStyle(.secondary)
         }
     }
@@ -229,7 +229,7 @@ struct IOSIntelligenceView: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(Text(LocalizedStringKey(group.title)))
-                .accessibilityValue(Text(isEnabled ? "Enabled" : "Disabled"))
+                .accessibilityValue(isEnabled ? Text("Enabled") : Text("Disabled"))
                 .accessibilityHint(Text("Toggles detection for this category"))
                 .accessibilityAddTraits(isEnabled ? .isSelected : [])
                 .accessibilityIdentifier("intelligence-secret-group-\(group.rawValue)")

@@ -107,11 +107,10 @@ struct SavedFilterEditor: View {
         }
         .padding(20)
         .frame(width: 420)
-        .onAppear {
-            Task { @MainActor in
-                await Task.yield()
-                isNameFocused = true
-            }
+        .task {
+            await Task.yield()
+            guard !Task.isCancelled else { return }
+            isNameFocused = true
         }
     }
 }

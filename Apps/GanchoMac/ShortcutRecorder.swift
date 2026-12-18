@@ -5,7 +5,8 @@ import SwiftUI
 
 /// Allow the native recorder to receive already registered shortcuts.
 struct ShortcutRecorder: View {
-    private let title: LocalizedStringKey
+    @Environment(\.locale) private var locale
+    private let title: LocalizedStringResource
     private let name: KeyboardShortcuts.Name
     private let conflictPolicy: KeyboardShortcuts.ConflictPolicy
     private let accessibilityIdentifier: String?
@@ -13,7 +14,7 @@ struct ShortcutRecorder: View {
     private let onChange: ((KeyboardShortcuts.Shortcut?) -> Void)?
 
     init(
-        _ title: LocalizedStringKey,
+        _ title: LocalizedStringResource,
         name: KeyboardShortcuts.Name,
         conflictPolicy: KeyboardShortcuts.ConflictPolicy = .default,
         accessibilityIdentifier: String? = nil,
@@ -29,7 +30,7 @@ struct ShortcutRecorder: View {
     }
 
     var body: some View {
-        LabeledContent(title) {
+        LabeledContent {
             NativeShortcutRecorder(
                 name: name, conflictPolicy: conflictPolicy,
                 accessibilityIdentifier: accessibilityIdentifier,
@@ -37,6 +38,8 @@ struct ShortcutRecorder: View {
                 accessibilityHelp: AppLanguage.localizedString(
                     "Press keys to set shortcut, Delete to clear, or Escape to cancel"),
                 onChange: onChange)
+        } label: {
+            Text(title)
         }
     }
 
@@ -44,13 +47,11 @@ struct ShortcutRecorder: View {
         if let accessibilityLabelOverride, !accessibilityLabelOverride.isEmpty {
             return accessibilityLabelOverride
         }
-        if let rawKey = Mirror(reflecting: title).children.first(where: { $0.label == "key" })?
-            .value as? String
-        {
-            let localized = AppLanguage.localizedString(rawKey)
-            let trimmed = localized.trimmingCharacters(in: CharacterSet(charactersIn: ":： "))
-            if !trimmed.isEmpty { return trimmed }
-        }
+        var resource = title
+        resource.locale = locale
+        let localized = String(localized: resource)
+        let trimmed = localized.trimmingCharacters(in: CharacterSet(charactersIn: ":： "))
+        if !trimmed.isEmpty { return trimmed }
         return AppLanguage.localizedString("Shortcut recorder")
     }
 }
