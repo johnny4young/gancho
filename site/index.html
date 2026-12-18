@@ -652,6 +652,15 @@
       <div class="panel-stage">
         <div class="panel-backdrop" aria-hidden="true"></div>
         <div class="panel" id="hero-panel" data-panel-theme="dark" data-panel-surface="glass" role="region" aria-label="Panel interactivo de gancho" data-i18n-aria="hero.panel_aria">
+      <script data-panel-boot>
+      (() => {
+        let t = "auto";
+        try { t = localStorage.getItem("gancho.site.theme") || "auto"; } catch (e) {}
+        const dark = t === "dark" || (t === "auto" && matchMedia("(prefers-color-scheme: dark)").matches);
+        document.getElementById("hero-panel").setAttribute("data-panel-theme", dark ? "dark" : "light");
+        document.querySelectorAll("#seg-panel-theme button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.panelThemeVal === (dark ? "dark" : "light"))));
+      })();
+      </script>
       <div class="panel-search">
         <svg class="i" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="var(--text-tertiary)" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>
         <span class="field" data-i18n="panel.search">Busca en tu portapapeles…</span>

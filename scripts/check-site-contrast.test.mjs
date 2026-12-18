@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import vm from 'node:vm';
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
 const CSS = read('site/styles.css');
@@ -246,5 +247,25 @@ test('download CTA accent and DMG size badge meet 4.5:1 across themes', () => {
       const metaRatio = contrast(ink, metaSurface);
       assert.ok(metaRatio >= 4.5, `${theme} .btn-meta (${state}): ${metaRatio.toFixed(6)}:1`);
     }
+  }
+});
+
+test('hero panel theme is resolved before first paint', () => {
+  const boot = HTML.match(/<script data-panel-boot>([\s\S]*?)<\/script>/);
+  assert.ok(boot, 'Missing panel boot script');
+  for (const [stored, osDark, expected] of [[null, false, 'light'], [null, true, 'dark'], ['light', true, 'light'], ['dark', false, 'dark']]) {
+    const attrs = {};
+    const pressed = [];
+    const buttons = ['dark', 'light'].map((v) => ({ dataset: { panelThemeVal: v }, setAttribute: (_, x) => pressed.push([v, x]) }));
+    vm.runInNewContext(boot[1], {
+      localStorage: { getItem: () => stored },
+      matchMedia: () => ({ matches: osDark }),
+      document: {
+        getElementById: () => ({ setAttribute: (k, v) => { attrs[k] = v; } }),
+        querySelectorAll: () => buttons,
+      },
+    });
+    assert.equal(attrs['data-panel-theme'], expected, `stored=${stored} osDark=${osDark}`);
+    assert.deepEqual(pressed.find(([, x]) => x === 'true')?.[0], expected);
   }
 });
