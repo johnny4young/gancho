@@ -26,6 +26,20 @@ grep -q 'data-lang=' site/index.html || fail "site/index.html must carry the bil
 grep -qi '<title>gancho' site/index.html || fail "site/index.html must set a gancho title"
 grep -qi 'private by design' site/index.html || fail "site/index.html must carry the privacy-first product position"
 grep -q 'CHANGELOG.md' site/index.html || fail "site/index.html must link release notes/changelog"
+# site/rss.xml is generated from CHANGELOG.md at deploy time (not committed);
+# prove the generator still produces a feed.
+rss_tmp="$(mktemp)"
+trap 'rm -f "$rss_tmp"' EXIT
+node scripts/generate-rss.mjs --include-untagged --output "$rss_tmp" >/dev/null || fail "scripts/generate-rss.mjs failed to build the feed from CHANGELOG.md"
+grep -q '<item>' "$rss_tmp" || fail "generated RSS feed has no items"
+grep -Fq 'type="application/rss+xml"' site/index.html || fail "site/index.html must declare the RSS alternate feed link"
+grep -Fq 'href="/rss.xml"' site/index.html || fail "site/index.html must link /rss.xml"
+grep -Fq 'data-turnstile-site-key="__TURNSTILE_SITE_KEY__"' site/index.html \
+	|| fail "site/index.html must include the Turnstile site-key placeholder"
+grep -Fq '<div class="updates-card" id="updates">' site/index.html \
+	|| fail "site/index.html must keep the signup card markup that pages.yml strips when no Turnstile key is set"
+! grep -Eiq '<script[^>]+src="https://challenges\.cloudflare\.com/turnstile' site/index.html \
+	|| fail "site/index.html must lazy-load Turnstile on interaction, not eagerly in markup"
 grep -q 'property="og:image"' site/index.html || fail "site/index.html must set a social preview image"
 grep -q 'name="twitter:card" content="summary_large_image"' site/index.html \
 	|| fail "site/index.html must opt into a large social preview"
@@ -77,17 +91,23 @@ while IFS= read -r key; do
 done < <(grep -oE 'data-i18n="[^"]+"' site/index.html \
 	| sed -E 's/data-i18n="([^"]+)"/\1/' \
 	| sort -u)
-# The Sparkle appcast (site/appcast.xml) declares the Sparkle XML namespace,
-# whose URI is http://www.andymatuschak.org/xml-namespaces/sparkle — an XML
-# namespace identifier, not an insecure resource fetch. Allow it; reject any
-# other http:// URL outside SVG namespaces.
+while IFS= read -r key; do
+	grep -Fq "\"${key}\":" site/index.html \
+		|| fail "site/index.html is missing the English translation for ${key}"
+done < <(grep -oE 'data-i18n-placeholder="[^"]+"' site/index.html \
+	| sed -E 's/data-i18n-placeholder="([^"]+)"/\1/' \
+	| sort -u)
+# XML feeds declare standard XML namespace URIs using http:// (Sparkle in
+# site/appcast.xml, Atom in site/rss.xml) — namespace identifiers, not network
+# fetches. Allow those two; reject any other http:// URL outside SVG namespaces.
 if grep -RIn --exclude='*.svg' 'http://' site \
-	| grep -qv 'www.andymatuschak.org/xml-namespaces/sparkle'; then
-	fail "site/ must not use insecure http:// URLs (only the Sparkle XML namespace is allowed)"
+	| grep -Evq 'www\.andymatuschak\.org/xml-namespaces/sparkle|www\.w3\.org/2005/Atom'; then
+	fail "site/ must not use insecure http:// URLs (only Sparkle and Atom XML namespaces are allowed)"
 fi
 ! grep -RIn 'TODO' site >/dev/null || fail "site/ contains TODO markers"
 
 ./scripts/check-product-truth.sh
 node --test scripts/check-site-contrast.test.mjs >&2
+node --test scripts/generate-rss.test.mjs >&2
 
 printf '✓ site/ structural checks passed\n'

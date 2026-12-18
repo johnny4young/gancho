@@ -19,6 +19,8 @@ on:
     branches: [main]
     paths:
       - "site/**"
+      - "CHANGELOG.md"
+      - "scripts/generate-rss.mjs"
       - ".github/workflows/pages.yml"
   workflow_dispatch:
 
@@ -36,6 +38,8 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
 
       - name: Set up Node.js
         uses: actions/setup-node@v7
@@ -46,11 +50,36 @@ jobs:
       - name: Check site structure
         run: ./scripts/check-site.sh
 
+      # After the structure check, so quoted CHANGELOG text is not held to its site/ rules.
+      - name: Generate RSS feed
+        run: node scripts/generate-rss.mjs
+
+      # A push that only touched CHANGELOG.md (e.g. an [Unreleased] edit) changes
+      # nothing on the site when the generated feed equals the live one. Any other
+      # change, a manual run, or an unreachable live feed deploys.
+      - name: Detect feed-only no-op
+        id: gate
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BEFORE_SHA: ${{ github.event.before }}
+        run: |
+          deploy=true
+          if [[ "$EVENT_NAME" == push ]]; then
+            changed="$(git diff --name-only "$BEFORE_SHA" HEAD 2>/dev/null || echo force)"
+            if [[ "$changed" == "CHANGELOG.md" ]] \
+              && curl -fsS --max-time 20 https://gancho.app/rss.xml | cmp -s - site/rss.xml; then
+              deploy=false
+            fi
+          fi
+          echo "deploy=$deploy" >> "$GITHUB_OUTPUT"
+
       # Stage the landing WITHOUT the appcast: the appcast lives on GitHub Pages
       # (published by the Release workflow), not on the marketing domain.
       - name: Stage landing
+        if: ${{ steps.gate.outputs.deploy == 'true' }}
         env:
           PUBLIC_POLAR_CHECKOUT_PRO: ${{ vars.PUBLIC_POLAR_CHECKOUT_PRO }}
+          PUBLIC_TURNSTILE_SITE_KEY: ${{ vars.PUBLIC_TURNSTILE_SITE_KEY }}
         run: |
           mkdir -p dist-web
           rsync -a --exclude appcast.xml site/ dist-web/
@@ -66,11 +95,28 @@ jobs:
           p.write_text(src.replace(old, f'data-polar-checkout href="{url}"', 1), encoding="utf-8")
           PY
           fi
+          python3 - <<'PY'
+          import html, os, pathlib, re, sys
+          p = pathlib.Path("dist-web/index.html")
+          src = p.read_text(encoding="utf-8")
+          key = os.environ.get("PUBLIC_TURNSTILE_SITE_KEY", "").strip()
+          if key:
+              old = 'data-turnstile-site-key="__TURNSTILE_SITE_KEY__"'
+              if old not in src:
+                  sys.exit("Expected Turnstile site-key placeholder not found in dist-web/index.html")
+              src = src.replace(old, f'data-turnstile-site-key="{html.escape(key, quote=True)}"', 1)
+          else:
+              # No site key: ship without the signup card (the RSS links stay).
+              src, n = re.subn(r'\s*<div class="updates-card" id="updates">.*?</form>\s*</div>', '', src, count=1, flags=re.S)
+              if n != 1:
+                  sys.exit("Expected signup card not found in dist-web/index.html")
+          p.write_text(src, encoding="utf-8")
+          PY
 
       # Guarded by the Cloudflare secrets so a fork (or this repo before the
       # secrets exist) doesn't fail the workflow.
       - name: Deploy to Cloudflare Pages
-        if: ${{ env.CLOUDFLARE_API_TOKEN != '' }}
+        if: ${{ steps.gate.outputs.deploy == 'true' && env.CLOUDFLARE_API_TOKEN != '' }}
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

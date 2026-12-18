@@ -89,6 +89,14 @@ const PAIRS = [
   ['.sa-note', '--text-tertiary', '--surface-app', false],
   ['.ph-search', '--text-tertiary', '--surface-app', true],
   ['.ic-card .tier', '--text-tertiary', '--surface-card', true],
+  ['.updates-label', '--text-secondary', '--surface-card', false],
+  ['.updates-check-label', '--text-secondary', '--surface-card', false],
+  ['.updates-status', '--text-secondary', '--surface-card', false],
+  ['.updates-status[data-tone="ok"]', '--accent-text', '--surface-card', false],
+  ['.updates-status[data-tone="err"]', '--danger', '--surface-card', false],
+  ['.updates-fine', '--text-secondary', '--surface-card', false],
+  ['.updates-rss', '--accent-text', '--surface-card', false],
+  ['.updates-input::placeholder', '--text-tertiary', '--surface-app', false],
 ];
 
 test('formula matches known values', () => {
@@ -107,7 +115,7 @@ test('pairs still describe the actual small-text styles', () => {
     if (selected) assert.ok(body.includes('background: var(--surface-selection)'), selector);
   }
   for (const [selector, background] of [['.price-card', '--surface-card'], ['.ic-card', '--surface-card'],
-    ['.phone-scr', '--surface-app'], ['body', '--surface-app']]) {
+    ['.updates-card', '--surface-card'], ['.phone-scr', '--surface-app'], ['body', '--surface-app']]) {
     assert.ok(style(selector).includes(`background: var(${background})`), selector);
   }
 });
