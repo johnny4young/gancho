@@ -38,6 +38,14 @@ grep -Fq 'data-turnstile-site-key="__TURNSTILE_SITE_KEY__"' site/index.html \
 	|| fail "site/index.html must include the Turnstile site-key placeholder"
 grep -Fq '<div class="updates-card" id="updates">' site/index.html \
 	|| fail "site/index.html must keep the signup card markup that pages.yml strips when no Turnstile key is set"
+grep -Fq '<aside class="bundle-card" data-mac-bundle-card hidden' site/index.html \
+	|| fail "site/index.html must keep the Mac bundle card hidden by default until pages.yml injects the Polar URL"
+grep -Fq '.bundle-card[hidden] { display: none; }' site/index.html \
+	|| fail "site/index.html must enforce display: none when .bundle-card is hidden"
+grep -Fq 'data-mac-bundle-cta href="__POLAR_CHECKOUT_MAC_BUNDLE__"' site/index.html \
+	|| fail "site/index.html must include the Mac bundle checkout placeholder"
+! grep -Eiq '<script[^>]+polar' site/index.html \
+	|| fail "site/index.html must use direct Polar links, not a Polar embed script"
 ! grep -Eiq '<script[^>]+src="https://challenges\.cloudflare\.com/turnstile' site/index.html \
 	|| fail "site/index.html must lazy-load Turnstile on interaction, not eagerly in markup"
 grep -q 'property="og:image"' site/index.html || fail "site/index.html must set a social preview image"

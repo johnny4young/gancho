@@ -85,6 +85,11 @@ const PAIRS = [
   ['.price-was', '--text-tertiary', '--surface-card', false],
   ['.price-note', '--text-secondary', '--surface-card', false],
   ['.price-badge', '--green-600', '--surface-card', false, true],
+  ['.bundle-title', '--text-primary', '--surface-card', false],
+  ['.bundle-summary', '--text-secondary', '--surface-card', false],
+  ['.bundle-meta', '--text-tertiary', '--surface-card', false],
+  ['.bundle-now', '--text-primary', '--surface-card', false],
+  ['.bundle-was', '--text-tertiary', '--surface-card', false],
   ['.foot-note', '--text-tertiary', '--surface-app', false],
   ['.sa-note', '--text-tertiary', '--surface-app', false],
   ['.ph-search', '--text-tertiary', '--surface-app', true],
@@ -114,7 +119,7 @@ test('pairs still describe the actual small-text styles', () => {
     if (tinted) assert.ok(accentTint(body), `${selector} accent tint`);
     if (selected) assert.ok(body.includes('background: var(--surface-selection)'), selector);
   }
-  for (const [selector, background] of [['.price-card', '--surface-card'], ['.ic-card', '--surface-card'],
+  for (const [selector, background] of [['.price-card', '--surface-card'], ['.bundle-card', '--surface-card'], ['.ic-card', '--surface-card'],
     ['.updates-card', '--surface-card'], ['.phone-scr', '--surface-app'], ['body', '--surface-app']]) {
     assert.ok(style(selector).includes(`background: var(${background})`), selector);
   }
