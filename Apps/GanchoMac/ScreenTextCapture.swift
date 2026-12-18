@@ -69,10 +69,10 @@ struct ScreenTextCapture: Sendable {
     }
 
     nonisolated private static func backingScale(for display: SCDisplay) -> CGFloat {
-        guard display.width > 0, let mode = CGDisplayCopyDisplayMode(display.displayID) else {
+        guard let mode = CGDisplayCopyDisplayMode(display.displayID), mode.width > 0 else {
             return 1
         }
-        return max(1, CGFloat(mode.pixelWidth) / CGFloat(display.width))
+        return max(1, CGFloat(mode.pixelWidth) / CGFloat(mode.width))
     }
 }
 

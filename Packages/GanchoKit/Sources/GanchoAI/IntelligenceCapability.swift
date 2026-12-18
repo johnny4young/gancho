@@ -38,11 +38,15 @@ public enum IntelligenceCapability: Equatable, Sendable {
             if arguments.contains(simulateSequoiaArgument) { return .requiresMacOS26 }
         #endif
         guard #available(macOS 26.0, iOS 26.0, *) else { return .requiresMacOS26 }
-        return isModelReady ? .available : .modelUnavailable
+        return isSystemModelAvailable ? .available : .modelUnavailable
     }
 
     /// The single model readiness check every model-backed service gates on.
     static var isModelReady: Bool {
+        current() == .available
+    }
+
+    private static var isSystemModelAvailable: Bool {
         #if canImport(FoundationModels)
             guard #available(macOS 26.0, iOS 26.0, *) else { return false }
             return SystemLanguageModel.default.availability == .available

@@ -18,6 +18,7 @@ final class IntelligenceCapabilityUITests: XCTestCase {
             argument: "-simulate-model-unavailable",
             suiteSuffix: "intelligence-capability",
             expectedSubstring: "Apple Intelligence",
+            forbiddenSubstring: "macOS 26",
             failureContext: "the notice must name Apple Intelligence")
     }
 
@@ -26,7 +27,10 @@ final class IntelligenceCapabilityUITests: XCTestCase {
         argument: String,
         suiteSuffix: String,
         expectedSubstring: String,
-        failureContext: String
+        forbiddenSubstring: String? = nil,
+        failureContext: String,
+        file: StaticString = #filePath,
+        line: UInt = #line
     ) throws {
         let app = try launchSettingsWindow(extraArguments: [
             "-use-temp-durable-store", "-start-capture-paused",
@@ -37,25 +41,30 @@ final class IntelligenceCapabilityUITests: XCTestCase {
         defer { app.terminate() }
 
         let captureTab = app.buttons["settings-tab-capture"].firstMatch
-        XCTAssertTrue(captureTab.appears(within: 3))
+        XCTAssertTrue(captureTab.appears(within: 3), file: file, line: line)
         captureTab.click()
 
         let openIntelligence = app.buttons["open-intelligence"].firstMatch
-        XCTAssertTrue(openIntelligence.appears(within: 3))
+        XCTAssertTrue(openIntelligence.appears(within: 3), file: file, line: line)
         openIntelligence.click()
 
         let intelligence = app.windows["Intelligence"].firstMatch
-        XCTAssertTrue(intelligence.appears(within: 5))
+        XCTAssertTrue(intelligence.appears(within: 5), file: file, line: line)
 
         let notice = intelligence.descendants(matching: .any)
             .matching(identifier: "intelligence-capability-notice").firstMatch
-        XCTAssertTrue(notice.appears(within: 3))
+        XCTAssertTrue(notice.appears(within: 3), file: file, line: line)
         // SwiftUI exposes static text through `value` on macOS, while other
         // accessibility roles may expose the same content through `label`.
         let noticeText = "\(notice.label) \(notice.value as? String ?? "")"
         XCTAssertTrue(
             noticeText.contains(expectedSubstring),
-            "\(failureContext), got: \(noticeText)")
+            "\(failureContext), got: \(noticeText)", file: file, line: line)
+        if let forbiddenSubstring {
+            XCTAssertFalse(
+                noticeText.contains(forbiddenSubstring),
+                "unexpected \(forbiddenSubstring) in notice: \(noticeText)", file: file, line: line)
+        }
     }
 
     @MainActor

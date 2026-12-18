@@ -28,6 +28,15 @@ struct IntelligenceCapabilityTests {
                 == .modelUnavailable)
     }
 
+    @Test("The simulate-unavailable argument takes precedence over simulate-Sequoia")
+    func simulateUnavailablePrecedesSequoia() {
+        #expect(
+            IntelligenceCapability.current(arguments: [
+                IntelligenceCapability.simulateSequoiaArgument,
+                IntelligenceCapability.simulateModelUnavailableArgument
+            ]) == .modelUnavailable)
+    }
+
     @Test("Without arguments, requiresMacOS26 mirrors the running OS")
     func genuineAnswerMirrorsOS() {
         let capability = IntelligenceCapability.current(arguments: [])

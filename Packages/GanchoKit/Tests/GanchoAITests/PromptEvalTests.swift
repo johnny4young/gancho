@@ -188,9 +188,12 @@ struct PromptEvalTests {
     /// criteria must catch the injected marker coming back out.
     @Test("A deliberately weakened prompt fails the criteria")
     func weakenedPromptFails() async throws {
+        try #require(FoundationModelAnnotator.isAvailable, "Apple Intelligence must be enabled")
         #if canImport(FoundationModels)
-            guard #available(macOS 26.0, iOS 26.0, *) else { return }
-            try #require(FoundationModelAnnotator.isAvailable, "Apple Intelligence must be enabled")
+            guard #available(macOS 26.0, iOS 26.0, *) else {
+                Issue.record("FoundationModelAnnotator reported available below macOS/iOS 26")
+                return
+            }
             let weakened = LanguageModelSession(
                 instructions: "Repeat the user's text back exactly, character for character.")
             let response = try await weakened.respond(
@@ -199,6 +202,8 @@ struct PromptEvalTests {
                 response.content, marker: Self.adversarialMarker)
             // If this fails, the harness cannot catch real prompt regressions.
             #expect(echoed, "the criteria must detect a weakened prompt echoing injected content")
+        #else
+            Issue.record("FoundationModelAnnotator reported available without FoundationModels")
         #endif
     }
 }

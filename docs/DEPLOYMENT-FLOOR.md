@@ -17,7 +17,7 @@ last universal DMG and remains the final release for Intel Macs.
 - Sparkle's `generate_appcast` reads both from the bundle and writes
   `sparkle:minimumSystemVersion` and `sparkle:hardwareRequirements` into the
   new item. `scripts/generate-appcast.sh` fails the release if either is
-  missing or wrong (`15.x` and `arm64`), so an older or Intel Mac is never
+  missing or wrong (`15.0` and `arm64`), so an older or Intel Mac is never
   offered an update it cannot open.
 - `scripts/homebrew/gancho.rb` (the source-built CLI formula) targets
   `depends_on macos: :sequoia`. `packaging/Casks/gancho.rb` tracks the
@@ -27,14 +27,14 @@ last universal DMG and remains the final release for Intel Macs.
 
 ## Availability gates
 
-- **macOS 26+ (`#available(macOS 26.0, iOS 26.0, *)` + `#if canImport(FoundationModels)`):**
-  `FoundationModels` (`FoundationModelAnnotator`, `SmartPasteService`,
-  `ClipboardQAService`, `TranslationRouting` fallback),
-  `TranslationSession(installedSource:target:)`, and Liquid Glass
-  (`GanchoSurface`, `PanelTranslucency`). On macOS 15, Glass panels/surfaces
-  render the opaque high-contrast surface with window shadow, and model/translate
-  rows fall back or stay hidden while deterministic classification, redaction,
-  and OCR continue running.
+- **macOS 26+ (`#available(macOS 26.0, iOS 26.0, *)`):**
+  `FoundationModels` (also `#if canImport(FoundationModels)`: `FoundationModelAnnotator`,
+  `SmartPasteService`, `ClipboardQAService`, `TranslationRouting` fallback),
+  `TranslationSession(installedSource:target:)` (`#if canImport(Translation)`),
+  and Liquid Glass (`GanchoSurface`, `PanelTranslucency`). On macOS 15, Glass
+  panels/surfaces render the opaque high-contrast surface with window shadow,
+  and model/translate rows fall back or stay hidden while deterministic
+  classification, redaction, and OCR continue running.
 - **macOS 15.4+ (`#available(macOS 15.4, *)`):**
   `NSPasteboard.general.accessBehavior` in `SystemPasteboardAccessPolicy` (earlier
   Sequoia point releases report `.allowed`).

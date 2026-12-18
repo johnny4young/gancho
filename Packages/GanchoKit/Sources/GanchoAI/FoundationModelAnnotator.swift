@@ -81,25 +81,26 @@ public struct FoundationModelAnnotator: ClipAnnotating {
 /// heuristics on ANY failure (unavailable, guardrail refusal, context
 /// overflow). Annotation is enrichment — it must never fail the pipeline.
 public struct TieredClipAnnotator: ClipAnnotating {
-    private let primary: any ClipAnnotating
+    private let primary: (any ClipAnnotating)?
     private let fallback: any ClipAnnotating
 
     public init(
         primary: (any ClipAnnotating)? = nil,
         fallback: any ClipAnnotating = HeuristicAnnotator()
     ) {
-        self.primary = primary ?? Self.defaultPrimary(fallback: fallback)
+        self.primary = primary ?? Self.defaultPrimary()
         self.fallback = fallback
     }
 
-    private static func defaultPrimary(fallback: any ClipAnnotating) -> any ClipAnnotating {
+    private static func defaultPrimary() -> (any ClipAnnotating)? {
         if #available(macOS 26.0, iOS 26.0, *) {
             return FoundationModelAnnotator()
         }
-        return fallback
+        return nil
     }
 
     public func annotate(_ text: String) async throws -> ClipAnnotation {
+        guard let primary else { return try await fallback.annotate(text) }
         do {
             return try await primary.annotate(text)
         } catch {

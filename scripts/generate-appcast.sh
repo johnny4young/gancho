@@ -70,11 +70,11 @@ items = [i for i in ET.parse(feed).iter('item')
          if i.findtext('sparkle:shortVersionString', namespaces=ns) == version]
 if not items:
     sys.exit(f'error: no appcast item for {version}')
-minimum = items[0].findtext('sparkle:minimumSystemVersion', namespaces=ns) or ''
-hardware = items[0].findtext('sparkle:hardwareRequirements', namespaces=ns) or ''
-if not minimum.startswith('15'):
-    sys.exit(f'error: sparkle:minimumSystemVersion is {minimum!r}, expected 15.x')
-if hardware.strip() != 'arm64':
+minimum = (items[0].findtext('sparkle:minimumSystemVersion', namespaces=ns) or '').strip()
+hardware = (items[0].findtext('sparkle:hardwareRequirements', namespaces=ns) or '').strip()
+if minimum != '15.0' and not minimum.startswith('15.0.'):
+    sys.exit(f'error: sparkle:minimumSystemVersion is {minimum!r}, expected 15.0')
+if hardware != 'arm64':
     sys.exit(f'error: sparkle:hardwareRequirements is {hardware!r}, expected arm64')
 PY
 cp "$feed" "$SITE_DIR/appcast.xml"
