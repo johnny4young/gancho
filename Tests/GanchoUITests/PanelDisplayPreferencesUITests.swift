@@ -126,6 +126,9 @@ final class PanelDisplayPreferencesUITests: XCTestCase {
         XCTAssertTrue(panel.appears(within: 10))
         let rows = app.descendants(matching: .any).matching(identifier: "clip-row")
         XCTAssertTrue(rows.firstMatch.appears(within: 10))
+        XCTAssertTrue(
+            waitUntil { rows.firstMatch.frame.height > 0 },
+            "standard rows must report a non-zero layout height")
         let standardHeight = rows.firstMatch.frame.height
 
         let toggle = app.buttons["panel-density-toggle"].firstMatch
@@ -134,16 +137,18 @@ final class PanelDisplayPreferencesUITests: XCTestCase {
         toggle.click()
 
         XCTAssertTrue(
-            waitUntil { rows.firstMatch.frame.height > 0 && rows.firstMatch.frame.height < 24 },
+            waitUntil { self.hasCompactRowHeight(rows) },
             "compact rows must render at single-line height")
         XCTAssertEqual(toggle.value as? String, "On")
         let compactHeight = rows.firstMatch.frame.height
         XCTAssertGreaterThan(standardHeight, compactHeight + 20)
 
+        let listScroll = panel.scrollViews.containing(.any, identifier: "clip-row").firstMatch
+        let visibleBounds =
+            listScroll.exists && !listScroll.frame.isEmpty ? listScroll.frame : panel.frame
         let visibleRows = rows.allElementsBoundByIndex.filter { row in
-            !row.frame.isEmpty
-                && row.frame.minY >= panel.frame.minY
-                && row.frame.maxY <= panel.frame.maxY
+            !row.frame.isEmpty && row.frame.minY >= visibleBounds.minY
+                && row.frame.maxY <= visibleBounds.maxY
         }
         XCTAssertGreaterThanOrEqual(
             visibleRows.count, 25,
@@ -154,9 +159,8 @@ final class PanelDisplayPreferencesUITests: XCTestCase {
         // LazyVStack element order shifts across row-height transitions, so target
         // the seeded second clip by label rather than bound index.
         let secondRow = rows.matching(
-            NSPredicate(format: "label CONTAINS %@", "gancho.app/clips/1")
-        )
-        .firstMatch
+            NSPredicate(format: "label MATCHES %@", "(?s).*gancho\\.app/clips/1([^0-9].*|$)")
+        ).firstMatch
         XCTAssertTrue(
             waitUntil { secondRow.exists && secondRow.isSelected },
             "arrow navigation must advance selection in compact mode")
@@ -172,11 +176,17 @@ final class PanelDisplayPreferencesUITests: XCTestCase {
         try focusSearch(in: app, before: "⌘D")
         app.typeKey("d", modifierFlags: .command)
         XCTAssertTrue(
-            waitUntil { rows.firstMatch.frame.height < 24 },
+            waitUntil { self.hasCompactRowHeight(rows) },
             "⌘D must toggle back to compact single-line rows")
         XCTAssertEqual(toggle.value as? String, "On")
 
         try keepRender(of: "history-panel", in: app, named: "panel-list-density-compact")
+    }
+
+    @MainActor
+    private func hasCompactRowHeight(_ rows: XCUIElementQuery) -> Bool {
+        let height = rows.firstMatch.frame.height
+        return height > 0 && height < 24
     }
 
     @MainActor
@@ -224,7 +234,7 @@ final class PanelDisplayPreferencesUITests: XCTestCase {
         XCTAssertTrue(panel.appears(within: 5))
         let rows = app.descendants(matching: .any).matching(identifier: "clip-row")
         XCTAssertTrue(rows.firstMatch.appears(within: 5))
-        XCTAssertTrue(waitUntil { rows.firstMatch.frame.height < 24 })
+        XCTAssertTrue(waitUntil { self.hasCompactRowHeight(rows) })
 
         app.terminate()
         app = launchWithPanel(
@@ -233,7 +243,7 @@ final class PanelDisplayPreferencesUITests: XCTestCase {
         let relaunchedRows = app.descendants(matching: .any).matching(identifier: "clip-row")
         XCTAssertTrue(relaunchedRows.firstMatch.appears(within: 5))
         XCTAssertTrue(
-            waitUntil { relaunchedRows.firstMatch.frame.height < 24 },
+            waitUntil { self.hasCompactRowHeight(relaunchedRows) },
             "compact density must survive relaunch")
         XCTAssertEqual(app.buttons["panel-density-toggle"].firstMatch.value as? String, "On")
     }

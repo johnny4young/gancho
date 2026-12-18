@@ -104,8 +104,11 @@ extension AppModel {
             else { return nil }
             return Task {
                 let now = Date()
+                let startOfToday = Calendar.current.startOfDay(for: now)
+                let latest = max(now, startOfToday.addingTimeInterval(32))
+                let step = min(30.0, latest.timeIntervalSince(startOfToday) / 32.0)
                 for index in 0..<32 {
-                    let createdAt = now.addingTimeInterval(-TimeInterval(index) * 30)
+                    let createdAt = latest.addingTimeInterval(-TimeInterval(index) * step)
                     let label = String(format: "Density clip %02d", index)
                     let kind: ClipContentKind
                     let preview: String

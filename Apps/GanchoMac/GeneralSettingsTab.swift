@@ -87,7 +87,10 @@ struct GeneralSettingsTab: View {
                 .ganchoSegmented()
                 .onAppear { listDensity = model.panel.listDensity }
                 .onReceive(
-                    NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)
+                    NotificationCenter.default.publisher(
+                        for: UserDefaults.didChangeNotification, object: model.defaults
+                    )
+                    .receive(on: DispatchQueue.main)
                 ) { _ in
                     let current = model.panel.listDensity
                     if listDensity != current { listDensity = current }

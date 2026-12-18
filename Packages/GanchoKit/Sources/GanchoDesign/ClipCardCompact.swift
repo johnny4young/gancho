@@ -10,6 +10,7 @@ extension ClipCard {
                 .accessibilityHidden(true)
             compactPreview
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .layoutPriority(1)
             compactTrailingMeta
         }
         .frame(minHeight: compactContentHeight)
@@ -53,16 +54,20 @@ extension ClipCard {
 
     private var compactTrailingMeta: some View {
         HStack(spacing: 5) {
-            if let countdown {
-                TimelineView(.periodic(from: countdown.deadline, by: 1)) { context in
-                    if countdown.isRunning(at: context.date) {
-                        Text(verbatim: countdown.clock(at: context.date))
-                            .panelFont(.caption2, digits: true)
-                            .foregroundStyle(GanchoTokens.Palette.ink3)
+            if masking != .hidden {
+                if let countdown {
+                    TimelineView(.periodic(from: countdown.deadline, by: 1)) { context in
+                        if countdown.isRunning(at: context.date) {
+                            Text(verbatim: countdown.clock(at: context.date))
+                                .panelFont(.caption2, digits: true)
+                                .foregroundStyle(GanchoTokens.Palette.ink3)
+                                .fixedSize()
+                        }
                     }
+                } else {
+                    expiryCountdownView
+                        .fixedSize()
                 }
-            } else {
-                expiryCountdownView
             }
             if foreignDevice != nil {
                 Image(systemName: "desktopcomputer")
@@ -124,10 +129,35 @@ extension ClipCard {
     }
 
     private func compactSourceFallbackName(for bundleID: String) -> some View {
-        Text(SourceApp.fallbackName(forBundleID: bundleID))
-            .panelFont(.caption2)
-            .foregroundStyle(GanchoTokens.Palette.ink3)
-            .lineLimit(1)
-            .frame(maxWidth: 72, alignment: .trailing)
+        CompactWidthCapLayout(maxWidth: 72 * typeScale) {
+            Text(SourceApp.fallbackName(forBundleID: bundleID))
+                .panelFont(.caption2)
+                .foregroundStyle(GanchoTokens.Palette.ink3)
+                .lineLimit(1)
+        }
+    }
+}
+
+/// Caps a child's width without expanding to `maxWidth` when the child is narrower.
+private struct CompactWidthCapLayout: Layout {
+    let maxWidth: CGFloat
+
+    func sizeThatFits(
+        proposal: ProposedViewSize, subviews: Subviews, cache: inout ()
+    ) -> CGSize {
+        guard let subview = subviews.first else { return .zero }
+        let limit = min(proposal.width ?? maxWidth, maxWidth)
+        let measured = subview.sizeThatFits(
+            ProposedViewSize(width: limit, height: proposal.height))
+        return CGSize(width: min(measured.width, limit), height: measured.height)
+    }
+
+    func placeSubviews(
+        in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()
+    ) {
+        guard let subview = subviews.first else { return }
+        subview.place(
+            at: bounds.origin,
+            proposal: ProposedViewSize(width: bounds.width, height: bounds.height))
     }
 }

@@ -162,26 +162,60 @@
 
         @Test("A compact row renders at 18 pt height across clip variants")
         func compactRowHeight() throws {
-            let variants = [
-                Self.sampleItem,
-                ClipItem(kind: .text, preview: "One line", contentHash: "b"),
-                ClipItem(
-                    kind: .code, preview: "let count = items.count",
-                    contentHash: "c", sourceAppBundleID: "com.apple.dt.Xcode", isPinned: true),
-                ClipItem(
-                    kind: .image, preview: "Image (1.2 MB)", contentHash: "d",
-                    imageInfo: ClipImageInfo(
-                        width: 1200, height: 800, typeIdentifier: "public.png"))
+            let variants: [(ClipItem, Bool)] = [
+                (Self.sampleItem, false),
+                (ClipItem(kind: .text, preview: "One line", contentHash: "b"), false),
+                (
+                    ClipItem(kind: .text, preview: "First line\nSecond line", contentHash: "m"),
+                    false
+                ),
+                (
+                    ClipItem(kind: .color, title: "Mint", preview: "#34C759", contentHash: "clr"),
+                    false
+                ),
+                (
+                    ClipItem(
+                        kind: .code, preview: "let count = items.count",
+                        contentHash: "c", sourceAppBundleID: "com.apple.dt.Xcode", isPinned: true),
+                    false
+                ),
+                (
+                    ClipItem(
+                        kind: .text, preview: "Temporary token note", contentHash: "exp-text",
+                        expiresAt: .now.addingTimeInterval(300)),
+                    false
+                ),
+                (
+                    ClipItem(
+                        kind: .secret, preview: "●●●● 6789", contentHash: "sec",
+                        isSensitive: true, expiresAt: .now.addingTimeInterval(300)),
+                    false
+                ),
+                (
+                    ClipItem(
+                        kind: .secret, preview: "●●●● 6789", contentHash: "sec-hidden",
+                        isSensitive: true, expiresAt: .now.addingTimeInterval(300)),
+                    true
+                ),
+                (
+                    ClipItem(
+                        kind: .image, preview: "Image (1.2 MB)", contentHash: "d",
+                        imageInfo: ClipImageInfo(
+                            width: 1200, height: 800, typeIdentifier: "public.png")),
+                    false
+                )
             ]
-            for item in variants {
+            for (item, hidden) in variants {
                 let row = ClipCard(
-                    item: item, isSelected: item.isPinned, shortcutNumber: 1,
-                    match: .words("count"), density: .compact
+                    item: item, isSelected: item.isPinned, previewsHidden: hidden,
+                    shortcutNumber: 1, match: .words("count"), density: .compact
                 ).frame(width: 420)
                 let renderer = ImageRenderer(content: row)
                 renderer.scale = 1
                 let height = try #require(renderer.cgImage).height
-                #expect(height == Int(PanelListDensity.compact.rowHeight), "kind: \(item.kind)")
+                #expect(
+                    height == Int(PanelListDensity.compact.rowHeight),
+                    "kind: \(item.kind), hidden: \(hidden)")
             }
         }
 

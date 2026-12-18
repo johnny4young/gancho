@@ -97,6 +97,7 @@ struct PanelDisplayPreferencesTests {
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
 
+        #expect(PanelListDensity.storageKey == "panel-list-density")
         #expect(
             PanelListDensity.resolved(defaults.string(forKey: PanelListDensity.storageKey))
                 == .standard)
@@ -121,5 +122,23 @@ struct PanelDisplayPreferencesTests {
         #expect((25...30).contains(compactInLarge), "compact in large: \(compactInLarge)")
         #expect(compactInStandard >= 20, "compact in standard: \(compactInStandard)")
         #expect(compactInLarge >= standardInLarge * 2)
+    }
+
+    @Test("Visible row capacity returns zero for non-positive or non-finite inputs")
+    func listDensityCapacityGuards() {
+        #expect(PanelListDensity.visibleRowCapacity(viewportHeight: 0, density: .compact) == 0)
+        #expect(PanelListDensity.visibleRowCapacity(viewportHeight: -100, density: .compact) == 0)
+        #expect(
+            PanelListDensity.visibleRowCapacity(viewportHeight: .infinity, density: .compact) == 0)
+        #expect(PanelListDensity.visibleRowCapacity(viewportHeight: .nan, density: .compact) == 0)
+        #expect(
+            PanelListDensity.visibleRowCapacity(viewportHeight: 500, density: .compact, scale: 0)
+                == 0)
+        #expect(
+            PanelListDensity.visibleRowCapacity(viewportHeight: 500, density: .compact, scale: -1)
+                == 0)
+        #expect(
+            PanelListDensity.visibleRowCapacity(
+                viewportHeight: 500, density: .compact, scale: .infinity) == 0)
     }
 }

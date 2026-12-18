@@ -863,7 +863,8 @@ struct PanelView: View {
     /// rows. The peek lives in a sibling column (see `panelSurface`).
     private var listColumn: some View {
         VStack(
-            spacing: listDensity == .compact ? GanchoTokens.Spacing.xxs : GanchoTokens.Spacing.xs
+            spacing: effectiveDensity == .compact
+                ? GanchoTokens.Spacing.xxs : GanchoTokens.Spacing.xs
         ) {
             selectionContextBar
 
@@ -916,7 +917,7 @@ struct PanelView: View {
                 isContext: search.isShowingContext,
                 selectedID: search.selectedItem?.id,
                 layout: layout,
-                density: listDensity,
+                density: effectiveDensity,
                 columns: galleryColumns,
                 onColumnsChange: { galleryColumns = $0 },
                 clearFilters: { search.clearFilters() },
@@ -1617,6 +1618,7 @@ struct PanelView: View {
 
     private var layout: PanelLayout { PanelLayout.resolved(panelLayoutRaw) }
     private var listDensity: PanelListDensity { PanelListDensity.resolved(panelListDensityRaw) }
+    private var effectiveDensity: PanelListDensity { layout == .list ? listDensity : .standard }
 
     private func toggleListDensity() {
         if layout == .gallery {

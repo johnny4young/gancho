@@ -104,16 +104,16 @@ public enum PanelLayout: String, CaseIterable, Sendable {
 /// Row density for the macOS history panel list: two-line cards by default,
 /// or single-line rows for scanning 25–30 recent clips at once.
 public enum PanelListDensity: String, CaseIterable, Identifiable, Sendable {
-    public static let storageKey = "panel-list-density"
+    nonisolated public static let storageKey = "panel-list-density"
 
     case standard
     case compact
 
-    public var id: String { rawValue }
+    nonisolated public var id: String { rawValue }
 
-    public var toggled: Self { self == .standard ? .compact : .standard }
+    nonisolated public var toggled: Self { self == .standard ? .compact : .standard }
 
-    public static func resolved(_ rawValue: String?) -> Self {
+    nonisolated public static func resolved(_ rawValue: String?) -> Self {
         rawValue.flatMap(Self.init(rawValue:)) ?? .standard
     }
 
@@ -142,9 +142,13 @@ public enum PanelListDensity: String, CaseIterable, Identifiable, Sendable {
     nonisolated public static func visibleRowCapacity(
         viewportHeight: CGFloat, density: Self, scale: CGFloat = 1
     ) -> Int {
-        guard viewportHeight > 0 else { return 0 }
+        guard viewportHeight.isFinite, viewportHeight > 0, scale.isFinite, scale > 0 else {
+            return 0
+        }
         let pitch = density.rowPitch(scale: scale)
-        guard pitch > 0 else { return 0 }
-        return Int((viewportHeight + density.rowSpacing) / pitch)
+        guard pitch.isFinite, pitch > 0 else { return 0 }
+        let rows = (viewportHeight + density.rowSpacing) / pitch
+        guard rows.isFinite, rows > 0 else { return 0 }
+        return Int(rows)
     }
 }
