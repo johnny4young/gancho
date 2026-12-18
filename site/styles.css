@@ -45,15 +45,6 @@
   --glass-blur:      24px;
   --glass-fallback:  rgba(245, 245, 247, 0.96);
 
-  /* Showcase panel surfaces (Solid vs Liquid Glass) */
-  --panel-solid-bg:       #ffffff;
-  --panel-solid-border:   rgba(0, 0, 0, 0.10);
-  --panel-glass-bg:       rgba(255, 255, 255, 0.84);
-  --panel-glass-border:   rgba(255, 255, 255, 0.78);
-  --panel-glass-ring:     rgba(0, 0, 0, 0.07);
-  --panel-glass-sheen:    rgba(255, 255, 255, 0.44);
-  --panel-glass-fallback: rgba(255, 255, 255, 0.96);
-
   /* Status */
   --accent:          var(--green-500);
   --accent-text:     var(--green-600);
@@ -102,13 +93,6 @@
     --glass-tint:     rgba(44, 44, 46, 0.58);
     --glass-stroke:   rgba(255, 255, 255, 0.14);
     --glass-fallback: rgba(28, 28, 30, 0.96);
-    --panel-solid-bg:       #1c1c1e;
-    --panel-solid-border:   rgba(255, 255, 255, 0.14);
-    --panel-glass-bg:       rgba(18, 18, 21, 0.90);
-    --panel-glass-border:   rgba(255, 255, 255, 0.22);
-    --panel-glass-ring:     rgba(0, 0, 0, 0.35);
-    --panel-glass-sheen:    rgba(255, 255, 255, 0.04);
-    --panel-glass-fallback: rgba(28, 28, 30, 0.96);
     --green-500:      #30d158;
     --green-600:      #4ade80;
     --green-hover:    #42de69;
@@ -151,13 +135,6 @@
   --glass-tint:     rgba(255, 255, 255, 0.68);
   --glass-stroke:   rgba(255, 255, 255, 0.58);
   --glass-fallback: rgba(245, 245, 247, 0.96);
-  --panel-solid-bg:       #ffffff;
-  --panel-solid-border:   rgba(0, 0, 0, 0.10);
-  --panel-glass-bg:       rgba(255, 255, 255, 0.84);
-  --panel-glass-border:   rgba(255, 255, 255, 0.78);
-  --panel-glass-ring:     rgba(0, 0, 0, 0.07);
-  --panel-glass-sheen:    rgba(255, 255, 255, 0.44);
-  --panel-glass-fallback: rgba(255, 255, 255, 0.96);
   --green-500:      #34c759;
   --green-600:      #146c2e;
   --green-hover:    #29b44c;
@@ -194,13 +171,6 @@
   --glass-tint:     rgba(44, 44, 46, 0.58);
   --glass-stroke:   rgba(255, 255, 255, 0.14);
   --glass-fallback: rgba(28, 28, 30, 0.96);
-  --panel-solid-bg:       #1c1c1e;
-  --panel-solid-border:   rgba(255, 255, 255, 0.14);
-  --panel-glass-bg:       rgba(18, 18, 21, 0.90);
-  --panel-glass-border:   rgba(255, 255, 255, 0.22);
-  --panel-glass-ring:     rgba(0, 0, 0, 0.35);
-  --panel-glass-sheen:    rgba(255, 255, 255, 0.04);
-  --panel-glass-fallback: rgba(28, 28, 30, 0.96);
   --green-500:      #30d158;
   --green-600:      #4ade80;
   --green-hover:    #42de69;
