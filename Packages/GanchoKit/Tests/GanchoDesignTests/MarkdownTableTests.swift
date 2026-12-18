@@ -6,13 +6,15 @@ import Testing
 
 @Suite("MarkdownTableParser — GFM pipe tables")
 struct MarkdownTableTests {
+    private struct ExpectedTableError: Error {}
+
     private func firstTable(in markdown: String) throws -> MarkdownTable {
         let blocks = MarkdownTableParser.blocks(in: markdown)
         let first = try #require(blocks.first)
         #expect(blocks.count == 1)
         guard case .table(let table) = first else {
             Issue.record("Expected a single table block, got \(blocks)")
-            return MarkdownTable(headers: [], alignments: [], rows: [])
+            throw ExpectedTableError()
         }
         return table
     }
@@ -92,16 +94,26 @@ struct MarkdownTableTests {
         #expect(table.rows == [["Apples", "4"]])
     }
 
-    @Test("Supports single-column tables with pipes and header-only tables")
+    @Test("Supports single-column tables with pipes, both header-only and with body rows")
     func singleColumnAndHeaderOnly() throws {
-        let singleColumn = """
+        let headerOnly = """
             | Status |
             | :---: |
             """
-        let table = try firstTable(in: singleColumn)
+        let table = try firstTable(in: headerOnly)
         #expect(table.headers == ["Status"])
         #expect(table.alignments == [.center])
         #expect(table.rows.isEmpty)
+
+        let withRows = """
+            | Status |
+            | :---: |
+            | Ready |
+            | Queued |
+            """
+        let populated = try firstTable(in: withRows)
+        #expect(populated.headers == ["Status"])
+        #expect(populated.rows == [["Ready"], ["Queued"]])
     }
 
     @Test("Handles escaped pipes and backslashes without mis-splitting cells")
@@ -169,16 +181,24 @@ struct MarkdownTableTests {
         let wideHeader = "| " + (1...tooManyCols).map { "C\($0)" }.joined(separator: " | ") + " |"
         let wideDelim =
             "| " + Array(repeating: "---", count: tooManyCols).joined(separator: " | ") + " |"
+        let tooManyRows =
+            "| A | B |\n| --- | --- |\n"
+            + (0...MarkdownTableParser.maxRows).map { "| \($0) | x |" }.joined(separator: "\n")
         let cases = [
             "",
             "Plain text only",
+            "Plain text with trailing newline\n",
+            "Plain text with CRLF\r\n",
             "Title\n---",
             "---\ntitle: Frontmatter\n---",
+            "# Heading | col\n---|---",
+            "> Quote | col\n---|---",
             "| A | B |\n| --- |",
             "| A | B |\n| :--- | : |",
             "| A | B |\n| --- ||",
             "| A | B |\n| --:-- | --- |",
-            "\(wideHeader)\n\(wideDelim)"
+            "\(wideHeader)\n\(wideDelim)",
+            tooManyRows
         ]
 
         for input in cases {
@@ -193,7 +213,7 @@ struct MarkdownTableTests {
     }
 
     @Test("Ignores table syntax inside fenced or indented code blocks")
-    func fencedAndIndentedCodeIgnored() {
+    func fencedAndIndentedCodeIgnored() throws {
         let fenced = """
             ```markdown
             | A | B |
@@ -207,7 +227,7 @@ struct MarkdownTableTests {
             """
 
         let blocks = MarkdownTableParser.blocks(in: fenced)
-        #expect(blocks.count == 2)
+        try #require(blocks.count == 2)
         if case .text(let code) = blocks[0] {
             #expect(code.contains("| A | B |"))
         } else {
@@ -221,6 +241,21 @@ struct MarkdownTableTests {
 
         let indented = "    | A | B |\n    | --- | --- |\n    | 1 | 2 |"
         #expect(!MarkdownTableParser.containsTable(in: indented))
+
+        let tildeAndUnclosed = """
+            ~~~markdown
+            | A | B |
+            | --- | --- |
+            ~~~
+
+            ````
+            | C | D |
+            | --- | --- |
+            ```
+            | E | F |
+            | --- | --- |
+            """
+        #expect(!MarkdownTableParser.containsTable(in: tildeAndUnclosed))
     }
 
     @Test("Handles CRLF line endings and ends tables cleanly before plain prose")
@@ -256,5 +291,38 @@ struct MarkdownTableTests {
             MarkdownTableParser.inlineAttributedString(
                 "", style: .callout, scale: 1, isHeader: false
             ).characters.isEmpty)
+
+        // Only http/https links remain interactive; non-web URI schemes are stripped.
+        let safeWeb = MarkdownTableParser.inlineAttributedString(
+            "[Docs](https://gancho.app/docs)", style: .callout, scale: 1, isHeader: false)
+        #expect(safeWeb.runs.compactMap(\.link) == [URL(string: "https://gancho.app/docs")!])
+
+        for unsafeMarkdown in [
+            "[Local](file:///etc/hosts)",
+            "[Run](shortcuts://run-shortcut?name=Test)",
+            "[Deep](gancho://settings)"
+        ] {
+            let rendered = MarkdownTableParser.inlineAttributedString(
+                unsafeMarkdown, style: .callout, scale: 1, isHeader: false)
+            #expect(rendered.runs.compactMap(\.link).isEmpty, "stripped link in: \(unsafeMarkdown)")
+        }
+    }
+
+    @Test("Normalizes mismatched header and alignment counts and enforces preview byte cap")
+    func tableNormalizationAndPreviewCap() {
+        let uneven = MarkdownTable(headers: ["A", "B"], alignments: [.left], rows: [])
+        #expect(uneven.headers == ["A", "B"])
+        #expect(uneven.alignments == [.left, .unspecified])
+
+        let oversized =
+            "| A | B |\n| --- | --- |\n| 1 | 2 |\n"
+            + String(repeating: "x", count: MarkdownTableParser.maxPreviewBytes)
+        #expect(!MarkdownTableParser.hasPreviewableTable(in: oversized, kind: .text))
+        #expect(
+            MarkdownTableParser.hasPreviewableTable(
+                in: "| A | B |\n| --- | --- |\n| 1 | 2 |", kind: .text))
+        #expect(
+            !MarkdownTableParser.hasPreviewableTable(
+                in: "| A | B |\n| --- | --- |\n| 1 | 2 |", kind: .code))
     }
 }

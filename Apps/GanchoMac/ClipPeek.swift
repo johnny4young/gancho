@@ -619,8 +619,8 @@ extension ClipPeek {
             )
             .id(item.id)
         } else if linkParts == nil, colorValue == nil {
-            ScrollView { ClipTextReadBody(text: bodyText, kind: item.kind) }
-                .frame(maxHeight: 200)
+            ClipReadOnlyTextPreview(text: bodyText, kind: item.kind)
+                .id(item.id)
         }
     }
 }

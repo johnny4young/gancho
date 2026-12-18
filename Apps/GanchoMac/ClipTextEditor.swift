@@ -40,11 +40,15 @@ struct ClipTextEditor: View {
     }
 
     var body: some View {
+        let renderedText = displayText
+        let hasTable =
+            !readViewHidden && parts == nil
+            && MarkdownTableParser.hasPreviewableTable(in: renderedText, kind: kind)
         VStack(alignment: .leading, spacing: GanchoTokens.Spacing.xs) {
             HStack(spacing: GanchoTokens.Spacing.xs) {
                 Spacer(minLength: 0)
                 if !isEditing {
-                    if supportsMarkdownTables {
+                    if hasTable {
                         MarkdownPreviewToggleButton(
                             showsRaw: $showsRawMarkdown,
                             identifier: "preview-markdown-toggle")
@@ -64,8 +68,8 @@ struct ClipTextEditor: View {
             } else if !readViewHidden {
                 ScrollView {
                     ClipTextReadBody(
-                        text: displayText, kind: kind, showsRaw: showsRawMarkdown,
-                        identifier: "preview-content")
+                        text: renderedText, kind: kind, showsRaw: showsRawMarkdown,
+                        hasMarkdownTable: hasTable, identifier: "preview-content")
                 }
                 .frame(maxHeight: 200)
             }
@@ -124,11 +128,6 @@ struct ClipTextEditor: View {
         text.count > 4000 ? String(text.prefix(4000)) + "\n…" : text
     }
 
-    private var supportsMarkdownTables: Bool {
-        (kind == .text || kind == .richText) && !readViewHidden && parts == nil
-            && MarkdownTableParser.containsTable(in: displayText)
-    }
-
     private func beginEditing() {
         draft = text
         saveFailed = false
@@ -175,12 +174,41 @@ struct ClipTextEditor: View {
     }
 }
 
+/// Read-only peek preview with an inline Raw/Preview toggle when a GFM table is present.
+struct ClipReadOnlyTextPreview: View {
+    let text: String
+    let kind: ClipContentKind
+
+    @State private var showsRawMarkdown = false
+
+    var body: some View {
+        let hasTable = MarkdownTableParser.hasPreviewableTable(in: text, kind: kind)
+        VStack(alignment: .leading, spacing: GanchoTokens.Spacing.xs) {
+            if hasTable {
+                HStack(spacing: GanchoTokens.Spacing.xs) {
+                    Spacer(minLength: 0)
+                    MarkdownPreviewToggleButton(
+                        showsRaw: $showsRawMarkdown,
+                        identifier: "preview-markdown-toggle")
+                }
+            }
+            ScrollView {
+                ClipTextReadBody(
+                    text: text, kind: kind, showsRaw: showsRawMarkdown,
+                    hasMarkdownTable: hasTable)
+            }
+            .frame(maxHeight: 200)
+        }
+    }
+}
+
 /// Shared read-only text body for `ClipPeek` and `ClipTextEditor`, rendering
 /// GFM Markdown tables structurally while preserving syntax highlighting for code.
 struct ClipTextReadBody: View {
     let text: String
     let kind: ClipContentKind
     var showsRaw = false
+    var hasMarkdownTable: Bool?
     var identifier: String?
 
     var body: some View {
@@ -192,9 +220,10 @@ struct ClipTextReadBody: View {
     }
 
     @ViewBuilder private var content: some View {
-        if kind == .text || kind == .richText, !showsRaw,
-            MarkdownTableParser.containsTable(in: text)
-        {
+        let rendersTable =
+            !showsRaw
+            && (hasMarkdownTable ?? MarkdownTableParser.hasPreviewableTable(in: text, kind: kind))
+        if rendersTable {
             MarkdownPreviewView(text: text)
         } else {
             Text(highlighted)

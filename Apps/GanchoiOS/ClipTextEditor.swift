@@ -28,6 +28,8 @@ struct ClipTextEditor: View {
     }
 
     var body: some View {
+        let renderedText = displayText
+        let hasTable = MarkdownTableParser.hasPreviewableTable(in: renderedText, kind: kind)
         Section("Content") {
             if isEditing {
                 editor
@@ -37,18 +39,20 @@ struct ClipTextEditor: View {
                         .buttonStyle(.borderless)
                         .accessibilityLabel(Text("Edit content"))
                         .accessibilityIdentifier("detail-edit-content")
-                    if supportsMarkdownTables {
+                    if hasTable {
                         Spacer(minLength: 0)
                         MarkdownPreviewToggleButton(
                             showsRaw: $showsRawMarkdown,
-                            identifier: "detail-markdown-toggle")
+                            identifier: "detail-markdown-toggle"
+                        )
+                        .buttonStyle(.borderless)
                     }
                 }
-                if supportsMarkdownTables, !showsRawMarkdown {
-                    MarkdownPreviewView(text: displayText)
+                if hasTable, !showsRawMarkdown {
+                    MarkdownPreviewView(text: renderedText)
                         .accessibilityIdentifier("detail-content")
                 } else {
-                    Text(displayText)
+                    Text(renderedText)
                         .font(kind == .code ? .body.monospaced() : .body)
                         .textSelection(.enabled)
                         .accessibilityIdentifier("detail-content")
@@ -58,6 +62,7 @@ struct ClipTextEditor: View {
         .onChange(of: text) { _, newText in
             guard !isEditing else { return }
             draft = newText
+            showsRawMarkdown = false
         }
     }
 
@@ -95,11 +100,6 @@ struct ClipTextEditor: View {
 
     private var displayText: String {
         text.count > 8000 ? String(text.prefix(8000)) + "\n…" : text
-    }
-
-    private var supportsMarkdownTables: Bool {
-        (kind == .text || kind == .richText)
-            && MarkdownTableParser.containsTable(in: displayText)
     }
 
     private func beginEditing() {

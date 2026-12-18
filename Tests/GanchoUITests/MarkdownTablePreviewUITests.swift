@@ -12,11 +12,11 @@ final class MarkdownTablePreviewUITests: XCTestCase {
 
     @MainActor
     func testPeekRendersMarkdownTableAndPreservesRawSource() throws {
+        let suite = "com.johnny4young.gancho.uitests.markdown-table.\(UUID().uuidString)"
         let app = GanchoUITestApplication()
         app.launchArguments = [
             "-open-panel-on-launch",
-            "-ui-test-defaults-suite",
-            "com.johnny4young.gancho.uitests.markdown-table.\(UUID().uuidString)",
+            "-ui-test-defaults-suite", suite,
             "-suppress-storage-notice-for-ui-test",
             "-use-temp-durable-store", "-seed-markdown-table",
             "-force-free-tier", "-start-capture-paused",
@@ -26,14 +26,28 @@ final class MarkdownTablePreviewUITests: XCTestCase {
         ]
         app.launch()
         app.activate()
-        defer { app.terminate() }
-
-        let row = app.descendants(matching: .any).matching(identifier: "clip-row").firstMatch
-        guard row.appears(within: 10) else {
-            throw XCTSkip("seeded markdown table row is not reachable on this runner")
+        defer {
+            app.terminate()
+            UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite)
         }
 
+        let panel = app.dialogs["history-panel"].firstMatch
+        guard panel.appears(within: 10) else {
+            throw XCTSkip("history panel is not reachable on this runner")
+        }
+        let row = app.descendants(matching: .any).matching(identifier: "clip-row").firstMatch
+        XCTAssertTrue(row.appears(within: 10), "seeded markdown table row must appear")
+        row.click()
+
         let table = app.descendants(matching: .any)["markdown-table"].firstMatch
+        assertRenderedTableAndDock(in: app, panel: panel, table: table)
+        assertRawToggleAndEditPreservesSource(in: app, table: table)
+    }
+
+    @MainActor
+    private func assertRenderedTableAndDock(
+        in app: XCUIApplication, panel: XCUIElement, table: XCUIElement
+    ) {
         XCTAssertTrue(table.appears(within: 5), "ClipPeek must render GFM table structure")
         let headerCell = table.staticTexts.matching(NSPredicate(format: "value == %@", "Service"))
             .firstMatch
@@ -46,10 +60,17 @@ final class MarkdownTablePreviewUITests: XCTestCase {
         XCTAssertTrue(rightCell.appears(within: 3))
         XCTAssertTrue(escapedCell.appears(within: 3))
 
-        let panel = app.dialogs["history-panel"].firstMatch
         let dock = app.descendants(matching: .any)["peek-dock"].firstMatch
+        XCTAssertTrue(dock.appears(within: 3), "peek dock must remain present")
+        XCTAssertFalse(panel.frame.isEmpty)
+        XCTAssertFalse(dock.frame.isEmpty)
         XCTAssertTrue(panel.frame.contains(dock.frame), "Wide table must not push dock offscreen")
+    }
 
+    @MainActor
+    private func assertRawToggleAndEditPreservesSource(
+        in app: XCUIApplication, table: XCUIElement
+    ) {
         let toggle = app.buttons["preview-markdown-toggle"].firstMatch
         XCTAssertTrue(toggle.appears(within: 5))
         toggle.click()
@@ -70,7 +91,9 @@ final class MarkdownTablePreviewUITests: XCTestCase {
         let field = app.textViews["preview-content-field"].firstMatch
         XCTAssertTrue(field.appears(within: 3))
         XCTAssertEqual(field.value as? String, Self.seededMarkdown)
-        app.buttons["preview-cancel-content"].firstMatch.click()
+        let cancel = app.buttons["preview-cancel-content"].firstMatch
+        XCTAssertTrue(cancel.appears(within: 3))
+        cancel.click()
         XCTAssertTrue(table.appears(within: 3))
     }
 }

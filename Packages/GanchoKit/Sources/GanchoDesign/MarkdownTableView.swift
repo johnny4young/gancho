@@ -6,6 +6,7 @@ public struct MarkdownPreviewView: View {
     let text: String
     let textStyle: PanelTextStyle
     let cellStyle: PanelTextStyle
+    private let blocks: [MarkdownPreviewBlock]
 
     @Environment(\.panelTypeScale) private var typeScale
     @State private var availableWidth: CGFloat = 0
@@ -18,10 +19,10 @@ public struct MarkdownPreviewView: View {
         self.text = text
         self.textStyle = textStyle
         self.cellStyle = cellStyle
+        self.blocks = MarkdownTableParser.blocks(in: text)
     }
 
     public var body: some View {
-        let blocks = MarkdownTableParser.blocks(in: text)
         VStack(alignment: .leading, spacing: GanchoTokens.Spacing.xs * typeScale) {
             ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
                 switch block {
@@ -40,7 +41,7 @@ public struct MarkdownPreviewView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .onGeometryChange(for: CGFloat.self) {
-            $0.size.width
+            $0.size.width.rounded()
         } action: { width in
             availableWidth = width
         }
@@ -123,29 +124,34 @@ public struct MarkdownTableView: View {
     }
 
     public var body: some View {
-        let shape = RoundedRectangle(cornerRadius: GanchoTokens.Radius.md, style: .continuous)
         ScrollView(.horizontal) {
-            Grid(alignment: .leading, horizontalSpacing: 0, verticalSpacing: 0) {
-                headerRow
-                if !table.rows.isEmpty {
-                    horizontalDivider
-                    ForEach(Array(table.rows.enumerated()), id: \.offset) { rowIndex, row in
-                        if rowIndex > 0 { horizontalDivider }
-                        bodyRow(row, index: rowIndex)
-                    }
-                }
-            }
-            .background(tableBackground)
-            .clipShape(shape)
-            .overlay {
-                shape.strokeBorder(borderColor, lineWidth: GanchoTokens.Stroke.hairline)
-                    .allowsHitTesting(false)
-            }
+            tableGrid
         }
         .scrollIndicators(.automatic)
+        .id(table)
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("markdown-table")
+    }
+
+    var tableGrid: some View {
+        let shape = RoundedRectangle(cornerRadius: GanchoTokens.Radius.md, style: .continuous)
+        return Grid(alignment: .leading, horizontalSpacing: 0, verticalSpacing: 0) {
+            headerRow
+            if !table.rows.isEmpty {
+                horizontalDivider
+                ForEach(Array(table.rows.enumerated()), id: \.offset) { rowIndex, row in
+                    if rowIndex > 0 { horizontalDivider }
+                    bodyRow(row, index: rowIndex)
+                }
+            }
+        }
+        .background(tableBackground)
+        .clipShape(shape)
+        .overlay {
+            shape.strokeBorder(borderColor, lineWidth: GanchoTokens.Stroke.hairline)
+                .allowsHitTesting(false)
+        }
     }
 
     private var headerRow: some View {
@@ -255,7 +261,7 @@ public struct MarkdownPreviewToggleButton: View {
             Label(titleKey, systemImage: showsRaw ? "tablecells" : "doc.plaintext")
         }
         .ganchoTextButton()
-        .accessibilityLabel(Text(accessibilityKey))
+        .accessibilityHint(Text(accessibilityKey))
         .accessibilityIdentifier(identifier)
     }
 }

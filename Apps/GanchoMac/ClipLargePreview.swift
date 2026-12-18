@@ -105,6 +105,7 @@ struct ClipLargePreview: View {
                     MarkdownPreviewView(text: markdown)
                         .padding(GanchoTokens.Spacing.lg)
                 }
+                .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("large-preview-content")
             } else {
                 ClipPreviewTextView(text: text, highlightsCode: item.kind == .code)
@@ -193,9 +194,7 @@ struct ClipLargePreview: View {
 
     private var markdownTablePreviewText: String? {
         guard case .text(let text) = payload,
-            item.kind == .text || item.kind == .richText,
-            text.count <= 20_000,
-            MarkdownTableParser.containsTable(in: text)
+            MarkdownTableParser.hasPreviewableTable(in: text, kind: item.kind)
         else { return nil }
         return text
     }

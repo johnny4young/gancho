@@ -153,23 +153,36 @@
             #expect(try #require(renderer.cgImage).height == 19)
         }
 
-        @Test("Markdown tables render with ink in light, dark, and solid high-contrast modes")
+        @Test("Markdown tables render with ink in light, dark, and solid modes")
         func markdownTableModes() throws {
             let markdown = """
-                Overview before table.
-
                 | Method | Path | Status |
                 | :--- | :---: | ---: |
                 | **GET** | `/v1/clips` | 200 |
                 | POST | `/v1/clips` | 201 |
                 """
+            let table: MarkdownTable
+            if case .table(let parsed)? = MarkdownTableParser.blocks(in: markdown).first {
+                table = parsed
+            } else {
+                Issue.record("Expected parsed markdown table")
+                return
+            }
             for dark in [false, true] {
                 for solid in [false, true] {
-                    let view = MarkdownPreviewView(text: markdown)
+                    // Render the table grid directly because ImageRenderer does not
+                    // rasterize NSScrollView-backed horizontal ScrollViews.
+                    let grid = MarkdownTableView(table: table).tableGrid
                         .environment(\.ganchoOpaqueSurfaces, solid)
-                    let image = try #require(render(view, dark: dark))
-                    #expect(image.width > 0)
-                    #expect(hasInk(image))
+                    let gridImage = try #require(render(grid, dark: dark))
+                    #expect(gridImage.width > 0)
+                    #expect(hasInk(gridImage))
+
+                    let preview = MarkdownPreviewView(text: markdown)
+                        .environment(\.ganchoOpaqueSurfaces, solid)
+                    let previewImage = try #require(render(preview, dark: dark))
+                    #expect(previewImage.width > 0)
+                    #expect(previewImage.height > 0)
                 }
             }
         }
@@ -207,11 +220,11 @@
             let heights = try PanelTextSize.allCases.map { size in
                 let renderer = ImageRenderer(
                     content: MarkdownPreviewView(text: markdown)
-                        .environment(\.panelTypeScale, size.scale)
-                        .frame(width: 280))
+                        .environment(\.panelTypeScale, size.scale))
+                renderer.proposedSize = ProposedViewSize(width: 280, height: nil)
                 renderer.scale = 1
                 let image = try #require(renderer.cgImage)
-                #expect(image.width == 280, "wide table must not overflow 280 pt host width")
+                #expect(image.width <= 280, "wide table must not overflow 280 pt host width")
                 return image.height
             }
             #expect(zip(heights, heights.dropFirst()).allSatisfy { $0 < $1 }, "\(heights)")

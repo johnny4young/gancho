@@ -87,6 +87,7 @@ struct ClipDetailView: View {
     var onDone: (() -> Void)?
     @State var fullText = ""
     @State var hasLoadedFullText = false
+    @State var showsRawMarkdown = false
     /// Non-nil only when the durable payload is plain text and policy permits
     /// editing. Binary/rich/file/sensitive rows remain read-only.
     @State var editableText: String?
@@ -241,6 +242,7 @@ struct ClipDetailView: View {
             updatedItem = nil
             detectedSecretCategory = nil
             revealed = false
+            showsRawMarkdown = false
             editableText = nil
             actionResult = nil
             smartResult = nil
@@ -377,10 +379,21 @@ struct ClipDetailView: View {
                 let fallback = requiresMasking ? ClipSafePresentation.masked : activeItem.preview
                 let body = fullText.isEmpty ? fallback : fullText
                 let displayBody = ClipTextPreview.truncated(body, limit: 8_000)
-                if !requiresMasking,
-                    activeItem.kind == .text || activeItem.kind == .richText,
-                    MarkdownTableParser.containsTable(in: displayBody)
-                {
+                let hasTable =
+                    !requiresMasking
+                    && MarkdownTableParser.hasPreviewableTable(
+                        in: displayBody, kind: activeItem.kind)
+                if hasTable {
+                    HStack {
+                        Spacer(minLength: 0)
+                        MarkdownPreviewToggleButton(
+                            showsRaw: $showsRawMarkdown,
+                            identifier: "detail-markdown-toggle"
+                        )
+                        .buttonStyle(.borderless)
+                    }
+                }
+                if hasTable, !showsRawMarkdown {
                     MarkdownPreviewView(text: displayBody)
                         .accessibilityIdentifier("detail-content")
                 } else {

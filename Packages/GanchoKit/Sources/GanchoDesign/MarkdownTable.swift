@@ -1,14 +1,15 @@
 import Foundation
+import GanchoKit
 import SwiftUI
 
-public enum MarkdownTableAlignment: String, Sendable, Equatable, CaseIterable {
+public enum MarkdownTableAlignment: String, Sendable, Equatable, Hashable, CaseIterable {
     case unspecified
     case left
     case center
     case right
 }
 
-public struct MarkdownTable: Sendable, Equatable {
+public struct MarkdownTable: Sendable, Equatable, Hashable {
     public let headers: [String]
     public let alignments: [MarkdownTableAlignment]
     public let rows: [[String]]
@@ -18,8 +19,14 @@ public struct MarkdownTable: Sendable, Equatable {
         alignments: [MarkdownTableAlignment],
         rows: [[String]]
     ) {
-        self.headers = headers
-        self.alignments = alignments
+        let count = max(headers.count, alignments.count)
+        self.headers =
+            headers.count == count
+            ? headers : headers + Array(repeating: "", count: count - headers.count)
+        self.alignments =
+            alignments.count == count
+            ? alignments
+            : alignments + Array(repeating: .unspecified, count: count - alignments.count)
         self.rows = rows
     }
 }
@@ -33,8 +40,10 @@ public enum MarkdownPreviewBlock: Sendable, Equatable {
 /// Splits a preview string into literal text runs and normalized tables while
 /// respecting fenced code blocks, escaped pipes, uneven rows, and CRLF lines.
 public enum MarkdownTableParser: Sendable {
-    /// Bounds pathological inputs so SwiftUI `Grid` never receives hundreds of columns.
+    /// Bounds pathological inputs so SwiftUI `Grid` never receives hundreds of columns or thousands of rows.
     public static let maxColumns = 32
+    public static let maxRows = 500
+    public static let maxPreviewBytes = 20_000
 
     private struct LineSlice {
         let content: Substring
@@ -45,6 +54,13 @@ public enum MarkdownTableParser: Sendable {
     private struct FenceState {
         let marker: Character
         let count: Int
+    }
+
+    public static func hasPreviewableTable(in source: String, kind: ClipContentKind) -> Bool {
+        guard kind == .text || kind == .richText, source.utf8.count <= maxPreviewBytes else {
+            return false
+        }
+        return containsTable(in: source)
     }
 
     public static func containsTable(in source: String) -> Bool {
@@ -60,6 +76,7 @@ public enum MarkdownTableParser: Sendable {
         guard !lines.isEmpty else { return [.text(source)] }
 
         var result: [MarkdownPreviewBlock] = []
+        var foundTable = false
         var textStart: Int?
         var fence: FenceState?
         var index = 0
@@ -87,6 +104,7 @@ public enum MarkdownTableParser: Sendable {
                     from: textStart, to: index, in: lines, source: source,
                     beforeTable: true, into: &result)
                 textStart = nil
+                foundTable = true
                 result.append(.table(parsed.table))
                 index = parsed.nextIndex
                 continue
@@ -96,6 +114,7 @@ public enum MarkdownTableParser: Sendable {
             index += 1
         }
 
+        if !foundTable { return [.text(source)] }
         appendTextBlock(
             from: textStart, to: lines.count, in: lines, source: source,
             beforeTable: false, into: &result)
@@ -143,6 +162,14 @@ public enum MarkdownTableParser: Sendable {
         attributed.font = style.font(scale: scale, weight: baseWeight, design: .default)
 
         for run in attributed.runs {
+            // Restrict untrusted clipboard links to web schemes so non-web URIs
+            // (file://, shortcuts://, custom app schemes) never become clickable.
+            if let link = run.link {
+                let scheme = link.scheme?.lowercased()
+                if scheme != "http", scheme != "https" {
+                    attributed[run.range].link = nil
+                }
+            }
             guard let intent = run.inlinePresentationIntent else { continue }
             var font = style.font(
                 scale: scale,
@@ -167,6 +194,7 @@ public enum MarkdownTableParser: Sendable {
 
         guard leadingSpaces(headerLine) != nil,
             leadingSpaces(delimiterLine) != nil,
+            !isUnpipedBlockInterrupt(headerLine),
             let alignments = parseDelimiterRow(delimiterLine),
             let headers = parseContentRow(headerLine),
             headers.count == alignments.count
@@ -181,6 +209,7 @@ public enum MarkdownTableParser: Sendable {
                 !isUnpipedBlockInterrupt(line),
                 let rawCells = parseContentRow(line)
             else { break }
+            if rows.count >= maxRows { return nil }
             rows.append(normalizedCells(rawCells, columnCount: alignments.count))
             rowIndex += 1
         }
