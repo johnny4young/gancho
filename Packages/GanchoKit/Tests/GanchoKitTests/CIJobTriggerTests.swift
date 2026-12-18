@@ -5,13 +5,13 @@ import Testing
 struct CIJobTriggerTests {
     private static let events = ["push", "pull_request", "schedule", "workflow_dispatch"]
 
-    @Test("The iOS simulator check holds a macOS runner only on the schedule or by hand")
+    @Test("The iOS simulator check holds a macOS runner only on manual dispatch")
     func iOSCheckSkipsPushesAndPullRequests() throws {
         let condition = try jobCondition("ios-ui")
         let runs = try Self.events.filter {
             try evaluate(condition, ["github.event_name": $0, "needs.changes.outputs.app": "true"])
         }
-        #expect(runs == ["schedule", "workflow_dispatch"], "if: \(condition)")
+        #expect(runs == ["workflow_dispatch"], "if: \(condition)")
     }
 
     private func jobCondition(_ job: String) throws -> String {

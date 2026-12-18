@@ -27,3 +27,6 @@ Vendor/
 
 # Pulled design system from Claude Design (reference only, never committed).
 docs/design/
+
+# Generated from CHANGELOG.md by scripts/generate-rss.mjs at deploy time
+/site/rss.xml

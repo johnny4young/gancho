@@ -9,8 +9,6 @@ name: Performance
 
 on:
   workflow_dispatch:
-  schedule:
-    - cron: "30 7 * * 1" # weekly, Monday 07:30 UTC
 
 permissions:
   contents: read
