@@ -79,6 +79,7 @@ jobs:
         if: ${{ steps.gate.outputs.deploy == 'true' }}
         env:
           PUBLIC_POLAR_CHECKOUT_PRO: ${{ vars.PUBLIC_POLAR_CHECKOUT_PRO }}
+          PUBLIC_POLAR_CHECKOUT_MAC_BUNDLE: ${{ vars.PUBLIC_POLAR_CHECKOUT_MAC_BUNDLE }}
           PUBLIC_TURNSTILE_SITE_KEY: ${{ vars.PUBLIC_TURNSTILE_SITE_KEY }}
         run: |
           mkdir -p dist-web
@@ -95,6 +96,32 @@ jobs:
           p.write_text(src.replace(old, f'data-polar-checkout href="{url}"', 1), encoding="utf-8")
           PY
           fi
+          python3 - <<'PY'
+          import html, os, pathlib, sys, urllib.parse
+          p = pathlib.Path("dist-web/index.html")
+          src = p.read_text(encoding="utf-8")
+          card_hidden = '<aside class="bundle-card" data-mac-bundle-card hidden'
+          href_placeholder = 'data-mac-bundle-cta href="__POLAR_CHECKOUT_MAC_BUNDLE__"'
+          if card_hidden not in src or href_placeholder not in src:
+              sys.exit("Expected Mac bundle placeholder not found in dist-web/index.html")
+          raw = os.environ.get("PUBLIC_POLAR_CHECKOUT_MAC_BUNDLE", "").strip()
+          parsed = urllib.parse.urlparse(raw)
+          valid_bundle = (
+              parsed.scheme == "https"
+              and parsed.netloc == "buy.polar.sh"
+              and bool(parsed.path.strip("/"))
+              and not any(ch.isspace() for ch in raw)
+          )
+          if valid_bundle:
+              url = html.escape(raw, quote=True)
+              src = src.replace(card_hidden, '<aside class="bundle-card" data-mac-bundle-card', 1)
+              src = src.replace(href_placeholder, f'data-mac-bundle-cta href="{url}"', 1)
+          else:
+              src = src.replace(href_placeholder, 'data-mac-bundle-cta href="#pricing"', 1)
+          if "__POLAR_CHECKOUT_MAC_BUNDLE__" in src:
+              sys.exit("Unreplaced Mac bundle placeholder remains in dist-web/index.html")
+          p.write_text(src, encoding="utf-8")
+          PY
           python3 - <<'PY'
           import html, os, pathlib, re, sys
           p = pathlib.Path("dist-web/index.html")
