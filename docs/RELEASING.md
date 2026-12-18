@@ -122,10 +122,9 @@ bottom; the sections below hold the detail behind each step.
       base the next release's `generate_appcast` extends, so keep it current.
     - README `**Status: public vX.Y.Z…**`, `docs/PRODUCT-TRUTH.md`,
       `docs/DEPLOYMENT-FLOOR.md`, the site kicker (`Disponible · vX.Y.Z`,
-      `Available now · vX.Y.Z`), and — after updating `site/appcast.xml` and
-      the README `Status` line — the landing DMG size badge via
-      `python3 scripts/sync-site-dmg.py --sync` (enforced by `--check` in
-      `scripts/check-product-truth.sh`).
+      `Available now · vX.Y.Z`) and the three landing DMG size badges
+      (`data-dmg-size`, the appcast length in decimal MB;
+      `scripts/check-product-truth.sh` prints the expected value).
     - The `CHANGELOG.md` date set to the publication day, plus an
       `[Unreleased]` `### Fixed` entry for the alignment itself.
     - `docs/releases/vX.Y.Z.md` `## Release verification`: publication date,

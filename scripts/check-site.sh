@@ -114,7 +114,6 @@ if grep -RIn --exclude='*.svg' 'http://' site \
 fi
 ! grep -RIn 'TODO' site >/dev/null || fail "site/ contains TODO markers"
 
-python3 scripts/sync-site-dmg.py --self-test >&2
 ./scripts/check-product-truth.sh
 node --test scripts/check-site-contrast.test.mjs >&2
 node --test scripts/generate-rss.test.mjs >&2
