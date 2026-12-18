@@ -19,6 +19,8 @@ on:
     branches: [main]
     paths:
       - "site/**"
+      - "CHANGELOG.md"
+      - "scripts/generate-rss.mjs"
       - ".github/workflows/pages.yml"
   workflow_dispatch:
 
@@ -43,6 +45,9 @@ jobs:
           node-version-file: .nvmrc
           check-latest: true
 
+      - name: Generate RSS feed
+        run: node scripts/generate-rss.mjs
+
       - name: Check site structure
         run: ./scripts/check-site.sh
 
@@ -51,6 +56,7 @@ jobs:
       - name: Stage landing
         env:
           PUBLIC_POLAR_CHECKOUT_PRO: ${{ vars.PUBLIC_POLAR_CHECKOUT_PRO }}
+          PUBLIC_TURNSTILE_SITE_KEY: ${{ vars.PUBLIC_TURNSTILE_SITE_KEY }}
         run: |
           mkdir -p dist-web
           rsync -a --exclude appcast.xml site/ dist-web/
@@ -66,6 +72,16 @@ jobs:
           p.write_text(src.replace(old, f'data-polar-checkout href="{url}"', 1), encoding="utf-8")
           PY
           fi
+          python3 - <<'PY'
+          import html, os, pathlib, sys
+          p = pathlib.Path("dist-web/index.html")
+          src = p.read_text(encoding="utf-8")
+          old = 'data-turnstile-site-key="__TURNSTILE_SITE_KEY__"'
+          if old not in src:
+              sys.exit("Expected Turnstile site-key placeholder not found in dist-web/index.html")
+          key = html.escape(os.environ.get("PUBLIC_TURNSTILE_SITE_KEY", "").strip(), quote=True)
+          p.write_text(src.replace(old, f'data-turnstile-site-key="{key}"', 1), encoding="utf-8")
+          PY
 
       # Guarded by the Cloudflare secrets so a fork (or this repo before the
       # secrets exist) doesn't fail the workflow.
