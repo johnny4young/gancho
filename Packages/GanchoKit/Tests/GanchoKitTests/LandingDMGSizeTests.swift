@@ -93,6 +93,28 @@ struct LandingDMGSizeTests {
         #expect(try Self.appcastDMGBytes(in: feed, version: "0.13.0") == 15_103_247)
     }
 
+    private static let attrTail =
+        #"(?:\s+[^\s=>/"']+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'=<>`]+))?)*"#
+
+    private static func renderedDMGSizes(in html: String) throws -> [String] {
+        let pattern =
+            #"<span"# + attrTail
+            + #"\s+data-dmg-size(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'=<>`]+))?"#
+            + attrTail + #"\s*>([^<]*)</span>"#
+        let regex = try NSRegularExpression(pattern: pattern, options: .caseInsensitive)
+        return regex.matches(in: html, range: NSRange(html.startIndex..., in: html))
+            .compactMap { Range($0.range(at: 1), in: html).map { String(html[$0]) } }
+    }
+
+    @Test func dmgSpanMatcherIgnoresClassTokensAndPrefixes() throws {
+        let html = """
+            <span class="a data-dmg-size b">ignored</span>
+            <span data-dmg-size-unit>ignored</span>
+            <span data-dmg-size>15.1 MB</span>
+            """
+        #expect(try Self.renderedDMGSizes(in: html) == ["15.1 MB"])
+    }
+
     @Test func everyLandingBadgeMatchesPublishedAppcastDMGSize() throws {
         let readme = try Self.text("README.md")
         let publishedVersion = try Self.firstCapture(
@@ -102,12 +124,8 @@ struct LandingDMGSizeTests {
             try Self.appcastDMGBytes(in: appcast, version: publishedVersion))
 
         let site = try Self.text("site", "index.html")
-        let dmgSpanRegex = try NSRegularExpression(
-            pattern: #"<span\b[^>]*\sdata-dmg-size(?=[\s=>/])[^>]*>([^<]*)</span>"#)
-        let renderedSizes = dmgSpanRegex.matches(
-            in: site, range: NSRange(site.startIndex..., in: site)
-        ).compactMap { Range($0.range(at: 1), in: site).map { String(site[$0]) } }
-        #expect(renderedSizes.count >= 2)
+        let renderedSizes = try Self.renderedDMGSizes(in: site)
+        #expect(renderedSizes.count >= 3)
         #expect(renderedSizes.allSatisfy { $0 == expectedSize })
     }
 }

@@ -12,6 +12,7 @@ import tempfile
 import xml.etree.ElementTree as ET
 
 SPARKLE_NS = {"sparkle": "http://www.andymatuschak.org/xml-namespaces/sparkle"}
+VERSION_RE = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+$")
 STATUS_RE = re.compile(r"^\*\*Status:\s+public\s+v([0-9]+\.[0-9]+\.[0-9]+);", re.MULTILINE)
 RELEASE_URL = "https://github.com/johnny4young/gancho/releases/latest"
 
@@ -37,6 +38,7 @@ class CTAPlacementParser(HTMLParser):
         super().__init__(convert_charrefs=True)
         self.stack: list[tuple[str, set[str], bool, bool]] = []
         self.hero_cta_has_size = False
+        self.bottom_lede_has_size = False
         self.bottom_cta_has_size = False
         self.dmg_span_values: list[str] = []
         self.errors: list[str] = []
@@ -63,6 +65,10 @@ class CTAPlacementParser(HTMLParser):
                         self.hero_cta_has_size = True
                     if any("cta-actions" in entry[1] for entry in self.stack):
                         self.bottom_cta_has_size = True
+                if any("cta-inner" in entry[1] for entry in self.stack) and any(
+                    "lede" in entry[1] for entry in self.stack
+                ):
+                    self.bottom_lede_has_size = True
 
         if tag not in VOID_TAGS:
             self.stack.append((tag, classes, is_release_link, is_dmg_span and tag == "span"))
@@ -83,7 +89,7 @@ class CTAPlacementParser(HTMLParser):
             popped_tag, _, _, was_dmg_span = self.stack.pop()
             if was_dmg_span:
                 if self._active_dmg_text is not None:
-                    self.dmg_span_values.append("".join(self._active_dmg_text).strip())
+                    self.dmg_span_values.append("".join(self._active_dmg_text))
                     self._active_dmg_text = None
             if popped_tag == tag:
                 break
@@ -148,7 +154,12 @@ def read_appcast_dmg_bytes(appcast_path: Path, version: str) -> int:
 
 
 def expected_size_for_root(root: Path, version: str | None = None) -> tuple[str, str]:
-    target_version = version or read_published_version(root / "README.md")
+    if version is not None:
+        if not VERSION_RE.fullmatch(version):
+            raise ValueError(f"--version must be X.Y.Z, got {version!r}")
+        target_version = version
+    else:
+        target_version = read_published_version(root / "README.md")
     byte_length = read_appcast_dmg_bytes(root / "site" / "appcast.xml", target_version)
     return target_version, format_dmg_size(byte_length)
 
@@ -161,6 +172,8 @@ def validate_html_spans(html: str, html_path: Path) -> tuple[CTAPlacementParser,
         raise ValueError(f"{html_path} has invalid data-dmg-size markup: {'; '.join(parser.errors)}")
     if not parser.hero_cta_has_size:
         raise ValueError(f"{html_path} hero primary download CTA is missing a data-dmg-size badge")
+    if not parser.bottom_lede_has_size:
+        raise ValueError(f"{html_path} bottom CTA lede is missing a data-dmg-size marker")
     if not parser.bottom_cta_has_size:
         raise ValueError(f"{html_path} bottom download CTA is missing a data-dmg-size badge")
     matches = list(DMG_SPAN_RE.finditer(html))
@@ -179,7 +192,10 @@ def check_site(root: Path, version: str | None = None) -> str:
     parser, matches = validate_html_spans(html, html_path)
     if not matches:
         raise ValueError(f"{html_path} has no data-dmg-size elements")
-    drifted = [val for val in parser.dmg_span_values if val != expected]
+    raw_values = [match.group(2) for match in matches]
+    drifted = [val for val in raw_values if val != expected]
+    if not drifted:
+        drifted = [val for val in parser.dmg_span_values if val != expected]
     if drifted:
         raise ValueError(
             f"{html_path} DMG size drifted from site/appcast.xml v{target_version} "
@@ -242,12 +258,15 @@ def self_test() -> None:
 </div>
 </div>
 <span data-dmg-size-unit>keep-me</span>
-<span class="data-dmg-size">keep-me-too</span>
-<div class="cta-actions">
-  <a class="btn btn-accent btn-dl" href="{RELEASE_URL}">
-    <span data-i18n="cta.1">Descargar</span>
-    <span class="btn-meta">DMG · <span data-dmg-size>14 MB</span></span>
-  </a>
+<span class="a data-dmg-size b">keep-me-too</span>
+<div class="cta-inner">
+  <p class="lede"><span>A </span><span data-dmg-size>14 MB</span><span> DMG.</span></p>
+  <div class="cta-actions">
+    <a class="btn btn-accent btn-dl" href="{RELEASE_URL}">
+      <span data-i18n="cta.1">Descargar</span>
+      <span class="btn-meta">DMG · <span data-dmg-size>14 MB</span></span>
+    </a>
+  </div>
 </div>
 """
 
@@ -265,11 +284,24 @@ def self_test() -> None:
         # Drift is rejected, sync repairs only true data-dmg-size spans, deltas are ignored.
         expect_error(lambda: check_site(root), "drifted")
         size, count = sync_site(root)
-        assert size == "15.1 MB" and count == 2
+        assert size == "15.1 MB" and count == 3
         assert check_site(root) == "15.1 MB"
         synced = index.read_text(encoding="utf-8")
         assert "<span data-dmg-size-unit>keep-me</span>" in synced
-        assert '<span class="data-dmg-size">keep-me-too</span>' in synced
+        assert '<span class="a data-dmg-size b">keep-me-too</span>' in synced
+
+        # Empty or malformed --version must fail closed rather than falling back to README.md.
+        expect_error(lambda: check_site(root, ""), "--version must be X.Y.Z")
+        expect_error(lambda: sync_site(root, ""), "--version must be X.Y.Z")
+        expect_error(lambda: check_site(root, "v0.13.0"), "--version must be X.Y.Z")
+
+        # Surrounding whitespace or entities inside a span must fail --check instead of silently stripping.
+        index.write_text(synced.replace("<span data-dmg-size>15.1 MB</span>", "<span data-dmg-size> 15.1 MB </span>", 1), encoding="utf-8")
+        expect_error(lambda: check_site(root), "drifted")
+
+        # Missing bottom CTA lede marker must fail closed.
+        index.write_text(synced.replace('<p class="lede"><span>A </span><span data-dmg-size>15.1 MB</span><span> DMG.</span></p>', '<p class="lede">A DMG.</p>'), encoding="utf-8")
+        expect_error(lambda: check_site(root), "bottom CTA lede is missing a data-dmg-size marker")
 
         # Empty / unmarked HTML must fail closed in both --check and --sync.
         index.write_text("", encoding="utf-8")
