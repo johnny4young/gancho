@@ -11,7 +11,8 @@
   cover it.
 - **No deprecated APIs.** Minimum OS is macOS 26 on Apple Silicon / iOS 26;
   new SDK-27 APIs go behind `#available`. Do not install beta SDKs on work machines.
-- **Run `make format` before committing; `make lint` and `make test` must pass.**
+- **Run `make format` before committing; `make check-pr` (`make lint` + `make coverage`) must pass.**
+  PR CI runs only `test` (`Lint, package tests & coverage`) on code-changing PRs and skips macOS on `push: main`; run heavier macOS checks locally (`make test-ui`, `make test-storekit`, `make test-shortcuts-menu`, `make test-shortcuts-recorder`) or via manual `workflow_dispatch` (no scheduled macOS crons).
 - **Tests:** Swift Testing (`@Suite`/`@Test`) for unit tests. XCTest only for
   UI tests. Accessibility identifiers use kebab-case with semantic
   suffixes (`history-panel`, `clip-row`, `settings-tab-general`).
