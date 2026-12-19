@@ -65,6 +65,7 @@ extension AppModel {
             seedContextSessionIfRequested(),
             seedSnippetSuggestionsIfRequested(),
             seedPanelSectionsIfRequested(),
+            seedCompactDensityClipsIfRequested(),
             seedMarketingShowcaseIfRequested()
         ].compactMap { $0 }
     }
@@ -87,6 +88,54 @@ extension AppModel {
                             createdAt: createdAt, preview: text,
                             contentHash: "panel-section-\(index)", isPinned: index < 2),
                         content: .text(text))
+                }
+                await refreshRecents()
+            }
+        #else
+            return nil
+        #endif
+    }
+
+    /// UI-test hook: seeds 120 diverse same-day clips into a throwaway durable
+    /// store, enough to fill a compact viewport and scroll well past it.
+    private func seedCompactDensityClipsIfRequested() -> Task<Void, Never>? {
+        #if DEBUG
+            guard CommandLine.arguments.contains("-seed-compact-density-clips"),
+                CommandLine.arguments.contains("-use-temp-durable-store"), let fullStore
+            else { return nil }
+            return Task {
+                let now = Date()
+                let startOfToday = Calendar.current.startOfDay(for: now)
+                let count = 120
+                let latest = max(now, startOfToday.addingTimeInterval(TimeInterval(count)))
+                let step = min(30.0, latest.timeIntervalSince(startOfToday) / Double(count))
+                for index in 0..<count {
+                    let createdAt = latest.addingTimeInterval(-TimeInterval(index) * step)
+                    let label = String(format: "Density clip %02d", index)
+                    let kind: ClipContentKind
+                    let preview: String
+                    switch index % 4 {
+                    case 1:
+                        kind = .url
+                        preview = "https://gancho.app/clips/\(index)"
+                    case 2:
+                        kind = .code
+                        preview = "let densityClip\(index) = \(index)"
+                    case 3:
+                        kind = .color
+                        preview = "#34C759"
+                    default:
+                        kind = .text
+                        preview = label
+                    }
+                    let item = ClipItem(
+                        createdAt: createdAt, kind: kind,
+                        title: kind == .color ? label : "",
+                        preview: preview,
+                        contentHash: "compact-density-\(index)",
+                        sourceAppBundleID: index.isMultiple(of: 2)
+                            ? "com.apple.Safari" : "com.apple.dt.Xcode")
+                    _ = try? await fullStore.insert(item, content: .text(preview))
                 }
                 await refreshRecents()
             }
@@ -561,35 +610,6 @@ extension AppModel {
                     "Yesterday: fixed search\nToday: improve editing\nBlockers: none"))
             await refreshRecents()
         }
-    }
-
-    /// UI-test hook: one synthetic GFM Markdown table clip in a throwaway store.
-    private func seedMarkdownTableIfRequested() -> Task<Void, Never>? {
-        #if DEBUG
-            guard CommandLine.arguments.contains("-seed-markdown-table"),
-                CommandLine.arguments.contains("-use-temp-durable-store"),
-                let fullStore,
-                let id = UUID(uuidString: "00000000-0000-4000-8000-000000000106")
-            else { return nil }
-            let markdown = """
-                Release summary:
-
-                | Service | Latency | Region | Status | Notes |
-                | :--- | ---: | :---: | --- | --- |
-                | **Auth** | 12 ms | us-east | Ready | Handles `a \\| b` |
-                | Search | 28 ms | eu-west | Ready | Indexed |
-                """
-            return Task {
-                let item = ClipItem(
-                    id: id, title: "Service matrix",
-                    preview: "| Service | Latency | Region | Status | Notes |",
-                    contentHash: "mac-ui-markdown-table")
-                _ = try? await fullStore.insert(item, content: .text(markdown))
-                await refreshRecents()
-            }
-        #else
-            return nil
-        #endif
     }
 
     /// UI-test hook: seed ONE synthetic image clip carrying known rendered text

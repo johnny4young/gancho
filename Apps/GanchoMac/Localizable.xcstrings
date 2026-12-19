@@ -7746,6 +7746,46 @@
         }
       }
     },
+    "List density": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Densidad de la lista"
+          }
+        }
+      }
+    },
+    "Compact rows": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Filas compactas"
+          }
+        }
+      }
+    },
+    "Compact rows (⌘D)": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Filas compactas (⌘D)"
+          }
+        }
+      }
+    },
+    "Compact or standard list": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lista compacta o estándar"
+          }
+        }
+      }
+    },
     "Manual resizing is remembered automatically.": {
       "localizations": {
         "es": {

@@ -153,4 +153,17 @@ struct ClipRowContentTests {
                 !ClipTile.symbolName(for: $0).hasSuffix(".fill")
             })
     }
+
+    @Test("Only a compact row's tile enlarges its glyph, not other small tiles")
+    @MainActor
+    func tileGlyphScale() {
+        let item = ClipItem(kind: .text, preview: "x", contentHash: "h")
+        // The menu-bar menu and drag preview draw 18 pt tiles.
+        let menuTile = ClipTile(item: item, size: 18, previewsHidden: false)
+        #expect(menuTile.glyphScale(lock: false) == 0.41)
+        #expect(menuTile.glyphScale(lock: true) == 0.34)
+        let compactTile = ClipTile(item: item, size: 16, previewsHidden: false, dense: true)
+        #expect(compactTile.glyphScale(lock: false) == 0.58)
+        #expect(compactTile.glyphScale(lock: true) == 0.5)
+    }
 }

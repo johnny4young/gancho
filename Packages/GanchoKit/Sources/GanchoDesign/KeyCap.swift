@@ -12,13 +12,39 @@ public struct KeyCap: View {
     public enum Size: Sendable {
         /// Inline with text: hints, rows, verbs.
         case regular
+        /// Compact single-line list rows.
+        case compact
         /// A key drawn on its own, as in a lesson: a 32 pt square on a shelf.
         case tile
 
-        var side: CGFloat { self == .tile ? 32 : 19 }
-        var radius: CGFloat { self == .tile ? 8 : 5 }
-        var padding: CGFloat { self == .tile ? 8 : 5 }
-        var fontSize: CGFloat { self == .tile ? 13 : 10.5 }
+        var side: CGFloat {
+            switch self {
+            case .regular: 19
+            case .compact: 16
+            case .tile: 32
+            }
+        }
+        var radius: CGFloat {
+            switch self {
+            case .regular: 5
+            case .compact: 4
+            case .tile: 8
+            }
+        }
+        var padding: CGFloat {
+            switch self {
+            case .regular: 5
+            case .compact: 4
+            case .tile: 8
+            }
+        }
+        var fontSize: CGFloat {
+            switch self {
+            case .regular: 10.5
+            case .compact: 9.5
+            case .tile: 13
+            }
+        }
         var textStyle: Font.TextStyle { self == .tile ? .callout : .caption2 }
     }
 
