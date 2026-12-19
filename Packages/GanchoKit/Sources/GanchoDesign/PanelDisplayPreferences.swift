@@ -100,3 +100,28 @@ public enum PanelLayout: String, CaseIterable, Sendable {
         max(2, Int(width / 168))
     }
 }
+
+/// Row density for the macOS history panel list: two-line cards by default,
+/// or single-line rows for scanning 25–30 recent clips at once.
+public enum PanelListDensity: String, CaseIterable, Identifiable, Sendable {
+    nonisolated public static let storageKey = "panel-list-density"
+
+    case standard
+    case compact
+
+    nonisolated public var id: String { rawValue }
+
+    nonisolated public var toggled: Self { self == .standard ? .compact : .standard }
+
+    nonisolated public static func resolved(_ rawValue: String?) -> Self {
+        rawValue.flatMap(Self.init(rawValue:)) ?? .standard
+    }
+
+    /// Vertical gap between list rows.
+    nonisolated public var rowSpacing: CGFloat {
+        switch self {
+        case .standard: GanchoTokens.Spacing.xxs
+        case .compact: 1
+        }
+    }
+}

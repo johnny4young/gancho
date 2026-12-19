@@ -130,6 +130,7 @@ struct PanelView: View {
     @AppStorage private var ambientTintEnabled: Bool
     @AppStorage private var translucentBackground: Bool
     @AppStorage private var panelLayoutRaw: String
+    @AppStorage private var panelListDensityRaw: String
     /// When the first paste-back landed; nil until then.
     @AppStorage private var firstPasteBackAt: Double?
     /// What the gallery currently fits; 1 while the list is showing.
@@ -156,6 +157,10 @@ struct PanelView: View {
             wrappedValue: false, PanelTranslucency.storageKey, store: displayDefaults)
         _panelLayoutRaw = AppStorage(
             wrappedValue: PanelLayout.list.rawValue, PanelLayout.storageKey, store: displayDefaults)
+        _panelListDensityRaw = AppStorage(
+            wrappedValue: PanelListDensity.standard.rawValue,
+            PanelListDensity.storageKey,
+            store: displayDefaults)
         _firstPasteBackAt = AppStorage(PanelFirstRunStage.pasteBackKey, store: displayDefaults)
     }
 
@@ -191,6 +196,9 @@ struct PanelView: View {
             // which would otherwise take ⌘G as "find next".
             Button("") { panelLayoutRaw = layout.toggled.rawValue }
                 .keyboardShortcut("g", modifiers: .command)
+            // ⌘D toggles compact single-line rows (exiting gallery into compact list).
+            Button("") { toggleListDensity() }
+                .keyboardShortcut("d", modifiers: .command)
             // ⇧⌘C reads the selected image's text into the peek. Return keeps
             // pasting; the OCR action never takes position 0 of the peek list.
             Button("") {
@@ -863,7 +871,10 @@ struct PanelView: View {
     /// The history list under the header: the situational banners and the
     /// rows. The peek lives in a sibling column (see `panelSurface`).
     private var listColumn: some View {
-        VStack(spacing: GanchoTokens.Spacing.xs) {
+        VStack(
+            spacing: effectiveDensity == .compact
+                ? GanchoTokens.Spacing.xxs : GanchoTokens.Spacing.xs
+        ) {
             selectionContextBar
 
             if let notice = capturePresentation.notice {
@@ -915,6 +926,7 @@ struct PanelView: View {
                 isContext: search.isShowingContext,
                 selectedID: search.selectedItem?.id,
                 layout: layout,
+                density: effectiveDensity,
                 columns: galleryColumns,
                 onColumnsChange: { galleryColumns = $0 },
                 clearFilters: { search.clearFilters() },
@@ -937,6 +949,7 @@ struct PanelView: View {
             if !search.sourceApps.isEmpty {
                 sourceAppMenu
             }
+            densityToggleButton
             Button {
                 presentedSheet = .savedFilter(search.savedRule(named: ""))
             } label: {
@@ -1613,6 +1626,34 @@ struct PanelView: View {
     }
 
     private var layout: PanelLayout { PanelLayout.resolved(panelLayoutRaw) }
+    private var listDensity: PanelListDensity { PanelListDensity.resolved(panelListDensityRaw) }
+    private var effectiveDensity: PanelListDensity { layout == .list ? listDensity : .standard }
+
+    private func toggleListDensity() {
+        if layout == .gallery {
+            panelLayoutRaw = PanelLayout.list.rawValue
+            panelListDensityRaw = PanelListDensity.compact.rawValue
+        } else {
+            panelListDensityRaw = listDensity.toggled.rawValue
+        }
+    }
+
+    private var densityToggleButton: some View {
+        let isCompact = layout == .list && listDensity == .compact
+        return Button {
+            toggleListDensity()
+        } label: {
+            railTab(isActive: isCompact, isFocused: false) {
+                Image(systemName: "rectangle.compress.vertical")
+            }
+        }
+        .buttonStyle(.plain)
+        .help("Compact rows (⌘D)")
+        .accessibilityLabel(Text("Compact rows"))
+        .accessibilityValue(isCompact ? Text("On") : Text("Off"))
+        .accessibilityAddTraits(isCompact ? .isSelected : [])
+        .accessibilityIdentifier("panel-density-toggle")
+    }
 
     @ViewBuilder private func row(for item: ClipItem) -> some View {
         let index = search.visibleIndex(of: item.id)
@@ -1648,7 +1689,8 @@ struct PanelView: View {
             sensitiveLifetime: model.retentionPolicy.sensitiveLifetime,
             // Context rows are picked by time, not by the query.
             match: search.isShowingContext ? nil : search.searchMode.match(for: search.query),
-            marksReturn: !stackIsShown)
+            marksReturn: !stackIsShown,
+            density: listDensity)
     }
 
     /// A row's context menu: context, pin and board assignment, and the rest.
