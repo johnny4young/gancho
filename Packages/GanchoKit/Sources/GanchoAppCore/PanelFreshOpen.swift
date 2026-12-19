@@ -1,7 +1,7 @@
 import Foundation
 
 /// Decides whether reopening the panel starts fresh on All clips: after it sat
-/// hidden for `resetInterval`, or after a paste or copy from the open panel.
+/// hidden for `resetInterval`, or after an action that dismissed the open panel.
 public struct PanelFreshOpen: Sendable {
     public static let resetInterval: Duration = .seconds(30)
 
@@ -14,9 +14,10 @@ public struct PanelFreshOpen: Sendable {
         hiddenAt = now
     }
 
-    /// Only an action taken from the open panel counts.
-    public mutating func noteCompletedAction(panelVisible: Bool) {
-        if panelVisible { completedAction = true }
+    /// Only an action that dismisses the open panel counts; a copy that leaves
+    /// it open keeps the session.
+    public mutating func noteCompletedAction(panelVisible: Bool, dismissesPanel: Bool) {
+        if panelVisible, dismissesPanel { completedAction = true }
     }
 
     /// Read on every show and cleared either way, so a reset skipped to keep an

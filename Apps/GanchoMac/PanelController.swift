@@ -63,8 +63,8 @@ final class PanelController: NSObject, NSWindowDelegate {
     private var rejoin: Task<Void, Never>?
     var freshOpen = PanelFreshOpen()
 
-    func noteCompletedAction() {
-        freshOpen.noteCompletedAction(panelVisible: isVisible)
+    func noteCompletedAction(dismissesPanel: Bool) {
+        freshOpen.noteCompletedAction(panelVisible: isVisible, dismissesPanel: dismissesPanel)
     }
 
     var isVisible: Bool {

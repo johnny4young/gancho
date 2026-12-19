@@ -17,20 +17,22 @@ struct PanelFreshOpenAndEscapeTests {
         resets.append(policy.consumeReset(at: hiddenAt.advanced(by: interval - .milliseconds(1))))
         policy.noteHidden(at: hiddenAt)
         resets.append(policy.consumeReset(at: hiddenAt.advanced(by: interval)))
-        // An action outside the open panel is not counted; each show consumes one.
-        policy.noteCompletedAction(panelVisible: false)
+        // Only an action that dismisses the open panel counts; each show consumes one.
+        policy.noteCompletedAction(panelVisible: false, dismissesPanel: true)
         resets.append(policy.consumeReset(at: hiddenAt))
-        policy.noteCompletedAction(panelVisible: true)
+        policy.noteCompletedAction(panelVisible: true, dismissesPanel: false)
+        resets.append(policy.consumeReset(at: hiddenAt))
+        policy.noteCompletedAction(panelVisible: true, dismissesPanel: true)
         resets.append(policy.consumeReset(at: hiddenAt))
         resets.append(policy.consumeReset(at: hiddenAt))
-        #expect(resets == [false, false, true, false, true, false])
+        #expect(resets == [false, false, true, false, false, true, false])
     }
 
     @Test func showKeepingAnInlineEditStillConsumesTheReset() {
         let hiddenAt = ContinuousClock.now
         let later = hiddenAt.advanced(by: PanelFreshOpen.resetInterval)
         var policy = PanelFreshOpen()
-        policy.noteCompletedAction(panelVisible: true)
+        policy.noteCompletedAction(panelVisible: true, dismissesPanel: true)
         policy.noteHidden(at: hiddenAt)
         let keptEdit = policy.consumeReset(at: later, preservingEdit: true)
         let nextShow = policy.consumeReset(at: later)
