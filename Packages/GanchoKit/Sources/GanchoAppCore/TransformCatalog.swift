@@ -183,15 +183,17 @@ public final class TransformChainMemo {
 public enum ClipVerb: String, CaseIterable, Hashable, Sendable {
     case paste
     case pastePlain = "paste-plain"
+    case copy
     case convert, stack, pin, board, context
     case imageText = "image-copy-text"
     case markdownLink = "markdown-link"
+    case popOut = "pop-out"
     case delete
 
     /// The dock action this verb runs; nil for the verbs only the panel lists.
     public var dockID: String? {
         switch self {
-        case .markdownLink, .delete: nil
+        case .markdownLink, .popOut, .delete: nil
         case .imageText: rawValue
         default: "preview-\(rawValue)"
         }
@@ -235,7 +237,11 @@ public enum TransformRow: Hashable, Sendable, Identifiable {
 
     /// Words a filter matches beside the title, in every language.
     var aliases: String {
-        self == .verb(.markdownLink) ? "md" : ""
+        switch self {
+        case .verb(.markdownLink): "md"
+        case .verb(.popOut): "detach float window separar desacoplar flotar flotante ventana"
+        default: ""
+        }
     }
 }
 
@@ -255,13 +261,14 @@ public struct TransformGroup: Equatable, Sendable, Identifiable {
 
 public enum TransformCatalog {
     /// The clip's verbs in panel order: the dock's actions on offer, a link's
-    /// Markdown copy, then Delete unless an inline edit is open.
+    /// Markdown copy, Pop out when detachable, then Delete unless an inline edit is open.
     public static func clipGroup(
-        dockIDs: [String], markdownLink: Bool, deletes: Bool = true
+        dockIDs: [String], markdownLink: Bool, popOut: Bool = false, deletes: Bool = true
     ) -> TransformGroup {
         let verbs = ClipVerb.allCases.filter { verb in
             switch verb {
             case .markdownLink: markdownLink
+            case .popOut: popOut
             case .delete: deletes
             default: verb.dockID.map(dockIDs.contains) ?? false
             }

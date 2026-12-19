@@ -6,12 +6,65 @@ import GanchoKit
 import SwiftUI
 
 extension ClipPeek {
+    var defaultFocus: PanelFocus { isDetached ? .peek : .search }
+
+    var canPopOut: Bool {
+        !isDetached && !isInlineEditing && !hidesPreview && !showsSecretHero
+            && !ClipSafePresentation.requiresMasking(item) && !revealsSecret
+            && onPopOut != nil
+    }
+
+    var detachedContent: DetachedPeekContent {
+        DetachedPeekContent(text: presentedText, seed: currentTransformSeed)
+    }
+
+    /// A detached window closes once its text or a transform of it reads as a secret.
+    func refreshSecretGate() async {
+        let content = detachedContent
+        let secret = await model.revealsSecret(content)
+        guard !Task.isCancelled else { return }
+        revealsSecret = secret
+        if isDetached, secret { onCloseDetached?() }
+    }
+
+    var currentTransformSeed: DetachedPeekTransformSeed {
+        DetachedPeekTransformSeed(
+            pipeline: transformPipeline,
+            actionResult: actionResult,
+            describeMode: describeMode,
+            describedChange: describedChange)
+    }
+
+    func popOutCurrentPeek() {
+        guard canPopOut, let onPopOut else { return }
+        closeActionPanel(restoringFocus: false)
+        actionPanelIsOpen = false
+        onPopOut(currentTransformSeed, presentedText)
+    }
+
+    func applyExternalSeed() {
+        guard isDetached, externalSeedRevision > 0, !externalSeed.isEmpty else { return }
+        translationTask?.cancel()
+        translationTask = nil
+        translationRequestID = UUID()
+        describeRequest = UUID()
+        isThinking = false
+        smartPasteFailed = false
+        translationFailed = false
+        showsActionPanel = false
+        actionPanelIsOpen = false
+        transformPipeline = externalSeed.pipeline
+        actionResult = externalSeed.actionResult
+        describeMode = externalSeed.describeMode
+        describedChange = externalSeed.describedChange
+    }
+
     /// The dock's Actions entry: a click or ⌘K opens the action panel.
     var actionsButton: some View {
         let shape = RoundedRectangle(cornerRadius: 9, style: .continuous)
         return Button {
-            // The click itself moved focus into the peek; typing belongs to the search field.
-            openActionPanel(returningTo: .search)
+            // The click itself moved focus into the peek; typing belongs to the active pane.
+            openActionPanel(returningTo: defaultFocus)
         } label: {
             HStack(spacing: 6) {
                 Text("Actions").panelFont(size: 12.5, .medium).lineLimit(1)
@@ -66,7 +119,7 @@ extension ClipPeek {
     /// `returnFocus` overrides where the keyboard goes back to; nil keeps where it is now.
     func openActionPanel(returningTo returnFocus: PanelFocus? = nil) {
         guard !showsActionPanel else { return }
-        actionPanelReturnFocus = returnFocus ?? focus.wrappedValue ?? .search
+        actionPanelReturnFocus = returnFocus ?? focus.wrappedValue ?? defaultFocus
         // Released first, or the panel's own focus keeps the search field and takes esc.
         focus.wrappedValue = nil
         actionPanelOpenCount &+= 1
@@ -99,7 +152,9 @@ extension ClipPeek {
                 model.toasts.show(GanchoToast(message: "Copied"))
             },
             saveRecipe: { saveRecipe(named: $0) },
-            close: closeTransform, isEditing: $isEditingTransformField)
+            close: closeTransform, isEditing: $isEditingTransformField,
+            isDetached: isDetached,
+            onPopOut: canPopOut ? { popOutCurrentPeek() } : nil)
     }
 
     /// What ⇧⏎ pastes: the pipeline's result, or the result box's.
@@ -166,7 +221,8 @@ extension ClipPeek {
                             style: .warning))
                 }
             },
-            close: closeTransform, isEditing: $isEditingTransformField)
+            close: closeTransform, isEditing: $isEditingTransformField,
+            onPopOut: canPopOut ? { popOutCurrentPeek() } : nil)
     }
 
     /// Runs one change request; a newer request or a close drops a late answer.
@@ -193,6 +249,7 @@ extension ClipPeek {
     private func panelGroups(_ dock: [PeekAction]) -> [TransformGroup] {
         let clip = TransformCatalog.clipGroup(
             dockIDs: dock.map(\.id), markdownLink: linkParts != nil && !hidesPreview,
+            popOut: canPopOut,
             deletes: !isInlineEditing)
         return [clip] + (offersTransforms ? transformGroups : [])
     }
@@ -239,6 +296,7 @@ extension ClipPeek {
         switch verb {
         case .paste: pasteVerbTitle
         case .pastePlain: String(localized: "Paste plain")
+        case .copy: String(localized: "Copy")
         case .convert: String(localized: "Convert")
         case .stack: String(localized: "Add to paste stack")
         case .pin: String(localized: item.isPinned ? "Unpin" : "Pin")
@@ -246,6 +304,7 @@ extension ClipPeek {
         case .context: String(localized: "Show context")
         case .imageText: String(localized: "Copy text from image")
         case .markdownLink: String(localized: "Copy as Markdown link")
+        case .popOut: String(localized: "Pop out")
         case .delete: String(localized: "Delete")
         }
     }
@@ -262,6 +321,7 @@ extension ClipPeek {
     private func rowKey(_ row: TransformRow, dock: [PeekAction]) -> String? {
         guard case .verb(let verb) = row else { return nil }
         if verb == .delete { return "⌫" }
+        if verb == .popOut { return "⌘O" }
         return dock.first { $0.id == verb.dockID }?.shortcut
     }
 
@@ -298,6 +358,7 @@ extension ClipPeek {
     private func transformSymbol(_ row: TransformRow, dock: [PeekAction]) -> String {
         switch row {
         case .verb(.markdownLink): "link"
+        case .verb(.popOut): "arrow.up.right.square"
         case .verb(.delete): "trash"
         case .verb(let verb): dock.first { $0.id == verb.dockID }?.symbol ?? "circle"
         case .recipes: "list.bullet.rectangle"
@@ -334,9 +395,8 @@ extension ClipPeek {
         guard canRun(row) else { return }
         closeActionPanel(restoringFocus: !row.focusesOwnField)
         switch row {
-        case .verb(.markdownLink): copyMarkdownLink()
-        case .verb(.delete): if !isInlineEditing { model.delete(item) }
-        case .verb(let verb): dock.first { $0.id == verb.dockID }?.run()
+        case .verb(let verb):
+            runVerb(verb, dock: dock)
         case .recipes:
             recipeRequest = TextRecipeReviewRequest(clipID: item.id)
         case .step(let step):
@@ -354,6 +414,15 @@ extension ClipPeek {
             closeTransform()
             describeMode = true
             runDescribe(prompt)
+        }
+    }
+
+    private func runVerb(_ verb: ClipVerb, dock: [PeekAction]) {
+        switch verb {
+        case .markdownLink: copyMarkdownLink()
+        case .popOut: popOutCurrentPeek()
+        case .delete: if !isInlineEditing { model.delete(item) }
+        default: dock.first { $0.id == verb.dockID }?.run()
         }
     }
 }
@@ -381,7 +450,7 @@ extension ClipPeek {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .textSelection(.enabled)
             }
-            .frame(maxHeight: 140)
+            .frame(maxHeight: isDetached ? 280 : 140)
             HStack(spacing: GanchoTokens.Spacing.xxs) {
                 ActionButton("Paste", systemImage: "doc.on.clipboard", identifier: "paste-result") {
                     model.pasteText(result)
