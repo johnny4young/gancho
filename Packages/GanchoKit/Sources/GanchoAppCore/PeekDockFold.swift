@@ -17,6 +17,7 @@ public enum PeekDockFold {
         ["preview-stack"],
         ["preview-pin", "preview-board"],
         ["preview-convert", "image-copy-text"],
+        ["preview-copy"],
         ["preview-paste-plain"]
     ]
 

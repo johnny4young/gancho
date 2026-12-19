@@ -89,6 +89,11 @@ struct TransformCatalogTests {
         let editing = TransformCatalog.clipGroup(
             dockIDs: ["preview-paste"], markdownLink: true, deletes: false)
         #expect(editing.rows == [.verb(.paste), .verb(.markdownLink)])
+
+        let detachable = TransformCatalog.clipGroup(
+            dockIDs: ["preview-paste", "preview-copy"], markdownLink: false, popOut: true)
+        #expect(detachable.rows == [.verb(.paste), .verb(.copy), .verb(.popOut), .verb(.delete)])
+        #expect(TransformRow.verb(.popOut).panelIdentifier == "action-row-pop-out")
     }
 
     @Test("↑ and ↓ stop at the ends of the list instead of wrapping")
@@ -138,6 +143,17 @@ struct TransformCatalogTests {
         let pin = TransformCatalog.matching(groups, query: "pin", title: title)
         #expect(pin.map(\.kind) == [.clip])
         #expect(pin.first?.rows == [.verb(.pin)])
+
+        let popOutGroups = [
+            TransformCatalog.clipGroup(
+                dockIDs: ["preview-paste"], markdownLink: false, popOut: true)
+        ]
+        for query in ["detach", "float", "window", "separar", "flotante", "ventana"] {
+            let matches = TransformCatalog.matching(popOutGroups, query: query) { row in
+                row == .verb(.popOut) ? "Pop out" : ""
+            }
+            #expect(matches.flatMap(\.rows) == [.verb(.popOut)], "\(query)")
+        }
     }
 
     @Test("A pipeline runs its steps in order and caps at eight")

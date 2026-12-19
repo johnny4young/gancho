@@ -2,13 +2,6 @@ import GanchoAppCore
 import GanchoDesign
 import SwiftUI
 
-/// One change described in words and its result.
-struct DescribedChange: Equatable {
-    let prompt: String
-    let input: String
-    let output: String
-}
-
 /// "Describe the change": the request field, then the rewrite as a word diff,
 /// what was there and what will paste, before anything is pasted.
 struct PeekDescribeChange: View {
@@ -22,6 +15,7 @@ struct PeekDescribeChange: View {
     let savePrompt: (String) -> Void
     let close: () -> Void
     @Binding var isEditing: Bool
+    var onPopOut: (() -> Void)?
 
     @State private var prompt = ""
     @State private var savedNow: Set<String> = []
@@ -35,6 +29,10 @@ struct PeekDescribeChange: View {
                     .textFieldStyle(.roundedBorder)
                     .focused($promptFocused)
                     .onSubmit(submit)
+                    .onKeyPress(.escape) {
+                        promptFocused = false
+                        return .handled
+                    }
                     .onChange(of: prompt) { _, value in
                         if value.count > SavedPrompts.maximumLength {
                             prompt = String(value.prefix(SavedPrompts.maximumLength))
@@ -42,6 +40,15 @@ struct PeekDescribeChange: View {
                     }
                     .disabled(isThinking)
                     .accessibilityIdentifier("describe-change-field")
+                if let onPopOut {
+                    Button(action: onPopOut) {
+                        Image(systemName: "arrow.up.right.square")
+                    }
+                    .buttonStyle(.borderless)
+                    .help("Pop out (⌘O)")
+                    .accessibilityLabel(Text("Pop out"))
+                    .accessibilityIdentifier("describe-change-pop-out")
+                }
                 Button(action: close) { Image(systemName: "xmark") }
                     .buttonStyle(.borderless)
                     .help("Close")

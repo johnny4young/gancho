@@ -13,6 +13,7 @@ struct PeekImageStage: View {
     @Binding var copiedLine: Int?
     @Binding var revealSecret: Bool
     @Binding var isPickingColor: Bool
+    var maxHeight: CGFloat = 240
     @Environment(AppModel.self) private var model
     @State private var showsRegions = true
     @State private var pushedCrosshair = false
@@ -32,7 +33,7 @@ struct PeekImageStage: View {
                     }
                 }
                 .overlay { if isPickingColor { eyedropperLayer } }
-                .frame(maxWidth: .infinity, maxHeight: 240)
+                .frame(maxWidth: .infinity, maxHeight: maxHeight)
                 .clipShape(
                     RoundedRectangle(cornerRadius: GanchoTokens.Radius.md, style: .continuous)
                 )
