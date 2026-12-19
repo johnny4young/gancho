@@ -8,7 +8,8 @@ import SwiftUI
 struct PeekTransformPipeline: View {
     @Binding var pipeline: TransformPipeline
     let source: String
-    let availableSteps: [TransformStep]
+    let chain: TransformChain
+    let stepSections: [TransformCatalog.StepSection]
     let title: (TransformStep) -> String
     let paste: (String) -> Void
     let copy: (String) -> Void
@@ -23,7 +24,7 @@ struct PeekTransformPipeline: View {
     @FocusState private var nameFocused: Bool
 
     var body: some View {
-        let outcome = pipeline.run(on: source)
+        let evaluation = chain.evaluation
         VStack(alignment: .leading, spacing: GanchoTokens.Spacing.sm) {
             HStack(alignment: .top) {
                 FlowLayout(spacing: GanchoTokens.Spacing.xxs) {
@@ -34,7 +35,7 @@ struct PeekTransformPipeline: View {
                                 .foregroundStyle(.secondary)
                                 .frame(height: 24)
                         }
-                        stepChip(step, at: index)
+                        stepChip(step, at: index, failed: index == evaluation.failedStepIndex)
                     }
                     addStepMenu
                 }
@@ -61,26 +62,27 @@ struct PeekTransformPipeline: View {
             HStack(alignment: .top, spacing: GanchoTokens.Spacing.xs) {
                 box(Text("Before"), text: source, isResult: false)
                     .accessibilityIdentifier("transform-before")
-                switch outcome {
-                case .text(let result):
-                    box(Text("After · will paste"), text: result, isResult: true)
-                        .accessibilityIdentifier("transform-after")
-                case .failed(let index):
+                // A failing step keeps the output before it on screen.
+                if let index = evaluation.failedStepIndex {
                     box(
-                        Text("After · will paste"),
-                        text: String(localized: "Step \(index + 1) can’t transform this text."),
-                        isResult: true
+                        Text("Step \(index + 1) can’t transform this text.")
+                            .foregroundStyle(GanchoTokens.Palette.warningInk),
+                        text: evaluation.lastValidOutput, isResult: true
                     )
-                    .foregroundStyle(GanchoTokens.Palette.warningInk)
+                    .accessibilityIdentifier("transform-after")
+                } else {
+                    box(
+                        Text("After · will paste"), text: evaluation.lastValidOutput, isResult: true
+                    )
                     .accessibilityIdentifier("transform-after")
                 }
             }
             if isNamingRecipe {
                 recipeNameRow
-            } else if case .text(let result) = outcome {
+            } else if evaluation.failedStepIndex == nil {
                 ViewThatFits(in: .horizontal) {
-                    resultActions(result, compact: false)
-                    resultActions(result, compact: true)
+                    resultActions(evaluation.lastValidOutput, compact: false)
+                    resultActions(evaluation.lastValidOutput, compact: true)
                 }
             }
         }
@@ -137,10 +139,16 @@ struct PeekTransformPipeline: View {
         isNamingRecipe = false
     }
 
-    private func stepChip(_ step: TransformStep, at index: Int) -> some View {
-        HStack(spacing: 4) {
-            Image(systemName: "line.3.horizontal")
-                .foregroundStyle(.tertiary)
+    private func stepChip(_ step: TransformStep, at index: Int, failed: Bool) -> some View {
+        let shape = RoundedRectangle(cornerRadius: GanchoTokens.Radius.md)
+        return HStack(spacing: 4) {
+            if failed {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .foregroundStyle(GanchoTokens.Palette.warningInk)
+            } else {
+                Image(systemName: "line.3.horizontal")
+                    .foregroundStyle(.tertiary)
+            }
             Text(verbatim: title(step))
             Button {
                 pipeline.remove(at: index)
@@ -155,10 +163,16 @@ struct PeekTransformPipeline: View {
         .panelFont(.caption, .medium)
         .padding(.horizontal, GanchoTokens.Spacing.xs)
         .frame(height: 24)
-        .background(.background, in: .rect(cornerRadius: GanchoTokens.Radius.md))
+        .background(
+            failed
+                ? AnyShapeStyle(GanchoTokens.Palette.warning.opacity(0.12))
+                : AnyShapeStyle(.background),
+            in: shape
+        )
         .overlay(
-            RoundedRectangle(cornerRadius: GanchoTokens.Radius.md)
-                .strokeBorder(.separator, lineWidth: GanchoTokens.Stroke.hairline)
+            shape.strokeBorder(
+                failed ? AnyShapeStyle(GanchoTokens.Palette.warning) : AnyShapeStyle(.separator),
+                lineWidth: GanchoTokens.Stroke.hairline)
         )
         .draggable(String(index))
         .dropDestination(for: String.self) { items, _ in
@@ -172,8 +186,12 @@ struct PeekTransformPipeline: View {
 
     private var addStepMenu: some View {
         Menu {
-            ForEach(availableSteps, id: \.self) { step in
-                Button(title(step)) { pipeline.append(step) }
+            ForEach(stepSections) { section in
+                Section {
+                    ForEach(section.steps, id: \.self) { step in
+                        Button(title(step)) { pipeline.chain(step, on: source) }
+                    }
+                }
             }
         } label: {
             Label("Step", systemImage: "plus")
@@ -182,7 +200,7 @@ struct PeekTransformPipeline: View {
         .menuStyle(.borderlessButton)
         .fixedSize()
         .frame(height: 24)
-        .disabled(pipeline.isFull)
+        .disabled(!chain.acceptsStep)
         .accessibilityIdentifier("transform-add-step")
     }
 
@@ -212,5 +230,7 @@ struct PeekTransformPipeline: View {
             in: shape
         )
         .overlay(shape.strokeBorder(.separator, lineWidth: GanchoTokens.Stroke.hairline))
+        // One element per box, so its identifier names the box and not each child.
+        .accessibilityElement(children: .contain)
     }
 }

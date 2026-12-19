@@ -1,5 +1,8 @@
 import Foundation
-import FoundationModels
+
+#if canImport(FoundationModels)
+    import FoundationModels
+#endif
 
 /// On-device "Smart paste": rewrite a clip with Apple Intelligence before
 /// pasting — summarize, fix grammar, change tone, or pull key points — plus a
@@ -191,12 +194,19 @@ public struct SmartPasteService: Sendable {
 
     /// Rewrites `text` as the user's `change` asks, on a fresh on-device session.
     public func describeChange(_ text: String, change: String) async throws -> String {
-        guard Self.isAvailable else { throw AnnotationError.backendUnavailable }
-        guard fitsDescribeChange(text) else { throw AnnotationError.backendUnavailable }
-        let session = LanguageModelSession(instructions: PromptCatalog.describeChange.instructions)
-        let response = try await session.respond(
-            to: Self.describeChangeMessage(change: change, text: text))
-        return response.content.trimmingCharacters(in: .whitespacesAndNewlines)
+        #if canImport(FoundationModels)
+            guard #available(macOS 26.0, iOS 26.0, *), Self.isAvailable else {
+                throw AnnotationError.backendUnavailable
+            }
+            guard fitsDescribeChange(text) else { throw AnnotationError.backendUnavailable }
+            let session = LanguageModelSession(
+                instructions: PromptCatalog.describeChange.instructions)
+            let response = try await session.respond(
+                to: Self.describeChangeMessage(change: change, text: text))
+            return response.content.trimmingCharacters(in: .whitespacesAndNewlines)
+        #else
+            throw AnnotationError.backendUnavailable
+        #endif
     }
 
     /// Runs the action on a FRESH session (no transcript carryover) and returns
@@ -207,16 +217,20 @@ public struct SmartPasteService: Sendable {
         // Redaction is deterministic and on-device: it must preserve the text
         // exactly except for PII, and must not depend on the model running.
         if action == .redactPII { return PIIRedactor.redact(text) }
-        guard Self.isAvailable else {
+        #if canImport(FoundationModels)
+            guard #available(macOS 26.0, iOS 26.0, *), Self.isAvailable else {
+                throw AnnotationError.backendUnavailable
+            }
+            // Structural secret redaction BEFORE the model sees the text — a
+            // "faithful" summary of a memo with a key line would otherwise carry
+            // the key into pasted output (caught live by the prompt evaluation).
+            let safe = ModelInputSanitizer.sanitized(text)
+            let clipped = String(safe.prefix(maxPromptCharacters))
+            let session = LanguageModelSession(instructions: action.instructions)
+            let response = try await session.respond(to: clipped)
+            return response.content.trimmingCharacters(in: .whitespacesAndNewlines)
+        #else
             throw AnnotationError.backendUnavailable
-        }
-        // Structural secret redaction BEFORE the model sees the text — a
-        // "faithful" summary of a memo with a key line would otherwise carry
-        // the key into pasted output (caught live by the prompt evaluation).
-        let safe = ModelInputSanitizer.sanitized(text)
-        let clipped = String(safe.prefix(maxPromptCharacters))
-        let session = LanguageModelSession(instructions: action.instructions)
-        let response = try await session.respond(to: clipped)
-        return response.content.trimmingCharacters(in: .whitespacesAndNewlines)
+        #endif
     }
 }

@@ -145,13 +145,18 @@ struct IntelligenceView: View {
         .frame(width: 520, height: 600)
     }
 
-    /// Why the model-backed rows may do less here. Deterministic tiers run
-    /// either way, which is exactly what the copy promises.
+    /// Why the model-backed rows may do less here: missing OS support cannot
+    /// be changed in Settings, whereas Apple Intelligence can be turned on.
     @ViewBuilder
     private var capabilityNotice: some View {
         switch IntelligenceCapability.current() {
         case .available:
             EmptyView()
+        case .requiresMacOS26:
+            noticeLabel(
+                // swiftlint:disable:next line_length
+                "Model-backed features — smarter titles, Smart Paste rewrites and Translate, and Ask your clipboard — require macOS 26. Everything else runs fully on this Mac."
+            )
         case .modelUnavailable:
             noticeLabel(
                 // swiftlint:disable:next line_length

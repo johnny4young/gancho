@@ -50,8 +50,23 @@ public enum PanelSizePreset: String, CaseIterable, Identifiable, Sendable {
 public enum PanelTranslucency {
     public static let storageKey = "panel-translucent-background"
 
+    /// Liquid Glass translucency only exists on macOS 26 / iOS 26 and later.
+    nonisolated public static var supportsGlass: Bool {
+        if #available(macOS 26.0, iOS 26.0, *) { true } else { false }
+    }
+
     nonisolated public static func isEnabled(in defaults: UserDefaults) -> Bool {
         defaults.bool(forKey: storageKey)
+    }
+
+    /// Whether glass translucency should actually be rendered on this OS.
+    nonisolated public static func isEffective(in defaults: UserDefaults) -> Bool {
+        isEffective(enabled: isEnabled(in: defaults))
+    }
+
+    /// The same gate for a value already read, e.g. through `@AppStorage`.
+    nonisolated public static func isEffective(enabled: Bool) -> Bool {
+        supportsGlass && enabled
     }
 }
 

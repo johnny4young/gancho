@@ -11,7 +11,7 @@ send a pull request.
 
 ## Prerequisites
 
-- An Apple Silicon Mac with macOS 26+ to run the app, Xcode 26+ to build
+- An Apple Silicon Mac with macOS 15.0+ to run the app (macOS 26+ for the Foundation Models and Liquid Glass tiers), Xcode 26+ to build
 - XcodeGen: `brew install xcodegen`
 - Node.js, the LTS line in `.nvmrc`, for `make site-check` (`fnm install`)
 

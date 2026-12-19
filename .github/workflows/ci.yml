@@ -71,8 +71,9 @@ jobs:
         github.event_name == 'workflow_dispatch' ||
         (github.event_name == 'pull_request' && needs.changes.outputs.app != 'false')
       )
-    # The source uses macOS/iOS 26 APIs and keeps iOS at 26, while Swift 6.2
-    # needs an Xcode 26 runner; macos-latest still cannot build this stack.
+    # Builds for a macOS 15.0 / iOS 26 deployment target with the SDK-26 and
+    # Swift 6.2 toolchain, but runs on macOS 26: no job executes on macOS 15.
+    # macos-latest still cannot build this stack.
     runs-on: ${{ vars.USE_LOCAL_MACOS_RUNNER == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'tart-macos-26' || 'macos-26' }}
     # Bounded so a hung xcodebuild or a stalled toolchain cannot hold one of
     # the account's five shared macOS runners for the 6-hour default. Generous

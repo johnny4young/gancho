@@ -38,4 +38,40 @@ struct ScreenTextRegionTests {
             ScreenTextRegion.selection(
                 from: .zero, to: .zero, display: display, primaryDisplayTop: 100) == nil)
     }
+
+    @Test("Display-local fallback translates global coordinates and scales to pixels")
+    func displayLocalCapture() throws {
+        let primary = try #require(
+            ScreenTextRegion.displayLocalCapture(
+                for: CGRect(x: 100, y: 100, width: 300, height: 200),
+                displayFrame: CGRect(x: 0, y: 0, width: 1440, height: 900),
+                scale: 2))
+        #expect(primary.sourceRect == CGRect(x: 100, y: 100, width: 300, height: 200))
+        #expect(primary.pixelWidth == 600)
+        #expect(primary.pixelHeight == 400)
+
+        let secondary = try #require(
+            ScreenTextRegion.displayLocalCapture(
+                for: CGRect(x: -500, y: 200, width: 400, height: 300),
+                displayFrame: CGRect(x: -1920, y: -300, width: 1920, height: 1080),
+                scale: 1))
+        #expect(secondary.sourceRect == CGRect(x: 1420, y: 500, width: 400, height: 300))
+        #expect(secondary.pixelWidth == 400)
+        #expect(secondary.pixelHeight == 300)
+
+        let clamped = try #require(
+            ScreenTextRegion.displayLocalCapture(
+                for: CGRect(x: -100, y: 50, width: 300, height: 200),
+                displayFrame: CGRect(x: 0, y: 0, width: 1440, height: 900),
+                scale: 2))
+        #expect(clamped.sourceRect == CGRect(x: 0, y: 50, width: 200, height: 200))
+        #expect(clamped.pixelWidth == 400)
+        #expect(clamped.pixelHeight == 400)
+
+        #expect(
+            ScreenTextRegion.displayLocalCapture(
+                for: CGRect(x: 100, y: 100, width: 50, height: 50),
+                displayFrame: CGRect(x: -1920, y: 0, width: 1920, height: 1080),
+                scale: 2) == nil)
+    }
 }

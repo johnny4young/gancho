@@ -2,7 +2,8 @@
 
 Smart Paste translation has two independent capabilities:
 
-- An installed source/target pair uses Apple's Translation framework on macOS 26 or iOS 26. It does not require Apple Intelligence.
+- An installed source/target pair uses Apple's Translation framework (`TranslationSession(installedSource:target:)`) on macOS 26 or iOS 26. It does not require Apple Intelligence.
+- On macOS 15, both translation engines are unavailable, so Translate destinations remain hidden while deterministic Smart Paste actions keep running.
 - The existing generative fallback is available only when Apple Intelligence is usable. Downloadable, unsupported or unidentified pairs cannot start this fallback without that capability.
 
 No language downloads are initiated automatically.

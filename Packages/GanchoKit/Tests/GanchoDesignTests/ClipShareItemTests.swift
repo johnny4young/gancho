@@ -15,6 +15,7 @@ struct ClipShareItemTests {
             isProtectedText: { $0.contains("secret") })
     }
 
+    @available(macOS 15.2, iOS 18.2, *)
     @Test("Export loads full text instead of the preview")
     func fullText() async throws {
         let store = InMemoryClipboardStore()
@@ -26,6 +27,7 @@ struct ClipShareItemTests {
         #expect(try await transfer.exported(as: .utf8PlainText) == Data(text.utf8))
     }
 
+    @available(macOS 15.2, iOS 18.2, *)
     @Test("A link exports the link itself first, then its text")
     func linkExportsURL() async throws {
         let store = InMemoryClipboardStore()
@@ -39,6 +41,7 @@ struct ClipShareItemTests {
         #expect(try await transfer.exported(as: .utf8PlainText) == Data(text.utf8))
     }
 
+    @available(macOS 15.2, iOS 18.2, *)
     @Test("A link captured without a scheme still exports as a link")
     func schemelessLinkExportsURL() async throws {
         let store = InMemoryClipboardStore()
@@ -48,12 +51,14 @@ struct ClipShareItemTests {
         #expect(URL(dataRepresentation: data, relativeTo: nil)?.host() == "www.example.com")
     }
 
+    @available(macOS 15.2, iOS 18.2, *)
     @Test("A text clip offers no link")
     func textOffersNoURL() {
         let item = ClipItem(preview: "https://example.com", contentHash: "share-not-link")
         #expect(!share(item, InMemoryClipboardStore()).exportedContentTypes().contains(.url))
     }
 
+    @available(macOS 15.2, iOS 18.2, *)
     @Test("Safe rich-text captures export their full plain text")
     func richTextBinary() async throws {
         let store = InMemoryClipboardStore()
@@ -71,6 +76,7 @@ struct ClipShareItemTests {
                 == Data("Full synthetic rich text".utf8))
     }
 
+    @available(macOS 15.2, iOS 18.2, *)
     @Test("RTF that differs from its plain companion exports once re-classified as safe")
     func richTextBenignMismatch() async throws {
         let store = InMemoryClipboardStore()
@@ -86,6 +92,7 @@ struct ClipShareItemTests {
                 == Data("Formatted benign text".utf8))
     }
 
+    @available(macOS 15.2, iOS 18.2, *)
     @Test("RTF cannot export protected text that differs from its plain companion")
     func richTextMismatch() async throws {
         let store = InMemoryClipboardStore()
@@ -102,6 +109,7 @@ struct ClipShareItemTests {
         }
     }
 
+    @available(macOS 15.2, iOS 18.2, *)
     @Test("RTF without a classified plain companion cannot be exported")
     func richTextWithoutPlainCompanion() async throws {
         let store = InMemoryClipboardStore()
@@ -117,6 +125,7 @@ struct ClipShareItemTests {
         }
     }
 
+    @available(macOS 15.2, iOS 18.2, *)
     @Test("Non-RTF binary content cannot be mislabeled as plain text")
     func nonTextBinary() async throws {
         let store = InMemoryClipboardStore()
@@ -130,6 +139,7 @@ struct ClipShareItemTests {
         }
     }
 
+    @available(macOS 15.2, iOS 18.2, *)
     @Test(arguments: [ClipContentKind.jwt, .creditCard, .secret, .text])
     func cannotExportProtectedKinds(kind: ClipContentKind) async throws {
         let store = InMemoryClipboardStore()
@@ -141,6 +151,7 @@ struct ClipShareItemTests {
         }
     }
 
+    @available(macOS 15.2, iOS 18.2, *)
     @Test("Reclassification or deletion after sharing starts rejects the lazy export")
     func changedAfterRegistration() async throws {
         let store = InMemoryClipboardStore()
@@ -154,6 +165,7 @@ struct ClipShareItemTests {
         await #expect(throws: (any Error).self) { try await transfer.exported(as: .utf8PlainText) }
     }
 
+    @available(macOS 15.2, iOS 18.2, *)
     @Test("File references share their full path list, never a preview")
     func fileReferences() async throws {
         let store = InMemoryClipboardStore()
@@ -166,6 +178,7 @@ struct ClipShareItemTests {
                 == Data(paths.joined(separator: "\n").utf8))
     }
 
+    @available(macOS 15.2, iOS 18.2, *)
     @Test("Image transfer preserves PNG bytes and advertises only PNG")
     func imageBytes() async throws {
         let store = InMemoryClipboardStore()
@@ -177,6 +190,7 @@ struct ClipShareItemTests {
         #expect(try await transfer.exported(as: .png) == bytes)
     }
 
+    @available(macOS 15.2, iOS 18.2, *)
     @Test("Image export refuses a non-image content type")
     func imageTypeMismatch() async throws {
         let store = InMemoryClipboardStore()
@@ -187,6 +201,7 @@ struct ClipShareItemTests {
         await #expect(throws: (any Error).self) { try await transfer.exported(as: .png) }
     }
 
+    @available(macOS 15.2, iOS 18.2, *)
     @Test("Non-PNG images are transcoded to the advertised PNG type")
     func imageTranscodesToPNG() async throws {
         let store = InMemoryClipboardStore()

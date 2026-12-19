@@ -180,7 +180,7 @@ final class CopyHUDPresenter {
                     self?.dismiss()
                     action.run()
                 }
-                .environment(\.ganchoOpaqueSurfaces, !PanelTranslucency.isEnabled(in: defaults))))
+                .environment(\.ganchoOpaqueSurfaces, !PanelTranslucency.isEffective(in: defaults))))
         let duration = Self.duration(hasActions: !hud.actions.isEmpty)
         host.onHover = { [weak self] inside in
             if inside {
