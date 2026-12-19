@@ -123,26 +123,27 @@ private struct SettingsSidebar: View {
     @Environment(\.colorSchemeContrast) private var contrast
     @Binding var selection: SettingsTab
     @FocusState private var focusedTab: SettingsTab?
+    @FocusState private var isTabListFocused: Bool
     @FocusState private var isPrivacyCardFocused: Bool
     @State private var hoveredTab: SettingsTab?
     @State private var isPrivacyCardHovered = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            ForEach(SettingsTab.allCases) { tab in
-                sidebarRow(tab)
+            // Plain buttons take keyboard focus only with Keyboard Navigation on,
+            // so the list itself is focusable and ↑/↓ move the selection.
+            VStack(alignment: .leading, spacing: 2) {
+                ForEach(SettingsTab.allCases) { tab in
+                    sidebarRow(tab)
+                }
             }
+            .focusable()
+            .focusEffectDisabled()
+            .focused($isTabListFocused)
+            .onKeyPress(.upArrow) { moveSelection(by: -1) }
+            .onKeyPress(.downArrow) { moveSelection(by: 1) }
             Spacer(minLength: 0)
             privacyCenterCard
-        }
-        .focusSection()
-        .onMoveCommand { direction in
-            guard let currentTab = focusedTab else { return }
-            switch direction {
-            case .up: moveSelection(from: currentTab, by: -1)
-            case .down: moveSelection(from: currentTab, by: 1)
-            default: break
-            }
         }
         // A click does not move AppKit keyboard focus onto a plain button, so
         // the first row kept its ring while another row was selected.
@@ -158,13 +159,12 @@ private struct SettingsSidebar: View {
         .background(Color(nsColor: .windowBackgroundColor))
     }
 
-    private func moveSelection(from currentTab: SettingsTab, by delta: Int) {
+    private func moveSelection(by delta: Int) -> KeyPress.Result {
         let tabs = SettingsTab.allCases
-        guard let currentIndex = tabs.firstIndex(of: currentTab) else { return }
-        let nextIndex = min(max(currentIndex + delta, 0), tabs.count - 1)
-        let nextTab = tabs[nextIndex]
-        selection = nextTab
-        focusedTab = nextTab
+        guard let index = tabs.firstIndex(of: selection), tabs.indices.contains(index + delta)
+        else { return .ignored }
+        selection = tabs[index + delta]
+        return .handled
     }
 
     /// The Privacy Center sits under every pane, where its proofs are one click away.
@@ -219,10 +219,7 @@ private struct SettingsSidebar: View {
         let shape = RoundedRectangle(cornerRadius: GanchoTokens.Radius.sm, style: .continuous)
         return Button {
             selection = tab
-            Task { @MainActor in
-                guard selection == tab else { return }
-                focusedTab = tab
-            }
+            isTabListFocused = true
         } label: {
             Label {
                 Text(tab.titleKey)
@@ -241,6 +238,7 @@ private struct SettingsSidebar: View {
                 in: shape
             )
             .ganchoTab(selected: isActive, idle: .primary, in: shape)
+            .ganchoFocusRing(isTabListFocused && isActive, cornerRadius: GanchoTokens.Radius.sm)
             .overlay(
                 shape.strokeBorder(
                     contrast == .increased && hoveredTab == tab && !isActive

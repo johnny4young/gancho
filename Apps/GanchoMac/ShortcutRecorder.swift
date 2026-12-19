@@ -1,5 +1,4 @@
 import AppKit
-import GanchoDesign
 import KeyboardShortcuts
 import SwiftUI
 
@@ -35,7 +34,7 @@ struct ShortcutRecorder: View {
                 name: name, conflictPolicy: conflictPolicy,
                 accessibilityIdentifier: accessibilityIdentifier,
                 accessibilityLabel: resolvedAccessibilityLabel,
-                accessibilityHelp: AppLanguage.localizedString(
+                accessibilityHelp: localized(
                     "Press keys to set shortcut, Delete to clear, or Escape to cancel"),
                 onChange: onChange)
         } label: {
@@ -47,12 +46,17 @@ struct ShortcutRecorder: View {
         if let accessibilityLabelOverride, !accessibilityLabelOverride.isEmpty {
             return accessibilityLabelOverride
         }
-        var resource = title
-        resource.locale = locale
-        let localized = String(localized: resource)
-        let trimmed = localized.trimmingCharacters(in: CharacterSet(charactersIn: ":： "))
+        let trimmed = localized(title).trimmingCharacters(in: CharacterSet(charactersIn: ":： "))
         if !trimmed.isEmpty { return trimmed }
-        return AppLanguage.localizedString("Shortcut recorder")
+        return localized("Shortcut recorder")
+    }
+
+    /// Resolves in the window's locale, so the in-app language override applies
+    /// without importing GanchoDesign (the native recorder fixture compiles this file alone).
+    private func localized(_ resource: LocalizedStringResource) -> String {
+        var resource = resource
+        resource.locale = locale
+        return String(localized: resource)
     }
 }
 

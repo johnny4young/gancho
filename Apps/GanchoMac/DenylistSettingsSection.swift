@@ -196,6 +196,7 @@ struct DenylistSettingsSection: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .accessibilityValue(showsBuiltInExclusions ? Text("Expanded") : Text("Collapsed"))
             .accessibilityHint(Text("Shows or hides built-in app exclusions"))
             .accessibilityIdentifier("denylist-built-in")
         }

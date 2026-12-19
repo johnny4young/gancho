@@ -100,10 +100,11 @@ final class SettingsAccessibilityUITests: XCTestCase {
             .matching(identifier: "denylist-built-in").firstMatch
         XCTAssertTrue(builtIn.appears(within: 3))
         XCTAssertTrue(
-            waitForValue(0, of: builtIn, timeout: 2), "denylist-built-in starts collapsed")
+            waitForValue("Collapsed", of: builtIn, timeout: 2), "denylist-built-in starts collapsed"
+        )
         builtIn.click()
         XCTAssertTrue(
-            waitForValue(1, of: builtIn, timeout: 2), "denylist-built-in expands on click")
+            waitForValue("Expanded", of: builtIn, timeout: 2), "denylist-built-in expands on click")
 
         let addMenu = settings.descendants(matching: .any)
             .matching(identifier: "denylist-add-menu").firstMatch
