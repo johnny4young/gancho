@@ -17,18 +17,18 @@
 ![Swift 6.2](https://img.shields.io/badge/Swift-6.2-orange)
 
 **Status: public v0.13.0; in active development toward 1.0.**
-**Source version: v0.13.0.** The published direct download requires an Apple
-Silicon Mac with macOS 26 (build 25); source builds support Apple Silicon Macs
-on macOS 15.0 (Sequoia) and later, with model-backed AI and Liquid Glass gated
-on macOS 26+. Macs on Intel and Apple Silicon Macs on macOS 15.4 or later stay
-on v0.10.2; macOS 15.0–15.3 have no installable release until a macOS 15–floor
-release ships.
+**Source version: v0.14.0 (unreleased).** The published direct download requires an Apple
+Silicon Mac with macOS 26 (build 25); source builds (v0.14.0 candidate, build 26)
+support Apple Silicon Macs on macOS 15.0 (Sequoia) and later, with model-backed AI
+and Liquid Glass gated on macOS 26+. Macs on Intel and Apple Silicon Macs on macOS
+15.4 or later stay on v0.10.2; macOS 15.0–15.3 have no installable release until
+v0.14.0 ships.
 Local history and manual OCR are Free; Pro activation through Polar is
 included.
 
-![The Gancho panel in its graphite look: rows that show each clip, the selected row's lime Return key, and a link preview that lists what each key pastes](site/assets/v0.13.0-release.png)
+![The Gancho panel in graphite showing compact high-density rows, a rendered GitHub-flavored Markdown table preview, and the detach floating peek control](site/assets/v0.14.0-release.png)
 
-*v0.13.0 with synthetic fixtures.*
+*v0.14.0 source with synthetic fixtures (unreleased).*
 
 [Download v0.13.0](https://github.com/johnny4young/gancho/releases/tag/v0.13.0)
 for direct-download Pro via Polar (perpetual license + 1 year of included

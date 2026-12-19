@@ -61,6 +61,24 @@ final class MarketingScreensUITests: XCTestCase {
     }
 
     @MainActor
+    func testReleaseHeroV014Dark() throws {
+        try Self.skipUnlessEnabled()
+        let app = launchShowcase(["-appearance", "dark", "-seed-markdown-table"])
+        defer { app.terminate() }
+        let toggle = app.buttons["panel-density-toggle"].firstMatch
+        XCTAssertTrue(toggle.appears(within: 5))
+        if (toggle.value as? String) != "On" {
+            toggle.click()
+        }
+        RunLoop.current.run(until: Date().addingTimeInterval(0.8))
+        select(NSPredicate(format: "label CONTAINS %@", "Latency"), in: app)
+        XCTAssertTrue(
+            app.descendants(matching: .any)["markdown-table"].firstMatch.appears(within: 5))
+        RunLoop.current.run(until: Date().addingTimeInterval(1.0))
+        try keepRender(of: "history-panel", in: app, named: "v0.14.0-release")
+    }
+
+    @MainActor
     func testPanelLinkPeekLight() throws {
         try Self.skipUnlessEnabled()
         let app = launchShowcase(["-appearance", "light"])
