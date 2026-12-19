@@ -21,6 +21,22 @@
         return renderer.cgImage
     }
 
+    private func pixel(in image: CGImage, x: Int, y: Int) -> [UInt8] {
+        var rgba = [UInt8](repeating: 0, count: 4)
+        rgba.withUnsafeMutableBytes { buffer in
+            let context = CGContext(
+                data: buffer.baseAddress, width: 1, height: 1, bitsPerComponent: 8,
+                bytesPerRow: 4, space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+            context?.draw(
+                image,
+                in: CGRect(
+                    x: -CGFloat(x), y: CGFloat(y - image.height + 1),
+                    width: CGFloat(image.width), height: CGFloat(image.height)))
+        }
+        return rgba
+    }
+
     private func hasInk(_ image: CGImage) -> Bool {
         let width = image.width
         let height = image.height
@@ -151,6 +167,209 @@
             let renderer = ImageRenderer(content: KeyCap("⌘1"))
             renderer.scale = 1
             #expect(try #require(renderer.cgImage).height == 19)
+        }
+
+        @Test("Markdown tables render with ink in light, dark, and solid modes")
+        func markdownTableModes() throws {
+            let markdown = """
+                | Method | Path | Status |
+                | :--- | :---: | ---: |
+                | **GET** | `/v1/clips` | 200 |
+                | POST | `/v1/clips` | 201 |
+                """
+            let table: MarkdownTable
+            if case .table(let parsed)? = MarkdownTableParser.blocks(in: markdown).first {
+                table = parsed
+            } else {
+                Issue.record("Expected parsed markdown table")
+                return
+            }
+            for dark in [false, true] {
+                for solid in [false, true] {
+                    // Render the table grid directly because ImageRenderer does not
+                    // rasterize NSScrollView-backed horizontal ScrollViews.
+                    let grid = MarkdownTableView(table: table).tableGrid
+                        .environment(\.ganchoOpaqueSurfaces, solid)
+                    let gridImage = try #require(render(grid, dark: dark))
+                    #expect(gridImage.width > 0)
+                    #expect(hasInk(gridImage))
+
+                    let preview = MarkdownPreviewView(text: markdown)
+                        .environment(\.ganchoOpaqueSurfaces, solid)
+                    let previewImage = try #require(render(preview, dark: dark))
+                    #expect(previewImage.width > 0)
+                    #expect(previewImage.height > 0)
+                }
+            }
+        }
+
+        @Test("Markdown table header band fills the row when a sibling cell wraps")
+        func markdownTableHeaderBandFillsRow() throws {
+            let table = MarkdownTable(
+                headers: ["A", "tall\nheader\ncell\nwith\nlines"],
+                alignments: [.left, .left], rows: [])
+            let renderer = ImageRenderer(
+                content: MarkdownTableView(table: table).tableGrid
+                    .environment(\.ganchoOpaqueSurfaces, true))
+            renderer.proposedSize = ProposedViewSize(width: 200, height: nil)
+            renderer.scale = 1
+            let image = try #require(renderer.cgImage)
+            #expect(image.height > 60, "the tall header must span several lines")
+            // Left padding of the short cell: its band must reach the row's bottom edge.
+            let mid = image.height / 2
+            let left = try #require(
+                (0..<image.width).first { pixel(in: image, x: $0, y: mid)[3] > 0 })
+            #expect(
+                pixel(in: image, x: left + 4, y: mid)
+                    == pixel(in: image, x: left + 4, y: image.height - 6))
+
+            renderer.proposedSize = ProposedViewSize(width: 200, height: 400)
+            #expect(try #require(renderer.cgImage).height == image.height, "rows must not stretch")
+        }
+
+        @Test("Markdown table appearance switches to solid surface and stronger hairlines")
+        func markdownTableAppearanceModes() {
+            let standard = MarkdownTableView.Appearance(
+                opaqueSurfaces: false, reduceTransparency: false, increasedContrast: false)
+            #expect(!standard.usesSolidSurface)
+            #expect(!standard.usesStrongHairline)
+
+            let opaque = MarkdownTableView.Appearance(
+                opaqueSurfaces: true, reduceTransparency: false, increasedContrast: false)
+            #expect(opaque.usesSolidSurface)
+            #expect(!opaque.usesStrongHairline)
+
+            let reduced = MarkdownTableView.Appearance(
+                opaqueSurfaces: false, reduceTransparency: true, increasedContrast: false)
+            #expect(reduced.usesSolidSurface)
+            #expect(!reduced.usesStrongHairline)
+
+            let highContrast = MarkdownTableView.Appearance(
+                opaqueSurfaces: false, reduceTransparency: false, increasedContrast: true)
+            #expect(highContrast.usesSolidSurface)
+            #expect(highContrast.usesStrongHairline)
+        }
+
+        @Test("Markdown tables scale with PanelTextSize and keep wide tables bounded")
+        func markdownTableTextSizeAndWidth() throws {
+            let markdown = """
+                | Col 1 | Col 2 | Col 3 | Col 4 | Col 5 | Col 6 |
+                | :--- | :---: | ---: | --- | --- | --- |
+                | Alpha | Beta | 100 | Delta | Epsilon | Zeta |
+                """
+            let heights = try PanelTextSize.allCases.map { size in
+                let renderer = ImageRenderer(
+                    content: MarkdownPreviewView(text: markdown)
+                        .environment(\.panelTypeScale, size.scale))
+                renderer.proposedSize = ProposedViewSize(width: 280, height: nil)
+                renderer.scale = 1
+                let image = try #require(renderer.cgImage)
+                #expect(image.width <= 280, "wide table must not overflow 280 pt host width")
+                return image.height
+            }
+            #expect(zip(heights, heights.dropFirst()).allSatisfy { $0 < $1 }, "\(heights)")
+        }
+
+        @Test("A compact key cap is 16 pt high at the standard text size")
+        func compactKeyCapHeight() throws {
+            let renderer = ImageRenderer(content: KeyCap("⌘1", size: .compact))
+            renderer.scale = 1
+            #expect(try #require(renderer.cgImage).height == 16)
+        }
+
+        @Test("A compact row renders at 18 pt height across clip variants")
+        func compactRowHeight() throws {
+            let variants: [(ClipItem, Bool)] = [
+                (Self.sampleItem, false),
+                (ClipItem(kind: .text, preview: "One line", contentHash: "b"), false),
+                (
+                    ClipItem(kind: .text, preview: "First line\nSecond line", contentHash: "m"),
+                    false
+                ),
+                (
+                    ClipItem(kind: .color, title: "Mint", preview: "#34C759", contentHash: "clr"),
+                    false
+                ),
+                (
+                    ClipItem(
+                        kind: .code, preview: "let count = items.count",
+                        contentHash: "c", sourceAppBundleID: "com.apple.dt.Xcode", isPinned: true),
+                    false
+                ),
+                (
+                    ClipItem(
+                        kind: .text, preview: "Temporary token note", contentHash: "exp-text",
+                        expiresAt: .now.addingTimeInterval(300)),
+                    false
+                ),
+                (
+                    ClipItem(
+                        kind: .secret, preview: "●●●● 6789", contentHash: "sec",
+                        isSensitive: true, expiresAt: .now.addingTimeInterval(300)),
+                    false
+                ),
+                (
+                    ClipItem(
+                        kind: .secret, preview: "●●●● 6789", contentHash: "sec-hidden",
+                        isSensitive: true, expiresAt: .now.addingTimeInterval(300)),
+                    true
+                ),
+                (
+                    ClipItem(
+                        kind: .image, preview: "Image (1.2 MB)", contentHash: "d",
+                        imageInfo: ClipImageInfo(
+                            width: 1200, height: 800, typeIdentifier: "public.png")),
+                    false
+                )
+            ]
+            for (item, hidden) in variants {
+                let row = ClipCard(
+                    item: item, isSelected: item.isPinned, previewsHidden: hidden,
+                    shortcutNumber: 1, match: .words("count"), density: .compact
+                ).frame(width: 420)
+                let renderer = ImageRenderer(content: row)
+                renderer.scale = 1
+                let height = try #require(renderer.cgImage).height
+                #expect(height == 18, "kind: \(item.kind), hidden: \(hidden)")
+            }
+        }
+
+        @Test("Compact rows scale with panel text size and render in both schemes")
+        func compactRowScalesAndRenders() throws {
+            let heights = try PanelTextSize.allCases.map { size in
+                let row = ClipCard(
+                    item: Self.sampleItem, isSelected: true, shortcutNumber: 2, density: .compact
+                )
+                .environment(\.panelTypeScale, size.scale)
+                return try #require(render(row, dark: false)).height
+            }
+            #expect(zip(heights, heights.dropFirst()).allSatisfy { $0 < $1 }, "\(heights)")
+
+            for dark in [false, true] {
+                for kind in ClipContentKind.allCases {
+                    let item = ClipItem(
+                        kind: kind, preview: kind == .color ? "#FF6B4A" : "let x = \"1\"",
+                        contentHash: "compact-\(kind.rawValue)",
+                        expiresAt: .now.addingTimeInterval(90))
+                    let row = ClipCard(
+                        item: item, isSelected: kind == .url, previewsHidden: kind == .secret,
+                        shortcutNumber: 3, density: .compact)
+                    #expect((render(row, dark: dark)?.width ?? 0) > 0, "compact \(kind)")
+                }
+            }
+        }
+
+        @Test("A compact row still shows the details line after its headline")
+        func compactRowShowsDetails() throws {
+            func pixels(title: String) throws -> Data? {
+                let item = ClipItem(
+                    kind: .url, title: title, preview: "https://gancho.app/docs",
+                    contentHash: "compact-details")
+                let image = try #require(
+                    render(ClipCard(item: item, density: .compact), dark: false))
+                return image.dataProvider?.data as Data?
+            }
+            #expect(try pixels(title: "Release checklist") != pixels(title: ""))
         }
     }
 #endif

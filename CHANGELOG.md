@@ -9,6 +9,11 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Compact high-density list mode** in the macOS history panel (`Settings` →
+  `General` → `List density`, toolbar toggle, and `⌘D`): renders each clip as
+  a single-line row so 25–30 recent clips fit on screen at once while
+  preserving keyboard navigation, selection highlight, search match marks,
+  redaction, and VoiceOver labels.
 - **Mark false-positive secrets as "Not a secret"** on macOS and iOS, after a
   confirmation: demotes a flagged clip back to its normal kind and preview,
   clears its expiry, and queues it for iCloud sync. Future copies stay unmasked
@@ -20,6 +25,10 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Interactive secret-category toggles and exception reset** in Intelligence
   settings on macOS and iOS, plus a label on masked secret cards naming the
   rule that matched.
+- **GitHub-flavored Markdown tables in clip previews** on macOS and iOS
+  (peek, large preview, and detail views) with column alignment, horizontal
+  scrolling for wide tables, and a **Raw** / **Preview** toggle that keeps raw
+  copy, paste, and inline editing exact.
 
 ### Fixed
 

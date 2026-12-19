@@ -7746,6 +7746,46 @@
         }
       }
     },
+    "List density": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Densidad de la lista"
+          }
+        }
+      }
+    },
+    "Compact rows": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Filas compactas"
+          }
+        }
+      }
+    },
+    "Compact rows (⌘D)": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Filas compactas (⌘D)"
+          }
+        }
+      }
+    },
+    "Compact or standard list": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lista compacta o estándar"
+          }
+        }
+      }
+    },
     "Manual resizing is remembered automatically.": {
       "localizations": {
         "es": {
@@ -16569,6 +16609,57 @@
           "stringUnit": {
             "state": "translated",
             "value": "Se activa con esta palabra clave en el panel"
+          }
+        }
+      }
+    },
+    "Raw": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Raw"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sin formato"
+          }
+        }
+      }
+    },
+    "Show formatted table": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show formatted table"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostrar tabla con formato"
+          }
+        }
+      }
+    },
+    "Show raw Markdown": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show raw Markdown"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostrar Markdown sin formato"
           }
         }
       }

@@ -2667,6 +2667,7 @@ final class AppModel {
             appSettings: [
                 "panel-position": panel.position.rawValue,
                 PanelTextSize.storageKey: panel.textSize.rawValue,
+                PanelListDensity.storageKey: panel.listDensity.rawValue,
                 "panel-content-width": String(describing: panel.preferredContentSize.width),
                 "panel-content-height": String(describing: panel.preferredContentSize.height),
                 "appearance": appearance.rawValue
@@ -2692,6 +2693,9 @@ final class AppModel {
         }
         if let raw = snapshot.appSettings[PanelTextSize.storageKey] {
             panel.textSize = PanelTextSize.resolved(raw)
+        }
+        if let raw = snapshot.appSettings[PanelListDensity.storageKey] {
+            panel.listDensity = PanelListDensity.resolved(raw)
         }
         if let widthRaw = snapshot.appSettings["panel-content-width"],
             let heightRaw = snapshot.appSettings["panel-content-height"],

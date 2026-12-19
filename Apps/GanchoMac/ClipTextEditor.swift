@@ -21,6 +21,7 @@ struct ClipTextEditor: View {
     @State private var isSaving = false
     @State private var saveFailed = false
     @State private var isActive = false
+    @State private var showsRawMarkdown = false
     @FocusState private var isEditorFocused: Bool
 
     init(
@@ -39,10 +40,19 @@ struct ClipTextEditor: View {
     }
 
     var body: some View {
+        let renderedText = displayText
+        let hasTable =
+            !readViewHidden && parts == nil
+            && MarkdownTableParser.hasPreviewableTable(in: renderedText, kind: kind)
         VStack(alignment: .leading, spacing: GanchoTokens.Spacing.xs) {
-            HStack {
+            HStack(spacing: GanchoTokens.Spacing.xs) {
                 Spacer(minLength: 0)
                 if !isEditing {
+                    if hasTable {
+                        MarkdownPreviewToggleButton(
+                            showsRaw: $showsRawMarkdown,
+                            identifier: "preview-markdown-toggle")
+                    }
                     Button("Edit", systemImage: "pencil") { beginEditing() }
                         .ganchoTextButton()
                         .accessibilityLabel(Text("Edit content"))
@@ -57,11 +67,9 @@ struct ClipTextEditor: View {
                     .frame(maxHeight: 200)
             } else if !readViewHidden {
                 ScrollView {
-                    Text(highlighted)
-                        .panelFont(.body, design: kind == .code ? .monospaced : .default)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .textSelection(.enabled)
-                        .accessibilityIdentifier("preview-content")
+                    ClipTextReadBody(
+                        text: renderedText, kind: kind, showsRaw: showsRawMarkdown,
+                        hasMarkdownTable: hasTable, identifier: "preview-content")
                 }
                 .frame(maxHeight: 200)
             }
@@ -131,13 +139,6 @@ struct ClipTextEditor: View {
         text.count > 4000 ? String(text.prefix(4000)) + "\n…" : text
     }
 
-    private var highlighted: AttributedString {
-        guard kind == .code, displayText.count <= 20_000 else {
-            return AttributedString(displayText)
-        }
-        return GanchoTokens.Syntax.highlighted(displayText)
-    }
-
     private func beginEditing() {
         draft = text
         saveFailed = false
@@ -170,6 +171,7 @@ struct ClipTextEditor: View {
             draft = pending
             isEditorFocused = false
             isEditing = false
+            showsRawMarkdown = false
             onEditingChanged(false)
         }
     }
@@ -180,5 +182,72 @@ struct ClipTextEditor: View {
         isEditorFocused = false
         isEditing = false
         onEditingChanged(false)
+    }
+}
+
+/// Read-only peek preview with an inline Raw/Preview toggle when a GFM table is present.
+struct ClipReadOnlyTextPreview: View {
+    let text: String
+    let kind: ClipContentKind
+
+    @State private var showsRawMarkdown = false
+
+    var body: some View {
+        let hasTable = MarkdownTableParser.hasPreviewableTable(in: text, kind: kind)
+        VStack(alignment: .leading, spacing: GanchoTokens.Spacing.xs) {
+            if hasTable {
+                HStack(spacing: GanchoTokens.Spacing.xs) {
+                    Spacer(minLength: 0)
+                    MarkdownPreviewToggleButton(
+                        showsRaw: $showsRawMarkdown,
+                        identifier: "preview-markdown-toggle")
+                }
+            }
+            ScrollView {
+                ClipTextReadBody(
+                    text: text, kind: kind, showsRaw: showsRawMarkdown,
+                    hasMarkdownTable: hasTable)
+            }
+            .frame(maxHeight: 200)
+        }
+    }
+}
+
+/// Shared read-only text body for `ClipPeek` and `ClipTextEditor`, rendering
+/// GFM Markdown tables structurally while preserving syntax highlighting for code.
+struct ClipTextReadBody: View {
+    let text: String
+    let kind: ClipContentKind
+    var showsRaw = false
+    var hasMarkdownTable: Bool?
+    var identifier: String?
+
+    var body: some View {
+        if let identifier {
+            content.accessibilityIdentifier(identifier)
+        } else {
+            content
+        }
+    }
+
+    @ViewBuilder private var content: some View {
+        let rendersTable =
+            !showsRaw
+            && (hasMarkdownTable ?? MarkdownTableParser.hasPreviewableTable(in: text, kind: kind))
+        if rendersTable {
+            MarkdownPreviewView(text: text)
+        } else {
+            Text(highlighted)
+                .panelFont(.body, design: kind == .code ? .monospaced : .default)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .textSelection(.enabled)
+        }
+    }
+
+    private var highlighted: AttributedString {
+        guard kind == .code, text.count <= 20_000 else {
+            return AttributedString(text)
+        }
+        return GanchoTokens.Syntax.highlighted(text)
     }
 }

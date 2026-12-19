@@ -113,5 +113,9 @@ struct ClipMatchHighlightTests {
         // A space is a pattern search runs, so its matches are marked.
         #expect(ClipCard(item: text, match: .pattern(" ")).match == .pattern(" "))
         #expect(ClipCard(item: text).match == nil)
+        #expect(ClipCard(item: secret, match: .words("launch"), density: .compact).match == nil)
+        #expect(
+            ClipCard(item: text, match: .words("launch"), density: .compact).match
+                == .words("launch"))
     }
 }
