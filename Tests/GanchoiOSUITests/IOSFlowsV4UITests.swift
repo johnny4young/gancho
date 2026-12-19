@@ -83,6 +83,7 @@ final class IOSFlowsV4UITests: XCTestCase {
         ).firstMatch
         XCTAssertTrue(secret.appears(within: 10))
         secret.tap()
+        expandSheet(in: app)
         let snippet = app.buttons["detail-save-snippet"].firstMatch
         XCTAssertTrue(snippet.appears(within: 5))
         XCTAssertFalse(snippet.isEnabled, "a secret can't become a snippet")
@@ -94,6 +95,7 @@ final class IOSFlowsV4UITests: XCTestCase {
         ).firstMatch
         XCTAssertTrue(notes.appears(within: 5))
         notes.tap()
+        expandSheet(in: app)
         XCTAssertTrue(snippet.appears(within: 5))
         let saved = XCTNSPredicateExpectation(
             predicate: NSPredicate(format: "value == %@", "Saved"), object: snippet)

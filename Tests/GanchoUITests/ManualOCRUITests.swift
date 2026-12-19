@@ -161,10 +161,13 @@ final class ManualOCRUITests: XCTestCase {
         try SynthesizedInput.requireForeground(app)
         let button = app.buttons[identifier].firstMatch
         let peek = app.scrollViews.containing(.any, identifier: "peek-ocr").firstMatch
-        for _ in 0..<3 where !peek.frame.contains(button.frame) {
-            peek.scroll(byDeltaX: 0, deltaY: -400)
+        for _ in 0..<4 where !peek.frame.contains(button.frame) {
+            let deltaY: CGFloat = button.frame.minY < peek.frame.minY ? 400 : -400
+            peek.scroll(byDeltaX: 0, deltaY: deltaY)
         }
-        XCTAssertTrue(peek.frame.contains(button.frame), identifier)
+        XCTAssertTrue(
+            peek.frame.contains(button.frame),
+            "\(identifier): peek=\(peek.frame) button=\(button.frame)")
         button.click()
     }
 

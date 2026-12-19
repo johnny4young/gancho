@@ -12,6 +12,7 @@ struct PanelResultsView<RowContent: View>: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.ganchoOpaqueSurfaces) private var opaqueSurfaces
     @State private var listIsScrolling = false
+    @State private var densityRevealToken = 0
 
     let query: String
     let hasActiveFilter: Bool
@@ -109,9 +110,17 @@ struct PanelResultsView<RowContent: View>: View {
                     guard let id else { return }
                     reveal(id, with: proxy)
                 }
-                // Rows change height, so the kept scroll offset lands elsewhere.
+                // Rows change height, so re-center once layout settles too.
                 .onChange(of: density) {
+                    densityRevealToken &+= 1
                     guard let selectedID else { return }
+                    reveal(selectedID, with: proxy)
+                }
+                .task(id: densityRevealToken) {
+                    guard densityRevealToken > 0 else { return }
+                    await Task.yield()
+                    try? await Task.sleep(for: .milliseconds(60))
+                    guard !Task.isCancelled, let selectedID else { return }
                     reveal(selectedID, with: proxy)
                 }
                 .onScrollPhaseChange { _, phase in
