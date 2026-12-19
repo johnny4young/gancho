@@ -2,9 +2,8 @@ import AppKit
 import XCTest
 
 final class DevActionChainingUITests: XCTestCase {
-    private static let seededBase64 = Data(#"{"b":2,"a":1}"#.utf8).base64EncodedString()
     @MainActor
-    func testDevActionsChainRecoverErrorsStepBackAndReset() throws {
+    func testDevActionsChainKeepTheLastValidOutputAndClose() throws {
         continueAfterFailure = false
         let app = launchChainingPanel()
         defer { app.terminate() }
@@ -17,12 +16,12 @@ final class DevActionChainingUITests: XCTestCase {
         rows.firstMatch.click()
 
         runTransform("transform-row-dev-base64Decode", in: app)
-        XCTAssertTrue(
-            app.descendants(matching: .any)["transform-pipeline"].firstMatch.appears(within: 5))
+        let pipeline = app.descendants(matching: .any)["transform-pipeline"].firstMatch
+        XCTAssertTrue(pipeline.appears(within: 5))
         let chips = app.descendants(matching: .any).matching(identifier: "transform-step-chip")
         XCTAssertEqual(chips.count, 1)
 
-        // Pretty-print JSON surfaces directly for the decoded JSON output.
+        // ⌘K appends to the chain; Pretty-print JSON is offered for the decoded output.
         runTransform("transform-row-dev-jsonPretty", in: app)
         XCTAssertTrue(chips.element(boundBy: 1).appears(within: 5))
         XCTAssertEqual(chips.count, 2)
@@ -33,26 +32,6 @@ final class DevActionChainingUITests: XCTestCase {
         XCTAssertTrue(
             afterBox.staticTexts.matching(prettyPredicate).firstMatch.appears(within: 5))
 
-        // Invalid step fails cleanly while preserving prior valid output and chain.
-        try runFilteredTransform("decode jwt", rowID: "transform-row-dev-decodeJWT", in: app)
-        XCTAssertTrue(
-            app.descendants(matching: .any)["transform-error"].firstMatch.appears(within: 5))
-        XCTAssertEqual(chips.count, 2, "failed step must not enter the active chain")
-        XCTAssertTrue(
-            afterBox.staticTexts.matching(prettyPredicate).firstMatch.exists,
-            "previous valid output must remain intact")
-
-        verifyCopyPasteAndUnwind(
-            app: app, rows: rows, initialClipCount: initialClipCount, chips: chips,
-            afterBox: afterBox)
-    }
-
-    @MainActor
-    private func verifyCopyPasteAndUnwind(
-        app: XCUIApplication, rows: XCUIElementQuery, initialClipCount: Int,
-        chips: XCUIElementQuery, afterBox: XCUIElement
-    ) {
-        XCTAssertTrue(app.buttons["transform-paste-result"].firstMatch.isHittable)
         let copyResult = app.buttons["transform-copy-result"].firstMatch
         XCTAssertTrue(copyResult.isHittable)
         copyResult.click()
@@ -65,32 +44,16 @@ final class DevActionChainingUITests: XCTestCase {
         XCTAssertTrue(copied.contains("\"a\" : 1"), "Copy result must write transformed JSON")
         XCTAssertEqual(rows.count, initialClipCount)
 
-        let stepBack = app.buttons["transform-step-back"].firstMatch
-        XCTAssertTrue(stepBack.isHittable)
-        stepBack.click()
+        // A failing step joins the chain but keeps the output before it.
+        try runFilteredTransform("decode jwt", rowID: "transform-row-dev-decodeJWT", in: app)
+        XCTAssertTrue(chips.element(boundBy: 2).appears(within: 5))
         XCTAssertTrue(
-            app.descendants(matching: .any)["transform-error"].firstMatch.waitForNonexistence(
-                timeout: 3))
-        XCTAssertEqual(chips.count, 1)
-        let decodedPredicate = NSPredicate(
-            format: "value CONTAINS %@ OR label CONTAINS %@",
-            #"{"b":2,"a":1}"#, #"{"b":2,"a":1}"#)
-        XCTAssertTrue(
-            afterBox.staticTexts.matching(decodedPredicate).firstMatch.appears(within: 5))
+            afterBox.staticTexts.matching(prettyPredicate).firstMatch.exists,
+            "previous valid output must remain on screen")
+        XCTAssertFalse(app.buttons["transform-paste-result"].firstMatch.exists)
 
-        let reset = app.buttons["transform-reset"].firstMatch
-        XCTAssertTrue(reset.isHittable)
-        reset.click()
-        XCTAssertTrue(chips.firstMatch.waitForNonexistence(timeout: 5))
-        XCTAssertTrue(
-            app.descendants(matching: .any)["transform-original-chip"].firstMatch.appears(within: 5)
-        )
-        XCTAssertEqual(chips.count, 0)
-        let originalPredicate = NSPredicate(
-            format: "value CONTAINS %@ OR label CONTAINS %@",
-            Self.seededBase64, Self.seededBase64)
-        XCTAssertTrue(
-            afterBox.staticTexts.matching(originalPredicate).firstMatch.appears(within: 5))
+        app.buttons["transform-close"].firstMatch.click()
+        XCTAssertTrue(pipeline.waitForNonexistence(timeout: 5))
     }
 
     @MainActor

@@ -91,7 +91,6 @@ struct ClipDetailView: View {
     /// editing. Binary/rich/file/sensitive rows remain read-only.
     @State var editableText: String?
     @State var actionResult: String?
-    @State var transformSession = TransformPipelineSession()
     @State var boardIDs: Set<UUID> = []
     @State var smartResult: String?
     @Environment(\.scenePhase) private var scenePhase
@@ -214,25 +213,7 @@ struct ClipDetailView: View {
         .task(id: translationAvailabilityRequest) { await refreshTranslationTargets() }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { translationRefresh += 1 }
-            if phase == .background {
-                ocrRevealed = []
-                if requiresMasking {
-                    transformSession.close()
-                    actionResult = nil
-                }
-            }
-        }
-        .onChange(of: revealed) { _, isRevealed in
-            if !isRevealed, requiresMasking {
-                transformSession.close()
-                actionResult = nil
-            }
-        }
-        .onChange(of: requiresMasking) { _, masked in
-            if masked, !revealed {
-                transformSession.close()
-                actionResult = nil
-            }
+            if phase == .background { ocrRevealed = [] }
         }
         .onDisappear {
             translationTask?.cancel()
@@ -247,7 +228,6 @@ struct ClipDetailView: View {
             ocrLinks = state == .ready ? ImageTextLineStyle.links(in: model.manualOCR.lines) : [:]
         }
         .onChange(of: fullText) { _, _ in
-            transformSession.clearError()
             translationTargets = []
             translationTask?.cancel()
             translationRequestID = UUID()
@@ -263,7 +243,6 @@ struct ClipDetailView: View {
             revealed = false
             editableText = nil
             actionResult = nil
-            transformSession.close()
             smartResult = nil
             translationTask?.cancel()
             translationRequestID = UUID()

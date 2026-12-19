@@ -176,173 +176,42 @@ struct TransformCatalogTests {
     func multiStepDevActionChains() {
         let jsonInput = #"{"b":2,"a":1}"#
         let encodedJSON = Data(jsonInput.utf8).base64EncodedString()
-        var jsonPipeline = TransformPipeline()
-        let decodedStep = jsonPipeline.tryAppend(.dev(.base64Decode), on: encodedJSON)
-        #expect(decodedStep == .applied(output: jsonInput))
-        let prettyOutcome = jsonPipeline.tryAppend(.dev(.jsonPretty), on: encodedJSON)
-        guard case .applied(let prettyOutput) = prettyOutcome else {
+        let pretty = TransformPipeline(steps: [.dev(.base64Decode), .dev(.jsonPretty)])
+        guard case .text(let prettyOutput) = pretty.run(on: encodedJSON) else {
             Issue.record("Expected pretty-printed JSON output")
             return
         }
-        #expect(prettyOutput.contains("\n"))
         #expect(prettyOutput.contains("\"a\" : 1"))
-        #expect(jsonPipeline.steps == [.dev(.base64Decode), .dev(.jsonPretty)])
 
-        let urlEncodedJSONString = "%22line1%5Cnline2%22"
-        var unescapePipeline = TransformPipeline()
-        let urlDecoded = unescapePipeline.tryAppend(.dev(.urlDecode), on: urlEncodedJSONString)
-        #expect(urlDecoded == .applied(output: #""line1\nline2""#))
-        let unescaped = unescapePipeline.tryAppend(.dev(.jsonUnescape), on: urlEncodedJSONString)
-        #expect(unescaped == .applied(output: "line1\nline2"))
+        let unescape = TransformPipeline(steps: [.dev(.urlDecode), .dev(.jsonUnescape)])
+        #expect(unescape.run(on: "%22line1%5Cnline2%22") == .text("line1\nline2"))
 
         let doubleEncoded = Data(encodedJSON.utf8).base64EncodedString()
-        var doubleBase64 = TransformPipeline()
-        let firstDecode = doubleBase64.tryAppend(.dev(.base64Decode), on: doubleEncoded)
-        #expect(firstDecode == .applied(output: encodedJSON))
-        let secondDecode = doubleBase64.tryAppend(.dev(.base64Decode), on: doubleEncoded)
-        #expect(secondDecode == .applied(output: jsonInput))
-        let thirdPretty = doubleBase64.tryAppend(.dev(.jsonPretty), on: doubleEncoded)
-        #expect(thirdPretty == .applied(output: prettyOutput))
+        let twice = TransformPipeline(steps: [
+            .dev(.base64Decode), .dev(.base64Decode), .dev(.jsonPretty)
+        ])
+        #expect(twice.run(on: doubleEncoded) == .text(prettyOutput))
     }
 
-    @Test("Failed append preserves prior valid steps and output, and popLast/reset unwind cleanly")
-    func pipelineErrorRecoveryAndUnwind() {
-        let source = Data(#"{"a":1}"#.utf8).base64EncodedString()
-        var pipeline = TransformPipeline()
-        _ = pipeline.tryAppend(.dev(.base64Decode), on: source)
-        let firstOutput = #"{"a":1}"#
-
-        let failed = pipeline.tryAppend(.dev(.decodeJWT), on: source)
-        #expect(
-            failed
-                == .failed(
-                    failure: .stepFailed(.dev(.decodeJWT)),
-                    preservedOutput: firstOutput,
-                    hadPriorSteps: true))
-        #expect(pipeline.steps == [.dev(.base64Decode)])
-        #expect(pipeline.run(on: source) == .text(firstOutput))
-
-        _ = pipeline.tryAppend(.dev(.jsonPretty), on: source)
-        #expect(pipeline.steps.count == 2)
-        let popped = pipeline.popLast()
-        #expect(popped == .dev(.jsonPretty))
-        #expect(pipeline.steps == [.dev(.base64Decode)])
-        #expect(pipeline.run(on: source) == .text(firstOutput))
-
-        pipeline.reset()
-        #expect(pipeline.isEmpty)
-        let emptyPop = pipeline.popLast()
-        #expect(emptyPop == nil)
-    }
-
-    @Test("Appending past maximumSteps fails without altering the full chain")
-    func tryAppendRespectsMaximumSteps() {
-        var pipeline = TransformPipeline()
-        for _ in 0..<TransformPipeline.maximumSteps {
-            let outcome = pipeline.tryAppend(.text(.trimmed), on: " hello ")
-            #expect(outcome == .applied(output: "hello"))
-        }
-        let overflow = pipeline.tryAppend(.text(.uppercase), on: " hello ")
-        #expect(
-            overflow
-                == .failed(
-                    failure: .pipelineFull, preservedOutput: "hello", hadPriorSteps: true))
-        #expect(
-            pipeline.steps
-                == Array(repeating: .text(.trimmed), count: TransformPipeline.maximumSteps)
-        )
-    }
-
-    @Test("Evaluate preserves prefix outputs even when a reordered middle or trailing step fails")
+    @Test("Evaluate keeps the last valid output ahead of the first failing step")
     func evaluationPreservesValidPrefix() {
         let source = Data(#"{"a":1}"#.utf8).base64EncodedString()
         var pipeline = TransformPipeline(steps: [
             .dev(.base64Decode), .dev(.decodeJWT), .dev(.jsonPretty)
         ])
-        let evaluation = pipeline.evaluate(on: source)
-        #expect(evaluation.completedSteps == 1)
-        #expect(evaluation.lastValidOutput == #"{"a":1}"#)
-        #expect(evaluation.failedStepIndex == 1)
-        #expect(evaluation.resultText == nil)
+        #expect(
+            pipeline.evaluate(on: source)
+                == .init(lastValidOutput: #"{"a":1}"#, failedStepIndex: 1))
+        #expect(pipeline.run(on: source) == .failed(stepIndex: 1))
 
         pipeline.move(from: 1, to: 2)
-        #expect(pipeline.steps == [.dev(.base64Decode), .dev(.jsonPretty), .dev(.decodeJWT)])
         let moved = pipeline.evaluate(on: source)
-        #expect(moved.completedSteps == 2)
         #expect(moved.lastValidOutput.contains("\"a\" : 1"))
         #expect(moved.failedStepIndex == 2)
-    }
 
-    @Test("TransformPipelineSession tracks chaining, step-back, reset, and error recovery")
-    func sessionLifecycle() {
-        let source = Data(#"{"a":1}"#.utf8).base64EncodedString()
-        var session = TransformPipelineSession()
-        #expect(!session.isActive)
-
-        let rootApplied = session.apply(.dev(.decodeJWT), on: "plain text")
-        #expect(!rootApplied)
-        #expect(session.isActive)
-        let rootError = session.snapshot(on: "plain text")
-        #expect(rootError.steps.isEmpty)
-        #expect(rootError.displayedOutput == "plain text")
-        #expect(rootError.validResult == nil)
-        #expect(rootError.error == .stepFailed(.dev(.decodeJWT)))
-        #expect(!rootError.errorPreservedPriorOutput)
-        #expect(rootError.canReset)
-
-        session.close()
-        #expect(!session.isActive)
-
-        let firstApplied = session.apply(.dev(.base64Decode), on: source)
-        let secondApplied = session.apply(.dev(.jsonPretty), on: source)
-        #expect(firstApplied)
-        #expect(secondApplied)
-        let chained = session.snapshot(on: source)
-        #expect(chained.steps == [.dev(.base64Decode), .dev(.jsonPretty)])
-        #expect(chained.error == nil)
-        let expectedPretty = chained.validResult
-        #expect(expectedPretty?.contains("\"a\" : 1") == true)
-
-        let invalidApplied = session.apply(.dev(.decodeJWT), on: source)
-        #expect(!invalidApplied)
-        let afterError = session.snapshot(on: source)
-        #expect(afterError.steps == [.dev(.base64Decode), .dev(.jsonPretty)])
-        #expect(afterError.validResult == expectedPretty)
-        #expect(afterError.displayedOutput == expectedPretty)
-        #expect(afterError.error == .stepFailed(.dev(.decodeJWT)))
-        #expect(afterError.errorPreservedPriorOutput)
-
-        session.clearError()
-        #expect(session.snapshot(on: source).error == nil)
-
-        let secondInvalid = session.apply(.dev(.decodeJWT), on: source)
-        #expect(!secondInvalid)
-        #expect(session.snapshot(on: source).error == .stepFailed(.dev(.decodeJWT)))
-
-        session.stepBack()
-        let backed = session.snapshot(on: source)
-        #expect(backed.error == nil)
-        #expect(backed.steps == [.dev(.base64Decode)])
-        #expect(backed.validResult == #"{"a":1}"#)
-
-        // A cached existing-step failure from an incompatible source must not stick
-        // once snapshot evaluates against a compatible source.
-        let incompatible = session.apply(.dev(.jsonPretty), on: "not-base64!!!")
-        #expect(!incompatible)
-        #expect(
-            session.snapshot(on: "not-base64!!!").error
-                == .existingStepFailed(stepIndex: 0, step: .dev(.base64Decode)))
-        let recovered = session.snapshot(on: source)
-        #expect(recovered.error == nil)
-        #expect(recovered.validResult == #"{"a":1}"#)
-
-        session.reset()
-        let reset = session.snapshot(on: source)
-        #expect(session.isActive)
-        #expect(reset.steps.isEmpty)
-        #expect(reset.validResult == nil)
-        #expect(reset.displayedOutput == source)
-        #expect(!reset.canReset)
+        pipeline.remove(at: 2)
+        #expect(pipeline.evaluate(on: source).failedStepIndex == nil)
+        #expect(TransformPipeline().evaluate(on: source).lastValidOutput == source)
     }
 
     @Test("All DevActions and text transforms remain reachable while prioritizing inferred kind")

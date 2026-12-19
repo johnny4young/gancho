@@ -92,7 +92,6 @@ extension ClipPeek {
             id: "preview-convert", title: "Convert", symbol: "arrow.triangle.2.circlepath",
             shortcut: "⇧↩"
         ) {
-            transformSession.close()
             smartPasteFailed = false
             translationFailed = false
             actionResult = try? DevActions.run(.convertColor, on: presentedText)
@@ -101,14 +100,5 @@ extension ClipPeek {
 
     var canPickColor: Bool {
         item.kind == .image && !hidesPreview && model.thumbnails.cached(for: item) != nil
-    }
-}
-
-/// The ids of the dock tier on screen, reported by the row that fits.
-struct DockVisibleIDs: PreferenceKey {
-    static let defaultValue: [String] = []
-
-    static func reduce(value: inout [String], nextValue: () -> [String]) {
-        value += nextValue()
     }
 }

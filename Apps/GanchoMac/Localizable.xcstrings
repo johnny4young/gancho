@@ -13136,6 +13136,26 @@
         }
       }
     },
+    "More dev actions": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Más acciones dev"
+          }
+        }
+      }
+    },
+    "Step %lld can’t transform this text.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El paso %lld no puede transformar este texto."
+          }
+        }
+      }
+    },
     "Paste result": {
       "localizations": {
         "es": {
@@ -16174,166 +16194,6 @@
                 }
               }
             }
-          }
-        }
-      }
-    },
-    "Transform": {
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Transformar"
-          }
-        }
-      }
-    },
-    "Transform · %lld steps": {
-      "localizations": {
-        "en": {
-          "variations": {
-            "plural": {
-              "one": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "Transform · %lld step"
-                }
-              },
-              "other": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "Transform · %lld steps"
-                }
-              }
-            }
-          }
-        },
-        "es": {
-          "variations": {
-            "plural": {
-              "one": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "Transformar · %lld paso"
-                }
-              },
-              "other": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "Transformar · %lld pasos"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "Step back": {
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Paso atrás"
-          }
-        }
-      }
-    },
-    "Reset to original": {
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Restablecer al original"
-          }
-        }
-      }
-    },
-    "Original": {
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Original"
-          }
-        }
-      }
-    },
-    "More dev actions": {
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Más acciones dev"
-          }
-        }
-      }
-    },
-    "After · original": {
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Después · original"
-          }
-        }
-      }
-    },
-    "After · previous step": {
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Después · paso anterior"
-          }
-        }
-      }
-    },
-    "%@ can’t transform this text.": {
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ no puede transformar este texto."
-          }
-        }
-      }
-    },
-    "%@ can’t transform this output. Previous result kept.": {
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ no puede transformar esta salida. Se conserva el resultado anterior."
-          }
-        }
-      }
-    },
-    "Step %lld (%@) can’t transform this text.": {
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "El paso %lld (%@) no puede transformar este texto."
-          }
-        }
-      }
-    },
-    "Step %lld (%@) can’t transform this output. Previous result kept.": {
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "El paso %lld (%@) no puede transformar esta salida. Se conserva el resultado anterior."
-          }
-        }
-      }
-    },
-    "Up to %lld steps can be chained at once.": {
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Se pueden encadenar hasta %lld pasos a la vez."
           }
         }
       }

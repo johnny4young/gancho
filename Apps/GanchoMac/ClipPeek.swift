@@ -51,7 +51,7 @@ struct ClipPeek: View {
     /// The dock verbs the row has room for; empty until the dock reports.
     @State var visibleDockIDs: [String] = []
     @Environment(\.panelTypeScale) var typeScale
-    @State var transformSession = TransformPipelineSession()
+    @State var transformPipeline = TransformPipeline()
     @State var describeMode = false
     @State var describedChange: DescribedChange?
     @State var describeRequest = UUID()
@@ -193,7 +193,6 @@ struct ClipPeek: View {
             .onChange(of: presentedText) { _, _ in
                 // A rewrite of the previous text must never paste over the edit.
                 if describeMode { closeTransform() }
-                transformSession.clearError()
                 translationTargets = []
                 translationTask?.cancel()
                 translationRequestID = UUID()
@@ -346,7 +345,7 @@ extension ClipPeek {
                                     copiedLine: $ocrCopiedLine,
                                     revealSecret: $ocrRevealSecret, isEditing: $isEditingOCR)
                             }
-                            if transformSession.isActive {
+                            if !transformPipeline.isEmpty {
                                 pipelineSection.id(PeekResultSection.pipeline)
                             }
                             if describeMode { describeSection.id(PeekResultSection.describe) }
@@ -418,11 +417,7 @@ extension ClipPeek {
                 } else if press.modifiers.contains(.option) {
                     model.paste(item, asPlainText: true)
                 } else if press.modifiers.contains(.shift), let result = pendingResult {
-                    if !describeMode, transformSession.isActive,
-                        !transformSession.pipeline.steps.isEmpty
-                    {
-                        rememberPipeline()
-                    }
+                    if !transformPipeline.isEmpty { rememberPipeline() }
                     model.pasteText(result)
                 } else if press.modifiers.contains(.shift), let convert = convertAction {
                     convert.run()
@@ -468,7 +463,7 @@ extension ClipPeek {
                 // esc puts the eyedropper down, then closes a transform, before it hides the panel.
                 if isPickingColor {
                     isPickingColor = false
-                } else if transformSession.isActive || actionResult != nil || describeMode {
+                } else if !transformPipeline.isEmpty || actionResult != nil || describeMode {
                     closeTransform()
                 } else {
                     model.panel.hide()
@@ -811,6 +806,15 @@ extension ClipPeek {
         navActions[actionIndex].run()
     }
 
+}
+
+/// The ids of the dock tier on screen, reported by the row that fits.
+private struct DockVisibleIDs: PreferenceKey {
+    static let defaultValue: [String] = []
+
+    static func reduce(value: inout [String], nextValue: () -> [String]) {
+        value += nextValue()
+    }
 }
 
 // MARK: - Board suggestion

@@ -30,8 +30,6 @@ extension ClipDetailView {
     }
 
     func runSmartPaste(_ action: SmartPasteAction) {
-        transformSession.close()
-        actionResult = nil
         translationTask?.cancel()
         let request = UUID()
         translationRequestID = request
@@ -49,8 +47,6 @@ extension ClipDetailView {
     }
 
     func runTranslate(to target: Locale.Language) {
-        transformSession.close()
-        actionResult = nil
         translationTask?.cancel()
         let request = UUID()
         translationRequestID = request

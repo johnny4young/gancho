@@ -7,7 +7,6 @@ import SwiftUI
 /// floating over the peek. ↑↓ pick, ⏎ runs, esc closes.
 struct PeekActionPanel: View {
     let groups: [TransformGroup]
-    var searchableExtraGroups: [TransformGroup] = []
     let title: (TransformRow) -> String
     let groupTitle: (TransformGroup) -> Text
     let symbol: (TransformRow) -> String
@@ -25,9 +24,7 @@ struct PeekActionPanel: View {
     @FocusState private var filterFocused: Bool
 
     private var filtered: [TransformGroup] {
-        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        let source = trimmed.isEmpty ? groups : groups + searchableExtraGroups
-        return TransformCatalog.matching(source, query: query, title: title)
+        TransformCatalog.matching(groups, query: query, title: title)
     }
 
     var body: some View {
