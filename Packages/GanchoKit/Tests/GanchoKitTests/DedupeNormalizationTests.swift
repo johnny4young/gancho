@@ -69,6 +69,78 @@ struct StoreDedupeTests {
         #expect(lastReturned?.lastUsedAt != nil, "re-copy must refresh lastUsedAt")
     }
 
+    @Test("Re-copy floats the item back to the top of browse order and Today bucket")
+    func recopyMovesToTopOfBrowseAndTodayBucket() async throws {
+        let store = try makeStore()
+        // Anchor at midday so subtracting 60 s never crosses local midnight.
+        let now = try #require(
+            Calendar.current.date(bySettingHour: 12, minute: 0, second: 0, of: Date()))
+        let pinned = ClipItem(
+            createdAt: now.addingTimeInterval(-5 * 86_400), preview: "pinned",
+            contentHash: "h-pinned", isPinned: true)
+        let old = ClipItem(
+            createdAt: now.addingTimeInterval(-3 * 86_400), preview: "older", contentHash: "h-old")
+        let recent = ClipItem(
+            createdAt: now.addingTimeInterval(-60), preview: "newer", contentHash: "h-new")
+        for clip in [pinned, old, recent] {
+            try await store.insert(clip, content: .text(clip.preview))
+        }
+
+        let stored = try await store.insert(
+            ClipItem(createdAt: now, preview: "older", contentHash: "h-old"),
+            content: .text("older"))
+
+        let browse = try await store.recentForBrowse(offset: 0, limit: 10)
+        #expect(stored.id == old.id)
+        #expect(browse.map(\.id) == [pinned.id, old.id, recent.id])
+        let groups = ClipSections.grouped(browse, now: now)
+        #expect(groups.map(\.section) == [.pinned, .date(.today)])
+        #expect(groups.last?.clips.first?.id == old.id)
+    }
+
+    @Test("A future-dated duplicate cannot pin itself above the present")
+    func futureDatedRecopyIsClamped() async throws {
+        let store = try makeStore()
+        let original = ClipItem(
+            createdAt: Date.now.addingTimeInterval(-3 * 86_400), preview: "skew",
+            contentHash: "h-skew")
+        try await store.insert(original, content: .text("skew"))
+
+        let stored = try await store.insert(
+            ClipItem(
+                createdAt: Date.now.addingTimeInterval(3_600), preview: "skew",
+                contentHash: "h-skew"),
+            content: .text("skew"))
+
+        #expect(stored.createdAt <= Date.now)
+        #expect(stored.createdAt > original.createdAt)
+
+        let memory = InMemoryClipboardStore()
+        try await memory.insert(original, content: .text("skew"))
+        let memoryStored = try await memory.insert(
+            ClipItem(
+                createdAt: Date.now.addingTimeInterval(3_600), preview: "skew",
+                contentHash: "h-skew"),
+            content: .text("skew"))
+        #expect(memoryStored.createdAt <= Date.now)
+    }
+
+    @Test("InMemoryClipboardStore advances createdAt on recopy")
+    func inMemoryRecopyAdvancesCreatedAt() async throws {
+        let store = InMemoryClipboardStore()
+        let oldDate = Date.now.addingTimeInterval(-3 * 86_400)
+        let original = ClipItem(createdAt: oldDate, preview: "memo", contentHash: "h-memo")
+        try await store.insert(original, content: .text("memo"))
+
+        let recopyDate = Date.now
+        let stored = try await store.insert(
+            ClipItem(createdAt: recopyDate, preview: "memo", contentHash: "h-memo"),
+            content: .text("memo"))
+
+        #expect(stored.id == original.id)
+        #expect(abs(stored.createdAt.timeIntervalSince(recopyDate)) < 1)
+    }
+
     @Test("Re-copy floats the item back to the top of the list")
     func recopyMovesToTop() async throws {
         let store = try makeStore()

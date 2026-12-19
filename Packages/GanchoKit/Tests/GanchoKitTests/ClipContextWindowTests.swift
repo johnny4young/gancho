@@ -4,7 +4,7 @@ import Testing
 
 @_spi(GanchoInternal) @testable import GanchoKit
 
-@Suite("Jump to context — clips first copied around one moment")
+@Suite("Jump to context — clips last copied around one moment")
 struct ClipContextWindowTests {
     private func makeStore() throws -> GRDBClipboardStore {
         let store = GRDBClipboardStore(
@@ -16,7 +16,7 @@ struct ClipContextWindowTests {
         return store
     }
 
-    private let anchor = Date(timeIntervalSince1970: 1_800_000_000)
+    private let anchor = Date(timeIntervalSince1970: 1_700_000_000)
 
     private func clip(
         _ name: String, seconds: TimeInterval, pinned: Bool = false, expiresAt: Date? = nil
@@ -40,13 +40,14 @@ struct ClipContextWindowTests {
         #expect(rows.map(\.preview) == ["start", "pinned", "anchor", "end"])
     }
 
-    @Test("Archived and expired clips stay out; a recopy keeps its first copy's time")
+    @Test("Archived and expired clips stay out; a recopy moves to its latest copy time")
     func hiddenRows() async throws {
         let store = try makeStore()
         let archived = clip("archived", seconds: 10)
         let expired = clip("expired", seconds: 20, expiresAt: .now.addingTimeInterval(-60))
         let recopied = clip("recopied", seconds: 30)
-        for item in [archived, expired, recopied] {
+        let plain = clip("plain", seconds: 40)
+        for item in [archived, expired, recopied, plain] {
             try await store.insert(item, content: .text(item.preview))
         }
         try await store.writer.write { db in
@@ -54,10 +55,15 @@ struct ClipContextWindowTests {
                 sql: "UPDATE clip SET isArchived = 1 WHERE id = ?",
                 arguments: [archived.id.uuidString])
         }
+        let recopyTime = anchor.addingTimeInterval(300)
         _ = try await store.insert(
-            ClipItem(preview: "recopied", contentHash: "recopied"), content: .text("recopied"))
-        let rows = try await store.itemsCreated(in: anchor...anchor.addingTimeInterval(60))
-        #expect(rows.map(\.preview) == ["recopied"])
+            ClipItem(createdAt: recopyTime, preview: "recopied", contentHash: "recopied"),
+            content: .text("recopied"))
+        let first = try await store.itemsCreated(in: anchor...anchor.addingTimeInterval(60))
+        #expect(first.map(\.preview) == ["plain"])
+        let latest = try await store.itemsCreated(
+            in: recopyTime.addingTimeInterval(-60)...recopyTime.addingTimeInterval(60))
+        #expect(latest.map(\.preview) == ["recopied"])
         #expect(try await store.itemsCreated(in: anchor...anchor, limit: 0).isEmpty)
     }
 }

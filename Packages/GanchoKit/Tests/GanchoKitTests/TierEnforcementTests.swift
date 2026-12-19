@@ -148,6 +148,28 @@ struct TierEnforcementTests {
         #expect(try await store.archivedCount() == 0)
     }
 
+    @Test("Re-copying an aged archived clip stays visible across free-tier enforcement")
+    func recopyOfAgedClipSurvivesFreeTierEnforcement() async throws {
+        let store = try makeStore()
+        let windowDays = FreeTierLimits.historyDays / 86_400
+        let aged = ClipItem(
+            createdAt: now.addingTimeInterval(-(windowDays + 3) * 86_400),
+            preview: "old clip", contentHash: "h-aged")
+        try await store.insert(aged, content: .text("old clip"))
+        try await TierEnforcement(store: store).enforce(tier: .free, now: now)
+        #expect(try await store.archivedCount() == 1)
+
+        let stored = try await store.insert(
+            ClipItem(createdAt: now, preview: "old clip", contentHash: "h-aged"),
+            content: .text("old clip"))
+        #expect(stored.id == aged.id)
+
+        let summary = try await TierEnforcement(store: store).enforce(tier: .free, now: now)
+        #expect(summary.archived == 0)
+        #expect(try await store.archivedCount() == 0)
+        #expect(try await store.recentForBrowse(offset: 0, limit: 10).map(\.id) == [aged.id])
+    }
+
     @Test("Re-copying archived content revives the row into visible history")
     func dedupeRevivesArchivedRow() async throws {
         let store = try makeStore()
