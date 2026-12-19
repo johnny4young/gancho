@@ -33,7 +33,9 @@ bottom; the sections below hold the detail behind each step.
      `## Availability` and `## Release verification`; copy the shape of the
      previous note. Until publication, the verification section says the
      candidate is not published yet.
-   - `scripts/homebrew/gancho.rb`: `version "X.Y.Z"`.
+   - `scripts/homebrew/gancho.rb`: `version "X.Y.Z"`. When the macOS deployment
+     floor changes, also update `depends_on macos:` in `packaging/Casks/gancho.rb`
+     (keep its published `version` and `sha256` until step 10).
    - README status lines (`**Status: public <last>…**` stays on the published
      version; `**Source version: vX.Y.Z (unreleased).**`), the hero screenshot
      and caption, and `docs/PRODUCT-TRUTH.md`.
@@ -66,7 +68,9 @@ bottom; the sections below hold the detail behind each step.
    `MACOS_PROVISIONING_PROFILE_BASE64`, `MACOS_NOTARY_KEY_P8`,
    `MACOS_NOTARY_KEY_ID`, `MACOS_NOTARY_KEY_ISSUER_ID`,
    `SPARKLE_EDDSA_PRIVATE_KEY` and `TAP_DEPLOY_KEY`. Confirm they exist with
-   `gh secret list`. If the release adds a CloudKit field, deploy the schema
+   `gh secret list`, and confirm the Polar repository variables
+   (`GANCHO_POLAR_ORGANIZATION_ID`, `GANCHO_POLAR_BENEFIT_ID`,
+   `GANCHO_POLAR_CHECKOUT_URL`) exist with `gh variable list`. If the release adds a CloudKit field, deploy the schema
    first ([Deploying the CloudKit schema](#deploying-the-cloudkit-schema)).
    Also check the Developer ID provisioning profile has not expired; ask the
    author where the current profile file is.
@@ -280,6 +284,9 @@ VERSION=0.1.0 ./scripts/package-macos-zip.sh
    MACOS_SIGN_TEAM_ID=JGWX5ZT2N2 \
    MACOS_PROVISIONING_PROFILE="$HOME/Downloads/Gancho.provisionprofile" \
    MACOS_NOTARY_KEYCHAIN_PROFILE=gancho-notary \
+   GANCHO_POLAR_ORGANIZATION_ID="<polar-org-id>" \
+   GANCHO_POLAR_BENEFIT_ID="<polar-benefit-id>" \
+   GANCHO_POLAR_CHECKOUT_URL="<polar-checkout-url>" \
    REQUIRE_PRODUCTION_RELEASE=1 make package-dmg
    REQUIRE_SYNC_ENTITLEMENTS=1 ./scripts/qa-release.sh "dist/Gancho-X.Y.Z.dmg"
    ```
@@ -308,17 +315,17 @@ does not fall back to an auto-generated pull-request list.
 
 ## Direct-download channel (DMG + Sparkle auto-update)
 
-The direct-download build turns on `GANCHO_DIRECT_DOWNLOAD` and updates itself
-with [Sparkle](https://sparkle-project.org). The public build remains Free until
-license issuance moves behind the server boundary described below. The App Store
-build never links the updater. `Sparkle.framework` and its CLI tools are fetched (checksum-pinned)
+The direct-download build turns on `GANCHO_DIRECT_DOWNLOAD`, updates itself
+with [Sparkle](https://sparkle-project.org), and verifies Pro keys through Polar
+Customer Portal (see [Direct-download Pro status](#direct-download-pro-status-payments)).
+The App Store build never links the updater. `Sparkle.framework` and its CLI tools are fetched (checksum-pinned)
 into the git-ignored `Vendor/` by `scripts/fetch-sparkle.sh`; `make project`,
 CI, and the packaging scripts all run it first.
 
 The production profile makes the artifact capable of connecting to CloudKit;
 it does not grant product access. `SyncEnablement` also requires the Pro tier, so
-a clean public direct install remains local-only until secure activation can
-persist a valid entitlement (or the product intentionally changes that policy).
+a clean public direct install remains Free and local-only until the user activates
+a valid Polar Pro license key.
 
 ### Sparkle update keys
 
@@ -533,6 +540,9 @@ CODE_SIGN_IDENTITY="$ID" \
 MACOS_SIGN_TEAM_ID=JGWX5ZT2N2 \
 MACOS_PROVISIONING_PROFILE="$PROFILE" \
 MACOS_NOTARY_KEYCHAIN_PROFILE=gancho-notary \
+GANCHO_POLAR_ORGANIZATION_ID="<polar-org-id>" \
+GANCHO_POLAR_BENEFIT_ID="<polar-benefit-id>" \
+GANCHO_POLAR_CHECKOUT_URL="<polar-checkout-url>" \
 REQUIRE_PRODUCTION_RELEASE=1 make package-dmg
 REQUIRE_SYNC_ENTITLEMENTS=1 ./scripts/qa-release.sh "dist/Gancho-$VERSION.dmg"
 make appcast
@@ -582,6 +592,17 @@ requires the separate Pro activation and two-device evidence described above.
 
 The App Store Connect API-key path wins when both notarization credential styles
 are configured.
+
+### GitHub Actions repository variables
+
+| Variable | Purpose |
+| --- | --- |
+| `GANCHO_POLAR_ORGANIZATION_ID` | Polar organization ID injected into `Info.plist` during release DMG builds (`release.yml`) |
+| `GANCHO_POLAR_BENEFIT_ID` | Polar benefit ID injected into `Info.plist` during release DMG builds (`release.yml`) |
+| `GANCHO_POLAR_CHECKOUT_URL` | Polar checkout URL injected into `Info.plist` during release DMG builds (`release.yml`) |
+| `PUBLIC_POLAR_CHECKOUT_PRO` | Polar checkout link injected into `site/index.html` by `pages.yml` |
+| `PUBLIC_POLAR_CHECKOUT_MAC_BUNDLE` | Polar checkout link for the 3-app Mac bundle injected by `pages.yml` |
+| `PUBLIC_TURNSTILE_SITE_KEY` | Cloudflare Turnstile site key for the opt-in release-updates form (`pages.yml`) |
 
 ### Direct-download Pro status (payments)
 
@@ -655,8 +676,10 @@ and manual smoke result in the release notes before publishing broadly.
 The marketing landing lives in `site/` and deploys to **Cloudflare Pages** at the
 canonical domain **https://gancho.app** through `.github/workflows/pages.yml` on
 pushes to `main` that touch the site or the Pages workflow. Keep it static: no
-build step, no external trackers, no clipboard content, and no network calls
-except user-initiated links to GitHub releases/docs.
+build step, no external trackers, no clipboard content, and no passive third-party
+network calls (only user-initiated links to GitHub/Polar and the opt-in release-updates
+form, which lazy-loads Cloudflare Turnstile on interaction and submits to
+`updates.johnny4young.dev`).
 
 GitHub Pages deliberately keeps serving **only** the signed Sparkle **appcast** —
 `https://johnny4young.github.io/gancho/appcast.xml`, the `SUFeedURL` baked into the

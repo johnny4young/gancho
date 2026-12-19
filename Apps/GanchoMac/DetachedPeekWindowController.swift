@@ -50,6 +50,7 @@ final class DetachedPeekWindowController: NSObject, NSWindowDelegate {
         case .focusedExisting(let state):
             model.panel.hide()
             if let existing = panels[state.clipID] {
+                existing.title = AppLanguage.localizedString("Clip Peek")
                 applyWindowLevel(to: existing, pinnedOnTop: state.isPinnedOnTop)
                 if existing.isMiniaturized { existing.deminiaturize(nil) }
                 orderPanelFront(existing)

@@ -213,6 +213,7 @@ public struct ClipCard: View {
     }
     @Environment(\.accessibilityReduceMotion) var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.locale) var locale
     @Environment(\.listIsScrolling) private var listIsScrolling
     @State private var isHovered = false
 
@@ -572,7 +573,9 @@ public struct ClipCard: View {
     @ViewBuilder private var age: some View {
         #if os(iOS)
             TimelineView(.everyMinute) { context in
-                Text(verbatim: Self.shortAge(since: item.createdAt, now: context.date))
+                Text(
+                    verbatim: Self.shortAge(
+                        since: item.createdAt, now: context.date, locale: locale))
             }
             // Short enough to never truncate; a long app name gives way instead.
             .fixedSize()

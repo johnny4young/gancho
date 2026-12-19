@@ -54,11 +54,12 @@ private actor EditingStoreSpy: ClipReading, ClipEnriching {
 }
 
 private actor EditingSyncSpy: SyncEngine {
-    private(set) var enqueuedIDs: [UUID] = []
+    private(set) var enqueuedItems: [ClipItem] = []
+    var enqueuedIDs: [UUID] { enqueuedItems.map(\.id) }
 
     func start() async throws {}
     func stop() async {}
-    func enqueue(_ items: [ClipItem]) async { enqueuedIDs += items.map(\.id) }
+    func enqueue(_ items: [ClipItem]) async { enqueuedItems += items }
     func enqueueDeletion(ids: [UUID]) async {}
     func enqueue(boards: [Pinboard]) async {}
     func enqueueBoardDeletion(ids: [UUID]) async {}
@@ -211,5 +212,21 @@ struct ClipEditingControllerTests {
 
         #expect(outcome == .failed)
         #expect(await sync.enqueuedIDs.isEmpty)
+    }
+
+    @Test("Title edits enqueue the authoritative store row instead of a stale caller snapshot")
+    func titleEditEnqueuesAuthoritativeRow() async {
+        let authoritative = ClipItem(
+            title: "Old", preview: "body", contentHash: "body", isSensitive: false)
+        var stale = authoritative
+        stale.isSensitive = true
+        let store = EditingStoreSpy(item: authoritative)
+        let sync = EditingSyncSpy()
+
+        let outcome = await controller.updateTitle(
+            stale, title: "Renamed", store: store, engine: sync)
+
+        #expect(outcome == .saved)
+        #expect(await sync.enqueuedItems.map(\.isSensitive) == [false])
     }
 }

@@ -343,12 +343,14 @@ final class IntelligenceWindowController {
             let hosting = NSHostingController(
                 rootView: IntelligenceView().environment(model).ganchoTinted())
             let created = NSWindow(contentViewController: hosting)
-            created.title = String(localized: "Intelligence")
+            created.title = AppLanguage.localizedString("Intelligence")
             created.styleMask = [.titled, .closable]
+            created.collectionBehavior = [.moveToActiveSpace]
             created.isReleasedWhenClosed = false
             created.sizeToFitContentAndCenter()
             window = created
         }
+        window?.title = AppLanguage.localizedString("Intelligence")
         window?.bringToFront()
     }
 }

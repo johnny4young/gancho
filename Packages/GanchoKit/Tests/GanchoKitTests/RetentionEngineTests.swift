@@ -231,7 +231,11 @@ struct RetentionEngineTests {
         try await store.insert(syncedSecret, content: .text("synced secret"))
         try await store.insert(unsyncedSecret, content: .text("local secret"))
         try await store.insert(survivor, content: .text("fresh"))
-        try await store.markUploaded(id: syncedSecret.id, systemFields: Data([1]))
+        try await store.writer.write { db in
+            try db.execute(
+                sql: "UPDATE clip SET syncSystemFields = ? WHERE id = ?",
+                arguments: [Data([1]), syncedSecret.id.uuidString])
+        }
 
         let summary = try await RetentionEngine(store: store)
             .runPurge(policy: RetentionPolicy(), now: now)
@@ -261,7 +265,15 @@ struct RetentionEngineTests {
             createdAt: now.addingTimeInterval(-40 * 86_400), preview: "old", contentHash: "h-o")
         for item in [byOwnDate, sensitive, oldImage, oldText] {
             try await store.insert(item, content: .text(item.preview))
-            try await store.markUploaded(id: item.id, systemFields: Data([1]))
+            if item.isSensitive {
+                try await store.writer.write { db in
+                    try db.execute(
+                        sql: "UPDATE clip SET syncSystemFields = ? WHERE id = ?",
+                        arguments: [Data([1]), item.id.uuidString])
+                }
+            } else {
+                try await store.markUploaded(id: item.id, systemFields: Data([1]))
+            }
         }
 
         let policy = RetentionPolicy(global: .month, perKind: [.image: .week])

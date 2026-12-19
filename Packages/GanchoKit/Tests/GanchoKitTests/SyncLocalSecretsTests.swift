@@ -104,4 +104,24 @@ struct SyncLocalSecretsTests {
             .filter { (try? $0.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true }
         #expect(files?.isEmpty ?? true, "no secret bytes reach the blob store")
     }
+
+    @Test("In-flight upload acks and sync resets never stamp sync metadata onto a secret row")
+    func syncMutationsNeverStampSecretRows() async throws {
+        let store = try makeStore()
+        let t1 = Date(timeIntervalSince1970: 1_750_000_000)
+        let t2 = t1.addingTimeInterval(5)
+
+        let secret = ClipItem(
+            createdAt: t1, updatedAt: t1, kind: .secret, preview: "●●●●",
+            contentHash: "s", isSensitive: true)
+        try await store.insert(secret, content: .text("local-secret-fixture"))
+
+        try await store.markUploaded(id: secret.id, systemFields: Data([9, 9]), uploadedAt: t2)
+        try await store.markNeedsUpload(id: secret.id)
+        try await store.forgetAllSyncFields()
+
+        #expect(try await store.systemFields(for: secret.id) == nil)
+        #expect(try await store.syncedCount() == 0)
+        #expect(try await store.pendingUploads().isEmpty)
+    }
 }

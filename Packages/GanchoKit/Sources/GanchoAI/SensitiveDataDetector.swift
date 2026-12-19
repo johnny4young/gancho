@@ -289,7 +289,9 @@ extension SensitiveDataDetector {
 
     private static let urlSchemes: [String] = [
         "http://", "https://", "ftp://", "ssh://", "git://", "mailto:", "file://",
-        "ws://", "wss://", "s3://", "gs://"
+        "ws://", "wss://", "s3://", "gs://",
+        "postgres://", "postgresql://", "mysql://", "mongodb://", "mongodb+srv://",
+        "redis://", "rediss://", "amqp://", "amqps://"
     ]
 }
 
@@ -406,7 +408,9 @@ extension SensitiveDataDetector {
         if !contextMatches.isEmpty { return contextMatches }
 
         let token = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard (12...64).contains(token.count), !token.contains(where: \.isWhitespace) else {
+        guard !token.contains(where: \.isWhitespace) else { return [] }
+        if Self.hasEmbeddedCredentialURL(token) { return [token] }
+        guard (12...64).contains(token.count) else {
             return []
         }
         // Known PUBLIC key formats (Stripe publishable) are high-entropy by
@@ -415,7 +419,6 @@ extension SensitiveDataDetector {
             return []
         }
         if UUID(uuidString: token) != nil { return [] }
-        if Self.isURLWithEmbeddedCredential(token) { return [token] }
         if Self.isPublicStructuredToken(token) { return [] }
 
         let classes = [
@@ -505,6 +508,17 @@ extension SensitiveDataDetector {
             return true
         }
         return codeExpressionPrefixes.contains { lowered.hasPrefix($0) }
+    }
+
+    private static func hasEmbeddedCredentialURL(_ token: String) -> Bool {
+        if isURLWithEmbeddedCredential(token) { return true }
+        guard let eq = token.firstIndex(of: "=") else { return false }
+        let lhs = token[..<eq]
+        guard !lhs.isEmpty, lhs.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "_" }) else {
+            return false
+        }
+        let rhs = String(token[token.index(after: eq)...])
+        return isURLWithEmbeddedCredential(rhs)
     }
 
     private static func isURLWithEmbeddedCredential(_ token: String) -> Bool {

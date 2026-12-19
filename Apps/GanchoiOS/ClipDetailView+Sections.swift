@@ -109,6 +109,12 @@ extension ClipDetailView {
                 }
                 .accessibilityIdentifier("detail-board")
                 if isTextLike { snippetButton }
+                if model.canMarkSecret(activeItem) {
+                    Button(action: markClipAsSecret) {
+                        quietAction("Mark as secret", systemImage: "lock")
+                    }
+                    .accessibilityIdentifier("detail-mark-secret")
+                }
             }
             .buttonStyle(.plain)
             .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))

@@ -102,9 +102,16 @@ public struct TransformPipeline: Equatable, Sendable {
     }
 
     public func evaluate(on text: String) -> Evaluation {
+        guard !steps.isEmpty else {
+            return Evaluation(lastValidOutput: text, failedStepIndex: nil)
+        }
+        let maxBytes = TextRecipeExecutor.maximumUTF8Bytes
+        guard text.utf8.count <= maxBytes else {
+            return Evaluation(lastValidOutput: text, failedStepIndex: 0)
+        }
         var current = text
         for (index, step) in steps.enumerated() {
-            guard let next = try? step.apply(to: current) else {
+            guard let next = try? step.apply(to: current), next.utf8.count <= maxBytes else {
                 return Evaluation(lastValidOutput: current, failedStepIndex: index)
             }
             current = next

@@ -253,7 +253,7 @@ final class PanelController: NSObject, NSWindowDelegate {
             .environment(model)
             .ganchoTinted())
         let preview = NSWindow(contentViewController: hosting)
-        preview.title = String(localized: "Preview")
+        preview.title = AppLanguage.localizedString("Preview")
         preview.styleMask = [.titled, .resizable, .fullSizeContentView]
         preview.titleVisibility = .hidden
         preview.titlebarAppearsTransparent = true

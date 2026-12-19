@@ -115,11 +115,11 @@ extension ClipDetailView {
             .accessibilityIdentifier("detail-copy")
             HStack(spacing: 0) {
                 Button {
-                    Task { await model.togglePin(item) }
+                    Task { await model.togglePin(activeItem) }
                 } label: {
-                    barIcon(item.isPinned ? "pin.fill" : "pin")
+                    barIcon(activeItem.isPinned ? "pin.fill" : "pin")
                 }
-                .accessibilityLabel(item.isPinned ? Text("Pinned") : Text("Pin"))
+                .accessibilityLabel(activeItem.isPinned ? Text("Pinned") : Text("Pin"))
                 .accessibilityIdentifier("detail-pin")
                 ShareLink(item: model.shareItem(for: activeItem), preview: SharePreview("Gancho")) {
                     barIcon("square.and.arrow.up")

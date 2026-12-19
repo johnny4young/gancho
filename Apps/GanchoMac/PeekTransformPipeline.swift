@@ -17,6 +17,7 @@ struct PeekTransformPipeline: View {
     let close: () -> Void
     @Binding var isEditing: Bool
     var isDetached = false
+    var masksOutput = false
     var onPopOut: (() -> Void)?
 
     @State private var isNamingRecipe = false
@@ -63,16 +64,18 @@ struct PeekTransformPipeline: View {
                 box(Text("Before"), text: source, isResult: false)
                     .accessibilityIdentifier("transform-before")
                 // A failing step keeps the output before it on screen.
+                let displayedOutput =
+                    masksOutput ? ClipSafePresentation.masked : evaluation.lastValidOutput
                 if let index = evaluation.failedStepIndex {
                     box(
                         Text("Step \(index + 1) can’t transform this text.")
                             .foregroundStyle(GanchoTokens.Palette.warningInk),
-                        text: evaluation.lastValidOutput, isResult: true
+                        text: displayedOutput, isResult: true
                     )
                     .accessibilityIdentifier("transform-after")
                 } else {
                     box(
-                        Text("After · will paste"), text: evaluation.lastValidOutput, isResult: true
+                        Text("After · will paste"), text: displayedOutput, isResult: true
                     )
                     .accessibilityIdentifier("transform-after")
                 }

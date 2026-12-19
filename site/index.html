@@ -22,6 +22,14 @@
 <link rel="icon" href="assets/gancho-mark.svg" type="image/svg+xml" />
 <link rel="alternate" type="application/rss+xml" title="Gancho Releases" href="/rss.xml" />
 <link rel="stylesheet" href="styles.css" />
+<script>
+(() => {
+  try {
+    const t = localStorage.getItem("gancho.site.theme");
+    if (t === "light" || t === "dark") document.documentElement.setAttribute("data-theme", t);
+  } catch (e) {}
+})();
+</script>
 <style>
   *, *::before, *::after { box-sizing: border-box; }
   html, body { margin: 0; }
@@ -664,7 +672,7 @@
       <div class="panel-search">
         <svg class="i" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="var(--text-tertiary)" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>
         <span class="field" data-i18n="panel.search">Busca en tu portapapeles…</span>
-        <span class="kbd">⌥⌘V</span>
+        <span class="kbd">⇧⌘V</span>
       </div>
       <div class="clips">
         <button type="button" class="clip sel" data-hero-clip="0" aria-pressed="true">
@@ -721,7 +729,7 @@
     <div class="release-copy">
       <span class="kicker" data-i18n="rel.kicker">Disponible · v0.13.0</span>
       <h2 class="h2" data-i18n="rel.title">Pro por Polar, recuperación de historial y privacidad blindada.</h2>
-      <p class="lede" data-i18n="rel.lede">v0.13.0 migra la compra directa de Pro a Polar (licencia perpetua + 1 año de actualizaciones), suma recuperación y borrado de copias archivadas en Mac e iOS, broker verificado para la CLI y MCP en un paso, límites de captura por tipo y metadatos de sync cifrados. Necesita un Mac con Apple Silicon y macOS 26; los Mac con Intel o macOS 15 se quedan en v0.10.2.</p>
+      <p class="lede" data-i18n="rel.lede">v0.13.0 migra la compra directa de Pro a Polar (licencia perpetua + 1 año de actualizaciones), suma recuperación y borrado de copias archivadas en Mac e iOS, broker verificado para la CLI y MCP en un paso, límites de captura por tipo y metadatos de sync cifrados. Necesita un Mac con Apple Silicon y macOS 26; los Mac con Intel o macOS 15.4+ se quedan en v0.10.2.</p>
       <ul class="release-list">
         <li data-i18n="rel.1"><b>Pro directo con Polar:</b> licencia Pro perpetua + 1 año de actualizaciones (oferta Early Adopter hasta el 15 de marzo de 2027), con nombre de equipo anónimo y empaquetado fail-closed.</li>
         <li data-i18n="rel.2"><b>Recuperación y limpieza en Centro de privacidad:</b> restaura bases cifradas preservadas al reiniciar, cancela o deshace una restauración, y elimina copias archivadas en Mac, iPhone y iPad.</li>
@@ -1448,6 +1456,7 @@
               enterkeyhint="send"
               placeholder="tu@correo.com"
               data-i18n-placeholder="updates.emailPlaceholder"
+              aria-describedby="updates-status"
               aria-invalid="false"
             />
           </div>
@@ -1457,7 +1466,7 @@
           <input id="updates-cross-promo" class="updates-check" type="checkbox" name="crossPromo" value="true" />
           <label class="updates-check-label" for="updates-cross-promo" data-i18n="updates.crossPromo">También avísame cuando lance nuevas apps</label>
         </div>
-        <p class="updates-fine" data-i18n="updates.privacy">Tu correo lo recibe updates.johnny4young.dev, operado por el mantenedor, y solo se usa para avisos de lanzamiento. Cada correo incluye un enlace para cancelar.</p>
+        <p class="updates-fine" data-i18n="updates.privacy">Tu correo lo recibe updates.johnny4young.dev, operado por el mantenedor, y solo se usa para avisos de lanzamiento (Cloudflare Turnstile se carga al interactuar para prevenir spam). Cada correo incluye un enlace para cancelar.</p>
         <div id="updates-turnstile" class="updates-turnstile" hidden></div>
         <p id="updates-status" class="updates-status" role="status" aria-live="polite"></p>
       </form>
@@ -1527,7 +1536,7 @@
       "clip.code.t": "useEffect cleanup", "clip.secret.t": "OpenAI API key", "clip.url.t": "Privacy policy", "clip.color.t": "Brand green", "clip.image.t": "Launch mark", "clip.image.p": "PNG · 248 KB · 1640×1024 · encrypted",
       "trust.1": "Local-first", "trust.2": "Encrypted on device", "trust.3": "No middle servers", "trust.4": "No content telemetry",
       "rel.kicker": "Available now · v0.13.0", "rel.title": "Polar Pro, archived history recovery, and tighter privacy.",
-      "rel.lede": "v0.13.0 migrates direct-download Pro to Polar (perpetual license + 1 year of updates), adds archived-history recovery and cleanup on Mac and iOS, a verified local CLI key broker with one-step MCP setup, per-type capture limits, and encrypted sync metadata. It needs an Apple Silicon Mac with macOS 26; Macs on Intel or macOS 15 stay on v0.10.2.",
+      "rel.lede": "v0.13.0 migrates direct-download Pro to Polar (perpetual license + 1 year of updates), adds archived-history recovery and cleanup on Mac and iOS, a verified local CLI key broker with one-step MCP setup, per-type capture limits, and encrypted sync metadata. It needs an Apple Silicon Mac with macOS 26; Macs on Intel or macOS 15.4+ stay on v0.10.2.",
       "rel.1": "<b>Direct Pro via Polar:</b> perpetual Pro license + 1 year of included updates (Early Adopter offer through March 15, 2027), anonymous seat naming, and fail-closed release packaging.",
       "rel.2": "<b>Privacy Center recovery & cleanup:</b> restore preserved encrypted histories on relaunch, cancel or undo a restore, and permanently delete unopenable archived copies on Mac, iPhone, and iPad.",
       "rel.3": "<b>Verified CLI & one-step MCP:</b> <code>gancho</code> authenticates with the running app over a signature-verified local socket, and <code>gancho connect</code> configures local AI clients in one step.",
@@ -1744,7 +1753,7 @@
       "updates.emailPlaceholder": "you@example.com",
       "updates.submit": "Subscribe",
       "updates.crossPromo": "Also notify me when new apps launch",
-      "updates.privacy": "Your email goes to updates.johnny4young.dev, run by the maintainer, and is only used for release updates. Every email has an unsubscribe link.",
+      "updates.privacy": "Your email goes to updates.johnny4young.dev, run by the maintainer, and is only used for release updates (Cloudflare Turnstile loads on interaction for spam protection). Every email has an unsubscribe link.",
       "cta.title": "Try gancho today.", "cta.lede1": "A ", "cta.lede2": " notarized DMG of a native Swift app, local-first out of the box. TestFlight and the App Store launch remain in preparation.",
       "cta.1": "Download for macOS", "cta.2": "View on GitHub",
       "foot.note": "Source-available under FSL-1.1-MIT · public v0.13. No content analytics or ad trackers; optional anonymous app diagnostics are off by default."
@@ -2342,6 +2351,7 @@
     });
 
     updatesEmail.addEventListener("input", () => {
+      pendingUpdatesSubmit = false;
       if (updatesEmail.getAttribute("aria-invalid") === "true" && isValidEmail(updatesEmail.value.trim())) {
         updatesEmail.setAttribute("aria-invalid", "false");
         if (updatesStatusKey === "invalidEmail") setUpdatesStatus("");

@@ -58,13 +58,11 @@ struct PeekSecretHero<Actions: View>: View {
         VStack(alignment: .leading, spacing: 0) {
             token
             if let detectedCategory {
-                Text(
-                    "Detected as \(String(localized: String.LocalizationValue(detectedCategory.title)))"
-                )
-                .panelFont(.caption)
-                .foregroundStyle(GanchoTokens.Palette.ink2)
-                .padding(.top, GanchoTokens.Spacing.xxs * typeScale)
-                .accessibilityIdentifier("peek-secret-reason")
+                Text("Detected as \(Text(LocalizedStringKey(detectedCategory.title)))")
+                    .panelFont(.caption)
+                    .foregroundStyle(GanchoTokens.Palette.ink2)
+                    .padding(.top, GanchoTokens.Spacing.xxs * typeScale)
+                    .accessibilityIdentifier("peek-secret-reason")
             }
             actions.padding(.top, GanchoTokens.Spacing.md * typeScale)
             // Sync, the semantic index and agent reads all skip sensitive clips.

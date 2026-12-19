@@ -1,4 +1,5 @@
 import AppKit
+import GanchoAI
 import GanchoDesign
 import GanchoKit
 import SwiftUI
@@ -57,6 +58,14 @@ struct PaywallView: View {
             HStack(alignment: .top, spacing: GanchoTokens.Spacing.lg) {
                 column(title: "Free forever", points: copy.freeForeverPoints)
                 column(title: "Pro", points: copy.proPoints)
+            }
+
+            if IntelligenceCapability.current() == .requiresMacOS26 {
+                Text("Model-backed AI features require macOS 26.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .accessibilityIdentifier("paywall-macos26-ai-note")
             }
 
             #if GANCHO_DIRECT_DOWNLOAD

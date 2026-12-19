@@ -301,8 +301,8 @@ struct ClipDetailView: View {
     private var detailList: some View {
         List {
             if colorValue == nil { provenanceRow }
-            ClipTitleEditor(title: item.title, prominent: true) { title in
-                await model.updateClipTitle(item, title: title)
+            ClipTitleEditor(title: activeItem.title, prominent: true) { title in
+                await model.updateClipTitle(activeItem, title: title)
             }
             .id(item.id)
             if let colorValue { colorFormats(colorValue) }
@@ -356,7 +356,7 @@ struct ClipDetailView: View {
                     .foregroundStyle(.secondary)
                 if let detectedSecretCategory {
                     Text(
-                        "Detected as \(String(localized: String.LocalizationValue(detectedSecretCategory.title)))"
+                        "Detected as \(Text(LocalizedStringKey(detectedSecretCategory.title)))"
                     )
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -402,19 +402,6 @@ struct ClipDetailView: View {
                         .textSelection(.enabled)
                         .accessibilityIdentifier("detail-content")
                 }
-                if model.canMarkSecret(activeItem) {
-                    Button("Mark as secret", systemImage: "lock") {
-                        Task {
-                            if let updated = await model.markSecret(activeItem) {
-                                updatedItem = updated
-                                revealed = false
-                                fullText = ""
-                                hasLoadedFullText = false
-                            }
-                        }
-                    }
-                    .accessibilityIdentifier("detail-mark-secret")
-                }
                 if requiresMasking {
                     Button("Hide", systemImage: "eye.slash") {
                         fullText = ""
@@ -444,6 +431,20 @@ struct ClipDetailView: View {
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("It will sync, and copies of the same text won’t be masked.")
+        }
+    }
+
+    func markClipAsSecret() {
+        Task { @MainActor in
+            if let updated = await model.markSecret(activeItem) {
+                updatedItem = updated
+                editableText = nil
+                editingLink = false
+                showsRawMarkdown = false
+                revealed = false
+                fullText = ""
+                hasLoadedFullText = false
+            }
         }
     }
 }

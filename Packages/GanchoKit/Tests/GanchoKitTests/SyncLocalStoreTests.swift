@@ -440,7 +440,8 @@ struct SyncLocalStoreTests {
         try await store.insert(synced, content: .text("synced secret"))
         try await store.insert(unsynced, content: .text("local secret"))
         try await store.insert(plain, content: .text("plain"))
-        try await store.markUploaded(id: synced.id, systemFields: Data([1]))
+        // Simulate a legacy row whose cloud record predates the local-only secret rule.
+        try await store.seedLegacySystemFields(id: synced.id, data: Data([1]))
 
         let removed = try await store.deleteAllSensitive()
 
@@ -741,5 +742,15 @@ extension SyncLocalStoreTests {
         }
         #expect(isSnippet == true)
         #expect(needsUpload == 0)
+    }
+}
+
+extension GRDBClipboardStore {
+    fileprivate func seedLegacySystemFields(id: UUID, data: Data) async throws {
+        try await writer.write { db in
+            try db.execute(
+                sql: "UPDATE clip SET syncSystemFields = ? WHERE id = ?",
+                arguments: [data, id.uuidString])
+        }
     }
 }

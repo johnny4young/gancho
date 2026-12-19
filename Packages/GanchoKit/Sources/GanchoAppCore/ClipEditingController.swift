@@ -35,7 +35,7 @@ public struct ClipEditingController: Sendable {
             }
             guard authoritative.title != normalized else { return .unchanged }
             try await store.updateTitle(id: item.id, title: normalized)
-            await engine.enqueue([item])
+            await engine.enqueue([authoritative])
             return .saved
         } catch {
             return .failed

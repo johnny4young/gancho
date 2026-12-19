@@ -319,6 +319,23 @@
         }
       }
     },
+    "Model-backed AI features require macOS 26.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Model-backed AI features require macOS 26."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Las funciones de IA con modelo requieren macOS 26."
+          }
+        }
+      }
+    },
     "Model-backed features — smarter titles, Smart Paste rewrites and Translate, and Ask your clipboard — require macOS 26. Everything else runs fully on this Mac.": {
       "localizations": {
         "es": {
@@ -16254,7 +16271,7 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Contenido del recorte"
+            "value": "Contenido del clip"
           }
         }
       }

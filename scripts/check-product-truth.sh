@@ -64,8 +64,12 @@ require_literal site/index.html 'upcoming iOS/iPadOS apps at no extra cost'
 require_literal Packages/GanchoKit/Sources/GanchoKit/EarlyAdopterOffer.swift 'year: 2027, month: 3, day: 15'
 offer_last_day="2027-03-15"
 today="${GANCHO_TODAY:-$(date -u +%F)}"
-if [[ "$today" > "$offer_last_day" ]] && grep -Fq 'data-i18n="pro.badge"' site/index.html; then
-	fail "site/index.html still shows the Early Adopter offer after $offer_last_day"
+if [[ "$today" > "$offer_last_day" ]]; then
+	if grep -Fq 'data-i18n="pro.badge"' site/index.html \
+		|| grep -Fq 'March 15, 2027' site/index.html \
+		|| grep -Fq '15 de marzo de 2027' site/index.html; then
+		fail "site/index.html still shows the Early Adopter offer after $offer_last_day"
+	fi
 fi
 require_literal site/index.html 'data-i18n="pro.cta">Obtener Gancho Pro en Polar'
 require_literal site/index.html 'data-polar-checkout href='
@@ -83,10 +87,12 @@ source_notes="docs/releases/v${source_version}.md"
 [[ -f "$source_notes" ]] || fail "source version release notes are missing"
 source_floor="$(sed -nE 's/^Gancho requires macOS ([0-9.]+) or later.*/\1/p' "$source_notes")"
 [[ -n "$source_floor" ]] || fail "source version release notes must state their macOS floor"
-if [[ "$source_floor" == 15.* ]]; then
+if [[ "$source_floor" == "15" || "$source_floor" == 15.* ]]; then
 	require_literal packaging/Casks/gancho.rb 'depends_on macos: :sequoia'
 	require_literal packaging/Casks/gancho.rb 'depends_on arch: :arm64'
-	require_literal packaging/Casks/gancho.rb "Gancho requires macOS ${source_floor} or later."
+	if [[ "$source_floor" == 15.[1-9]* ]]; then
+		require_literal packaging/Casks/gancho.rb "Gancho requires macOS ${source_floor} or later."
+	fi
 else
 	require_literal packaging/Casks/gancho.rb 'depends_on macos: :tahoe'
 	require_literal packaging/Casks/gancho.rb 'depends_on arch: :arm64'

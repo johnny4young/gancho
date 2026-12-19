@@ -370,12 +370,14 @@ final class MCPAccessWindowController {
             let hosting = NSHostingController(
                 rootView: MCPAccessView().environment(model).ganchoTinted())
             let created = NSWindow(contentViewController: hosting)
-            created.title = String(localized: "MCP Access")
+            created.title = AppLanguage.localizedString("MCP Access")
             created.styleMask = [.titled, .closable, .resizable]
+            created.collectionBehavior = [.moveToActiveSpace]
             created.isReleasedWhenClosed = false
             created.sizeToFitContentAndCenter()
             window = created
         }
+        window?.title = AppLanguage.localizedString("MCP Access")
         window?.bringToFront()
     }
 }

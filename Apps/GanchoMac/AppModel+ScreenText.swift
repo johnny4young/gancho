@@ -55,7 +55,7 @@ extension AppModel {
         }
         let workflow = screenTextWorkflow
         let request = workflow.begin(previousApp: previousApp)
-        let detector = SensitiveDataDetector()
+        let (detector, policy) = (SensitiveDataDetector(), intelligence.secretDetection)
         manualOCR.start(
             recognize: {
                 #if DEBUG
@@ -72,7 +72,7 @@ extension AppModel {
             isAllowed: { [weak self] in
                 await MainActor.run { self?.preferences.isPrivateModePaused == false }
             },
-            isSensitive: { detector.detect($0) != nil },
+            isSensitive: { detector.shouldConceal($0, policy: policy) },
             clipboardRevision: { NSPasteboard.general.changeCount },
             copy: { [weak self] in self?.writeManualText($0) },
             didFinish: { [weak self] state in

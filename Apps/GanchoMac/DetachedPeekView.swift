@@ -70,6 +70,7 @@ struct DetachedPeekView: View {
             content
         }
         .environment(\.panelTypeScale, PanelTextSize.resolved(panelTextSizeRaw).scale)
+        .environment(\.ganchoOpaqueSurfaces, true)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(GanchoTokens.Palette.surface(.panel))
         .background { commandShortcutButtons }
@@ -250,6 +251,9 @@ struct DetachedPeekView: View {
         Group {
             Button("") { model.detachedPeekWindows.closeFromKeyboard(clipID: clipID) }
                 .keyboardShortcut("w", modifiers: .command)
+            Button("") { GanchoMenuBarCommand.settings.perform(on: model) }
+                .keyboardShortcut(",", modifiers: .command)
+                .disabled(isEditingInline || showBoardPicker)
             ToastUndoShortcut()
             Group {
                 Button("") { transformRequest += 1 }
@@ -286,7 +290,7 @@ struct DetachedPeekView: View {
         let generation = refreshGeneration
         let store = model.store
         let loaded: ClipItem??
-        do { loaded = try await store.item(id: clipID) } catch { loaded = nil }
+        do { loaded = try await model.visibleItem(id: clipID) } catch { loaded = nil }
         guard !Task.isCancelled, generation == refreshGeneration else { return }
         guard let found = loaded else { return dropContent(closing: false) }
         guard let fresh = found else {
