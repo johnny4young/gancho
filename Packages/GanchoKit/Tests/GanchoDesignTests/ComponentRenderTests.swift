@@ -21,6 +21,22 @@
         return renderer.cgImage
     }
 
+    private func pixel(in image: CGImage, x: Int, y: Int) -> [UInt8] {
+        var rgba = [UInt8](repeating: 0, count: 4)
+        rgba.withUnsafeMutableBytes { buffer in
+            let context = CGContext(
+                data: buffer.baseAddress, width: 1, height: 1, bitsPerComponent: 8,
+                bytesPerRow: 4, space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+            context?.draw(
+                image,
+                in: CGRect(
+                    x: -CGFloat(x), y: CGFloat(y - image.height + 1),
+                    width: CGFloat(image.width), height: CGFloat(image.height)))
+        }
+        return rgba
+    }
+
     private func hasInk(_ image: CGImage) -> Bool {
         let width = image.width
         let height = image.height
@@ -185,6 +201,30 @@
                     #expect(previewImage.height > 0)
                 }
             }
+        }
+
+        @Test("Markdown table header band fills the row when a sibling cell wraps")
+        func markdownTableHeaderBandFillsRow() throws {
+            let table = MarkdownTable(
+                headers: ["A", "tall\nheader\ncell\nwith\nlines"],
+                alignments: [.left, .left], rows: [])
+            let renderer = ImageRenderer(
+                content: MarkdownTableView(table: table).tableGrid
+                    .environment(\.ganchoOpaqueSurfaces, true))
+            renderer.proposedSize = ProposedViewSize(width: 200, height: nil)
+            renderer.scale = 1
+            let image = try #require(renderer.cgImage)
+            #expect(image.height > 60, "the tall header must span several lines")
+            // Left padding of the short cell: its band must reach the row's bottom edge.
+            let mid = image.height / 2
+            let left = try #require(
+                (0..<image.width).first { pixel(in: image, x: $0, y: mid)[3] > 0 })
+            #expect(
+                pixel(in: image, x: left + 4, y: mid)
+                    == pixel(in: image, x: left + 4, y: image.height - 6))
+
+            renderer.proposedSize = ProposedViewSize(width: 200, height: 400)
+            #expect(try #require(renderer.cgImage).height == image.height, "rows must not stretch")
         }
 
         @Test("Markdown table appearance switches to solid surface and stronger hairlines")

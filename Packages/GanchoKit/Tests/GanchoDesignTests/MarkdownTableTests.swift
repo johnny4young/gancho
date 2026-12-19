@@ -330,3 +330,30 @@ struct MarkdownTableTests {
                 in: "| A | B |\n| --- | --- |\n| 1 | 2 |", kind: .code))
     }
 }
+
+@Suite("MarkdownTableView — render caching and width")
+@MainActor
+struct MarkdownTableViewCachingTests {
+    @Test("Reuses derived values until their key changes")
+    func memoReusesValueForSameKey() {
+        let memo = ViewMemo<String, Int>()
+        var computed = 0
+        let compute: (String) -> Int = {
+            computed += 1
+            return $0.count
+        }
+        #expect(memo.value(for: "| a |", compute: compute) == 5)
+        #expect(memo.value(for: "| a |", compute: compute) == 5)
+        #expect(computed == 1)
+        #expect(memo.value(for: "| ab |", compute: compute) == 6)
+        #expect(computed == 2)
+    }
+
+    @Test("Ignores width changes as narrow as a legacy scroller")
+    func widthIgnoresScrollerSizedChanges() {
+        #expect(MarkdownPreviewView.adoptedWidth(current: 0, measured: 320) == 320)
+        #expect(MarkdownPreviewView.adoptedWidth(current: 320, measured: 305) == 320)
+        #expect(MarkdownPreviewView.adoptedWidth(current: 305, measured: 320) == 305)
+        #expect(MarkdownPreviewView.adoptedWidth(current: 320, measured: 280) == 280)
+    }
+}

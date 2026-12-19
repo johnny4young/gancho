@@ -6,10 +6,10 @@ public struct MarkdownPreviewView: View {
     let text: String
     let textStyle: PanelTextStyle
     let cellStyle: PanelTextStyle
-    private let blocks: [MarkdownPreviewBlock]
 
     @Environment(\.panelTypeScale) private var typeScale
     @State private var availableWidth: CGFloat = 0
+    @State private var blocksMemo = ViewMemo<String, [MarkdownPreviewBlock]>()
 
     public init(
         text: String,
@@ -19,10 +19,16 @@ public struct MarkdownPreviewView: View {
         self.text = text
         self.textStyle = textStyle
         self.cellStyle = cellStyle
-        self.blocks = MarkdownTableParser.blocks(in: text)
+    }
+
+    /// Ignores width changes no wider than a legacy scroller, so a vertical
+    /// scroller appearing cannot re-flow the columns and toggle itself back.
+    static func adoptedWidth(current: CGFloat, measured: CGFloat) -> CGFloat {
+        abs(measured - current) <= 20 ? current : measured
     }
 
     public var body: some View {
+        let blocks = blocksMemo.value(for: text, compute: MarkdownTableParser.blocks(in:))
         VStack(alignment: .leading, spacing: GanchoTokens.Spacing.xs * typeScale) {
             ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
                 switch block {
@@ -43,7 +49,7 @@ public struct MarkdownPreviewView: View {
         .onGeometryChange(for: CGFloat.self) {
             $0.size.width.rounded()
         } action: { width in
-            availableWidth = width
+            availableWidth = Self.adoptedWidth(current: availableWidth, measured: width)
         }
         // Preserve nested table and button accessibility identifiers when the caller sets one.
         .accessibilityElement(children: .contain)
@@ -76,6 +82,13 @@ public struct MarkdownTableView: View {
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.ganchoOpaqueSurfaces) private var opaqueSurfaces
+    @State private var cellsMemo = ViewMemo<CellsKey, [[AttributedString]]>()
+
+    struct CellsKey: Equatable {
+        let table: MarkdownTable
+        let style: PanelTextStyle
+        let scale: CGFloat
+    }
 
     public init(
         table: MarkdownTable,
@@ -134,18 +147,38 @@ public struct MarkdownTableView: View {
         .accessibilityIdentifier("markdown-table")
     }
 
+    /// Header row first, then body rows padded to the column count. Inline
+    /// Markdown parsing is the costly part, so it runs once per table and scale.
+    private var renderedCells: [[AttributedString]] {
+        let key = CellsKey(table: table, style: textStyle, scale: typeScale)
+        return cellsMemo.value(for: key) { key in
+            let columns = key.table.alignments.indices
+            let render = { (value: String, isHeader: Bool) in
+                MarkdownTableParser.inlineAttributedString(
+                    value, style: key.style, scale: key.scale, isHeader: isHeader)
+            }
+            return [key.table.headers.map { render($0, true) }]
+                + key.table.rows.map { row in
+                    columns.map { render(row.indices.contains($0) ? row[$0] : "", false) }
+                }
+        }
+    }
+
     var tableGrid: some View {
         let shape = RoundedRectangle(cornerRadius: GanchoTokens.Radius.md, style: .continuous)
+        let cells = renderedCells
         return Grid(alignment: .leading, horizontalSpacing: 0, verticalSpacing: 0) {
-            headerRow
-            if !table.rows.isEmpty {
+            headerRow(cells[0])
+            if cells.count > 1 {
                 horizontalDivider
-                ForEach(Array(table.rows.enumerated()), id: \.offset) { rowIndex, row in
-                    if rowIndex > 0 { horizontalDivider }
-                    bodyRow(row, index: rowIndex)
+                ForEach(1..<cells.count, id: \.self) { rowIndex in
+                    if rowIndex > 1 { horizontalDivider }
+                    bodyRow(cells[rowIndex], index: rowIndex - 1)
                 }
             }
         }
+        // Row-filling cells must not stretch the grid inside a bounded container.
+        .fixedSize(horizontal: false, vertical: true)
         .background(tableBackground)
         .clipShape(shape)
         .overlay {
@@ -154,9 +187,9 @@ public struct MarkdownTableView: View {
         }
     }
 
-    private var headerRow: some View {
+    private func headerRow(_ headers: [AttributedString]) -> some View {
         GridRow {
-            ForEach(Array(table.headers.enumerated()), id: \.offset) { columnIndex, header in
+            ForEach(Array(headers.enumerated()), id: \.offset) { columnIndex, header in
                 if columnIndex > 0 { verticalDivider }
                 cell(
                     header,
@@ -169,32 +202,33 @@ public struct MarkdownTableView: View {
         .background(headerBackground)
     }
 
-    private func bodyRow(_ row: [String], index: Int) -> some View {
+    private func bodyRow(_ row: [AttributedString], index: Int) -> some View {
         GridRow {
             ForEach(Array(table.alignments.enumerated()), id: \.offset) {
                 columnIndex, columnAlign in
                 if columnIndex > 0 { verticalDivider }
-                let value = row.indices.contains(columnIndex) ? row[columnIndex] : ""
-                cell(value, alignment: columnAlign, isHeader: false)
+                cell(row[columnIndex], alignment: columnAlign, isHeader: false)
             }
         }
         .background(index.isMultiple(of: 2) ? Color.clear : stripeBackground)
     }
 
     private func cell(
-        _ value: String,
+        _ attributed: AttributedString,
         alignment: MarkdownTableAlignment,
         isHeader: Bool
     ) -> some View {
-        let attributed = MarkdownTableParser.inlineAttributedString(
-            value, style: textStyle, scale: typeScale, isHeader: isHeader)
-        return Text(attributed)
+        Text(attributed)
             .foregroundStyle(GanchoTokens.Palette.ink)
             .multilineTextAlignment(textAlignment(for: alignment))
             .fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, GanchoTokens.Spacing.xs * typeScale)
             .padding(.vertical, (GanchoTokens.Spacing.xxs + 2) * typeScale)
-            .frame(maxWidth: maxColumnWidth, alignment: frameAlignment(for: alignment))
+            // Fill the row height: GridRow backgrounds paint per cell, not per row.
+            .frame(
+                maxWidth: maxColumnWidth, maxHeight: .infinity,
+                alignment: frameAlignment(for: alignment)
+            )
             .accessibilityAddTraits(isHeader ? .isHeader : [])
     }
 
@@ -238,6 +272,20 @@ public struct MarkdownTableView: View {
         case .center: .center
         case .right: .trailing
         }
+    }
+}
+
+/// Recomputes a derived value only when its key changes. Held in `@State`, it
+/// survives view re-creation without invalidating the view when it updates.
+@MainActor
+final class ViewMemo<Key: Equatable, Value> {
+    private var entry: (key: Key, value: Value)?
+
+    func value(for key: Key, compute: (Key) -> Value) -> Value {
+        if let entry, entry.key == key { return entry.value }
+        let value = compute(key)
+        entry = (key, value)
+        return value
     }
 }
 
