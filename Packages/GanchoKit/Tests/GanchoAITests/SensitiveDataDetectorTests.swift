@@ -418,6 +418,36 @@ struct SensitiveMaskingTests {
         #expect(detector.detect("https://admin:changeme@example.com/v1") == nil)
     }
 
+    @Test("Credential URLs are detected behind export, quotes, and inside multi-line .env blocks")
+    func credentialURLsInExportQuotedAndEnvBlocks() {
+        let detector = SensitiveDataDetector()
+        let samples = [
+            "export DATABASE_URL=postgres://admin:supersecretpass@db/app",
+            "export DATABASE_URL=\"postgres://admin:supersecretpass@db/app\"",
+            "export DATABASE_URL='postgres://admin:supersecretpass@db/app'",
+            "DATABASE_URL=\"postgres://admin:supersecretpass@db/app\"",
+            "PORT=3000\nDATABASE_URL=postgres://admin:supersecretpass@db/app\nDEBUG=true",
+            "PORT=3000\r\nexport DATABASE_URL=\"postgres://admin:supersecretpass@db/app\"\r\nDEBUG=true"
+        ]
+        for sample in samples {
+            #expect(
+                detector.detect(sample) == .probablePassword,
+                "Expected credential URL to be detected: \(sample)")
+        }
+
+        let clean = [
+            "export REDIS_URL=redis://cache:6379",
+            "PORT=3000\nREDIS_URL=redis://cache:6379\nHOMEPAGE=https://example.com\nDEBUG=true",
+            "export HOMEPAGE=\"https://example.com\"",
+            "PORT=3000\nDEBUG=true\nNODE_ENV=production",
+            "export DATABASE_URL=postgres://admin:changeme@db/app",
+            "export PATH=/usr/local/bin:$PATH"
+        ]
+        for sample in clean {
+            #expect(detector.detect(sample) == nil, "Expected no detection: \(sample)")
+        }
+    }
+
     @Test("shouldConceal holds bare JWTs even though detect(_:) has no JWT category")
     func shouldConcealHoldsBareJWT() {
         let detector = SensitiveDataDetector()

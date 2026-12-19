@@ -412,9 +412,9 @@ extension SensitiveDataDetector {
         let contextMatches = contextPasswordMatches(in: text)
         if !contextMatches.isEmpty { return contextMatches }
 
+        if let line = Self.credentialURLLine(in: text) { return [line] }
         let token = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !token.contains(where: \.isWhitespace) else { return [] }
-        if Self.hasEmbeddedCredentialURL(token) { return [token] }
         guard (12...64).contains(token.count) else {
             return []
         }
@@ -515,6 +515,19 @@ extension SensitiveDataDetector {
         return codeExpressionPrefixes.contains { lowered.hasPrefix($0) }
     }
 
+    /// The first line that is a credential URL, bare or as `[export ]NAME=url`.
+    private static func credentialURLLine(in text: String) -> String? {
+        for rawLine in text.split(whereSeparator: \.isNewline) {
+            let line = rawLine.trimmingCharacters(in: .whitespaces)
+            let assignment = line.hasPrefix("export ") ? String(line.dropFirst(7)) : line
+            let token = assignment.trimmingCharacters(in: .whitespaces)
+            if !token.contains(where: \.isWhitespace), hasEmbeddedCredentialURL(token) {
+                return line
+            }
+        }
+        return nil
+    }
+
     private static func hasEmbeddedCredentialURL(_ token: String) -> Bool {
         if isURLWithEmbeddedCredential(token) { return true }
         guard let eq = token.firstIndex(of: "=") else { return false }
@@ -522,7 +535,7 @@ extension SensitiveDataDetector {
         guard !lhs.isEmpty, lhs.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "_" }) else {
             return false
         }
-        let rhs = String(token[token.index(after: eq)...])
+        let rhs = unquoteValue(String(token[token.index(after: eq)...])).0
         return isURLWithEmbeddedCredential(rhs)
     }
 
