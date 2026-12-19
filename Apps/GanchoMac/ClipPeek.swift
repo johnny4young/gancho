@@ -409,6 +409,8 @@ extension ClipPeek {
                                     .transition(GanchoMotion.replace(reduceMotion: reduceMotion))
                             }
                         }
+                        // Room for bottom action buttons' focus ring inside the scroll bounds.
+                        .padding(.bottom, GanchoTokens.Spacing.xs)
                         // Scoped to the three things that come and go inside
                         // the peek; a global transaction would also move the
                         // editor and the scroll position.

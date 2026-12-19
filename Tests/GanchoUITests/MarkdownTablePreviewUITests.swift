@@ -49,9 +49,10 @@ final class MarkdownTablePreviewUITests: XCTestCase {
         in app: XCUIApplication, panel: XCUIElement, table: XCUIElement
     ) {
         XCTAssertTrue(table.appears(within: 5), "ClipPeek must render GFM table structure")
-        // Its header trait keeps it out of `staticTexts`.
+        // `.isHeader` exposes text via `label` on macOS 26 and `value` on macOS 27.
         let headerCell = table.descendants(matching: .any)
-            .matching(NSPredicate(format: "value == %@", "Service")).firstMatch
+            .matching(NSPredicate(format: "value == %@ OR label == %@", "Service", "Service"))
+            .firstMatch
         let rightCell = table.staticTexts.matching(NSPredicate(format: "value == %@", "12 ms"))
             .firstMatch
         let escapedCell = table.staticTexts.matching(
