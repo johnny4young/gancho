@@ -145,9 +145,7 @@ extension LibraryView {
         .overlay(
             Capsule()
                 .strokeBorder(
-                    focusedField == .keyword
-                        ? GanchoTokens.Palette.ink2 : GanchoTokens.Palette.hairline2,
-                    lineWidth: GanchoTokens.Stroke.hairline
+                    GanchoTokens.Palette.hairline2, lineWidth: GanchoTokens.Stroke.hairline
                 )
                 .allowsHitTesting(false)
         )

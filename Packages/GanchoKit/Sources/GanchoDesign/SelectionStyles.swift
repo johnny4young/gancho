@@ -49,7 +49,7 @@ private struct GanchoTabModifier<S: InsettableShape>: ViewModifier {
             .overlay {
                 if selected, contrast == .increased {
                     shape.strokeBorder(
-                        GanchoTokens.Palette.hairline2, lineWidth: GanchoTokens.Stroke.hairline
+                        GanchoTokens.Palette.hairline, lineWidth: GanchoTokens.Stroke.hairline
                     )
                     .allowsHitTesting(false)
                 }

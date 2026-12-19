@@ -7,7 +7,6 @@ import SwiftUI
 /// encrypted, what did it refuse this week, and does it sync.
 struct PrivacyStatusTiles: View {
     @Environment(AppModel.self) private var model
-    @Environment(\.colorSchemeContrast) private var contrast
     let overview: PrivacyOverview
 
     var body: some View {
@@ -137,8 +136,7 @@ struct PrivacyStatusTiles: View {
         .overlay(
             RoundedRectangle(cornerRadius: GanchoTokens.Radius.md)
                 .strokeBorder(
-                    contrast == .increased
-                        ? GanchoTokens.Palette.hairline2 : GanchoTokens.Palette.hairline,
+                    GanchoTokens.Palette.hairline,
                     lineWidth: GanchoTokens.Stroke.hairline
                 )
                 .allowsHitTesting(false)

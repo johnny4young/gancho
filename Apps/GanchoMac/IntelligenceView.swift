@@ -194,7 +194,7 @@ struct IntelligenceView: View {
                             RoundedRectangle(cornerRadius: 11, style: .continuous)
                                 .strokeBorder(
                                     contrast == .increased
-                                        ? GanchoTokens.Palette.hairline2 : Color.clear,
+                                        ? GanchoTokens.Palette.hairline : Color.clear,
                                     lineWidth: GanchoTokens.Stroke.hairline
                                 )
                                 .allowsHitTesting(false)
@@ -246,7 +246,7 @@ struct IntelligenceView: View {
                             Capsule()
                                 .strokeBorder(
                                     contrast == .increased
-                                        ? GanchoTokens.Palette.hairline2 : Color.clear,
+                                        ? GanchoTokens.Palette.hairline : Color.clear,
                                     lineWidth: GanchoTokens.Stroke.hairline
                                 )
                                 .allowsHitTesting(false)
@@ -301,9 +301,7 @@ struct IntelligenceView: View {
                             .background(GanchoTokens.Palette.controlFill, in: Capsule())
                             .overlay(
                                 Capsule().strokeBorder(
-                                    contrast == .increased
-                                        ? GanchoTokens.Palette.hairline2
-                                        : GanchoTokens.Palette.hairline,
+                                    GanchoTokens.Palette.hairline,
                                     lineWidth: GanchoTokens.Stroke.hairline
                                 )
                                 .allowsHitTesting(false)

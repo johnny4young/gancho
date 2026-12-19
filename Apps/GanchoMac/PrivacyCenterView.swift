@@ -58,7 +58,7 @@ struct PrivacyCenterView: View {
                     RoundedRectangle(cornerRadius: GanchoTokens.Radius.md, style: .continuous)
                         .strokeBorder(
                             contrast == .increased
-                                ? GanchoTokens.Palette.hairline2 : Color.clear,
+                                ? GanchoTokens.Palette.hairline : Color.clear,
                             lineWidth: GanchoTokens.Stroke.hairline
                         )
                         .allowsHitTesting(false)

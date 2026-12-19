@@ -31,7 +31,6 @@ struct SnippetFillSheet: View {
     let request: SnippetFillRequest
     let onInsert: ([String: String], [Int: Date]) -> Void
     let onCancel: () -> Void
-    @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.panelTypeScale) private var typeScale
     @State private var values: [String: String] = [:]
     @State private var dates: [Int: Date] = [:]
@@ -96,8 +95,7 @@ struct SnippetFillSheet: View {
                 .overlay(
                     RoundedRectangle(cornerRadius: GanchoTokens.Radius.sm, style: .continuous)
                         .strokeBorder(
-                            contrast == .increased
-                                ? GanchoTokens.Palette.hairline2 : GanchoTokens.Palette.hairline,
+                            GanchoTokens.Palette.hairline,
                             lineWidth: GanchoTokens.Stroke.hairline
                         )
                         .allowsHitTesting(false)

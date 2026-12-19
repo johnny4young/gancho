@@ -401,7 +401,7 @@ private struct SidebarSelectableRow<Content: View>: View {
             .overlay(
                 shape.strokeBorder(
                     contrast == .increased && isHovered && !selected
-                        ? GanchoTokens.Palette.hairline2 : Color.clear,
+                        ? GanchoTokens.Palette.hairline : Color.clear,
                     lineWidth: GanchoTokens.Stroke.hairline
                 )
                 .allowsHitTesting(false)

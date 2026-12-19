@@ -187,7 +187,7 @@ public struct BoardIdentityEditor: View {
                                 Circle().strokeBorder(
                                     selected
                                         ? GanchoTokens.Palette.ink
-                                        : GanchoTokens.Palette.hairline2,
+                                        : GanchoTokens.Palette.hairline,
                                     lineWidth: selected ? 2 : GanchoTokens.Stroke.hairline
                                 )
                                 .allowsHitTesting(false)
@@ -241,19 +241,18 @@ public struct BoardIdentityEditor: View {
                     badgeShape
                         .fill(
                             selected
-                                ? GanchoTokens.Palette.selectionWash
-                                : GanchoTokens.Palette.controlFill
+                                ? AnyShapeStyle(.selection)
+                                : AnyShapeStyle(GanchoTokens.Palette.controlFill)
                         )
                         .overlay {
-                            badgeShape.strokeBorder(
-                                selected
-                                    ? GanchoTokens.Palette.ink
-                                    : (contrast == .increased
-                                        ? GanchoTokens.Palette.hairline2
-                                        : GanchoTokens.Palette.hairline),
-                                lineWidth: selected ? 1.5 : GanchoTokens.Stroke.hairline
-                            )
-                            .allowsHitTesting(false)
+                            if selected || contrast == .increased {
+                                badgeShape.strokeBorder(
+                                    selected
+                                        ? GanchoTokens.Palette.ink : GanchoTokens.Palette.hairline,
+                                    lineWidth: selected ? 1.5 : GanchoTokens.Stroke.hairline
+                                )
+                                .allowsHitTesting(false)
+                            }
                         }
                         .frame(width: 44, height: 36)
                     if let token {

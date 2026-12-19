@@ -102,9 +102,7 @@ struct ClipTextEditor: View {
                 .clipShape(shape)
                 .overlay(
                     shape.strokeBorder(
-                        isEditorFocused
-                            ? GanchoTokens.Palette.ink2 : GanchoTokens.Palette.hairline2,
-                        lineWidth: GanchoTokens.Stroke.hairline
+                        GanchoTokens.Palette.hairline2, lineWidth: GanchoTokens.Stroke.hairline
                     )
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)

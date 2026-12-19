@@ -78,7 +78,6 @@ struct CaptureSettingsTab: View {
 /// transient or auto-generated are sensed and never read. No switch, because
 /// there is nothing to turn off.
 private struct ConcealedRuleCard: View {
-    @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
         HStack(alignment: .top, spacing: GanchoTokens.Spacing.xs) {
@@ -106,9 +105,7 @@ private struct ConcealedRuleCard: View {
                             .overlay(
                                 RoundedRectangle(cornerRadius: 5, style: .continuous)
                                     .strokeBorder(
-                                        contrast == .increased
-                                            ? GanchoTokens.Palette.hairline2
-                                            : GanchoTokens.Palette.hairline,
+                                        GanchoTokens.Palette.hairline,
                                         lineWidth: GanchoTokens.Stroke.hairline
                                     )
                                     .allowsHitTesting(false)

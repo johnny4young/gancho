@@ -193,7 +193,7 @@ private struct SettingsSidebar: View {
             )
             .overlay(
                 shape.strokeBorder(
-                    contrast == .increased ? GanchoTokens.Palette.hairline2 : Color.clear,
+                    contrast == .increased ? GanchoTokens.Palette.hairline : Color.clear,
                     lineWidth: GanchoTokens.Stroke.hairline
                 )
                 .allowsHitTesting(false)
@@ -242,7 +242,7 @@ private struct SettingsSidebar: View {
             .overlay(
                 shape.strokeBorder(
                     contrast == .increased && hoveredTab == tab && !isActive
-                        ? GanchoTokens.Palette.hairline2 : Color.clear,
+                        ? GanchoTokens.Palette.hairline : Color.clear,
                     lineWidth: GanchoTokens.Stroke.hairline
                 )
                 .allowsHitTesting(false)

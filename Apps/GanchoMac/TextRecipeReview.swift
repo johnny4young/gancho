@@ -17,7 +17,6 @@ struct TextRecipeReview: View {
     var followsPanel = true
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.colorSchemeContrast) private var contrast
     @State private var records: [StoredTextRecipe] = []
     @State private var draft: TextRecipe?
     @State private var savedDraft: TextRecipe?
@@ -232,8 +231,7 @@ struct TextRecipeReview: View {
             .background(GanchoTokens.Palette.controlFill, in: shape)
             .overlay(
                 shape.strokeBorder(
-                    contrast == .increased
-                        ? GanchoTokens.Palette.hairline2 : GanchoTokens.Palette.hairline,
+                    GanchoTokens.Palette.hairline,
                     lineWidth: GanchoTokens.Stroke.hairline
                 )
                 .allowsHitTesting(false)

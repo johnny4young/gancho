@@ -186,7 +186,7 @@ private struct GanchoButtonBody: View {
                 if role == .secondary {
                     shape.strokeBorder(
                         contrast == .increased
-                            ? AnyShapeStyle(GanchoTokens.Palette.hairline2)
+                            ? AnyShapeStyle(GanchoTokens.Palette.hairline)
                             : AnyShapeStyle(.primary.opacity(0.1)),
                         lineWidth: GanchoTokens.Stroke.hairline
                     )

@@ -138,7 +138,6 @@ struct RetentionSettingsTab: View {
 
 /// Every lifetime in one line, shortest first; a picker change moves its marker.
 private struct RetentionTimelineCard: View {
-    @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.locale) private var locale
     let policy: RetentionPolicy
 
@@ -177,8 +176,7 @@ private struct RetentionTimelineCard: View {
         .overlay(
             RoundedRectangle(cornerRadius: GanchoTokens.Radius.md)
                 .strokeBorder(
-                    contrast == .increased
-                        ? GanchoTokens.Palette.hairline2 : GanchoTokens.Palette.hairline,
+                    GanchoTokens.Palette.hairline,
                     lineWidth: GanchoTokens.Stroke.hairline
                 )
                 .allowsHitTesting(false)

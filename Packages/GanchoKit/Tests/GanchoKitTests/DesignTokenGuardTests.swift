@@ -171,6 +171,18 @@ struct DesignTokenGuardTests {
 
     /// Below macOS 26 a stored "translucent" preference must not reach any
     /// surface, so app code reads it only through `PanelTranslucency.isEffective`.
+    /// The hairline tokens already strengthen under Increase Contrast; a view that
+    /// also swaps to `hairline2` there boosts the border twice.
+    @Test func increasedContrastKeepsTheTokenHairline() throws {
+        let pattern = #"\.increased[^}]{0,240}?hairline2"#
+        let design = LocalizationTests.repoRoot
+            .appendingPathComponent("Packages/GanchoKit/Sources/GanchoDesign")
+        let offenders =
+            try Self.matches(of: pattern)
+            + Self.matches(of: pattern, in: design, excluding: ["MarkdownTableView.swift"])
+        #expect(offenders.isEmpty, "use GanchoTokens.Palette.hairline: \(offenders)")
+    }
+
     @Test func appsGateGlassThroughOneHelper() throws {
         let offenders = try Self.matches(of: #"PanelTranslucency\.(supportsGlass|isEnabled)\b"#)
         #expect(offenders.isEmpty, "use PanelTranslucency.isEffective: \(offenders)")

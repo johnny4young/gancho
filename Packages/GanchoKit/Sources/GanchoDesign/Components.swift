@@ -28,9 +28,7 @@ public struct GanchoSurface: ViewModifier {
                     if level != .panel {
                         // Decoration only: an overlay otherwise takes the card's clicks.
                         shape.strokeBorder(
-                            contrast == .increased
-                                ? GanchoTokens.Palette.hairline2
-                                : GanchoTokens.Palette.hairline,
+                            GanchoTokens.Palette.hairline,
                             lineWidth: GanchoTokens.Stroke.hairline
                         )
                         .allowsHitTesting(false)
