@@ -418,6 +418,72 @@ struct SensitiveMaskingTests {
         #expect(detector.detect("https://admin:changeme@example.com/v1") == nil)
     }
 
+    @Test("Credential URLs are detected behind export, quotes, and inside multi-line .env blocks")
+    func credentialURLsInExportQuotedAndEnvBlocks() {
+        let detector = SensitiveDataDetector()
+        let samples = [
+            "export DATABASE_URL=postgres://admin:supersecretpass@db/app",
+            "export DATABASE_URL=\"postgres://admin:supersecretpass@db/app\"",
+            "export DATABASE_URL='postgres://admin:supersecretpass@db/app'",
+            "DATABASE_URL=\"postgres://admin:supersecretpass@db/app\"",
+            "PORT=3000\nDATABASE_URL=postgres://admin:supersecretpass@db/app\nDEBUG=true",
+            "PORT=3000\r\nexport DATABASE_URL=\"postgres://admin:supersecretpass@db/app\"\r\nDEBUG=true"
+        ]
+        for sample in samples {
+            #expect(
+                detector.detect(sample) == .probablePassword,
+                "Expected credential URL to be detected: \(sample)")
+        }
+
+        let clean = [
+            "export REDIS_URL=redis://cache:6379",
+            "PORT=3000\nREDIS_URL=redis://cache:6379\nHOMEPAGE=https://example.com\nDEBUG=true",
+            "export HOMEPAGE=\"https://example.com\"",
+            "PORT=3000\nDEBUG=true\nNODE_ENV=production",
+            "export DATABASE_URL=postgres://admin:changeme@db/app",
+            "export PATH=/usr/local/bin:$PATH"
+        ]
+        for sample in clean {
+            #expect(detector.detect(sample) == nil, "Expected no detection: \(sample)")
+        }
+    }
+
+    @Test("An excepted credential URL line never hides another credential URL line")
+    func exceptedCredentialURLLineKeepsLaterLinesDetected() {
+        let detector = SensitiveDataDetector()
+        let text =
+            "DEV_URL=postgres://dev:LocalDevPass1@localhost/app\n"
+            + "PROD_URL=postgres://admin:RealProdPass9@prod/app"
+        let findings = detector.allFindings(text)
+        #expect(findings.count == 2)
+
+        var policy = SecretDetectionPolicy(exceptionKey: .testKey)
+        policy.allow(fullText: "other clip", matchedFragments: [findings[0].matchedFragment])
+        #expect(detector.detect(text, policy: policy) == .probablePassword)
+        #expect(detector.shouldConceal(text, policy: policy))
+        #expect(detector.allFindings(text, policy: policy).count == 1)
+    }
+
+    @Test("A password-context match does not stop the credential URL line scan")
+    func contextPasswordDoesNotSkipCredentialURLLines() {
+        let detector = SensitiveDataDetector()
+        let text =
+            "DB_PASSWORD=localdevpass1\n"
+            + "DATABASE_URL=postgres://admin:Pr0dSecret99@prod/app"
+        let findings = detector.allFindings(text)
+        #expect(findings.count == 2)
+        #expect(findings.contains { $0.matchedFragment.contains("Pr0dSecret99") })
+
+        var policy = SecretDetectionPolicy(exceptionKey: .testKey)
+        policy.allow(fullText: "other clip", matchedFragments: ["DB_PASSWORD=localdevpass1"])
+        #expect(detector.detect(text, policy: policy) == .probablePassword)
+        #expect(detector.shouldConceal(text, policy: policy))
+
+        // Nothing but credential URLs joins the context matches.
+        let plain = "DB_PASSWORD=localdevpass1\nREDIS_URL=redis://cache:6379\nDEBUG=true"
+        #expect(detector.allFindings(plain).count == 1)
+    }
+
     @Test("shouldConceal holds bare JWTs even though detect(_:) has no JWT category")
     func shouldConcealHoldsBareJWT() {
         let detector = SensitiveDataDetector()

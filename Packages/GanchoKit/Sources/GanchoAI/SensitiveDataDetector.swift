@@ -409,12 +409,13 @@ extension SensitiveDataDetector {
     /// 3. Shape: a single ≥24 char all-alphanumeric token with very high
     ///    entropy — base32 TOTP seeds, random generator output.
     private func probablePasswordMatches(in text: String) -> [String] {
+        let urlLines = Self.credentialURLLines(in: text)
         let contextMatches = contextPasswordMatches(in: text)
-        if !contextMatches.isEmpty { return contextMatches }
+        let combined = contextMatches + urlLines.filter { !contextMatches.contains($0) }
+        if !combined.isEmpty { return combined }
 
         let token = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !token.contains(where: \.isWhitespace) else { return [] }
-        if Self.hasEmbeddedCredentialURL(token) { return [token] }
         guard (12...64).contains(token.count) else {
             return []
         }
@@ -515,6 +516,19 @@ extension SensitiveDataDetector {
         return codeExpressionPrefixes.contains { lowered.hasPrefix($0) }
     }
 
+    /// Every line that is a credential URL, bare or as `[export ]NAME=url`.
+    private static func credentialURLLines(in text: String) -> [String] {
+        text.split(whereSeparator: \.isNewline).compactMap { rawLine in
+            let line = rawLine.trimmingCharacters(in: .whitespaces)
+            let assignment = line.hasPrefix("export ") ? String(line.dropFirst(7)) : line
+            let token = assignment.trimmingCharacters(in: .whitespaces)
+            guard !token.contains(where: \.isWhitespace), hasEmbeddedCredentialURL(token) else {
+                return nil
+            }
+            return line
+        }
+    }
+
     private static func hasEmbeddedCredentialURL(_ token: String) -> Bool {
         if isURLWithEmbeddedCredential(token) { return true }
         guard let eq = token.firstIndex(of: "=") else { return false }
@@ -522,7 +536,7 @@ extension SensitiveDataDetector {
         guard !lhs.isEmpty, lhs.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "_" }) else {
             return false
         }
-        let rhs = String(token[token.index(after: eq)...])
+        let rhs = unquoteValue(String(token[token.index(after: eq)...])).0
         return isURLWithEmbeddedCredential(rhs)
     }
 
