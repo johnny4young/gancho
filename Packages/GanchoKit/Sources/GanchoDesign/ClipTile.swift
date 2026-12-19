@@ -12,16 +12,19 @@ public struct ClipTile: View {
     let hidden: Bool
     let thumbnail: Image?
     let countdown: Countdown?
+    /// A compact list row's 16 pt tile, whose glyph fills more of it.
+    let dense: Bool
 
     public init(
         item: ClipItem, size: CGFloat, previewsHidden: Bool, thumbnail: Image? = nil,
-        sensitiveLifetime: TimeInterval? = nil
+        sensitiveLifetime: TimeInterval? = nil, dense: Bool = false
     ) {
         self.item = item
         self.size = size
         self.hidden = previewsHidden
         self.thumbnail = thumbnail
         self.countdown = Countdown(item: item, lifetime: sensitiveLifetime)
+        self.dense = dense
     }
 
     private static let cornerRatio: CGFloat = ClipCard.isTouchRow ? 11 / 40 : 8 / 34
@@ -52,10 +55,14 @@ public struct ClipTile: View {
                     .overlay(
                         shape.strokeBorder(.separator, lineWidth: GanchoTokens.Stroke.hairline))
             } else if !hidden, let countdown {
-                TimeRing(countdown, lineWidth: max(1.5, size / 17)) { glyph("lock", scale: 0.34) }
+                TimeRing(countdown, lineWidth: max(1.5, size / 17)) {
+                    glyph("lock", scale: glyphScale(lock: true))
+                }
             } else {
                 shape.fill(GanchoTokens.Palette.controlFill)
-                    .overlay { glyph(Self.symbolName(for: item.kind), scale: 0.41) }
+                    .overlay {
+                        glyph(Self.symbolName(for: item.kind), scale: glyphScale(lock: false))
+                    }
             }
         }
         .frame(width: size, height: size)
@@ -65,5 +72,14 @@ public struct ClipTile: View {
         Image(systemName: name)
             .font(.system(size: size * scale, weight: .regular))
             .foregroundStyle(GanchoTokens.Palette.ink2)
+    }
+
+    func glyphScale(lock: Bool) -> CGFloat {
+        switch (dense, lock) {
+        case (false, false): 0.41
+        case (false, true): 0.34
+        case (true, false): 0.58
+        case (true, true): 0.5
+        }
     }
 }
