@@ -7,6 +7,8 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-19
+
 ### Added
 
 - **Compact high-density list mode** in the macOS history panel (`Settings` →
@@ -50,6 +52,8 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
   15.0–15.1. Restore `.requiresMacOS26` and `-simulate-sequoia-capabilities`
   in `IntelligenceCapability`, hide the Liquid Glass translucency toggle below
   macOS 26, and keep opaque panels shadowed on macOS 15.
+- Update the encrypted-store GRDB fork to 7.12.1 and SQLCipher to 4.22.0,
+  alongside SwiftPM dependency refreshes.
 
 ### Fixed
 

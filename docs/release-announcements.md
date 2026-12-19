@@ -12,13 +12,70 @@ Mac (iPhone and iPad apps in the repository, not distributed yet). Free and
 FSL-1.1-MIT source-available; Pro is a perpetual direct purchase via Polar with
 1 year of included updates. Site: https://gancho.app.
 
+## v0.14.0 — 2026-12-19
+
+macOS 15.0 (Sequoia) support restored on Apple Silicon, compact high-density list mode (⌘D), detachable floating peek windows (⌘O), chained ⌘K developer actions, GitHub-flavored Markdown tables on Mac and iOS, and keyed-hash "Not a secret" overrides.
+
+![Gancho panel in graphite showing compact high-density rows, a rendered GitHub-flavored Markdown table preview, and the detach floating peek control](https://gancho.app/assets/v0.14.0-release.png) (local asset — attach when publishing)
+
+### Platform notes
+
+- **Do not post before publication:** `v0.14.0` is currently a release candidate in preparation (build 26). Publish only after the `v0.14.0` tag, signed/notarized DMG, Homebrew cask bump, and signed Sparkle appcast are live and verified.
+
+### X / Bluesky — 274 characters
+
+Gancho 0.14.0 (macOS 15+, Apple Silicon): Sequoia support restored, compact list mode (⌘D), detachable floating peek windows (⌘O), chained ⌘K dev transforms, Markdown table previews, and keyed-hash "Not a secret" overrides. Free locally, FSL-1.1-MIT. https://gancho.app
+
+### Hacker News
+
+**Title:** `Show HN: Gancho 0.14 – local-first Mac clipboard manager, back on macOS 15 Sequoia`
+
+**Text:**
+
+Gancho is a local-first, SQLCipher-encrypted clipboard history and snippet library for macOS: no intermediary sync server, optional sync through your own private iCloud database, source-available under FSL-1.1-MIT.
+
+0.14 brings Gancho back to **macOS 15.0 (Sequoia)** on Apple Silicon while adding the highest-leverage panel workflows from daily use:
+
+- **macOS 15.0 (Sequoia) support restored:** Apple Silicon Macs on macOS 15.0+ can now install Gancho directly. Model-backed AI (`FoundationModels`), `TranslationSession`, and Liquid Glass stay behind `#available(macOS 26.0, *)`, and screen-region OCR falls back cleanly to `SCShareableContent` on 15.0–15.1.
+- **Compact high-density list mode (`⌘D`):** Single-line rows fit 25–30 recent clips on screen at once without losing keyboard navigation, search highlights, redaction, or VoiceOver labels.
+- **Detachable floating peek windows (`⌘O`):** Pop any non-sensitive clip or active transform pipeline into a persistent floating window with an Always-on-top toggle, per-clip deduplication, live store sync, and automatic Private Mode / screen-share masking.
+- **Chained developer actions in `⌘K`:** Picking a transform appends to the current pipeline (up to 8 steps, 1 MiB cap) instead of replacing it — e.g., Base64 decode → Pretty-print JSON — suggesting next steps for the output kind while keeping the last valid output if a step fails.
+- **GitHub-flavored Markdown tables (Mac + iOS):** Aligned, horizontally scrollable table previews with a Preview / Raw toggle that keeps raw copy, paste, and inline editing exact.
+- **Refined secret detection & "Not a secret" overrides:** Stops false positives on sudoers/shell scripts, URLs, file paths, emails, container refs, and timestamps. Flagged clips can be demoted to normal with "Not a secret" (storing only per-device keyed HMAC-SHA256 hashes, never plaintext) or reverted with "Mark as secret", plus per-category toggles and matched-rule labels.
+
+Limits, honestly: Apple Silicon only (Intel Macs stay on 0.10.2). Model-backed AI and Liquid Glass require macOS 26. Physical-device acceptance (two-Mac sync matrix, VoiceOver walkthrough, macOS 15 physical/VM checks) stays tracked against the published bytes; iOS/iPadOS apps are in the repo and not yet on the App Store.
+
+### Reddit (r/macapps)
+
+**Title:** `Gancho 0.14.0 — local-first, encrypted Mac clipboard manager (macOS 15 Sequoia support, compact list, detachable peek windows, chained ⌘K actions, Markdown tables)`
+
+**Text:**
+
+Gancho 0.14.0 is out for Apple Silicon Macs on **macOS 15.0 (Sequoia) and later**:
+
+- **Back on macOS 15 Sequoia:** Apple Silicon Macs on 15.0+ get the full local-first encrypted clipboard, OCR, recipes, snippets, CLI/MCP, and iCloud sync (model-backed AI and Liquid Glass remain gated on macOS 26+).
+- **Compact list mode (`⌘D`):** Switch to single-line rows from the toolbar or Settings › General to scan 25–30 clips at once.
+- **Detachable floating peek windows (`⌘O`):** Keep any clip or transform pipeline floating on screen with Always on top, live updates, and Private Mode masking.
+- **Chained ⌘K transforms:** Run Base64 decode → Pretty-print JSON (up to 8 steps) right in the peek without leaving your keyboard.
+- **Markdown table previews (Mac + iOS):** Aligned GFM tables with horizontal scroll and a Raw / Preview toggle.
+- **Smarter secret detection + Light Mode polish:** Fewer false positives on shell scripts and URLs, one-click "Not a secret" / "Mark as secret" overrides backed by local HMAC hashes, per-category toggles, and crisper Light Mode & Increased Contrast legibility across Settings and editors.
+
+Local history and manual OCR stay free forever. Direct Pro via Polar is a perpetual license + 1 year of included updates ($19.99 Early Adopter through March 15, 2027, $25 regular; renewing after 12 months is optional). Signed, notarized DMG and Homebrew cask (`brew tap johnny4young/tap && brew install --cask gancho`). Source-available under FSL-1.1-MIT.
+
+### Links
+
+- Release: https://github.com/johnny4young/gancho/releases/tag/v0.14.0
+- Site: https://gancho.app
+- `brew tap johnny4young/tap && brew install --cask gancho`
+- Direct download: signed, notarized DMG on the release page (macOS 15+, Apple Silicon)
+
 ## v0.13.0 — 2026-12-16
 
 Direct-download Pro via Polar (perpetual license + 1 year of updates), verified local CLI key broker, archived history recovery and cleanup on Mac and iOS, one-step MCP client setup, and deep privacy and capture hardening.
 
 ![The Gancho panel in its graphite look, with rows that show each clip and a link preview that lists what each key pastes](https://gancho.app/assets/v0.13.0-release.png) (local asset — attach when publishing)
 
-### X / Bluesky — 265 characters
+### X / Bluesky — 270 characters
 
 Gancho 0.13.0 (macOS 26, Apple Silicon): direct Pro via Polar ($19.99 Early Adopter, perpetual + 1 yr updates), archived history recovery/cleanup on Mac & iOS, signature-verified CLI key broker, one-step MCP connect, and stricter secret handling. https://gancho.app
 
