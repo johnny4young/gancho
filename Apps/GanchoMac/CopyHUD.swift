@@ -129,7 +129,7 @@ private struct CopyHUDView: View {
 
 /// Tracks the pointer even while Gancho is in the background, and takes the
 /// first click, so the HUD's buttons work without activating the app.
-private final class CopyHUDHostingView<Content: View>: NSHostingView<Content> {
+private final class CopyHUDHostingView: NSHostingView<AnyView> {
     var onHover: ((Bool) -> Void)?
     private var hoverArea: NSTrackingArea?
 
