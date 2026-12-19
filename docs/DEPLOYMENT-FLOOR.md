@@ -1,31 +1,70 @@
 # Deployment floor — minimum OS
 
-Gancho's source floor is `macOS 26 / iOS 26`, and the Mac app builds for Apple
+Gancho's source floor is `macOS 15.0 / iOS 26`, and the Mac app builds for Apple
 Silicon only (`ARCHS[sdk=macosx*]: arm64` in `project.yml`; platforms in
 `Packages/GanchoKit/Package.swift`). The published v0.13.0 DMG and signed Sparkle
-feed declare the same floor. v0.10.2 was the last universal DMG and requires
-macOS 15.4; Macs on Intel or macOS 15 keep it and are not offered later updates.
+feed declare `macOS 26`; source builds on this branch run on Sequoia (`15.0+`)
+with macOS 26+ enhancements gated by availability, and the next release will
+update the published Sparkle feed and Homebrew cask to match. v0.10.2 was the
+last universal DMG and remains the final release for Intel Macs.
 
 ## How the floor is enforced
 
 - The deployment target itself is the gate: any newer API used without an
-  availability guard is a compile error in every regular build.
-- The app's `LSMinimumSystemVersion` and its single arm64 slice stop it from
-  launching anywhere else.
+  availability guard is a compile error. `make test`, `make coverage`, the
+  pre-push hook and PR CI compile only `Packages/GanchoKit`; the app targets
+  (`Apps/GanchoMac`, `Apps/GanchoiOS`) are compiled by `make build`,
+  `make build-ios`, the UI and StoreKit targets, and the manual `build-apps`
+  CI job, so run `make build` before pushing app code.
+- The app's `LSMinimumSystemVersion` (`15.0`) and its single `arm64` slice stop
+  it from launching on Intel Macs or macOS 14 and earlier.
 - Sparkle's `generate_appcast` reads both from the bundle and writes
   `sparkle:minimumSystemVersion` and `sparkle:hardwareRequirements` into the
   new item. `scripts/generate-appcast.sh` fails the release if either is
-  missing, so an older Mac is never offered an update it cannot open.
-- The Homebrew cask describes the published DMG. Once the published release
-  notes state a macOS 26 floor, `ReleaseMetadataTests` and
-  `scripts/check-product-truth.sh` require `depends_on macos: :tahoe` and
-  `depends_on arch: :arm64`, so the first release at this floor cannot ship the
-  old requirements.
+  missing or wrong (`15.0` and `arm64`), so an older or Intel Mac is never
+  offered an update it cannot open.
+- `scripts/homebrew/gancho.rb` (the source-built CLI formula) targets
+  `depends_on arch: :arm64` and `depends_on macos: :sequoia` (its Xcode 26
+  build dependency needs macOS 15.6+). `packaging/Casks/gancho.rb` tracks the
+  published DMG and switches to `depends_on macos: :sequoia` when the release
+  notes for `MARKETING_VERSION` state a `15.x` floor (`ReleaseMetadataTests`
+  and `scripts/check-product-truth.sh`).
+
+## Availability gates
+
+- **macOS 26+ (`#available(macOS 26.0, iOS 26.0, *)`):**
+  `FoundationModels` (also `#if canImport(FoundationModels)`: `FoundationModelAnnotator`,
+  `SmartPasteService`, `ClipboardQAService`, `TranslationRouting` fallback),
+  `TranslationSession(installedSource:target:)` (`#if canImport(Translation)`),
+  and Liquid Glass (`GanchoSurface`, `PanelTranslucency`). On macOS 15, Glass
+  panels/surfaces render the opaque high-contrast surface with window shadow,
+  and model/translate rows fall back or stay hidden while deterministic
+  classification, redaction, and OCR continue running.
+- **macOS 15.4+ (`#available(macOS 15.4, *)`):**
+  `NSPasteboard.general.accessBehavior` in `SystemPasteboardAccessPolicy` (earlier
+  Sequoia point releases report `.allowed`).
+- **macOS 15.2+ (`#available(macOS 15.2, *)`):**
+  `SCScreenshotManager.captureImage(in:)` in `ScreenTextCapture`; macOS
+  15.0–15.1 captures the selected display region through `SCShareableContent`,
+  `SCContentFilter`, `SCStreamConfiguration`, and
+  `SCScreenshotManager.captureImage(contentFilter:configuration:)`.
+
+## Runtime evidence
+
+Compiling at the floor is necessary, not sufficient: CI and local gates run on
+macOS 26+, so the pre-26 `#available` branches above never execute there.
+Before the first release at this floor, smoke-test a signed build in macOS
+15.0, 15.1 and 15.4 VMs on Apple Silicon: capture, paste-back, storage, the
+menu-bar agent, the panel and surfaces without glass, the 15.0–15.1 screen-OCR
+capture fallback, pasteboard access before 15.4, licensing, and a Sparkle
+update.
 
 ## Apple Intelligence
 
-The FoundationModels tier and Liquid Glass need no availability guards at this
-floor. `IntelligenceCapability` (GanchoAI) reports only whether Apple
-Intelligence is ready (`available` / `modelUnavailable`); the
-`-simulate-model-unavailable` launch argument forces the second answer so UI
-tests and snapshots do not depend on the host.
+`IntelligenceCapability` (GanchoAI) separates OS support from runtime readiness
+(`.available`, `.requiresMacOS26`, `.modelUnavailable`):
+
+- `-simulate-sequoia-capabilities` forces `.requiresMacOS26` on macOS so UI
+  tests can verify the macOS 15 capability notice on macOS 26+ hosts.
+- `-simulate-model-unavailable` forces `.modelUnavailable` so UI tests and
+  snapshots stay independent of the host's Apple Intelligence state.

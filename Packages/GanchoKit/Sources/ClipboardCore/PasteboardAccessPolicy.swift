@@ -30,7 +30,8 @@ public protocol PasteboardAccessPolicy: Sendable {
         public init() {}
 
         public func currentVerdict() -> PasteboardAccessVerdict {
-            switch NSPasteboard.general.accessBehavior {
+            guard #available(macOS 15.4, *) else { return .allowed }
+            return switch NSPasteboard.general.accessBehavior {
             case .alwaysDeny: .denied
             case .ask: .ask
             case .alwaysAllow, .default: .allowed

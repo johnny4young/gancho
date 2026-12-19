@@ -34,7 +34,7 @@ forbid_regex() {
 	fi
 }
 
-require_literal project.yml 'macOS: "26.0"'
+require_literal project.yml 'macOS: "15.0"'
 require_literal project.yml 'iOS: "26.0"'
 # Publication is independent of MARKETING_VERSION. The README names the verified
 # public tag; its retained release notes define that download's supported floor.
@@ -85,6 +85,7 @@ source_floor="$(sed -nE 's/^Gancho requires macOS ([0-9.]+) or later.*/\1/p' "$s
 [[ -n "$source_floor" ]] || fail "source version release notes must state their macOS floor"
 if [[ "$source_floor" == 15.* ]]; then
 	require_literal packaging/Casks/gancho.rb 'depends_on macos: :sequoia'
+	require_literal packaging/Casks/gancho.rb 'depends_on arch: :arm64'
 	require_literal packaging/Casks/gancho.rb "Gancho requires macOS ${source_floor} or later."
 else
 	require_literal packaging/Casks/gancho.rb 'depends_on macos: :tahoe'

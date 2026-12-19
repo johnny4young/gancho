@@ -169,6 +169,13 @@ struct DesignTokenGuardTests {
         }
     }
 
+    /// Below macOS 26 a stored "translucent" preference must not reach any
+    /// surface, so app code reads it only through `PanelTranslucency.isEffective`.
+    @Test func appsGateGlassThroughOneHelper() throws {
+        let offenders = try Self.matches(of: #"PanelTranslucency\.(supportsGlass|isEnabled)\b"#)
+        #expect(offenders.isEmpty, "use PanelTranslucency.isEffective: \(offenders)")
+    }
+
     /// The surface and elevation modifiers wrap buttons: a stroke overlaid on
     /// them takes the clicks of everything underneath unless it opts out.
     @Test func surfaceStrokesLetClicksThrough() throws {

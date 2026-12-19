@@ -717,10 +717,14 @@ assertion or disable screenshots to turn a failed capture into a pass.
 
 ## Decisions
 
-1. **Minimum macOS 26 on Apple Silicon / iOS 26.** The Foundation Models tier
-   and Liquid Glass need no availability guards; `IntelligenceCapability`
-   reports only whether Apple Intelligence is ready. SDK-27 APIs are adopted only behind `#available`; beta SDKs are not
-   installed on work machines.
+1. **Minimum macOS 15.0 on Apple Silicon / iOS 26.** The Foundation Models tier,
+   `TranslationSession(installedSource:target:)`, and Liquid Glass require
+   `#available(macOS 26.0, iOS 26.0, *)`; `NSPasteboard.accessBehavior` requires
+   macOS 15.4+; and `SCScreenshotManager.captureImage(in:)` requires macOS 15.2+
+   (earlier 15.0–15.1 captures via `SCShareableContent`).
+   `IntelligenceCapability` distinguishes `.requiresMacOS26` from
+   `.modelUnavailable`. SDK-27 APIs are adopted only behind `#available`; beta
+   SDKs are not installed on work machines.
 2. **XcodeGen project.** `Gancho.xcodeproj` is generated; edit `project.yml` and
    run `make project`.
 3. **Swift 6 strict concurrency.** App modules default to `@MainActor`; shared

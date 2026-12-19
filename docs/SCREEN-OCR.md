@@ -1,7 +1,9 @@
 # Copy text from the screen
 
 macOS feature since v0.8.3, available on the Free tier. Automatic searchable-image
-indexing remains a separate Pro feature. This action requires macOS 26 or later.
+indexing remains a separate Pro feature. This action requires macOS 15 or later
+(using `captureImage(contentFilter:configuration:)` on macOS 15.0–15.1 and
+`captureImage(in:)` on 15.2+).
 
 ## Select and copy
 

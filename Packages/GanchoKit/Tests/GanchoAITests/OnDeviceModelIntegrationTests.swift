@@ -1,9 +1,12 @@
 import Foundation
-import FoundationModels
 import GanchoKit
 import Testing
 
 @testable import GanchoAI
+
+#if canImport(FoundationModels)
+    import FoundationModels
+#endif
 
 /// Live runs against the on-device Foundation Models system model and the
 /// real NLContextualEmbedding assets.
@@ -67,21 +70,25 @@ struct OnDeviceModelIntegrationTests {
     @Test("Context budget: clamped input fits the 4,096-token shared window")
     func contextBudget() async throws {
         try #require(FoundationModelAnnotator.isAvailable, "Apple Intelligence must be enabled")
-        guard #available(macOS 26.4, iOS 26.4, *) else {
-            print("FM tokenCount unavailable (<26.4) — budget verified by clamp only")
-            return
-        }
-        let model = SystemLanguageModel.default
-        print("FM contextSize:", model.contextSize)
+        #if canImport(FoundationModels)
+            guard #available(macOS 26.4, iOS 26.4, *) else {
+                print("FM tokenCount unavailable (<26.4) — budget verified by clamp only")
+                return
+            }
+            let model = SystemLanguageModel.default
+            print("FM contextSize:", model.contextSize)
 
-        // Worst-case clamped input (1,500 chars of dense prose).
-        let clamped = String(
-            String(repeating: "rotate the staging credentials before the deploy ", count: 40)
-                .prefix(1500))
-        let tokens = try await model.tokenCount(for: Prompt(clamped))
-        print("FM tokenCount for 1500-char clamp:", tokens)
-        // Instructions + schema + output must fit in the remainder.
-        #expect(tokens < model.contextSize / 2, "clamp leaves no room for output")
+            // Worst-case clamped input (1,500 chars of dense prose).
+            let clamped = String(
+                String(repeating: "rotate the staging credentials before the deploy ", count: 40)
+                    .prefix(1500))
+            let tokens = try await model.tokenCount(for: Prompt(clamped))
+            print("FM tokenCount for 1500-char clamp:", tokens)
+            // Instructions + schema + output must fit in the remainder.
+            #expect(tokens < model.contextSize / 2, "clamp leaves no room for output")
+        #else
+            print("FM tokenCount unavailable (FoundationModels absent)")
+        #endif
     }
 
     @Test("Oversized input still annotates thanks to the clamp")

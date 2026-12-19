@@ -15,9 +15,11 @@ class Gancho < Formula
   sha256 "0000000000000000000000000000000000000000000000000000000000000000"
   license "FSL-1.1-MIT"
 
-  # Builds from source with the Swift toolchain that ships in Xcode 26.
+  # Builds from source with the Swift toolchain that ships in Xcode 26, which
+  # itself needs macOS 15.6+; Homebrew can only express the major version.
+  depends_on arch: :arm64
   depends_on xcode: ["26.0", :build]
-  depends_on macos: :tahoe
+  depends_on macos: :sequoia
 
   def install
     system "swift", "build", "--disable-sandbox", "--configuration", "release",
