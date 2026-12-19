@@ -23,6 +23,21 @@ public enum PanelTextStyle: Sendable, CaseIterable {
         self == .headline ? .semibold : .regular
     }
 
+    /// Resolves the bundled face at this style and `scale` (Dynamic Type on iOS).
+    public func font(
+        scale: CGFloat = 1, weight: Font.Weight? = nil, design: Font.Design = .default
+    ) -> Font {
+        let resolvedWeight = weight ?? defaultWeight
+        #if os(iOS)
+            return GanchoType.font(
+                design: design, size: defaultSize, weight: resolvedWeight,
+                relativeTo: textStyle)
+        #else
+            return GanchoType.font(
+                design: design, size: baseSize * scale, weight: resolvedWeight)
+        #endif
+    }
+
     #if os(iOS)
         /// The style's size at the default Dynamic Type setting, which a custom
         /// face scales from.
@@ -100,15 +115,10 @@ private struct PanelFontModifier: ViewModifier {
     }
 
     private var font: Font {
-        #if os(iOS)
-            if let style {
-                return GanchoType.font(
-                    design: design, size: style.defaultSize, weight: weight,
-                    relativeTo: style.textStyle)
-            }
-        #endif
-        return GanchoType.font(
-            design: design, size: (style?.baseSize ?? size) * scale, weight: weight)
+        if let style {
+            return style.font(scale: scale, weight: weight, design: design)
+        }
+        return GanchoType.font(design: design, size: size * scale, weight: weight)
     }
 }
 

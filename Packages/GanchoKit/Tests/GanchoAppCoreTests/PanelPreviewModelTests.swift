@@ -159,6 +159,23 @@ struct PanelPreviewModelTests {
         #expect(!structuredPresentation.isTextEditable)
     }
 
+    @Test("Markdown table clips preserve exact raw pipe syntax in preview presentation")
+    func markdownTablePreservesRawSource() async {
+        let rawMarkdown = """
+            | Service | Latency | Notes |
+            | :--- | ---: | --- |
+            | Auth | 12 ms | a \\| b |
+            """
+        let item = ClipItem(
+            kind: .text, preview: "| Service | Latency | Notes |", contentHash: "md-table")
+        let model = PanelPreviewModel()
+
+        await model.load(item) { _ in .text(rawMarkdown) }
+        let presentation = model.presentation(for: item)
+        #expect(presentation.text == rawMarkdown)
+        #expect(presentation.isTextEditable)
+    }
+
     @Test("Unavailable content keeps the metadata fallback read-only")
     func unavailableContentFallsBack() async {
         let item = ClipItem(kind: .text, preview: "metadata", contentHash: "missing")
