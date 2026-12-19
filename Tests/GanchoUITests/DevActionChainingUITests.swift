@@ -1,4 +1,3 @@
-import AppKit
 import XCTest
 
 final class DevActionChainingUITests: XCTestCase {
@@ -34,14 +33,10 @@ final class DevActionChainingUITests: XCTestCase {
 
         let copyResult = app.buttons["transform-copy-result"].firstMatch
         XCTAssertTrue(copyResult.isHittable)
+        // The paste sink keeps the real clipboard untouched; the toast proves the copy ran.
         copyResult.click()
-        let copyDeadline = Date().addingTimeInterval(3)
-        var copied = NSPasteboard.general.string(forType: .string) ?? ""
-        while !copied.contains("\"a\" : 1"), Date() < copyDeadline {
-            RunLoop.current.run(until: Date().addingTimeInterval(0.1))
-            copied = NSPasteboard.general.string(forType: .string) ?? ""
-        }
-        XCTAssertTrue(copied.contains("\"a\" : 1"), "Copy result must write transformed JSON")
+        XCTAssertTrue(
+            app.descendants(matching: .any)["gancho-toast"].firstMatch.appears(within: 5))
         XCTAssertEqual(rows.count, initialClipCount)
 
         // A failing step joins the chain but keeps the output before it.

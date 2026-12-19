@@ -86,8 +86,8 @@ extension ClipPeek {
 
     var pipelineSection: some View {
         PeekTransformPipeline(
-            pipeline: $transformPipeline, source: presentedText,
-            stepSections: TransformCatalog.stepSections(for: activeTransformKind),
+            pipeline: $transformPipeline, source: presentedText, chain: transformChain,
+            stepSections: TransformCatalog.stepSections(for: transformChain.outputKind),
             title: { String(localized: String.LocalizationValue($0.title)) },
             paste: { result in
                 rememberPipeline()
@@ -106,11 +106,7 @@ extension ClipPeek {
     var pendingResult: String? {
         guard !hidesPreview else { return nil }
         if describeMode { return describedChange?.output }
-        if !transformPipeline.isEmpty,
-            case .text(let result) = transformPipeline.run(on: presentedText)
-        {
-            return result
-        }
+        if let result = transformChain.result { return result }
         guard let actionResult, !actionResult.isEmpty else { return nil }
         return actionResult
     }
@@ -201,16 +197,14 @@ extension ClipPeek {
         return [clip] + (offersTransforms ? transformGroups : [])
     }
 
-    /// The kind the next step is suggested for: the chain's output, else the clip's.
-    private var activeTransformKind: ClipContentKind {
-        guard !transformPipeline.isEmpty else { return item.kind }
-        let output = transformPipeline.evaluate(on: presentedText).lastValidOutput
-        return TransformCatalog.inferredKind(for: output, fallbackKind: item.kind)
+    /// The pipeline over the clip, evaluated once per change of either.
+    var transformChain: TransformChain {
+        chainMemo.chain(transformPipeline, source: presentedText, sourceKind: item.kind)
     }
 
     private var transformGroups: [TransformGroup] {
         guard canTransform || canSmartPaste else { return [] }
-        let kind = activeTransformKind
+        let kind = transformChain.outputKind
         var groups = TransformCatalog.groups(
             kind: kind,
             includesRecipes: isTextEditable && !hidesPreview && model.fullStore != nil,
@@ -317,7 +311,23 @@ extension ClipPeek {
     }
 
     /// While a transform runs, only clip verbs run; new transforms wait.
-    private func canRun(_ row: TransformRow) -> Bool { !isThinking || row.isVerb }
+    /// A full chain takes no step, so its step rows read as disabled.
+    private func canRun(_ row: TransformRow) -> Bool {
+        if case .step = row, !transformChain.acceptsStep { return false }
+        return !isThinking || row.isVerb
+    }
+
+    /// Adds a step to the chain; only a step that joined it counts as a run.
+    private func chainStep(_ step: TransformStep) {
+        guard transformPipeline.chain(step, on: presentedText) else { return }
+        actionResult = nil
+        smartPasteFailed = false
+        translationFailed = false
+        if case .dev = step {
+            model.defaults.set(
+                model.defaults.integer(forKey: "dev-actions-run") + 1, forKey: "dev-actions-run")
+        }
+    }
 
     /// A verb runs what its dock button or key runs.
     private func runTransformRow(_ row: TransformRow, dock: [PeekAction]) {
@@ -330,15 +340,7 @@ extension ClipPeek {
         case .recipes:
             recipeRequest = TextRecipeReviewRequest(clipID: item.id)
         case .step(let step):
-            actionResult = nil
-            smartPasteFailed = false
-            translationFailed = false
-            transformPipeline.append(step)
-            if case .dev = step {
-                model.defaults.set(
-                    model.defaults.integer(forKey: "dev-actions-run") + 1,
-                    forKey: "dev-actions-run")
-            }
+            chainStep(step)
         case .smartPaste(let action):
             transformPipeline = TransformPipeline()
             runSmartPaste(action)

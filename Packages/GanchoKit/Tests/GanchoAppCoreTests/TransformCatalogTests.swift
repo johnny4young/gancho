@@ -214,6 +214,73 @@ struct TransformCatalogTests {
         #expect(TransformPipeline().evaluate(on: source).lastValidOutput == source)
     }
 
+    @Test("A new step replaces the failing step, so the chain runs again")
+    func chainReplacesFailingStep() {
+        let source = Data(#"{"a":1}"#.utf8).base64EncodedString()
+        var pipeline = TransformPipeline(steps: [.dev(.base64Decode), .dev(.decodeJWT)])
+        let replaced = pipeline.chain(.dev(.jsonPretty), on: source)
+        #expect(replaced)
+        #expect(pipeline.steps == [.dev(.base64Decode), .dev(.jsonPretty)])
+        guard case .text(let pretty) = pipeline.run(on: source) else {
+            Issue.record("Expected the chain to run")
+            return
+        }
+        #expect(pretty.contains("\"a\" : 1"))
+    }
+
+    @Test("A full chain takes no step unless one fails")
+    func fullChainTakesNoStep() {
+        let full = Array(
+            repeating: TransformStep.text(.trimmed), count: TransformPipeline.maximumSteps)
+        var pipeline = TransformPipeline(steps: full)
+        let chain = TransformChain(pipeline: pipeline, source: " a ", sourceKind: .text)
+        #expect(!chain.acceptsStep)
+        let overflowed = pipeline.chain(.text(.uppercase), on: " a ")
+        #expect(!overflowed)
+        #expect(pipeline.steps == full)
+
+        var failing = TransformPipeline(steps: Array(full.dropLast()) + [.dev(.decodeJWT)])
+        #expect(TransformChain(pipeline: failing, source: " a ", sourceKind: .text).acceptsStep)
+        let swapped = failing.chain(.text(.uppercase), on: " a ")
+        #expect(swapped)
+        #expect(failing.run(on: " a ") == .text("A"))
+    }
+
+    @Test("A chain evaluates once and suggests for its output's kind")
+    func chainSnapshot() {
+        let source = Data(#"{"a":1}"#.utf8).base64EncodedString()
+        let empty = TransformChain(pipeline: TransformPipeline(), source: source, sourceKind: .text)
+        #expect(empty.outputKind == .text)
+        #expect(empty.result == nil)
+
+        let decoded = TransformChain(
+            pipeline: TransformPipeline(steps: [.dev(.base64Decode)]), source: source,
+            sourceKind: .text)
+        #expect(decoded.outputKind == .json)
+        #expect(decoded.result == #"{"a":1}"#)
+
+        let failing = TransformChain(
+            pipeline: TransformPipeline(steps: [.dev(.base64Decode), .dev(.decodeJWT)]),
+            source: source, sourceKind: .text)
+        #expect(failing.result == nil)
+        #expect(failing.evaluation.lastValidOutput == #"{"a":1}"#)
+    }
+
+    @Test("The chain memo never serves a stale chain")
+    func chainMemoTracksInputs() {
+        let memo = TransformChainMemo()
+        let decode = TransformPipeline(steps: [.dev(.base64Decode)])
+        let first = Data("one".utf8).base64EncodedString()
+        let second = Data("two".utf8).base64EncodedString()
+        #expect(memo.chain(decode, source: first, sourceKind: .text).result == "one")
+        #expect(memo.chain(decode, source: first, sourceKind: .text).result == "one")
+        #expect(memo.chain(decode, source: second, sourceKind: .text).result == "two")
+        let upper = TransformPipeline(steps: [.dev(.base64Decode), .text(.uppercase)])
+        #expect(memo.chain(upper, source: second, sourceKind: .text).result == "TWO")
+        #expect(
+            memo.chain(TransformPipeline(), source: second, sourceKind: .url).outputKind == .url)
+    }
+
     @Test("All DevActions and text transforms remain reachable while prioritizing inferred kind")
     func stepSectionsAndInferredKind() {
         #expect(TransformCatalog.inferredKind(for: #"{"a":1}"#, fallbackKind: .text) == .json)

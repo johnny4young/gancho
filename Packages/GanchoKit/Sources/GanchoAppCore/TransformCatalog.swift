@@ -117,6 +117,66 @@ public struct TransformPipeline: Equatable, Sendable {
         if let failed = evaluation.failedStepIndex { return .failed(stepIndex: failed) }
         return .text(evaluation.lastValidOutput)
     }
+
+    /// Adds `step` where it can run: in place of the first failing step, else at
+    /// the end. Returns false when a full chain has no failing step to replace.
+    @discardableResult
+    public mutating func chain(_ step: TransformStep, on source: String) -> Bool {
+        if let failed = evaluate(on: source).failedStepIndex {
+            steps[failed] = step
+            return true
+        }
+        guard !isFull else { return false }
+        steps.append(step)
+        return true
+    }
+}
+
+/// One evaluation of a pipeline over its source, and the kind its output suggests.
+public struct TransformChain: Equatable, Sendable {
+    public let pipeline: TransformPipeline
+    public let evaluation: TransformPipeline.Evaluation
+    public let outputKind: ClipContentKind
+
+    public init(pipeline: TransformPipeline, source: String, sourceKind: ClipContentKind) {
+        self.pipeline = pipeline
+        evaluation = pipeline.evaluate(on: source)
+        outputKind =
+            pipeline.isEmpty
+            ? sourceKind
+            : TransformCatalog.inferredKind(
+                for: evaluation.lastValidOutput, fallbackKind: sourceKind)
+    }
+
+    /// The text that pastes: nil while empty or while a step fails.
+    public var result: String? {
+        pipeline.isEmpty || evaluation.failedStepIndex != nil ? nil : evaluation.lastValidOutput
+    }
+
+    /// Whether `TransformPipeline.chain` would take another step.
+    public var acceptsStep: Bool { evaluation.failedStepIndex != nil || !pipeline.isFull }
+}
+
+/// Keeps the last chain so repeated reads in one render run the pipeline once.
+public final class TransformChainMemo {
+    private var key: (pipeline: TransformPipeline, source: String, kind: ClipContentKind)?
+    private var cached: TransformChain?
+
+    public init() {}
+
+    public func chain(
+        _ pipeline: TransformPipeline, source: String, sourceKind: ClipContentKind
+    ) -> TransformChain {
+        if let key, let cached, key.pipeline == pipeline, key.kind == sourceKind,
+            key.source == source
+        {
+            return cached
+        }
+        let chain = TransformChain(pipeline: pipeline, source: source, sourceKind: sourceKind)
+        key = (pipeline, source, sourceKind)
+        cached = chain
+        return chain
+    }
 }
 
 /// A verb of the clip itself: what the dock's buttons and their keys run.

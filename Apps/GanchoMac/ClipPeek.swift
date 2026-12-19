@@ -52,6 +52,7 @@ struct ClipPeek: View {
     @State var visibleDockIDs: [String] = []
     @Environment(\.panelTypeScale) var typeScale
     @State var transformPipeline = TransformPipeline()
+    @State var chainMemo = TransformChainMemo()
     @State var describeMode = false
     @State var describedChange: DescribedChange?
     @State var describeRequest = UUID()

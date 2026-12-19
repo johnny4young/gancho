@@ -8,6 +8,7 @@ import SwiftUI
 struct PeekTransformPipeline: View {
     @Binding var pipeline: TransformPipeline
     let source: String
+    let chain: TransformChain
     let stepSections: [TransformCatalog.StepSection]
     let title: (TransformStep) -> String
     let paste: (String) -> Void
@@ -21,7 +22,7 @@ struct PeekTransformPipeline: View {
     @FocusState private var nameFocused: Bool
 
     var body: some View {
-        let evaluation = pipeline.evaluate(on: source)
+        let evaluation = chain.evaluation
         VStack(alignment: .leading, spacing: GanchoTokens.Spacing.sm) {
             HStack(alignment: .top) {
                 FlowLayout(spacing: GanchoTokens.Spacing.xxs) {
@@ -176,7 +177,7 @@ struct PeekTransformPipeline: View {
             ForEach(stepSections) { section in
                 Section {
                     ForEach(section.steps, id: \.self) { step in
-                        Button(title(step)) { pipeline.append(step) }
+                        Button(title(step)) { pipeline.chain(step, on: source) }
                     }
                 }
             }
@@ -187,7 +188,7 @@ struct PeekTransformPipeline: View {
         .menuStyle(.borderlessButton)
         .fixedSize()
         .frame(height: 24)
-        .disabled(pipeline.isFull)
+        .disabled(!chain.acceptsStep)
         .accessibilityIdentifier("transform-add-step")
     }
 
