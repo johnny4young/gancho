@@ -10,6 +10,7 @@ import SwiftUI
 /// classifier is always on. Zero network, every tier.
 struct IntelligenceView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.colorSchemeContrast) private var contrast
 
     private struct Stage: Identifiable {
         let symbol: String
@@ -47,6 +48,7 @@ struct IntelligenceView: View {
             HStack {
                 Label("Intelligence", systemImage: "sparkles")
                     .font(.title2.bold())
+                    .accessibilityAddTraits(.isHeader)
                 Spacer()
                 Label("On-device", systemImage: "lock.shield")
                     .font(.caption.weight(.semibold))
@@ -69,30 +71,35 @@ struct IntelligenceView: View {
                         "sparkles", GanchoTokens.Palette.ink2, "Smarter titles",
                         // swiftlint:disable:next line_length
                         "Apple Intelligence writes a short, specific title on-device, falling back to heuristics on any failure — and never puts a secret in a title.",
-                        isOn: $model.intelligence.intelligentTitles)
+                        isOn: $model.intelligence.intelligentTitles,
+                        identifier: "intelligence-toggle-titles")
                     toggleRow(
                         "magnifyingglass", GanchoTokens.Palette.kindTint(for: .url),
                         "Semantic retrieval",
                         // swiftlint:disable:next line_length
                         "Builds a local 512-dim index for Ask your clipboard and board suggestions. Main history search stays exact, fuzzy, and regex.",
-                        isOn: $model.intelligence.semanticSearch)
+                        isOn: $model.intelligence.semanticSearch,
+                        identifier: "intelligence-toggle-semantic-search")
                     toggleRow(
                         "photo", GanchoTokens.Palette.kindTint(for: .image),
                         "Searchable screenshots",
                         // swiftlint:disable:next line_length
                         "On-device OCR reads text out of image clips and adds it to the full-text index, so a screenshot is findable by the words inside it.",
-                        isOn: $model.intelligence.searchableScreenshots)
+                        isOn: $model.intelligence.searchableScreenshots,
+                        identifier: "intelligence-toggle-screenshots")
                     toggleRow(
                         "wand.and.sparkles", GanchoTokens.Palette.ink2, "Smart paste",
                         // swiftlint:disable:next line_length
                         "Rewrite a clip before pasting — summarize, fix grammar, change tone, pull key points, or redact PII. Model-backed rewrites use Apple Intelligence on-device; deterministic redaction needs no model.",
-                        isOn: $model.intelligence.smartPaste)
+                        isOn: $model.intelligence.smartPaste,
+                        identifier: "intelligence-toggle-smart-paste")
                     toggleRow(
                         "square.stack", GanchoTokens.Palette.kindTint(for: .fileReference),
                         "Suggest boards",
                         // swiftlint:disable:next line_length
                         "When a clip looks like ones you've filed before, gancho suggests the board it probably belongs to — one tap to file it. On-device, never automatic.",
-                        isOn: $model.intelligence.autoBoard)
+                        isOn: $model.intelligence.autoBoard,
+                        identifier: "intelligence-toggle-auto-board")
                     toggleRow(
                         "arrow.up.to.line", GanchoTokens.Palette.ink2, "Up next",
                         // swiftlint:disable:next line_length
@@ -104,11 +111,12 @@ struct IntelligenceView: View {
 
                 Section {
                     toggleRow(
-                        "lock", GanchoTokens.Palette.kindTint(for: .secret),
+                        "lock", GanchoTokens.Palette.danger,
                         "Detect & mask secrets",
                         // swiftlint:disable:next line_length
                         "If you copy a key by accident, gancho masks the preview (●●●● + last 4) and auto-expires it after 10 minutes. Deterministic, on-device.",
-                        isOn: $model.intelligence.detectSecrets)
+                        isOn: $model.intelligence.detectSecrets,
+                        identifier: "intelligence-toggle-detect-secrets")
                     if model.intelligence.detectSecrets {
                         secretChips
                         if model.intelligence.secretDetection.exceptionCount > 0 {
@@ -179,22 +187,34 @@ struct IntelligenceView: View {
                 VStack(spacing: 5) {
                     Image(systemName: stage.symbol)
                         .font(.system(size: 17))
-                        .foregroundStyle(stage.tint)
+                        .foregroundStyle(ReadableInk(base: stage.tint, onWash: 0.13))
                         .frame(width: 38, height: 38)
                         .background(stage.tint.opacity(0.13), in: .rect(cornerRadius: 11))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 11, style: .continuous)
+                                .strokeBorder(
+                                    contrast == .increased
+                                        ? GanchoTokens.Palette.hairline : Color.clear,
+                                    lineWidth: GanchoTokens.Stroke.hairline
+                                )
+                                .allowsHitTesting(false)
+                        )
+                        .accessibilityHidden(true)
                     Text(stage.title).font(.caption2.weight(.semibold))
                         .multilineTextAlignment(.center)
                         .fixedSize(horizontal: false, vertical: true)
-                    Text(stage.sub).font(.system(size: 9)).foregroundStyle(.tertiary)
-                        .multilineTextAlignment(.center)
-                        .fixedSize(horizontal: false, vertical: true)
+                    Text(stage.sub).font(.system(size: 9)).foregroundStyle(
+                        GanchoTokens.Palette.ink3
+                    )
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
                 }
                 .frame(maxWidth: .infinity, alignment: .top)
                 .accessibilityElement(children: .combine)
                 .accessibilityIdentifier("intelligence-stage-\(index)")
                 if index < stages.count - 1 {
                     Image(systemName: "chevron.right")
-                        .font(.caption2).foregroundStyle(.tertiary)
+                        .font(.caption2).foregroundStyle(GanchoTokens.Palette.ink3)
                         .accessibilityHidden(true)
                 }
             }
@@ -209,7 +229,10 @@ struct IntelligenceView: View {
     ) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: GanchoTokens.Spacing.xs) {
-                Image(systemName: symbol).foregroundStyle(tint).frame(width: 20)
+                Image(systemName: symbol)
+                    .foregroundStyle(ReadableInk(base: tint))
+                    .frame(width: 20)
+                    .accessibilityHidden(true)
                 Text(title).font(.callout.weight(.medium))
                 Spacer(minLength: 0)
                 if alwaysOn {
@@ -219,6 +242,15 @@ struct IntelligenceView: View {
                         .padding(.horizontal, GanchoTokens.Spacing.xs)
                         .padding(.vertical, 2)
                         .background(GanchoTokens.Palette.controlFill, in: Capsule())
+                        .overlay(
+                            Capsule()
+                                .strokeBorder(
+                                    contrast == .increased
+                                        ? GanchoTokens.Palette.hairline : Color.clear,
+                                    lineWidth: GanchoTokens.Stroke.hairline
+                                )
+                                .allowsHitTesting(false)
+                        )
                 }
             }
             Text(description).font(.caption).foregroundStyle(.secondary)
@@ -227,16 +259,19 @@ struct IntelligenceView: View {
 
     private func toggleRow(
         _ symbol: String, _ tint: Color, _ title: LocalizedStringKey,
-        _ description: LocalizedStringKey, isOn: Binding<Bool>, identifier: String? = nil
+        _ description: LocalizedStringKey, isOn: Binding<Bool>, identifier: String
     ) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Toggle(isOn: isOn) {
                 HStack(spacing: GanchoTokens.Spacing.xs) {
-                    Image(systemName: symbol).foregroundStyle(tint).frame(width: 20)
+                    Image(systemName: symbol)
+                        .foregroundStyle(ReadableInk(base: tint))
+                        .frame(width: 20)
+                        .accessibilityHidden(true)
                     Text(title).font(.callout.weight(.medium))
                 }
             }
-            .accessibilityIdentifier(identifier ?? "")
+            .accessibilityIdentifier(identifier)
             Text(description).font(.caption).foregroundStyle(.secondary)
         }
     }
@@ -248,34 +283,35 @@ struct IntelligenceView: View {
                 Button {
                     model.intelligence.secretDetection.setGroup(group, enabled: !isEnabled)
                 } label: {
-                    HStack(spacing: 4) {
+                    let chipContent = HStack(spacing: 4) {
                         Image(systemName: isEnabled ? "checkmark" : "xmark")
                             .font(.system(size: 9, weight: .bold))
+                            .accessibilityHidden(true)
                         Text(LocalizedStringKey(group.title))
                             .font(.caption2.weight(.semibold))
                     }
                     .padding(.horizontal, GanchoTokens.Spacing.xs)
                     .padding(.vertical, 3)
-                    .foregroundStyle(
-                        isEnabled
-                            ? GanchoTokens.Palette.kindTint(for: .secret)
-                            : GanchoTokens.Palette.ink3
-                    )
-                    .background(
-                        isEnabled
-                            ? GanchoTokens.Palette.kindTint(for: .secret).opacity(0.1)
-                            : GanchoTokens.Palette.controlFill,
-                        in: Capsule()
-                    )
-                    .overlay(
-                        Capsule().strokeBorder(
-                            isEnabled
-                                ? GanchoTokens.Palette.kindTint(for: .secret).opacity(0.28)
-                                : GanchoTokens.Palette.hairline,
-                            lineWidth: GanchoTokens.Stroke.hairline)
-                    )
+
+                    if isEnabled {
+                        chipContent.ganchoTintedPill(GanchoTokens.Palette.danger, wash: 0.12)
+                    } else {
+                        chipContent
+                            .foregroundStyle(GanchoTokens.Palette.ink2)
+                            .background(GanchoTokens.Palette.controlFill, in: Capsule())
+                            .overlay(
+                                Capsule().strokeBorder(
+                                    GanchoTokens.Palette.hairline,
+                                    lineWidth: GanchoTokens.Stroke.hairline
+                                )
+                                .allowsHitTesting(false)
+                            )
+                    }
                 }
-                .buttonStyle(.plain)
+                .ganchoPlainButton(cornerRadius: 999)
+                .accessibilityLabel(Text(LocalizedStringKey(group.title)))
+                .accessibilityValue(isEnabled ? Text("Enabled") : Text("Disabled"))
+                .accessibilityHint(Text("Toggles detection for this category"))
                 .accessibilityAddTraits(isEnabled ? .isSelected : [])
                 .accessibilityIdentifier("intelligence-secret-group-\(group.rawValue)")
             }

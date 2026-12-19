@@ -120,14 +120,28 @@ private enum SettingsTab: String, CaseIterable, Identifiable {
 
 private struct SettingsSidebar: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.colorSchemeContrast) private var contrast
     @Binding var selection: SettingsTab
     @FocusState private var focusedTab: SettingsTab?
+    @FocusState private var isTabListFocused: Bool
+    @FocusState private var isPrivacyCardFocused: Bool
+    @State private var hoveredTab: SettingsTab?
+    @State private var isPrivacyCardHovered = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            ForEach(SettingsTab.allCases) { tab in
-                sidebarRow(tab)
+            // Plain buttons take keyboard focus only with Keyboard Navigation on,
+            // so the list itself is focusable and ↑/↓ move the selection.
+            VStack(alignment: .leading, spacing: 2) {
+                ForEach(SettingsTab.allCases) { tab in
+                    sidebarRow(tab)
+                }
             }
+            .focusable()
+            .focusEffectDisabled()
+            .focused($isTabListFocused)
+            .onKeyPress(.upArrow) { moveSelection(by: -1) }
+            .onKeyPress(.downArrow) { moveSelection(by: 1) }
             Spacer(minLength: 0)
             privacyCenterCard
         }
@@ -145,9 +159,18 @@ private struct SettingsSidebar: View {
         .background(Color(nsColor: .windowBackgroundColor))
     }
 
+    private func moveSelection(by delta: Int) -> KeyPress.Result {
+        let tabs = SettingsTab.allCases
+        guard let index = tabs.firstIndex(of: selection), tabs.indices.contains(index + delta)
+        else { return .ignored }
+        selection = tabs[index + delta]
+        return .handled
+    }
+
     /// The Privacy Center sits under every pane, where its proofs are one click away.
     private var privacyCenterCard: some View {
-        Button {
+        let shape = RoundedRectangle(cornerRadius: GanchoTokens.Radius.md, style: .continuous)
+        return Button {
             model.privacyCenterWindow.show(model: model)
         } label: {
             HStack(spacing: GanchoTokens.Spacing.xs) {
@@ -164,13 +187,27 @@ private struct SettingsSidebar: View {
             }
             .padding(10)
             .background(
-                GanchoTokens.Palette.controlFill,
-                in: RoundedRectangle(cornerRadius: GanchoTokens.Radius.md, style: .continuous)
+                isPrivacyCardHovered
+                    ? GanchoTokens.Palette.selectionWash : GanchoTokens.Palette.controlFill,
+                in: shape
             )
+            .overlay(
+                shape.strokeBorder(
+                    contrast == .increased ? GanchoTokens.Palette.hairline : Color.clear,
+                    lineWidth: GanchoTokens.Stroke.hairline
+                )
+                .allowsHitTesting(false)
+            )
+            .ganchoFocusRing(isPrivacyCardFocused, cornerRadius: GanchoTokens.Radius.md)
             .contentShape(RoundedRectangle(cornerRadius: GanchoTokens.Radius.md))
         }
         .buttonStyle(.plain)
+        .focusEffectDisabled()
+        .focused($isPrivacyCardFocused)
+        .onHover { isPrivacyCardHovered = $0 }
         .padding(.bottom, GanchoTokens.Spacing.sm)
+        .accessibilityLabel(Text("Privacy Center"))
+        .accessibilityHint(Text("No content analytics · receipt · agents"))
         .accessibilityIdentifier("settings-privacy-center-card")
     }
 
@@ -179,9 +216,10 @@ private struct SettingsSidebar: View {
     /// is one state the window owns.
     private func sidebarRow(_ tab: SettingsTab) -> some View {
         let isActive = tab == selection
+        let shape = RoundedRectangle(cornerRadius: GanchoTokens.Radius.sm, style: .continuous)
         return Button {
             selection = tab
-            focusedTab = tab
+            isTabListFocused = true
         } label: {
             Label {
                 Text(tab.titleKey)
@@ -195,15 +233,25 @@ private struct SettingsSidebar: View {
             .padding(.horizontal, GanchoTokens.Spacing.sm)
             .padding(.vertical, GanchoTokens.Spacing.xs)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .ganchoTab(
-                selected: isActive, idle: .primary,
-                in: RoundedRectangle(cornerRadius: GanchoTokens.Radius.sm, style: .continuous)
+            .background(
+                hoveredTab == tab && !isActive ? GanchoTokens.Palette.controlFill : Color.clear,
+                in: shape
             )
-            .contentShape(
-                RoundedRectangle(cornerRadius: GanchoTokens.Radius.sm, style: .continuous))
+            .ganchoTab(selected: isActive, idle: .primary, in: shape)
+            .ganchoFocusRing(isTabListFocused && isActive, cornerRadius: GanchoTokens.Radius.sm)
+            .overlay(
+                shape.strokeBorder(
+                    contrast == .increased && hoveredTab == tab && !isActive
+                        ? GanchoTokens.Palette.hairline : Color.clear,
+                    lineWidth: GanchoTokens.Stroke.hairline
+                )
+                .allowsHitTesting(false)
+            )
+            .contentShape(shape)
         }
         .buttonStyle(.plain)
         .focused($focusedTab, equals: tab)
+        .onHover { hoveredTab = $0 ? tab : (hoveredTab == tab ? nil : hoveredTab) }
         .accessibilityAddTraits(isActive ? .isSelected : [])
         .accessibilityIdentifier("settings-tab-\(tab.rawValue)")
     }

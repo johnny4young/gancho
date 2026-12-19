@@ -32,14 +32,17 @@ struct TextSelectionReviewList: View {
                     Spacer()
                     Button("Move up", systemImage: "arrow.up") { parts.swapAt(index, index - 1) }
                         .labelStyle(.iconOnly).disabled(index == 0)
+                        .accessibilityHint(Text("Clip \(index + 1)"))
                         .accessibilityIdentifier("text-selection-move-up-button")
                     Button("Move down", systemImage: "arrow.down") {
                         parts.swapAt(index, index + 1)
                     }
                     .labelStyle(.iconOnly).disabled(index + 1 == parts.count)
+                    .accessibilityHint(Text("Clip \(index + 1)"))
                     .accessibilityIdentifier("text-selection-move-down-button")
                     Button("Remove", systemImage: "minus.circle") { parts.remove(at: index) }
                         .labelStyle(.iconOnly)
+                        .accessibilityHint(Text("Clip \(index + 1)"))
                         .accessibilityIdentifier("text-selection-remove-button")
                 }
             }

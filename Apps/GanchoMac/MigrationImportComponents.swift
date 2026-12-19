@@ -35,6 +35,7 @@ struct MigrationImportSourceChoice: View {
         VStack(alignment: .leading, spacing: GanchoTokens.Spacing.md) {
             Text("Choose a source")
                 .font(.title3.bold())
+                .accessibilityAddTraits(.isHeader)
             HStack(spacing: GanchoTokens.Spacing.sm) {
                 sourceButton(
                     title: "Maccy database",
@@ -57,7 +58,16 @@ struct MigrationImportSourceChoice: View {
             .foregroundStyle(.secondary)
             .padding(GanchoTokens.Spacing.sm)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 10))
+            .background(
+                GanchoTokens.Palette.controlFill, in: RoundedRectangle(cornerRadius: 10)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 10)
+                    .strokeBorder(
+                        GanchoTokens.Palette.hairline, lineWidth: GanchoTokens.Stroke.hairline
+                    )
+                    .allowsHitTesting(false)
+            )
             Spacer(minLength: 0)
         }
         .padding(GanchoTokens.Spacing.lg)
@@ -88,10 +98,10 @@ struct MigrationImportSourceChoice: View {
             }
             .padding(GanchoTokens.Spacing.md)
             .frame(maxWidth: .infinity, minHeight: 150, alignment: .leading)
+            .ganchoSurface(radius: GanchoTokens.Radius.md)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
-        .ganchoSurface(radius: GanchoTokens.Radius.md)
+        .ganchoPlainButton(cornerRadius: GanchoTokens.Radius.md)
         .accessibilityIdentifier(identifier)
     }
 }
@@ -126,6 +136,7 @@ struct MigrationImportReview: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Review before importing")
                         .font(.title3.bold())
+                        .accessibilityAddTraits(.isHeader)
                     Text(preview.sourceName)
                         .font(.caption)
                         .foregroundStyle(.secondary)

@@ -25,7 +25,13 @@ extension LibraryView {
                 }
             }
             .padding(GanchoTokens.Spacing.sm)
-            .background(.quaternary, in: roundedCard)
+            .background(GanchoTokens.Palette.controlFill, in: roundedCard)
+            .overlay(
+                roundedCard.strokeBorder(
+                    GanchoTokens.Palette.hairline2, lineWidth: GanchoTokens.Stroke.hairline
+                )
+                .allowsHitTesting(false)
+            )
             .accessibilityElement(children: .contain)
         }
         if draftIsProtected {
@@ -41,8 +47,12 @@ extension LibraryView {
             TextField("Snippet title", text: $draft.edited.title)
                 .textFieldStyle(.plain)
                 .font(.title2.weight(.semibold))
+                .padding(.horizontal, 4)
+                .padding(.vertical, 2)
+                .ganchoFocusRing(focusedField == .title, cornerRadius: GanchoTokens.Radius.sm)
                 .focused($focusedField, equals: .title)
                 .onSubmit { save() }
+                .accessibilityLabel(Text("Snippet title"))
                 .accessibilityIdentifier("snippet-title")
 
             HStack(spacing: GanchoTokens.Spacing.xs) {
@@ -55,14 +65,18 @@ extension LibraryView {
                 .frame(minHeight: 220)
                 .clipShape(roundedCard)
                 .overlay(
-                    roundedCard.strokeBorder(.separator, lineWidth: GanchoTokens.Stroke.hairline))
+                    roundedCard.strokeBorder(
+                        GanchoTokens.Palette.hairline2, lineWidth: GanchoTokens.Stroke.hairline
+                    )
+                    .allowsHitTesting(false)
+                )
 
             Text(
                 // swiftlint:disable:next line_length
                 "Type the keyword in the panel to insert this snippet. Add {field} placeholders to fill in before pasting."
             )
             .font(.caption2)
-            .foregroundStyle(.tertiary)
+            .foregroundStyle(GanchoTokens.Palette.ink3)
 
             let fields = SnippetTemplate.fields(in: draft.edited.body)
             if !fields.isEmpty {
@@ -95,10 +109,17 @@ extension LibraryView {
     func kindPill(_ kind: ClipContentKind) -> some View {
         Label(LocalizedStringKey(kind.rawValue), systemImage: kind.symbolName)
             .font(.caption.weight(.medium))
-            .foregroundStyle(.secondary)
+            .foregroundStyle(GanchoTokens.Palette.ink2)
             .padding(.horizontal, GanchoTokens.Spacing.xs)
             .padding(.vertical, GanchoTokens.Spacing.xxs)
-            .background(.quaternary, in: Capsule())
+            .background(GanchoTokens.Palette.controlFill, in: Capsule())
+            .overlay(
+                Capsule()
+                    .strokeBorder(
+                        GanchoTokens.Palette.hairline, lineWidth: GanchoTokens.Stroke.hairline
+                    )
+                    .allowsHitTesting(false)
+            )
             .accessibilityIdentifier("snippet-kind")
     }
 
@@ -107,17 +128,28 @@ extension LibraryView {
             Image(systemName: "bolt.fill")
                 .font(.caption2)
                 .foregroundStyle(GanchoTokens.Palette.ink2)
+                .accessibilityHidden(true)
             TextField("Keyword", text: $draft.edited.keyword)
                 .textFieldStyle(.plain)
                 .font(.callout.monospaced())
                 .frame(maxWidth: 160)
                 .focused($focusedField, equals: .keyword)
                 .onSubmit { save() }
+                .accessibilityLabel(Text("Snippet keyword"))
+                .accessibilityHint(Text("Triggers on this keyword in the panel"))
                 .accessibilityIdentifier("snippet-keyword")
         }
         .padding(.horizontal, GanchoTokens.Spacing.xs)
         .padding(.vertical, GanchoTokens.Spacing.xxs)
-        .background(.quaternary, in: Capsule())
+        .background(GanchoTokens.Palette.controlFill, in: Capsule())
+        .overlay(
+            Capsule()
+                .strokeBorder(
+                    GanchoTokens.Palette.hairline2, lineWidth: GanchoTokens.Stroke.hairline
+                )
+                .allowsHitTesting(false)
+        )
+        .ganchoFocusRing(focusedField == .keyword, cornerRadius: 999)
     }
 
     func fieldStrip(_ fields: [SnippetTemplate.Field]) -> some View {
@@ -160,7 +192,6 @@ extension LibraryView {
                     demote()
                 }
                 .disabled(draft.isMissing)
-                .foregroundStyle(.secondary)
                 Spacer(minLength: 0)
                 ActionButton("Copy", systemImage: "doc.on.doc", identifier: "snippet-copy") {
                     SystemPasteboardWriter().write(.text(draft.edited.body), asPlainText: true)

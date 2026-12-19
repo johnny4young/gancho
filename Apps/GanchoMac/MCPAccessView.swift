@@ -120,7 +120,8 @@ struct MCPAccessView: View {
                 .font(.footnote)
             } icon: {
                 Image(systemName: "lock.fill")
-                    .foregroundStyle(GanchoTokens.Palette.kindTint(for: .secret))
+                    .foregroundStyle(GanchoTokens.Palette.danger)
+                    .accessibilityHidden(true)
             }
             Label {
                 Text("Revoke interrupts the client's next call without restarting its server.")
@@ -151,7 +152,7 @@ struct MCPAccessView: View {
                 Spacer()
                 Text("Metadata only — never requests or clip content")
                     .font(.caption)
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(GanchoTokens.Palette.ink3)
                     .textCase(nil)
             }
         }
@@ -174,11 +175,13 @@ struct MCPAccessView: View {
                         model.toasts.show(GanchoToast(message: "Copied"))
                     }
                     .controlSize(.small)
+                    .accessibilityLabel(Text("Copy server command for \(grant.safeClientName)"))
                     .accessibilityIdentifier("mcp-copy-command-\(slug)")
                     Button("Revoke", role: .destructive) {
                         model.revokeMCPGrant(id: grant.id)
                     }
                     .controlSize(.small)
+                    .accessibilityLabel(Text("Revoke \(grant.safeClientName)"))
                     .accessibilityIdentifier("mcp-revoke-client-\(slug)")
                 } else if state == .expired, grant.canRenew {
                     Menu("Renew") {
@@ -188,8 +191,10 @@ struct MCPAccessView: View {
                             }
                         }
                     }
+                    .buttonStyle(.automatic)
                     .controlSize(.small)
                     .fixedSize()
+                    .accessibilityLabel(Text("Renew \(grant.safeClientName)"))
                     .accessibilityIdentifier("mcp-renew-client-\(slug)")
                 }
             }
@@ -210,7 +215,7 @@ struct MCPAccessView: View {
             if state == .active {
                 Text(verbatim: connectionCommand(for: grant))
                     .font(.caption2.monospaced())
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(GanchoTokens.Palette.ink3)
                     .textSelection(.enabled)
                     .lineLimit(1)
             }
@@ -271,12 +276,15 @@ struct MCPAccessView: View {
     private var statusBadge: some View {
         HStack(spacing: 6) {
             Circle()
-                .fill(enabled ? GanchoTokens.Palette.ink : Color.secondary)
+                .fill(enabled ? GanchoTokens.Palette.ink : GanchoTokens.Palette.ink3)
                 .frame(width: 7, height: 7)
+                .accessibilityHidden(true)
             Text(enabled ? "On" : "Off")
         }
         .font(.caption.weight(.semibold))
-        .foregroundStyle(enabled ? GanchoTokens.Palette.ink : Color.secondary)
+        .foregroundStyle(enabled ? GanchoTokens.Palette.ink : GanchoTokens.Palette.ink3)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(Text(enabled ? "Local MCP server: On" : "Local MCP server: Off"))
     }
 
     private var activeGrantCount: Int {

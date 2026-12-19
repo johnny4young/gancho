@@ -58,14 +58,20 @@ final class SnippetBodyEditorHandle {
 struct SyntaxTextView: NSViewRepresentable {
     @Binding var text: String
     var accessibilityID: String
+    var accessibilityLabel: String?
+    var accessibilityHelp: String?
     var handle: SnippetBodyEditorHandle?
 
     init(
         text: Binding<String>, accessibilityID: String = "snippet-editor",
+        accessibilityLabel: String? = nil,
+        accessibilityHelp: String? = nil,
         handle: SnippetBodyEditorHandle? = nil
     ) {
         self._text = text
         self.accessibilityID = accessibilityID
+        self.accessibilityLabel = accessibilityLabel
+        self.accessibilityHelp = accessibilityHelp
         self.handle = handle
     }
 
@@ -97,9 +103,15 @@ struct SyntaxTextView: NSViewRepresentable {
         textView.isHorizontallyResizable = false
         textView.autoresizingMask = [.width]
         textView.setAccessibilityIdentifier(accessibilityID)
+        textView.setAccessibilityLabel(
+            accessibilityLabel ?? AppLanguage.localizedString("Snippet body"))
+        textView.setAccessibilityHelp(
+            accessibilityHelp ?? AppLanguage.localizedString("Command-S saves changes"))
         textView.string = text
 
-        let scrollView = NSScrollView()
+        let scrollView = SyntaxScrollView { [weak coordinator = context.coordinator] in
+            coordinator?.refreshAppearance()
+        }
         scrollView.documentView = textView
         scrollView.hasVerticalScroller = true
         scrollView.drawsBackground = true
@@ -110,6 +122,7 @@ struct SyntaxTextView: NSViewRepresentable {
         scrollView.verticalRulerView = ruler
 
         context.coordinator.textView = textView
+        context.coordinator.scrollView = scrollView
         context.coordinator.ruler = ruler
         context.coordinator.applyHighlight()
         handle?.textView = textView
@@ -119,6 +132,11 @@ struct SyntaxTextView: NSViewRepresentable {
     func updateNSView(_ scrollView: NSScrollView, context: Context) {
         context.coordinator.parent = self
         guard let textView = scrollView.documentView as? NSTextView else { return }
+        textView.setAccessibilityIdentifier(accessibilityID)
+        textView.setAccessibilityLabel(
+            accessibilityLabel ?? AppLanguage.localizedString("Snippet body"))
+        textView.setAccessibilityHelp(
+            accessibilityHelp ?? AppLanguage.localizedString("Command-S saves changes"))
         // Only push external (model-driven) changes back into the view — never
         // the value the user is typing, which would fight the cursor.
         if textView.string != text {
@@ -132,9 +150,17 @@ struct SyntaxTextView: NSViewRepresentable {
     final class Coordinator: NSObject, NSTextViewDelegate {
         var parent: SyntaxTextView
         weak var textView: NSTextView?
+        weak var scrollView: NSScrollView?
         weak var ruler: LineNumberRulerView?
 
         init(_ parent: SyntaxTextView) { self.parent = parent }
+
+        func refreshAppearance() {
+            textView?.backgroundColor = GanchoTokens.Syntax.editorSurface
+            scrollView?.backgroundColor = GanchoTokens.Syntax.editorSurface
+            applyHighlight()
+            ruler?.needsDisplay = true
+        }
 
         func textDidChange(_ notification: Notification) {
             guard let textView else { return }
@@ -168,8 +194,7 @@ struct SyntaxTextView: NSViewRepresentable {
                 case .placeholder:
                     storage.addAttribute(
                         .backgroundColor,
-                        value: GanchoTokens.Syntax.nsColor(for: .placeholder)
-                            .withAlphaComponent(0.16),
+                        value: GanchoTokens.Syntax.nsBackgroundColor(for: .placeholder),
                         range: nsRange)
                 default:
                     break
@@ -178,12 +203,32 @@ struct SyntaxTextView: NSViewRepresentable {
             // Over the code tint: these spans can hold spaces the tokenizer skips.
             for token in SnippetTemplate.tokens(in: string) {
                 let color = GanchoTokens.Syntax.nsColor(for: token.placeholder)
+                let background = GanchoTokens.Syntax.nsBackgroundColor(for: token.placeholder)
                 let nsRange = NSRange(token.range, in: string)
                 storage.addAttribute(.foregroundColor, value: color, range: nsRange)
-                storage.addAttribute(
-                    .backgroundColor, value: color.withAlphaComponent(0.16), range: nsRange)
+                storage.addAttribute(.backgroundColor, value: background, range: nsRange)
             }
             storage.endEditing()
+        }
+    }
+}
+
+@MainActor
+private final class SyntaxScrollView: NSScrollView {
+    private let onAppearanceChange: () -> Void
+
+    init(onAppearanceChange: @escaping () -> Void) {
+        self.onAppearanceChange = onAppearanceChange
+        super.init(frame: .zero)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            onAppearanceChange()
         }
     }
 }
@@ -206,11 +251,18 @@ final class LineNumberRulerView: NSRulerView {
     @available(*, unavailable)
     required init(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        needsDisplay = true
+    }
+
     override func drawHashMarksAndLabels(in rect: NSRect) {
         guard let textView, let layout = textView.layoutManager else { return }
 
         GanchoTokens.Syntax.editorGutter.setFill()
         bounds.fill()
+        GanchoTokens.Syntax.editorDivider.setFill()
+        NSRect(x: ruleThickness - 1, y: rect.minY, width: 1, height: rect.height).fill()
 
         let content = textView.string as NSString
         let inset = textView.textContainerInset.height

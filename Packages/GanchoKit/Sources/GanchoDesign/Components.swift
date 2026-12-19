@@ -28,7 +28,8 @@ public struct GanchoSurface: ViewModifier {
                     if level != .panel {
                         // Decoration only: an overlay otherwise takes the card's clicks.
                         shape.strokeBorder(
-                            GanchoTokens.Palette.hairline, lineWidth: GanchoTokens.Stroke.hairline
+                            GanchoTokens.Palette.hairline,
+                            lineWidth: GanchoTokens.Stroke.hairline
                         )
                         .allowsHitTesting(false)
                     }
@@ -694,9 +695,9 @@ public struct ActionButton: View {
                 .lineLimit(1)
                 .padding(.horizontal, GanchoTokens.Spacing.sm)
                 .padding(.vertical, GanchoTokens.Spacing.xxs)
+                .ganchoSurface(radius: GanchoTokens.Radius.md)
         }
-        .buttonStyle(.plain)
-        .ganchoSurface(radius: GanchoTokens.Radius.md)
+        .ganchoPlainButton(cornerRadius: GanchoTokens.Radius.md)
         .accessibilityIdentifier(identifier)
     }
 }

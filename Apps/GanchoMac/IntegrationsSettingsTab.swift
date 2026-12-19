@@ -12,9 +12,13 @@ struct IntegrationsSettingsTab: View {
                     "Allow approved local AI clients",
                     isOn: Binding(
                         get: { model.mcpConfig.isEnabled },
-                        set: { model.setMCPEnabled($0) }))
+                        set: { model.setMCPEnabled($0) })
+                )
+                .accessibilityIdentifier("integrations-mcp-toggle")
                 LabeledContent(
-                    "Active client grants", value: "\(model.mcpConfig.activeGrants.count)")
+                    "Active client grants", value: "\(model.mcpConfig.activeGrants.count)"
+                )
+                .accessibilityIdentifier("integrations-mcp-grants-count")
                 Text(
                     "Every client has its own board, time window, expiry, and read/write policy."
                 )

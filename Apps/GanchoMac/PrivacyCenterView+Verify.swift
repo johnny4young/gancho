@@ -214,7 +214,9 @@ extension PrivacyCenterView {
         .overlay(
             RoundedRectangle(cornerRadius: GanchoTokens.Radius.md, style: .continuous)
                 .strokeBorder(
-                    GanchoTokens.Palette.hairline, lineWidth: GanchoTokens.Stroke.hairline)
+                    GanchoTokens.Palette.hairline2, lineWidth: GanchoTokens.Stroke.hairline
+                )
+                .allowsHitTesting(false)
         )
         // The card's own id must not replace its buttons'.
         .accessibilityElement(children: .contain)

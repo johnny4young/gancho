@@ -9,6 +9,7 @@ struct SavedFilterEditor: View {
     let save: (SmartCollectionRule) async -> Bool
     @State private var working = false
     @State private var failed = false
+    @FocusState private var isNameFocused: Bool
 
     private var invalid: Bool {
         rule.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -19,10 +20,14 @@ struct SavedFilterEditor: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Saved filter").font(.headline)
+            Text("Saved filter")
+                .font(.headline)
+                .accessibilityAddTraits(.isHeader)
             ScrollView {
                 Form {
-                    TextField("Name", text: $rule.name).accessibilityIdentifier("filter-name-field")
+                    TextField("Name", text: $rule.name)
+                        .focused($isNameFocused)
+                        .accessibilityIdentifier("filter-name-field")
                     TextField(
                         "Search",
                         text: Binding(
@@ -38,11 +43,14 @@ struct SavedFilterEditor: View {
                         Text("Exact phrase").tag(ClipSearchQuery.Mode.exact)
                         Text("Regular expression").tag(ClipSearchQuery.Mode.regex)
                     }
+                    .accessibilityIdentifier("filter-mode-picker")
                     TextField(
                         "Source application ID",
                         text: Binding(
                             get: { rule.sourceAppBundleID ?? "" },
-                            set: { rule.sourceAppBundleID = $0.isEmpty ? nil : $0 }))
+                            set: { rule.sourceAppBundleID = $0.isEmpty ? nil : $0 })
+                    )
+                    .accessibilityIdentifier("filter-source-app-field")
                     Picker("Board", selection: $rule.boardID) {
                         Text("All clips").tag(UUID?.none)
                         ForEach(boards) { board in
@@ -52,7 +60,9 @@ struct SavedFilterEditor: View {
                             Text("Missing board — choose another").tag(Optional(id))
                         }
                     }
+                    .accessibilityIdentifier("filter-board-picker")
                     Toggle("Pinned only", isOn: $rule.pinnedOnly)
+                        .accessibilityIdentifier("filter-pinned-only-toggle")
                     DisclosureGroup("Content types") {
                         ForEach(ClipContentKind.allCases, id: \.self) { kind in
                             Toggle(
@@ -70,6 +80,7 @@ struct SavedFilterEditor: View {
                                     }))
                         }
                     }
+                    .accessibilityIdentifier("filter-kinds-disclosure")
                 }
             }.frame(maxHeight: 360)
             if failed {
@@ -77,7 +88,9 @@ struct SavedFilterEditor: View {
                     GanchoTokens.Palette.danger)
             }
             HStack {
-                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("Cancel") { dismiss() }
+                    .keyboardShortcut(.cancelAction)
+                    .accessibilityIdentifier("filter-cancel")
                 Spacer()
                 Button("Save") {
                     working = true
@@ -91,6 +104,13 @@ struct SavedFilterEditor: View {
                 .ganchoButtonStyle(.primary)
                 .accessibilityIdentifier("filter-confirm")
             }
-        }.padding(20).frame(width: 420)
+        }
+        .padding(20)
+        .frame(width: 420)
+        .task {
+            await Task.yield()
+            guard !Task.isCancelled else { return }
+            isNameFocused = true
+        }
     }
 }

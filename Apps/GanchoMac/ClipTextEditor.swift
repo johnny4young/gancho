@@ -88,17 +88,26 @@ struct ClipTextEditor: View {
     }
 
     private var editor: some View {
-        VStack(alignment: .leading, spacing: GanchoTokens.Spacing.xs) {
+        let shape = RoundedRectangle(cornerRadius: GanchoTokens.Radius.md, style: .continuous)
+        return VStack(alignment: .leading, spacing: GanchoTokens.Spacing.xs) {
             TextEditor(text: $draft)
                 .panelFont(.body, design: kind == .code ? .monospaced : .default)
+                .scrollContentBackground(.hidden)
                 .focused($isEditorFocused)
+                .accessibilityLabel(Text("Clip content"))
+                .accessibilityIdentifier("preview-content-field")
                 .frame(minHeight: 160, maxHeight: max(220, maxHeight))
                 .padding(GanchoTokens.Spacing.xxs)
-                .background(.quaternary.opacity(0.45))
-                .clipShape(
-                    RoundedRectangle(cornerRadius: GanchoTokens.Radius.md, style: .continuous)
+                .background(GanchoTokens.Palette.controlFill, in: shape)
+                .clipShape(shape)
+                .overlay(
+                    shape.strokeBorder(
+                        GanchoTokens.Palette.hairline2, lineWidth: GanchoTokens.Stroke.hairline
+                    )
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
                 )
-                .accessibilityIdentifier("preview-content-field")
+                .ganchoFocusRing(isEditorFocused, cornerRadius: GanchoTokens.Radius.md)
             if isBlank {
                 Text("Content can’t be empty.")
                     .panelFont(.caption)

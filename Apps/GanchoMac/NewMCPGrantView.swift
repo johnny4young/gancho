@@ -18,6 +18,7 @@ struct NewMCPGrantView: View {
     @State private var timeScope = MCPTimeScope.lastWeek
     @State private var duration = GrantDuration.oneWeek
     @State private var failure: LocalizedStringResource?
+    @FocusState private var isClientNameFocused: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: GanchoTokens.Spacing.md) {
@@ -62,6 +63,8 @@ struct NewMCPGrantView: View {
 
             HStack {
                 Button("Cancel", action: onClose)
+                    .keyboardShortcut(.cancelAction)
+                    .accessibilityIdentifier("mcp-cancel-grant-button")
                 Spacer()
                 Button(submitLabel, action: submit)
                     .keyboardShortcut(.defaultAction)
@@ -73,7 +76,9 @@ struct NewMCPGrantView: View {
         .padding(GanchoTokens.Spacing.lg)
         .frame(width: 540, height: 660)
         .onAppear { boardID = boardID ?? model.boards.first?.id }
-        .onChange(of: client) { failure = nil }
+        .onChange(of: client) {
+            failure = nil
+        }
     }
 
     private var clientSection: some View {
@@ -88,6 +93,8 @@ struct NewMCPGrantView: View {
             .accessibilityIdentifier("mcp-new-client-picker")
             if client == nil {
                 TextField("Client name", text: $clientName)
+                    .focused($isClientNameFocused)
+                    .onAppear { isClientNameFocused = true }
                     .accessibilityIdentifier("mcp-new-client-name-field")
             }
         }
@@ -108,20 +115,24 @@ struct NewMCPGrantView: View {
                 Text("Last 30 days").tag(MCPTimeScope.lastMonth)
                 Text("All time").tag(MCPTimeScope.allTime)
             }
+            .accessibilityIdentifier("mcp-new-client-time-picker")
             Picker("Content access", selection: $scope) {
                 Text("Metadata only").tag(MCPAccessScope.metadata)
                 Text("Marked clips").tag(MCPAccessScope.boards)
                 Text("Full content in context").tag(MCPAccessScope.all)
             }
+            .accessibilityIdentifier("mcp-new-client-scope-picker")
             Picker("Actions", selection: $accessMode) {
                 Text("Read only").tag(MCPAccessMode.readOnly)
                 Text("Read and organize").tag(MCPAccessMode.readWrite)
             }
+            .accessibilityIdentifier("mcp-new-client-access-picker")
             Picker("Expires", selection: $duration) {
                 ForEach(GrantDuration.allCases) { duration in
                     Text(duration.label).tag(duration)
                 }
             }
+            .accessibilityIdentifier("mcp-new-client-expires-picker")
         }
     }
 

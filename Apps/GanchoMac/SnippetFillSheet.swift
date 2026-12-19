@@ -52,6 +52,8 @@ struct SnippetFillSheet: View {
                 )
                 .panelFont(.headline).lineLimit(1)
             }
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isHeader)
 
             ScrollView {
                 VStack(alignment: .leading, spacing: GanchoTokens.Spacing.xs) {
@@ -64,6 +66,7 @@ struct SnippetFillSheet: View {
                                 .textFieldStyle(.roundedBorder)
                                 .panelFont(.body)
                                 .focused($focusedField, equals: field.name)
+                                .accessibilityLabel(Text(verbatim: field.name))
                                 .accessibilityIdentifier("fill-field-\(field.name)")
                         }
                     }
@@ -86,14 +89,24 @@ struct SnippetFillSheet: View {
                 .frame(maxHeight: 120)
                 .padding(GanchoTokens.Spacing.xs)
                 .background(
-                    .quaternary,
-                    in: RoundedRectangle(cornerRadius: GanchoTokens.Radius.sm, style: .continuous))
+                    GanchoTokens.Palette.controlFill,
+                    in: RoundedRectangle(cornerRadius: GanchoTokens.Radius.sm, style: .continuous)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: GanchoTokens.Radius.sm, style: .continuous)
+                        .strokeBorder(
+                            GanchoTokens.Palette.hairline,
+                            lineWidth: GanchoTokens.Stroke.hairline
+                        )
+                        .allowsHitTesting(false)
+                )
             }
 
             HStack {
                 Spacer()
                 Button("Cancel") { onCancel() }
                     .keyboardShortcut(.cancelAction)
+                    .accessibilityIdentifier("fill-cancel")
                 Button("Insert") { onInsert(values, dates) }
                     .keyboardShortcut(.defaultAction)
                     .ganchoButtonStyle(.primary)

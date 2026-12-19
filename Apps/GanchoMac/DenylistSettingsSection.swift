@@ -61,9 +61,10 @@ struct DenylistSettingsSection: View {
                 model.removeFromDenylist(bundleID)
             } label: {
                 Image(systemName: "minus.circle")
+                    .foregroundStyle(GanchoTokens.Palette.danger)
             }
             .buttonStyle(.borderless)
-            .accessibilityLabel(Text("Remove"))
+            .accessibilityLabel(Text("Remove \(info.name)"))
             .accessibilityIdentifier(denylistAccessibilityIdentifier("remove", bundleID: bundleID))
         }
     }
@@ -88,17 +89,18 @@ struct DenylistSettingsSection: View {
                     .accessibilityIdentifier("denylist-choose-app")
                 Button("By bundle identifier…") {
                     isAddingByIdentifier = true
-                    identifierFieldFocused = true
                 }
                 .accessibilityIdentifier("denylist-add-by-id")
             } label: {
                 Label("Add app", systemImage: "plus")
             }
             .menuStyle(.button)
+            .buttonStyle(.automatic)
             .fixedSize()
             .accessibilityIdentifier("denylist-add-menu")
             Spacer()
         }
+        .frame(minHeight: 28)
     }
 
     /// The manual path: the field validates as you type, Add stays disabled
@@ -110,6 +112,7 @@ struct DenylistSettingsSection: View {
                 TextField("Bundle identifier", text: $newDenylistEntry)
                     .textFieldStyle(.roundedBorder)
                     .focused($identifierFieldFocused)
+                    .onAppear { identifierFieldFocused = true }
                     .onSubmit(addTypedIdentifier)
                     .accessibilityIdentifier("denylist-add-field")
                 Button("Add", action: addTypedIdentifier)
@@ -119,6 +122,7 @@ struct DenylistSettingsSection: View {
                     newDenylistEntry = ""
                     isAddingByIdentifier = false
                 }
+                .keyboardShortcut(.cancelAction)
                 .accessibilityIdentifier("denylist-add-cancel")
             }
             if showsIdentifierError {
@@ -164,6 +168,7 @@ struct DenylistSettingsSection: View {
                     .textCase(.uppercase)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.top, GanchoTokens.Spacing.xxs)
+                    .accessibilityAddTraits(.isHeader)
                 ForEach(SourceAppDenylist.suggestions.filter { $0.category == category }) {
                     suggestionRow($0)
                 }
@@ -191,6 +196,7 @@ struct DenylistSettingsSection: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .accessibilityHint(Text("Shows or hides built-in app exclusions"))
             .accessibilityIdentifier("denylist-built-in")
         }
     }
@@ -227,6 +233,11 @@ struct DenylistSettingsSection: View {
             .labelsHidden()
             .toggleStyle(.switch)
             .controlSize(.small)
+            .accessibilityHint(
+                info == nil
+                    ? Text("\(suggestion.id), not installed")
+                    : Text(verbatim: suggestion.id)
+            )
             .accessibilityIdentifier(
                 denylistAccessibilityIdentifier("toggle", bundleID: suggestion.id))
         }
@@ -252,7 +263,7 @@ struct DenylistSettingsSection: View {
         } else {
             RoundedRectangle(cornerRadius: 5, style: .continuous)
                 .strokeBorder(style: StrokeStyle(lineWidth: 1.5, dash: [3, 2]))
-                .foregroundStyle(.quaternary)
+                .foregroundStyle(GanchoTokens.Palette.hairline2)
                 .frame(width: 20, height: 20)
                 .accessibilityHidden(true)
         }

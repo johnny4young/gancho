@@ -9,6 +9,7 @@ import SwiftUI
 /// optional diagnostics never carry clipboard content.
 struct PrivacyCenterView: View {
     @Environment(AppModel.self) var model
+    @Environment(\.colorSchemeContrast) private var contrast
     @State private var receipt = PrivateActivityReceipt.empty()
     @State private var masked = 0
     @State private var synced = 0
@@ -53,6 +54,16 @@ struct PrivacyCenterView: View {
                     GanchoTokens.Palette.danger.opacity(0.1),
                     in: RoundedRectangle(cornerRadius: GanchoTokens.Radius.md, style: .continuous)
                 )
+                .overlay(
+                    RoundedRectangle(cornerRadius: GanchoTokens.Radius.md, style: .continuous)
+                        .strokeBorder(
+                            contrast == .increased
+                                ? GanchoTokens.Palette.hairline : Color.clear,
+                            lineWidth: GanchoTokens.Stroke.hairline
+                        )
+                        .allowsHitTesting(false)
+                )
+                .accessibilityElement(children: .combine)
                 .accessibilityIdentifier("privacy-storage-warning")
             }
 
@@ -288,6 +299,7 @@ struct PrivacyCenterView: View {
         .padding(GanchoTokens.Spacing.md)
         .buttonStyle(GanchoButtonStyle(.secondary))
         .frame(width: 480, height: 620)
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("privacy-center")
         .task { await refresh() }
         .alert("Clear activity receipt?", isPresented: $confirmsReceiptClear) {
@@ -374,7 +386,10 @@ struct PrivacyCenterView: View {
         }
         .padding(GanchoTokens.Spacing.md)
         .ganchoInverseBadge(
-            in: RoundedRectangle(cornerRadius: GanchoTokens.Radius.lg, style: .continuous))
+            in: RoundedRectangle(cornerRadius: GanchoTokens.Radius.lg, style: .continuous)
+        )
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("privacy-hero-claim")
     }
 
     private func mcpToolSymbol(_ tool: MCPToolName) -> String {

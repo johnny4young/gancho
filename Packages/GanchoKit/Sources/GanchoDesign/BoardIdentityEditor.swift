@@ -41,6 +41,7 @@ public struct BoardIdentityMark: View {
 /// behind the existing platform composition root.
 public struct BoardIdentityEditor: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorSchemeContrast) private var contrast
 
     private let board: Pinboard
     private let originalColorHex: String?
@@ -91,6 +92,7 @@ public struct BoardIdentityEditor: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }
+                        .keyboardShortcut(.cancelAction)
                         .disabled(isSaving)
                 }
                 ToolbarItem(placement: .confirmationAction) {
@@ -180,6 +182,17 @@ public struct BoardIdentityEditor: View {
             VStack(spacing: GanchoTokens.Spacing.xxs) {
                 ZStack {
                     Circle().fill(color).frame(width: 36, height: 36)
+                        .overlay {
+                            if selected || contrast == .increased {
+                                Circle().strokeBorder(
+                                    selected
+                                        ? GanchoTokens.Palette.ink
+                                        : GanchoTokens.Palette.hairline,
+                                    lineWidth: selected ? 2 : GanchoTokens.Stroke.hairline
+                                )
+                                .allowsHitTesting(false)
+                            }
+                        }
                     if selected {
                         Image(systemName: "checkmark")
                             .font(.caption.bold())
@@ -189,9 +202,10 @@ public struct BoardIdentityEditor: View {
                 }
                 name.font(.caption).lineLimit(1)
             }
+            .padding(GanchoTokens.Spacing.xxs)
             .frame(minWidth: 56, minHeight: 52)
         }
-        .buttonStyle(.plain)
+        .ganchoPlainButton(cornerRadius: GanchoTokens.Radius.sm)
         .accessibilityIdentifier(identifier)
         .accessibilityLabel(name)
         .accessibilityValue(selected ? Text("Selected") : Text("Not selected"))
@@ -218,25 +232,42 @@ public struct BoardIdentityEditor: View {
         let token = option?.rawValue
         let selected = emoji == token
         let name = option.map { Text($0.name) } ?? Text("None")
+        let badgeShape = RoundedRectangle(cornerRadius: GanchoTokens.Radius.sm, style: .continuous)
         return Button {
             emoji = token
         } label: {
             VStack(spacing: GanchoTokens.Spacing.xxs) {
                 ZStack {
-                    RoundedRectangle(cornerRadius: GanchoTokens.Radius.sm)
-                        .fill(selected ? AnyShapeStyle(.selection) : AnyShapeStyle(.quaternary))
+                    badgeShape
+                        .fill(
+                            selected
+                                ? AnyShapeStyle(.selection)
+                                : AnyShapeStyle(GanchoTokens.Palette.controlFill)
+                        )
+                        .overlay {
+                            if selected || contrast == .increased {
+                                badgeShape.strokeBorder(
+                                    selected
+                                        ? GanchoTokens.Palette.ink : GanchoTokens.Palette.hairline,
+                                    lineWidth: selected ? 1.5 : GanchoTokens.Stroke.hairline
+                                )
+                                .allowsHitTesting(false)
+                            }
+                        }
                         .frame(width: 44, height: 36)
                     if let token {
                         Text(verbatim: token).font(.title3)
                     } else {
-                        Image(systemName: "circle.slash").foregroundStyle(.secondary)
+                        Image(systemName: "circle.slash")
+                            .foregroundStyle(GanchoTokens.Palette.ink2)
                     }
                 }
                 name.font(.caption).lineLimit(1)
             }
+            .padding(GanchoTokens.Spacing.xxs)
             .frame(minWidth: 56, minHeight: 52)
         }
-        .buttonStyle(.plain)
+        .ganchoPlainButton(cornerRadius: GanchoTokens.Radius.sm)
         .accessibilityIdentifier("board-emoji-\(option?.id ?? "none")")
         .accessibilityLabel(name)
         .accessibilityValue(selected ? Text("Selected") : Text("Not selected"))

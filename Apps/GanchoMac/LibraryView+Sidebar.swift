@@ -213,20 +213,17 @@ extension LibraryView {
     /// A row that selects its scope on click and shows the neutral wash when
     /// it is the selection.
     private func selectable(_ row: some View, _ value: LibrarySelection) -> some View {
-        let shape = RoundedRectangle(cornerRadius: GanchoTokens.Radius.sm, style: .continuous)
         let selected = (selection ?? .allClips) == value
-        return
+        return SidebarSelectableRow(
+            selected: selected,
+            focused: sidebarFocused && selected
+        ) {
+            sidebarFocused = true
+            requestSelection(value)
+        } content: {
             row
-            .padding(.horizontal, GanchoTokens.Spacing.xs)
-            .frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
-            .ganchoTab(selected: selected, idle: .primary, in: shape)
-            .contentShape(shape)
-            .onTapGesture {
-                sidebarFocused = true
-                requestSelection(value)
-            }
-            .id(value)
-            .accessibilityAddTraits(selected ? .isSelected : [])
+        }
+        .id(value)
     }
 
     private func rowCount(_ count: Int) -> some View {
@@ -380,5 +377,39 @@ extension View {
             .textCase(.uppercase)
             .tracking(1)
             .foregroundStyle(GanchoTokens.Palette.ink3)
+    }
+}
+
+private struct SidebarSelectableRow<Content: View>: View {
+    @Environment(\.colorSchemeContrast) private var contrast
+    @State private var isHovered = false
+    let selected: Bool
+    let focused: Bool
+    let action: () -> Void
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: GanchoTokens.Radius.sm, style: .continuous)
+        content()
+            .padding(.horizontal, GanchoTokens.Spacing.xs)
+            .frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
+            .background(
+                isHovered && !selected ? GanchoTokens.Palette.controlFill : Color.clear,
+                in: shape
+            )
+            .ganchoTab(selected: selected, idle: .primary, in: shape)
+            .overlay(
+                shape.strokeBorder(
+                    contrast == .increased && isHovered && !selected
+                        ? GanchoTokens.Palette.hairline : Color.clear,
+                    lineWidth: GanchoTokens.Stroke.hairline
+                )
+                .allowsHitTesting(false)
+            )
+            .ganchoFocusRing(focused, cornerRadius: GanchoTokens.Radius.sm)
+            .contentShape(shape)
+            .onHover { isHovered = $0 }
+            .onTapGesture(perform: action)
+            .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }

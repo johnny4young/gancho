@@ -4,6 +4,10 @@ import Testing
 
 @testable import GanchoDesign
 
+#if os(macOS)
+    import AppKit
+#endif
+
 @Suite("Contrast tokens — every text-on-fill pair reaches AA")
 struct ContrastTokenTests {
     static let appearances: [ColorScheme] = [.light, .dark]
@@ -366,4 +370,98 @@ struct ContrastTokenTests {
         #expect(
             Contrast.ratio(Contrast.adjusted(ink, against: backdrop), backdrop) >= Contrast.text)
     }
+}
+
+@Suite("Light Mode & High Contrast syntax tokens")
+struct SyntaxContrastTokenTests {
+    private let appearances: [ColorScheme] = [.light, .dark]
+
+    @Test("Light Mode syntax triples meet AA text contrast on the Light editor surface")
+    func syntaxTokensOnLightEditorSurface() {
+        let lightSurface = GanchoTokens.ColorPair.editorSurface.resolved(.light)
+        for kind in GanchoSyntax.TokenKind.allCases {
+            let triple = GanchoTokens.Syntax.triples(for: kind)
+            let fg = GanchoTokens.ColorPair(light: triple.light, dark: triple.dark).resolved(
+                .light)
+            #expect(
+                Contrast.ratio(fg, lightSurface) >= Contrast.text,
+                "\(kind) in light mode fell below AA text contrast")
+        }
+        let placeholderTriple = GanchoTokens.Syntax.triples(for: .placeholder)
+        let placeholderFG = GanchoTokens.ColorPair(
+            light: placeholderTriple.light, dark: placeholderTriple.dark
+        ).resolved(.light)
+        var placeholderBG = placeholderFG
+        placeholderBG.opacity = Float(GanchoTokens.Syntax.placeholderWashAlpha)
+        let composited = Contrast.composited(placeholderBG, over: lightSurface)
+        #expect(
+            Contrast.ratio(placeholderFG, composited) >= Contrast.text,
+            "placeholder on wash in light mode fell below AA text contrast")
+    }
+
+    @Test("High contrast ColorPair raises border opacity in Light and Dark modes")
+    func highContrastColorPairOpacity() {
+        for scheme in appearances {
+            let standard = GanchoTokens.ColorPair.hairline.resolved(scheme, highContrast: false)
+            let increased = GanchoTokens.ColorPair.hairline.resolved(scheme, highContrast: true)
+            #expect(increased.opacity > standard.opacity)
+            let standard2 = GanchoTokens.ColorPair.hairline2.resolved(scheme, highContrast: false)
+            let increased2 = GanchoTokens.ColorPair.hairline2.resolved(scheme, highContrast: true)
+            #expect(increased2.opacity > standard2.opacity)
+        }
+    }
+
+    #if os(macOS)
+        @MainActor
+        @Test(
+            "Light, Dark & High Contrast syntax tokens and gutter text reach AA contrast"
+        )
+        func syntaxGutterContrastMacOS() throws {
+            let appearances: [NSAppearance.Name] = [
+                .aqua, .accessibilityHighContrastAqua, .darkAqua,
+                .accessibilityHighContrastDarkAqua
+            ]
+            for name in appearances {
+                let appearance = try #require(NSAppearance(named: name))
+                var gutterFG = Color.Resolved(red: 0, green: 0, blue: 0, opacity: 1)
+                var gutterBG = Color.Resolved(red: 0, green: 0, blue: 0, opacity: 1)
+                var commentFG = Color.Resolved(red: 0, green: 0, blue: 0, opacity: 1)
+                var editorBG = Color.Resolved(red: 0, green: 0, blue: 0, opacity: 1)
+                var placeholderFG = Color.Resolved(red: 0, green: 0, blue: 0, opacity: 1)
+                var placeholderWash = Color.Resolved(red: 0, green: 0, blue: 0, opacity: 1)
+                var conversionError: Error?
+                appearance.performAsCurrentDrawingAppearance {
+                    do {
+                        gutterFG = try resolvedNSColor(GanchoTokens.Syntax.editorGutterText)
+                        gutterBG = try resolvedNSColor(GanchoTokens.Syntax.editorGutter)
+                        commentFG = try resolvedNSColor(GanchoTokens.Syntax.nsColor(for: .comment))
+                        editorBG = try resolvedNSColor(GanchoTokens.Syntax.editorSurface)
+                        placeholderFG = try resolvedNSColor(
+                            GanchoTokens.Syntax.nsColor(for: .placeholder))
+                        placeholderWash = try resolvedNSColor(
+                            GanchoTokens.Syntax.nsBackgroundColor(
+                                for: .placeholder, alpha: GanchoTokens.Syntax.placeholderWashAlpha))
+                    } catch {
+                        conversionError = error
+                    }
+                }
+                if let conversionError { throw conversionError }
+                #expect(Contrast.ratio(gutterFG, gutterBG) >= Contrast.text, "\(name.rawValue)")
+                #expect(Contrast.ratio(commentFG, editorBG) >= Contrast.text, "\(name.rawValue)")
+                let compositedPlaceholder = Contrast.composited(placeholderWash, over: editorBG)
+                #expect(
+                    Contrast.ratio(placeholderFG, compositedPlaceholder) >= Contrast.text,
+                    "\(name.rawValue)")
+            }
+        }
+
+        private func resolvedNSColor(_ color: NSColor) throws -> Color.Resolved {
+            let srgb = try #require(color.usingColorSpace(.sRGB))
+            return Color.Resolved(
+                red: Float(srgb.redComponent),
+                green: Float(srgb.greenComponent),
+                blue: Float(srgb.blueComponent),
+                opacity: Float(srgb.alphaComponent))
+        }
+    #endif
 }

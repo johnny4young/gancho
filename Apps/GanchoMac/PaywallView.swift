@@ -52,6 +52,7 @@ struct PaywallView: View {
             Text(LocalizedStringKey(copy.headline))
                 .font(.title2.bold())
                 .multilineTextAlignment(.center)
+                .accessibilityAddTraits(.isHeader)
 
             HStack(alignment: .top, spacing: GanchoTokens.Spacing.lg) {
                 column(title: "Free forever", points: copy.freeForeverPoints)
@@ -115,6 +116,7 @@ struct PaywallView: View {
             #endif
 
             Button("Stay free") { dismiss() }
+                .keyboardShortcut(.cancelAction)
                 .accessibilityIdentifier("stay-free-button")
         }
     }
@@ -250,6 +252,7 @@ struct PaywallView: View {
                 .accessibilityHidden(true)
             Text("Welcome to Pro")
                 .font(.title2.bold())
+                .accessibilityAddTraits(.isHeader)
             Text("Everything is unlocked. Thanks for backing Gancho.")
                 .font(.callout)
                 .foregroundStyle(.secondary)

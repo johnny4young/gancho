@@ -4,32 +4,59 @@ import SwiftUI
 
 /// Allow the native recorder to receive already registered shortcuts.
 struct ShortcutRecorder: View {
-    private let title: LocalizedStringKey
+    @Environment(\.locale) private var locale
+    private let title: LocalizedStringResource
     private let name: KeyboardShortcuts.Name
     private let conflictPolicy: KeyboardShortcuts.ConflictPolicy
     private let accessibilityIdentifier: String?
+    private let accessibilityLabelOverride: String?
     private let onChange: ((KeyboardShortcuts.Shortcut?) -> Void)?
 
     init(
-        _ title: LocalizedStringKey,
+        _ title: LocalizedStringResource,
         name: KeyboardShortcuts.Name,
         conflictPolicy: KeyboardShortcuts.ConflictPolicy = .default,
         accessibilityIdentifier: String? = nil,
+        accessibilityLabel: String? = nil,
         onChange: ((KeyboardShortcuts.Shortcut?) -> Void)? = nil
     ) {
         self.title = title
         self.name = name
         self.conflictPolicy = conflictPolicy
         self.accessibilityIdentifier = accessibilityIdentifier
+        self.accessibilityLabelOverride = accessibilityLabel
         self.onChange = onChange
     }
 
     var body: some View {
-        LabeledContent(title) {
+        LabeledContent {
             NativeShortcutRecorder(
                 name: name, conflictPolicy: conflictPolicy,
-                accessibilityIdentifier: accessibilityIdentifier, onChange: onChange)
+                accessibilityIdentifier: accessibilityIdentifier,
+                accessibilityLabel: resolvedAccessibilityLabel,
+                accessibilityHelp: localized(
+                    "Press keys to set shortcut, Delete to clear, or Escape to cancel"),
+                onChange: onChange)
+        } label: {
+            Text(title)
         }
+    }
+
+    private var resolvedAccessibilityLabel: String {
+        if let accessibilityLabelOverride, !accessibilityLabelOverride.isEmpty {
+            return accessibilityLabelOverride
+        }
+        let trimmed = localized(title).trimmingCharacters(in: CharacterSet(charactersIn: ":： "))
+        if !trimmed.isEmpty { return trimmed }
+        return localized("Shortcut recorder")
+    }
+
+    /// Resolves in the window's locale, so the in-app language override applies
+    /// without importing GanchoDesign (the native recorder fixture compiles this file alone).
+    private func localized(_ resource: LocalizedStringResource) -> String {
+        var resource = resource
+        resource.locale = locale
+        return String(localized: resource)
     }
 }
 
@@ -37,6 +64,8 @@ private struct NativeShortcutRecorder: NSViewRepresentable {
     let name: KeyboardShortcuts.Name
     let conflictPolicy: KeyboardShortcuts.ConflictPolicy
     let accessibilityIdentifier: String?
+    let accessibilityLabel: String
+    let accessibilityHelp: String
     let onChange: ((KeyboardShortcuts.Shortcut?) -> Void)?
 
     final class Coordinator {
@@ -56,6 +85,8 @@ private struct NativeShortcutRecorder: NSViewRepresentable {
         }
         recorder.conflictPolicy = conflictPolicy
         recorder.setAccessibilityIdentifier(accessibilityIdentifier)
+        recorder.setAccessibilityLabel(accessibilityLabel)
+        recorder.setAccessibilityHelp(accessibilityHelp)
         return ShortcutRecorderHostView(recorder: recorder)
     }
 
@@ -64,6 +95,8 @@ private struct NativeShortcutRecorder: NSViewRepresentable {
         host.recorder.shortcutName = name
         host.recorder.conflictPolicy = conflictPolicy
         host.recorder.setAccessibilityIdentifier(accessibilityIdentifier)
+        host.recorder.setAccessibilityLabel(accessibilityLabel)
+        host.recorder.setAccessibilityHelp(accessibilityHelp)
     }
 
     static func dismantleNSView(_ host: ShortcutRecorderHostView, coordinator: Coordinator) {

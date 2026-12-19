@@ -6,6 +6,7 @@ struct ProSettingsTab: View {
     @Environment(AppModel.self) private var model
     @State private var clipCount: Int?
     #if GANCHO_DIRECT_DOWNLOAD
+        @FocusState private var isMigrationFieldFocused: Bool
         /// Result of the last deactivation, so a Polar outage is
         /// reported rather than swallowed — the slot may still be held.
         @State private var deactivationNote: LicenseNote?
@@ -61,13 +62,16 @@ struct ProSettingsTab: View {
                     Text("Free")
                 }
             }
+            .accessibilityIdentifier("pro-plan-row")
             if let clipCount {
                 LabeledContent("Clips kept for you", value: clipCount.formatted())
+                    .accessibilityIdentifier("pro-clips-kept")
             }
             if model.tier != .pro {
                 Button("See what Pro adds") {
                     model.paywallWindow.show(trigger: .settingsPro, model: model)
                 }
+                .accessibilityIdentifier("pro-see-what-pro-adds")
             }
             Text(
                 "Pro unlocks unlimited history, pins, boards, and encrypted iCloud sync across your devices."
@@ -119,6 +123,7 @@ struct ProSettingsTab: View {
                 }
                 SettingsSection("Software Updates") {
                     Button("Check for Updates…") { model.updater.checkForUpdates() }
+                        .accessibilityIdentifier("pro-check-updates")
                     Text(
                         "Direct downloads update themselves automatically; you can also check now."
                     )
@@ -161,6 +166,8 @@ struct ProSettingsTab: View {
                 HStack(spacing: GanchoTokens.Spacing.xs) {
                     TextField("New license key", text: $migrationKey)
                         .textFieldStyle(.roundedBorder)
+                        .focused($isMigrationFieldFocused)
+                        .onAppear { isMigrationFieldFocused = true }
                         .disabled(isSubmittingMigration)
                         .accessibilityIdentifier("migrate-license-key-field")
                     Button("Activate new key") {
@@ -171,6 +178,13 @@ struct ProSettingsTab: View {
                             || migrationKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                     )
                     .accessibilityIdentifier("migrate-license-submit")
+                    Button("Cancel") {
+                        migrationKey = ""
+                        isMigratingLicense = false
+                    }
+                    .keyboardShortcut(.cancelAction)
+                    .disabled(isSubmittingMigration)
+                    .accessibilityIdentifier("migrate-license-cancel")
                 }
             } else {
                 Button("Migrate license") {

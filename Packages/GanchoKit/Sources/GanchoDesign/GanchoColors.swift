@@ -160,9 +160,9 @@ extension GanchoTokens {
             switch kind {
             case .keyword: return ((0xA3, 0x3E, 0xA3), (0xC6, 0x78, 0xDD))
             case .string: return ((0x2E, 0x7D, 0x32), (0x98, 0xC3, 0x79))
-            case .comment: return ((0x8A, 0x8A, 0x8E), (0x5C, 0x66, 0x70))
+            case .comment: return ((0x70, 0x70, 0x74), (0x7B, 0x84, 0x8C))
             case .number: return ((0xB2, 0x50, 0x00), (0xD1, 0x9A, 0x66))
-            case .placeholder: return ((0xB2, 0x6A, 0x00), (0xE5, 0xC0, 0x7B))
+            case .placeholder: return ((0x8C, 0x54, 0x00), (0xE5, 0xC0, 0x7B))
             }
         }
 
@@ -224,6 +224,9 @@ extension GanchoTokens {
             return attributed
         }
 
+        /// Default opacity for placeholder highlight washes in the code editor.
+        public static let placeholderWashAlpha: Double = 0.16
+
         #if canImport(AppKit)
             /// Appearance-dynamic `NSColor` for a token kind (used by the AppKit
             /// Library editor so the tint updates live on a theme switch).
@@ -232,21 +235,36 @@ extension GanchoTokens {
                 return ColorPair(light: t.light, dark: t.dark).nsColor
             }
 
+            /// Appearance-dynamic background wash for highlighted tokens in the editor.
+            public static func nsBackgroundColor(
+                for kind: GanchoSyntax.TokenKind, alpha: Double = placeholderWashAlpha
+            ) -> NSColor {
+                let t = triples(for: kind)
+                return ColorPair(
+                    light: t.light, dark: t.dark, lightAlpha: alpha, darkAlpha: alpha
+                ).nsColor
+            }
+
             /// The editor's elevated code surface — near-black on dark (the
             /// design's `#15191e`), a soft off-white on light.
             public static var editorSurface: NSColor {
-                ColorPair(light: (0xF6, 0xF7, 0xF9), dark: (0x15, 0x19, 0x1E)).nsColor
+                ColorPair.editorSurface.nsColor
             }
 
             /// The line-number gutter background — a shade deeper than the code
             /// surface on each appearance.
             public static var editorGutter: NSColor {
-                ColorPair(light: (0xEC, 0xEE, 0xF1), dark: (0x10, 0x14, 0x18)).nsColor
+                ColorPair.editorGutter.nsColor
             }
 
-            /// The gutter's line-number text — muted on both appearances.
+            /// The gutter's line-number text — AA in both appearances, boosted in Increased Contrast.
             public static var editorGutterText: NSColor {
-                ColorPair(light: (0xA0, 0xA4, 0xAA), dark: (0x4B, 0x55, 0x60)).nsColor
+                ColorPair.editorGutterText.nsColor
+            }
+
+            /// Separator line between the line-number gutter and code surface.
+            public static var editorDivider: NSColor {
+                ColorPair.hairline.nsColor
             }
         #endif
     }
@@ -265,7 +283,9 @@ extension View {
 struct AccentText: ShapeStyle {
     func resolve(in environment: EnvironmentValues) -> Color.Resolved {
         if GanchoTokens.Palette.accentIsBrand {
-            return GanchoTokens.ColorPair.accentText.resolved(environment.colorScheme)
+            return GanchoTokens.ColorPair.accentText.resolved(
+                environment.colorScheme,
+                highContrast: environment.colorSchemeContrast == .increased)
         }
         return ReadableInk(base: GanchoTokens.Palette.accent).resolve(in: environment)
     }
@@ -348,6 +368,10 @@ extension GanchoTokens {
         let dark: (Int, Int, Int)
         var lightAlpha: Double = 1
         var darkAlpha: Double = 1
+        var highContrastLight: (Int, Int, Int)?
+        var highContrastDark: (Int, Int, Int)?
+        var highContrastLightAlpha: Double?
+        var highContrastDarkAlpha: Double?
 
         private static let graphite = StatusBytes.ink
         private static let white = (0xFF, 0xFF, 0xFF)
@@ -355,49 +379,90 @@ extension GanchoTokens {
         static let brand = ColorPair(light: (0x34, 0xC7, 0x59), dark: (0x30, 0xD1, 0x58))
 
         static let accent = ColorPair(light: (0xC3, 0xF2, 0x2E), dark: (0xC8, 0xF5, 0x3C))
-        static let accentText = ColorPair(light: (0x47, 0x75, 0x0A), dark: (0xC8, 0xF5, 0x3C))
+        static let accentText = ColorPair(
+            light: (0x47, 0x75, 0x0A), dark: (0xC8, 0xF5, 0x3C),
+            highContrastLight: (0x34, 0x58, 0x05), highContrastDark: (0xD8, 0xFA, 0x66))
 
         static let panel = ColorPair(light: (0xF6, 0xF7, 0xF6), dark: (0x17, 0x17, 0x16))
         static let card = ColorPair(light: white, dark: white, darkAlpha: 0.045)
         /// The card as an opaque surface: its wash over the panel.
         static let cardOnPanel = card.composited(over: panel)
         static let controlFill = ColorPair(
-            light: graphite, dark: white, lightAlpha: 0.055, darkAlpha: 0.075)
+            light: graphite, dark: white, lightAlpha: 0.055, darkAlpha: 0.075,
+            highContrastLightAlpha: 0.11, highContrastDarkAlpha: 0.14)
         static let selection = ColorPair(
-            light: graphite, dark: white, lightAlpha: 0.07, darkAlpha: 0.09)
+            light: graphite, dark: white, lightAlpha: 0.07, darkAlpha: 0.09,
+            highContrastLightAlpha: 0.16, highContrastDarkAlpha: 0.18)
         static let hairline = ColorPair(
-            light: graphite, dark: white, lightAlpha: 0.10, darkAlpha: 0.085)
+            light: graphite, dark: white, lightAlpha: 0.10, darkAlpha: 0.085,
+            highContrastLightAlpha: 0.46, highContrastDarkAlpha: 0.38)
         static let hairline2 = ColorPair(
-            light: graphite, dark: white, lightAlpha: 0.2, darkAlpha: 0.17)
+            light: graphite, dark: white, lightAlpha: 0.2, darkAlpha: 0.17,
+            highContrastLightAlpha: 0.62, highContrastDarkAlpha: 0.56)
         static let ink = ColorPair(light: graphite, dark: (0xF5, 0xF4, 0xEF))
-        static let ink2 = ColorPair(light: (0x4F, 0x53, 0x51), dark: (0xB6, 0xB5, 0xAD))
-        static let ink3 = ColorPair(light: StatusBytes.ink3, dark: (0x9A, 0x99, 0x92))
+        static let ink2 = ColorPair(
+            light: (0x4F, 0x53, 0x51), dark: (0xB6, 0xB5, 0xAD),
+            highContrastLight: (0x2A, 0x2D, 0x2B), highContrastDark: (0xDC, 0xDB, 0xD4))
+        static let ink3 = ColorPair(
+            light: StatusBytes.ink3, dark: (0x9A, 0x99, 0x92),
+            highContrastLight: (0x3E, 0x42, 0x40), highContrastDark: (0xC4, 0xC3, 0xBC))
         static let controlTint = ColorPair(light: graphite, dark: (0x94, 0x93, 0x8C))
         static let imageOverlay = ColorPair(light: (0x80, 0x80, 0x7C), dark: (0x80, 0x80, 0x7C))
 
         static let danger = ColorPair(
-            light: StatusBytes.dangerLight, dark: StatusBytes.dangerDark)
+            light: StatusBytes.dangerLight, dark: StatusBytes.dangerDark,
+            highContrastLight: (0xA3, 0x1E, 0x0E), highContrastDark: (0xFF, 0x8A, 0x7E))
         static let warning = ColorPair(light: StatusBytes.warning, dark: StatusBytes.warning)
+        static let editorSurface = ColorPair(
+            light: (0xF6, 0xF7, 0xF9), dark: (0x15, 0x19, 0x1E))
+        static let editorGutter = ColorPair(
+            light: (0xEC, 0xEE, 0xF1), dark: (0x10, 0x14, 0x18))
+        static let editorGutterText = ColorPair(
+            light: (0x68, 0x6B, 0x6F), dark: (0x78, 0x80, 0x88),
+            highContrastLight: (0x2A, 0x2D, 0x2B), highContrastDark: (0x8D, 0x99, 0xA6))
 
         /// This pair drawn over an opaque `base`, as an opaque pair.
         func composited(over base: ColorPair) -> ColorPair {
-            func bytes(_ scheme: ColorScheme) -> (Int, Int, Int) {
-                let c = Contrast.composited(resolved(scheme), over: base.resolved(scheme))
+            func bytes(_ scheme: ColorScheme, highContrast: Bool) -> (Int, Int, Int) {
+                let c = Contrast.composited(
+                    resolved(scheme, highContrast: highContrast),
+                    over: base.resolved(scheme, highContrast: highContrast))
                 let byte = { (value: Float) in Int((value * 255).rounded()) }
                 return (byte(c.red), byte(c.green), byte(c.blue))
             }
-            return ColorPair(light: bytes(.light), dark: bytes(.dark))
+            let hasHighContrastLight =
+                highContrastLight != nil || highContrastLightAlpha != nil
+                || base.highContrastLight != nil || base.highContrastLightAlpha != nil
+            let hasHighContrastDark =
+                highContrastDark != nil || highContrastDarkAlpha != nil
+                || base.highContrastDark != nil || base.highContrastDarkAlpha != nil
+            return ColorPair(
+                light: bytes(.light, highContrast: false),
+                dark: bytes(.dark, highContrast: false),
+                highContrastLight: hasHighContrastLight
+                    ? bytes(.light, highContrast: true) : nil,
+                highContrastDark: hasHighContrastDark
+                    ? bytes(.dark, highContrast: true) : nil)
         }
 
         #if canImport(AppKit)
-            /// Appearance-dynamic, with the design's exact sRGB values.
+            /// Appearance-dynamic, supporting standard and Increased Contrast modes.
             var nsColor: NSColor {
                 NSColor(name: nil) { appearance in
-                    let dark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-                    let c = dark ? self.dark : light
+                    let match = appearance.bestMatch(from: [
+                        .accessibilityHighContrastAqua, .accessibilityHighContrastDarkAqua,
+                        .aqua, .darkAqua
+                    ])
+                    let dark =
+                        match == .darkAqua || match == .accessibilityHighContrastDarkAqua
+                    let highContrast =
+                        match == .accessibilityHighContrastAqua
+                        || match == .accessibilityHighContrastDarkAqua
+                    let c = components(dark: dark, highContrast: highContrast)
+                    let alpha = opacity(dark: dark, highContrast: highContrast)
                     return NSColor(
                         srgbRed: CGFloat(c.0) / 255, green: CGFloat(c.1) / 255,
-                        blue: CGFloat(c.2) / 255, alpha: dark ? darkAlpha : lightAlpha)
+                        blue: CGFloat(c.2) / 255, alpha: alpha)
                 }
             }
         #endif
@@ -409,21 +474,35 @@ extension GanchoTokens {
                 return Color(
                     uiColor: UIColor { traits in
                         let dark = traits.userInterfaceStyle == .dark
-                        let c = dark ? self.dark : light
+                        let highContrast = traits.accessibilityContrast == .high
+                        let c = components(dark: dark, highContrast: highContrast)
+                        let alpha = opacity(dark: dark, highContrast: highContrast)
                         return UIColor(
                             red: CGFloat(c.0) / 255, green: CGFloat(c.1) / 255,
-                            blue: CGFloat(c.2) / 255, alpha: dark ? darkAlpha : lightAlpha)
+                            blue: CGFloat(c.2) / 255, alpha: alpha)
                     })
             #else
                 return Color(resolved(.light))
             #endif
         }
 
-        func resolved(_ scheme: ColorScheme) -> Color.Resolved {
-            let c = scheme == .dark ? dark : light
+        func resolved(_ scheme: ColorScheme, highContrast: Bool = false) -> Color.Resolved {
+            let dark = scheme == .dark
+            let c = components(dark: dark, highContrast: highContrast)
+            let alpha = opacity(dark: dark, highContrast: highContrast)
             return Color.Resolved(
                 colorSpace: .sRGB, red: Float(c.0) / 255, green: Float(c.1) / 255,
-                blue: Float(c.2) / 255, opacity: Float(scheme == .dark ? darkAlpha : lightAlpha))
+                blue: Float(c.2) / 255, opacity: Float(alpha))
+        }
+
+        private func components(dark: Bool, highContrast: Bool) -> (Int, Int, Int) {
+            if dark { return highContrast ? (highContrastDark ?? self.dark) : self.dark }
+            return highContrast ? (highContrastLight ?? light) : light
+        }
+
+        private func opacity(dark: Bool, highContrast: Bool) -> Double {
+            if dark { return highContrast ? (highContrastDarkAlpha ?? darkAlpha) : darkAlpha }
+            return highContrast ? (highContrastLightAlpha ?? lightAlpha) : lightAlpha
         }
     }
 }
