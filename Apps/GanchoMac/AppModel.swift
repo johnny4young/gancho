@@ -127,6 +127,7 @@ final class AppModel {
     /// clip text, never persisted or uploaded.
     let diagnostics = DiagnosticLog()
     let panel: PanelController
+    let detachedPeekWindows: DetachedPeekWindowController
     /// Transient HUD for action feedback (copy-only paste, pin/unpin).
     let toasts: ToastPresenter
     let copyHUD: CopyHUDPresenter
@@ -398,6 +399,7 @@ final class AppModel {
         appDefaults.removeObject(forKey: "show-in-dock")
         defaults = appDefaults
         panel = PanelController(defaults: appDefaults)
+        detachedPeekWindows = DetachedPeekWindowController(defaults: appDefaults)
         activationTracker = ActivationTracker(defaults: appDefaults)
         let directory = SharedStorageLocation.macAppStoreDirectory
         // Which store this launch wants, and opening it, both live in
@@ -636,6 +638,7 @@ final class AppModel {
         let launchRetentionPass = scheduleRetention(after: expiredSensitiveSeed)
         scheduleSyncPoll()
         panel.attach(model: self)
+        detachedPeekWindows.attach(model: self)
         // The panel is `panel`'s to show, not AppKit's: brought back with a
         // bare order it is never key, so it can never resign key and its
         // auto-hide-on-focus-loss stays dead. See `ScreenTextWorkflow`.
@@ -1096,7 +1099,10 @@ final class AppModel {
     private func pasteBackWorkflow(concealed: Bool) -> PasteBackWorkflow {
         PasteBackWorkflow(
             effects: .init(
-                hidePanel: { [panel] in panel.hide() },
+                hidePanel: { [panel, detachedPeekWindows] in
+                    panel.hide()
+                    detachedPeekWindows.yieldKeyFocusIfNeeded()
+                },
                 // One beat for focus to return to the app the user was in.
                 waitForFocusToReturn: {
                     try? await Task.sleep(for: .milliseconds(80))
@@ -1107,9 +1113,66 @@ final class AppModel {
                 noticeCopyOnly: { [weak self] in self?.showCopyOnlyToast() }))
     }
 
+    func detachPeek(
+        item: ClipItem,
+        text: String,
+        isTextEditable: Bool,
+        seed: DetachedPeekTransformSeed = DetachedPeekTransformSeed()
+    ) {
+        guard !ClipSafePresentation.requiresMasking(item),
+            !pendingDeletionIDs.contains(item.id),
+            item.expiresAt.map({ $0 > .now }) ?? true,
+            !DetachedPeekContent(text: text, seed: seed).revealedTexts.contains(
+                where: shouldConcealText)
+        else { return }
+        detachedPeekWindows.open(
+            item: item, text: text, isTextEditable: isTextEditable, seed: seed, model: self)
+    }
+
+    /// Writes a clip's stored content to the system pasteboard after re-checking
+    /// that it is still non-sensitive, unpaused, and unedited during the read.
+    func copyClip(_ clip: ClipItem) {
+        let revision = NSPasteboard.general.changeCount
+        Task {
+            guard !preferences.isPrivateModePaused,
+                !pendingDeletionIDs.contains(clip.id),
+                let current = try? await store.item(id: clip.id),
+                !ClipSafePresentation.requiresMasking(current),
+                current.expiresAt.map({ $0 > .now }) ?? true,
+                let content = try? await store.content(for: clip.id),
+                let latest = try? await store.item(id: clip.id),
+                !Task.isCancelled, !preferences.isPrivateModePaused,
+                !pendingDeletionIDs.contains(clip.id),
+                !ClipSafePresentation.requiresMasking(latest),
+                latest.expiresAt.map({ $0 > .now }) ?? true,
+                latest.updatedAt == current.updatedAt, latest.kind == current.kind,
+                latest.contentHash == current.contentHash,
+                revision == NSPasteboard.general.changeCount
+            else { return }
+            #if DEBUG
+                if !CommandLine.arguments.contains("-ui-test-paste-sink") {
+                    SystemPasteboardWriter().write(content, asPlainText: false)
+                }
+            #else
+                SystemPasteboardWriter().write(content, asPlainText: false)
+            #endif
+            toasts.show(GanchoToast(message: "Copied"))
+        }
+    }
+
     /// True when text matches secret detection or an always-masked kind.
     func shouldConcealText(_ text: String) -> Bool {
         SensitiveDataDetector().shouldConceal(text, policy: intelligence.secretDetection)
+    }
+
+    /// Off the main actor: a peek re-checks this on every text or transform change.
+    func revealsSecret(_ content: DetachedPeekContent) async -> Bool {
+        let policy = intelligence.secretDetection
+        return await Task.detached(priority: .userInitiated) {
+            content.revealedTexts.contains {
+                SensitiveDataDetector().shouldConceal($0, policy: policy)
+            }
+        }.value
     }
 
     /// Writes plain text to the pasteboard, applying concealed/transient markers
@@ -2214,6 +2277,7 @@ final class AppModel {
             {
             case .marked(let updated, let text):
                 intelligence.secretDetection.revoke(clipID: updated.id, fullText: text)
+                detachedPeekWindows.close(clipID: updated.id)
                 await refreshRecents()
                 notifyStoreChanged(for: .clips)
             case .alreadySensitive:

@@ -15,6 +15,8 @@ struct PeekTransformPipeline: View {
     let saveRecipe: (String) -> Void
     let close: () -> Void
     @Binding var isEditing: Bool
+    var isDetached = false
+    var onPopOut: (() -> Void)?
 
     @State private var isNamingRecipe = false
     @State private var recipeName = ""
@@ -39,6 +41,15 @@ struct PeekTransformPipeline: View {
                 // Keeps the first chip's capsule clear of the scroll view's edge.
                 .padding(.leading, 1)
                 Spacer(minLength: 0)
+                if let onPopOut {
+                    Button(action: onPopOut) {
+                        Image(systemName: "arrow.up.right.square")
+                    }
+                    .buttonStyle(.borderless)
+                    .help("Pop out (⌘O)")
+                    .accessibilityLabel(Text("Pop out"))
+                    .accessibilityIdentifier("transform-pop-out")
+                }
                 Button(action: close) {
                     Image(systemName: "xmark")
                 }
@@ -114,6 +125,7 @@ struct PeekTransformPipeline: View {
                 .disabled(recipeName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 .accessibilityIdentifier("transform-recipe-save")
             Button("Cancel") { isNamingRecipe = false }
+                .keyboardShortcut(.cancelAction)
                 .accessibilityIdentifier("transform-recipe-cancel")
         }
     }
@@ -191,7 +203,10 @@ struct PeekTransformPipeline: View {
             }
         }
         .padding(GanchoTokens.Spacing.xs)
-        .frame(maxWidth: .infinity, minHeight: 90, maxHeight: 160, alignment: .topLeading)
+        .frame(
+            maxWidth: .infinity, minHeight: isDetached ? 120 : 90,
+            maxHeight: isDetached ? 320 : 160, alignment: .topLeading
+        )
         .background(
             isResult ? AnyShapeStyle(GanchoTokens.Palette.controlFill) : AnyShapeStyle(.background),
             in: shape

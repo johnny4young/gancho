@@ -13,6 +13,7 @@ struct ClipTextEditor: View {
     let readViewHidden: Bool
     /// A merged clip's parts, shown one per block while reading.
     let parts: [String]?
+    let maxHeight: CGFloat
     let onEditingChanged: @MainActor (Bool) -> Void
     let onSave: @MainActor (String) async -> Bool
 
@@ -26,7 +27,7 @@ struct ClipTextEditor: View {
 
     init(
         text: Binding<String>, kind: ClipContentKind, readViewHidden: Bool = false,
-        parts: [String]? = nil,
+        parts: [String]? = nil, maxHeight: CGFloat = 200,
         onEditingChanged: @escaping @MainActor (Bool) -> Void,
         onSave: @escaping @MainActor (String) async -> Bool
     ) {
@@ -34,6 +35,7 @@ struct ClipTextEditor: View {
         self.kind = kind
         self.readViewHidden = readViewHidden
         self.parts = parts
+        self.maxHeight = maxHeight
         self.onEditingChanged = onEditingChanged
         self.onSave = onSave
         _draft = State(initialValue: text.wrappedValue)
@@ -64,14 +66,14 @@ struct ClipTextEditor: View {
                 editor
             } else if let parts, !readViewHidden {
                 ScrollView { PeekMergedParts(parts: parts, kind: kind) }
-                    .frame(maxHeight: 200)
+                    .frame(maxHeight: maxHeight)
             } else if !readViewHidden {
                 ScrollView {
                     ClipTextReadBody(
                         text: renderedText, kind: kind, showsRaw: showsRawMarkdown,
                         hasMarkdownTable: hasTable, identifier: "preview-content")
                 }
-                .frame(maxHeight: 200)
+                .frame(maxHeight: maxHeight)
             }
         }
         .onChange(of: text) { _, newText in
@@ -90,7 +92,7 @@ struct ClipTextEditor: View {
             TextEditor(text: $draft)
                 .panelFont(.body, design: kind == .code ? .monospaced : .default)
                 .focused($isEditorFocused)
-                .frame(minHeight: 160, maxHeight: 220)
+                .frame(minHeight: 160, maxHeight: max(220, maxHeight))
                 .padding(GanchoTokens.Spacing.xxs)
                 .background(.quaternary.opacity(0.45))
                 .clipShape(
@@ -178,6 +180,7 @@ struct ClipTextEditor: View {
 struct ClipReadOnlyTextPreview: View {
     let text: String
     let kind: ClipContentKind
+    var maxHeight: CGFloat = 200
 
     @State private var showsRawMarkdown = false
 
@@ -197,7 +200,7 @@ struct ClipReadOnlyTextPreview: View {
                     text: text, kind: kind, showsRaw: showsRawMarkdown,
                     hasMarkdownTable: hasTable)
             }
-            .frame(maxHeight: 200)
+            .frame(maxHeight: maxHeight)
         }
     }
 }
