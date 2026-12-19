@@ -64,8 +64,18 @@ struct PanelDisplayPreferencesTests {
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         #expect(!PanelTranslucency.isEnabled(in: defaults))
+        #expect(!PanelTranslucency.isEffective(in: defaults))
         defaults.set(true, forKey: PanelTranslucency.storageKey)
         #expect(PanelTranslucency.isEnabled(in: defaults))
+        if #available(macOS 26.0, iOS 26.0, *) {
+            #expect(PanelTranslucency.isEffective(in: defaults))
+        } else {
+            #expect(!PanelTranslucency.isEffective(in: defaults))
+        }
+        #expect(!PanelTranslucency.isEffective(enabled: false))
+        #expect(
+            PanelTranslucency.isEffective(enabled: true)
+                == PanelTranslucency.isEffective(in: defaults))
     }
 
     @Test("Panel presets grow monotonically from Compact to Large")

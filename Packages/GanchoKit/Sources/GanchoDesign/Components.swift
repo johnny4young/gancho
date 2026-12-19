@@ -15,8 +15,11 @@ public struct GanchoSurface: ViewModifier {
 
     public func body(content: Content) -> some View {
         // Increased contrast ALSO opts out of glass: translucency is the
-        // main legibility cost, regardless of which setting flagged it.
-        if !opaqueSurfaces, !reduceTransparency, contrast != .increased {
+        // main legibility cost. Below macOS/iOS 26 Liquid Glass does not
+        // exist, so those systems take the opaque surface.
+        if #available(macOS 26.0, iOS 26.0, *), !opaqueSurfaces, !reduceTransparency,
+            contrast != .increased
+        {
             content.glassEffect(.regular, in: shape)
         } else {
             // An opaque card can match a dark window's grey; the hairline keeps its edge.

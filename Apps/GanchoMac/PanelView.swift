@@ -355,7 +355,9 @@ struct PanelView: View {
         .overlay(alignment: .top) { uiTestMultiFileDropTarget }
         .clipShape(RoundedRectangle(cornerRadius: GanchoTokens.Radius.lg, style: .continuous))
         .ganchoSurface(radius: GanchoTokens.Radius.lg, level: .panel)
-        .environment(\.ganchoOpaqueSurfaces, !translucentBackground)
+        .environment(
+            \.ganchoOpaqueSurfaces, !PanelTranslucency.isEffective(enabled: translucentBackground)
+        )
         // The glass IS the panel: it fills the window edge to edge, title-bar
         // band included, so there is no transparent ring for AppKit's window
         // outline to show through.

@@ -117,12 +117,14 @@ struct GeneralSettingsTab: View {
                 Text("Manual resizing is remembered automatically.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
-                Toggle("Translucent background", isOn: $translucentBackground)
-                    .onAppear { translucentBackground = model.panel.translucentBackground }
-                    .onChange(of: translucentBackground) { _, enabled in
-                        model.panel.translucentBackground = enabled
-                    }
-                    .accessibilityIdentifier("panel-translucent-background")
+                if #available(macOS 26.0, *) {
+                    Toggle("Translucent background", isOn: $translucentBackground)
+                        .onAppear { translucentBackground = model.panel.translucentBackground }
+                        .onChange(of: translucentBackground) { _, enabled in
+                            model.panel.translucentBackground = enabled
+                        }
+                        .accessibilityIdentifier("panel-translucent-background")
+                }
                 Toggle("Ambient color", isOn: $ambientTint)
                     .onAppear { ambientTint = model.panel.ambientTint }
                     .onChange(of: ambientTint) { _, enabled in
