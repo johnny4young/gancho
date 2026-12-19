@@ -49,6 +49,7 @@ extension AppModel {
             seedSourceAppsIfRequested(),
             seedReuseSuggestionIfRequested(),
             seedClipEditingIfRequested(),
+            seedMarkdownTableIfRequested(),
             seedVisualLibraryIfRequested(),
             seedPeekLinkIfRequested(),
             seedPeekSecretIfRequested(),

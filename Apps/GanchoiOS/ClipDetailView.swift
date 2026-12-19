@@ -87,6 +87,7 @@ struct ClipDetailView: View {
     var onDone: (() -> Void)?
     @State var fullText = ""
     @State var hasLoadedFullText = false
+    @State var showsRawMarkdown = false
     /// Non-nil only when the durable payload is plain text and policy permits
     /// editing. Binary/rich/file/sensitive rows remain read-only.
     @State var editableText: String?
@@ -241,6 +242,7 @@ struct ClipDetailView: View {
             updatedItem = nil
             detectedSecretCategory = nil
             revealed = false
+            showsRawMarkdown = false
             editableText = nil
             actionResult = nil
             smartResult = nil
@@ -376,10 +378,30 @@ struct ClipDetailView: View {
                 // is still available via Copy.
                 let fallback = requiresMasking ? ClipSafePresentation.masked : activeItem.preview
                 let body = fullText.isEmpty ? fallback : fullText
-                Text(ClipTextPreview.truncated(body, limit: 8_000))
-                    .font(activeItem.kind == .code ? .body.monospaced() : .body)
-                    .textSelection(.enabled)
-                    .accessibilityIdentifier("detail-content")
+                let displayBody = ClipTextPreview.truncated(body, limit: 8_000)
+                let hasTable =
+                    !requiresMasking
+                    && MarkdownTableParser.hasPreviewableTable(
+                        in: displayBody, kind: activeItem.kind)
+                if hasTable {
+                    HStack {
+                        Spacer(minLength: 0)
+                        MarkdownPreviewToggleButton(
+                            showsRaw: $showsRawMarkdown,
+                            identifier: "detail-markdown-toggle"
+                        )
+                        .buttonStyle(.borderless)
+                    }
+                }
+                if hasTable, !showsRawMarkdown {
+                    MarkdownPreviewView(text: displayBody)
+                        .accessibilityIdentifier("detail-content")
+                } else {
+                    Text(displayBody)
+                        .font(activeItem.kind == .code ? .body.monospaced() : .body)
+                        .textSelection(.enabled)
+                        .accessibilityIdentifier("detail-content")
+                }
                 if model.canMarkSecret(activeItem) {
                     Button("Mark as secret", systemImage: "lock") {
                         Task {
