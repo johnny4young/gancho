@@ -248,7 +248,7 @@ struct DetachedPeekView: View {
 
     private var commandShortcutButtons: some View {
         Group {
-            Button("") { onClose() }
+            Button("") { model.detachedPeekWindows.closeFromKeyboard(clipID: clipID) }
                 .keyboardShortcut("w", modifiers: .command)
             ToastUndoShortcut()
             Group {

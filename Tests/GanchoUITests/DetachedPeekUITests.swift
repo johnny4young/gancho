@@ -111,6 +111,57 @@ final class DetachedPeekUITests: XCTestCase {
     }
 
     @MainActor
+    func testCmdWKeepsDetachedWindowWhileEditingInline() throws {
+        let (app, detached) = try popOutFromPeekHeader(nonce: UUID().uuidString)
+        let edit = detached.buttons["preview-edit-content"].firstMatch
+        XCTAssertTrue(edit.appears(within: 5))
+        edit.click()
+        XCTAssertTrue(detached.textViews["preview-content-field"].firstMatch.appears(within: 3))
+
+        try SynthesizedInput.requireForeground(app)
+        app.typeKey("w", modifierFlags: .command)
+        XCTAssertFalse(detached.waitForNonexistence(timeout: 2), "⌘W must not drop an open edit")
+
+        detached.buttons["preview-cancel-content"].firstMatch.click()
+        try SynthesizedInput.requireForeground(app)
+        app.typeKey("w", modifierFlags: .command)
+        XCTAssertTrue(detached.waitForNonexistence(timeout: 5))
+    }
+
+    @MainActor
+    func testRecipeSheetStaysInDetachedWindowUntilPreviewsHide() throws {
+        let nonce = UUID().uuidString
+        let (app, detached) = try popOutFromPeekHeader(nonce: nonce)
+        let actions = detached.buttons["transform-button"].firstMatch
+        XCTAssertTrue(actions.appears(within: 3))
+        actions.click()
+        let recipes = detached.buttons["transform-row-recipes"].firstMatch
+        XCTAssertTrue(recipes.appears(within: 3))
+        recipes.click()
+
+        let sheet = app.descendants(matching: .any)["text-recipe-review"].firstMatch
+        XCTAssertTrue(sheet.appears(within: 5))
+        XCTAssertFalse(
+            sheet.waitForNonexistence(timeout: 2), "the hidden quick panel must not dismiss it")
+
+        GanchoUITestCommands.post("togglePrivateMode", token: nonce)
+        XCTAssertTrue(sheet.waitForNonexistence(timeout: 5))
+    }
+
+    @MainActor
+    private func popOutFromPeekHeader(
+        nonce: String
+    ) throws -> (XCUIApplication, XCUIElement) {
+        let app = launchPanel(nonce: nonce)
+        let popOut = app.dialogs["history-panel"].firstMatch.buttons["peek-pop-out"].firstMatch
+        XCTAssertTrue(popOut.appears(within: 15))
+        popOut.click()
+        let detached = detachedWindow(in: app)
+        XCTAssertTrue(detached.appears(within: 5))
+        return (app, detached)
+    }
+
+    @MainActor
     func testPrivateModeMasksDetachedWindowAndRestoresAfter() throws {
         let nonce = UUID().uuidString
         let app = launchPanel(nonce: nonce)

@@ -198,8 +198,12 @@ struct ClipPeek: View {
                     if focus.wrappedValue == nil { focus.wrappedValue = .peek }
                 }
             }
-            // The open action panel owns the keyboard like an inline editor does.
-            .onChange(of: isInlineEditing || showsActionPanel, initial: true) { _, editing in
+            // The open action panel owns the keyboard like an inline editor does, and
+            // so does a detached window's eyedropper: neither may close the window.
+            .onChange(
+                of: isInlineEditing || showsActionPanel || (isDetached && isPickingColor),
+                initial: true
+            ) { _, editing in
                 isEditingInline = editing
             }
             .onChange(of: showsActionPanel) { _, open in actionPanelIsOpen = open }

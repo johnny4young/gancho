@@ -70,6 +70,12 @@ final class DetachedPeekWindowController: NSObject, NSWindowDelegate {
         panels[clipID]?.allowsEscapeClose = allowed
     }
 
+    /// ⌘W follows Esc: an inline edit, open menu, picker or sheet keeps the window.
+    func closeFromKeyboard(clipID: UUID) {
+        guard panels[clipID]?.canCloseFromKeyboard ?? true else { return }
+        close(clipID: clipID)
+    }
+
     func togglePinnedOnTop(for clipID: UUID) {
         guard let pinned = coordinator.togglePinnedOnTop(for: clipID) else { return }
         if let panel = panels[clipID] {
@@ -243,8 +249,10 @@ final class DetachedPeekPanel: NSPanel {
         close()
     }
 
+    var canCloseFromKeyboard: Bool { attachedSheet == nil && allowsEscapeClose }
+
     override func cancelOperation(_ sender: Any?) {
-        guard attachedSheet == nil, allowsEscapeClose else { return }
+        guard canCloseFromKeyboard else { return }
         close()
     }
 }
