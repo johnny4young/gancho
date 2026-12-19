@@ -177,6 +177,9 @@ struct ClipExporterTests {
         #expect(try await store.visibleItem(id: expired.id, now: now) == nil)
         #expect(try await store.visibleItem(id: expiredSecret.id, now: now) == nil)
         #expect(try await store.visibleItem(id: archived.id, now: now) == nil)
+        // The app reads through the protocol; the store's filter must be the witness.
+        let reader: any FullClipStore = store
+        #expect(try await reader.visibleItem(id: archived.id, now: now) == nil)
 
         // JSON and CSV exports drop expired clips (even with excludeSensitive: false)
         // while keeping archived clips ("no data hostage").

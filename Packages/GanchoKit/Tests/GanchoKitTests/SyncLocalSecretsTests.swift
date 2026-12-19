@@ -116,12 +116,23 @@ struct SyncLocalSecretsTests {
             contentHash: "s", isSensitive: true)
         try await store.insert(secret, content: .text("local-secret-fixture"))
 
-        try await store.markUploaded(id: secret.id, systemFields: Data([9, 9]), uploadedAt: t2)
-        try await store.markNeedsUpload(id: secret.id)
-        try await store.forgetAllSyncFields()
+        func needsUpload() async throws -> Int? {
+            try await store.writer.read { db in
+                try Int.fetchOne(
+                    db, sql: "SELECT needsUpload FROM clip WHERE id = ?",
+                    arguments: [secret.id.uuidString])
+            }
+        }
 
+        // Each mutation is checked on its own: the reset clears system fields
+        // for every row, so asserting only at the end would hide a stamped ack.
+        try await store.markUploaded(id: secret.id, systemFields: Data([9, 9]), uploadedAt: t2)
         #expect(try await store.systemFields(for: secret.id) == nil)
         #expect(try await store.syncedCount() == 0)
+        try await store.markNeedsUpload(id: secret.id)
+        #expect(try await needsUpload() != 1)
+        try await store.forgetAllSyncFields()
+        #expect(try await needsUpload() != 1)
         #expect(try await store.pendingUploads().isEmpty)
     }
 }

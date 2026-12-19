@@ -77,7 +77,9 @@ public protocol ClipReading: Sendable {
 }
 
 extension ClipReading {
-    public func visibleItem(id: UUID, now: Date = .now) async throws -> ClipItem? {
+    /// Expiry-only fallback for stores without archiving. No default `now`: a
+    /// call through the protocol that omitted it would bind here statically.
+    public func visibleItem(id: UUID, now: Date) async throws -> ClipItem? {
         guard let item = try await item(id: id),
             item.expiresAt.map({ $0 > now }) ?? true
         else { return nil }
