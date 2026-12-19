@@ -92,10 +92,6 @@ struct DetachedPeekCoordinatorTests {
         #expect(coordinator.isDetached(second.id))
         #expect(coordinator.windows.count == 1)
         #expect(!coordinator.close(clipID: first.id))
-
-        let closed = coordinator.closeAll()
-        #expect(closed == [second.id])
-        #expect(coordinator.windows.isEmpty)
     }
 
     @Test("Always-on-top toggle updates window state and persists preference")
@@ -121,29 +117,15 @@ struct DetachedPeekCoordinatorTests {
         let secondClip = ClipItem(kind: .text, preview: "note 2", contentHash: "note-2")
         nextCoordinator.detach(secondClip, previewsHidden: false)
         #expect(nextCoordinator.window(for: secondClip.id)?.isPinnedOnTop == false)
-        #expect(nextCoordinator.setPinnedOnTop(true, for: secondClip.id))
-        #expect(nextCoordinator.window(for: secondClip.id)?.isPinnedOnTop == true)
-        #expect(!nextCoordinator.setPinnedOnTop(true, for: UUID()))
     }
 
-    @Test("Reconciling a clip closes its detached window if it becomes sensitive")
-    func reconcileClosesMaskedClip() {
+    @Test("Detaching a clip that became sensitive closes its open window")
+    func detachingMaskedClipClosesWindow() {
         let clip = ClipItem(kind: .text, preview: "token", contentHash: "token")
         let coordinator = DetachedPeekCoordinator()
-        coordinator.detach(clip, previewsHidden: false)
-
-        #expect(coordinator.reconcileClip(clip).isEmpty)
-        #expect(coordinator.isDetached(clip.id))
-
         let masked = ClipItem(
             id: clip.id, kind: .text, preview: ClipSafePresentation.masked,
             contentHash: "token", isSensitive: true)
-        #expect(coordinator.reconcileClip(masked) == [clip.id])
-        #expect(!coordinator.isDetached(clip.id))
-
-        coordinator.detach(clip, previewsHidden: false)
-        #expect(coordinator.reconcileClip(id: clip.id, item: nil) == [clip.id])
-        #expect(!coordinator.isDetached(clip.id))
 
         coordinator.detach(clip, previewsHidden: false)
         #expect(coordinator.detach(masked, previewsHidden: false) == .blocked)

@@ -104,6 +104,13 @@ struct DetachedPeekView: View {
                 undoRestoreToken &+= 1
             }
         }
+        // Retention purges on a five-minute tick; a persistent window closes on time.
+        .task(id: item.expiresAt) {
+            guard let expiresAt = item.expiresAt else { return }
+            try? await Task.sleep(for: .seconds(max(0, expiresAt.timeIntervalSinceNow)))
+            guard !Task.isCancelled else { return }
+            onClose()
+        }
         .task(id: undoRestoreToken) {
             guard undoRestoreToken > 0 else { return }
             await refreshFromStore(forceContent: true)
@@ -169,13 +176,11 @@ struct DetachedPeekView: View {
         if isDeletedPendingUndo {
             unavailableState(
                 title: "Clip deleted",
-                message: "This clip was deleted.",
                 systemImage: "trash",
                 identifier: "detached-peek-deleted")
         } else if !isAvailable {
             unavailableState(
                 title: "Preview unavailable",
-                message: "This clip is no longer available.",
                 systemImage: "tray",
                 identifier: "detached-peek-unavailable")
         } else {
@@ -208,11 +213,10 @@ struct DetachedPeekView: View {
     }
 
     private func unavailableState(
-        title: LocalizedStringKey, message: LocalizedStringKey,
-        systemImage: String, identifier: String
+        title: LocalizedStringKey, systemImage: String, identifier: String
     ) -> some View {
         VStack(spacing: GanchoTokens.Spacing.md) {
-            ContentUnavailableView(title, systemImage: systemImage, description: Text(message))
+            ContentUnavailableView(title, systemImage: systemImage)
             Button("Close", action: onClose)
                 .ganchoButtonStyle(.secondary)
                 .accessibilityIdentifier("detached-peek-close")

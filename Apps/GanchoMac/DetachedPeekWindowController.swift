@@ -85,14 +85,6 @@ final class DetachedPeekWindowController: NSObject, NSWindowDelegate {
         }
     }
 
-    func closeAll() {
-        let openPanels = Array(panels.values)
-        for panel in openPanels {
-            panel.close()
-        }
-        coordinator.closeAll()
-    }
-
     /// Hands key focus back to the frontmost target app before posting ⌘V,
     /// keeping every detached floating window open and visible.
     func yieldKeyFocusIfNeeded() {

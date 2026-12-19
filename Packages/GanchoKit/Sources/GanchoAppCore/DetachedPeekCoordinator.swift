@@ -172,16 +172,6 @@ public enum DetachedPeekPlacement {
     }
 
     @discardableResult
-    public func setPinnedOnTop(_ pinned: Bool, for clipID: UUID) -> Bool {
-        guard let index = windows.firstIndex(where: { $0.clipID == clipID }) else {
-            return false
-        }
-        windows[index].isPinnedOnTop = pinned
-        defaultPinnedOnTop = pinned
-        return true
-    }
-
-    @discardableResult
     public func togglePinnedOnTop(for clipID: UUID) -> Bool? {
         guard let index = windows.firstIndex(where: { $0.clipID == clipID }) else {
             return nil
@@ -199,27 +189,5 @@ public enum DetachedPeekPlacement {
         }
         windows.remove(at: index)
         return true
-    }
-
-    @discardableResult
-    public func closeAll() -> [UUID] {
-        let closedIDs = windows.map(\.clipID)
-        windows.removeAll()
-        return closedIDs
-    }
-
-    /// Closes an open detached window if its underlying clip became masked.
-    public func reconcileClip(_ item: ClipItem?) -> [UUID] {
-        guard let item else { return [] }
-        return reconcileClip(id: item.id, item: item)
-    }
-
-    /// Closes an open detached window if its underlying clip was removed or became masked.
-    public func reconcileClip(id clipID: UUID, item: ClipItem?) -> [UUID] {
-        guard isDetached(clipID) else { return [] }
-        guard let item, !ClipSafePresentation.requiresMasking(item) else {
-            return close(clipID: clipID) ? [clipID] : []
-        }
-        return []
     }
 }
