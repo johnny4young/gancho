@@ -16259,23 +16259,6 @@
         }
       }
     },
-    "Collapsed": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Collapsed"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Contraído"
-          }
-        }
-      }
-    },
     "Command-S saves changes": {
       "extractionState": "manual",
       "localizations": {
@@ -16340,23 +16323,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Activado"
-          }
-        }
-      }
-    },
-    "Expanded": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Expanded"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Expandido"
           }
         }
       }

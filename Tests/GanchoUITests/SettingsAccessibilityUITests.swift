@@ -99,12 +99,12 @@ final class SettingsAccessibilityUITests: XCTestCase {
         let builtIn = settings.descendants(matching: .any)
             .matching(identifier: "denylist-built-in").firstMatch
         XCTAssertTrue(builtIn.appears(within: 3))
+        // macOS folds the row into the native disclosure triangle, whose value is 0 or 1.
         XCTAssertTrue(
-            waitForValue("Collapsed", of: builtIn, timeout: 2), "denylist-built-in starts collapsed"
-        )
+            waitForValue(0, of: builtIn, timeout: 2), "denylist-built-in starts collapsed")
         builtIn.click()
         XCTAssertTrue(
-            waitForValue("Expanded", of: builtIn, timeout: 2), "denylist-built-in expands on click")
+            waitForValue(1, of: builtIn, timeout: 2), "denylist-built-in expands on click")
 
         let addMenu = settings.descendants(matching: .any)
             .matching(identifier: "denylist-add-menu").firstMatch
