@@ -11,7 +11,11 @@ last universal DMG and remains the final release for Intel Macs.
 ## How the floor is enforced
 
 - The deployment target itself is the gate: any newer API used without an
-  availability guard is a compile error in every regular build.
+  availability guard is a compile error. `make test`, `make coverage`, the
+  pre-push hook and PR CI compile only `Packages/GanchoKit`; the app targets
+  (`Apps/GanchoMac`, `Apps/GanchoiOS`) are compiled by `make build`,
+  `make build-ios`, the UI and StoreKit targets, and the manual `build-apps`
+  CI job, so run `make build` before pushing app code.
 - The app's `LSMinimumSystemVersion` (`15.0`) and its single `arm64` slice stop
   it from launching on Intel Macs or macOS 14 and earlier.
 - Sparkle's `generate_appcast` reads both from the bundle and writes
@@ -20,7 +24,8 @@ last universal DMG and remains the final release for Intel Macs.
   missing or wrong (`15.0` and `arm64`), so an older or Intel Mac is never
   offered an update it cannot open.
 - `scripts/homebrew/gancho.rb` (the source-built CLI formula) targets
-  `depends_on macos: :sequoia`. `packaging/Casks/gancho.rb` tracks the
+  `depends_on arch: :arm64` and `depends_on macos: :sequoia` (its Xcode 26
+  build dependency needs macOS 15.6+). `packaging/Casks/gancho.rb` tracks the
   published DMG and switches to `depends_on macos: :sequoia` when the release
   notes for `MARKETING_VERSION` state a `15.x` floor (`ReleaseMetadataTests`
   and `scripts/check-product-truth.sh`).
@@ -43,6 +48,16 @@ last universal DMG and remains the final release for Intel Macs.
   15.0–15.1 captures the selected display region through `SCShareableContent`,
   `SCContentFilter`, `SCStreamConfiguration`, and
   `SCScreenshotManager.captureImage(contentFilter:configuration:)`.
+
+## Runtime evidence
+
+Compiling at the floor is necessary, not sufficient: CI and local gates run on
+macOS 26+, so the pre-26 `#available` branches above never execute there.
+Before the first release at this floor, smoke-test a signed build in macOS
+15.0, 15.1 and 15.4 VMs on Apple Silicon: capture, paste-back, storage, the
+menu-bar agent, the panel and surfaces without glass, the 15.0–15.1 screen-OCR
+capture fallback, pasteboard access before 15.4, licensing, and a Sparkle
+update.
 
 ## Apple Intelligence
 

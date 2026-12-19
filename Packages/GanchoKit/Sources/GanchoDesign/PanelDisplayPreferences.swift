@@ -61,7 +61,12 @@ public enum PanelTranslucency {
 
     /// Whether glass translucency should actually be rendered on this OS.
     nonisolated public static func isEffective(in defaults: UserDefaults) -> Bool {
-        supportsGlass && isEnabled(in: defaults)
+        isEffective(enabled: isEnabled(in: defaults))
+    }
+
+    /// The same gate for a value already read, e.g. through `@AppStorage`.
+    nonisolated public static func isEffective(enabled: Bool) -> Bool {
+        supportsGlass && enabled
     }
 }
 

@@ -20,8 +20,8 @@ concurrency:
 jobs:
   bench:
     name: Scale budgets (100k clips)
-    # Needs the Xcode 26 runner (SDK-26 APIs, iOS 26, and Swift 6.2);
-    # the macOS source floor is 15.0, and macos-latest still lags.
+    # Needs the Xcode 26 runner (SDK-26 APIs, iOS 26, and Swift 6.2), so the
+    # budgets are measured on macOS 26, not the 15.0 floor; macos-latest still lags.
     runs-on: macos-26
     # Seeding 100k rows plus the budget suites runs about five minutes; this
     # only catches a hang.

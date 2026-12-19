@@ -116,9 +116,20 @@ struct ReleaseMetadataTests {
         #expect(appcast.contains("minimum != '15.0'"))
         let formula = try Self.text("scripts", "homebrew", "gancho.rb")
         #expect(formula.contains("depends_on macos: :sequoia"))
+        #expect(formula.contains("depends_on arch: :arm64"))
         let doc = try Self.text("docs", "DEPLOYMENT-FLOOR.md")
         #expect(doc.contains("`macOS 15.0 / iOS 26`"))
         #expect(doc.contains("The deployment target itself is the gate"))
+        // Package gates never compile the app target, and CI never runs on 15.
+        #expect(!doc.contains("compile error in every regular build"))
+        #expect(doc.contains("## Runtime evidence"))
+        #expect(doc.contains("15.0, 15.1 and 15.4"))
+        // v0.10.2 needs 15.4, so 15.0–15.3 have no installable release yet.
+        for text in [try Self.text("README.md"), try Self.text("docs", "PRODUCT-TRUTH.md")] {
+            #expect(!text.contains("macOS 15\nstay on v0.10.2"))
+            #expect(!text.contains("or macOS 15 on v0.10.2"))
+            #expect(text.contains("15.0–15.3"))
+        }
     }
 
     @Test func releaseWorkflowBuildsTheProfileBackedSignedDMG() throws {

@@ -72,6 +72,10 @@ struct PanelDisplayPreferencesTests {
         } else {
             #expect(!PanelTranslucency.isEffective(in: defaults))
         }
+        #expect(!PanelTranslucency.isEffective(enabled: false))
+        #expect(
+            PanelTranslucency.isEffective(enabled: true)
+                == PanelTranslucency.isEffective(in: defaults))
     }
 
     @Test("Panel presets grow monotonically from Compact to Large")

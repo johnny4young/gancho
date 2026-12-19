@@ -20,8 +20,9 @@
 **Source version: v0.13.0.** The published direct download requires an Apple
 Silicon Mac with macOS 26 (build 25); source builds support Apple Silicon Macs
 on macOS 15.0 (Sequoia) and later, with model-backed AI and Liquid Glass gated
-on macOS 26+. Macs on Intel stay on v0.10.2, and Apple Silicon Macs on macOS 15
-stay on v0.10.2 until a macOS 15–floor release ships.
+on macOS 26+. Macs on Intel and Apple Silicon Macs on macOS 15.4 or later stay
+on v0.10.2; macOS 15.0–15.3 have no installable release until a macOS 15–floor
+release ships.
 Local history and manual OCR are Free; Pro activation through Polar is
 included.
 

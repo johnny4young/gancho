@@ -42,8 +42,9 @@ public enum IntelligenceCapability: Equatable, Sendable {
     }
 
     /// The single model readiness check every model-backed service gates on.
+    /// The simulate arguments only change what `current()` presents.
     static var isModelReady: Bool {
-        current() == .available
+        isSystemModelAvailable
     }
 
     private static var isSystemModelAvailable: Bool {

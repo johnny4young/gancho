@@ -356,7 +356,7 @@ struct PanelView: View {
         .clipShape(RoundedRectangle(cornerRadius: GanchoTokens.Radius.lg, style: .continuous))
         .ganchoSurface(radius: GanchoTokens.Radius.lg, level: .panel)
         .environment(
-            \.ganchoOpaqueSurfaces, !(PanelTranslucency.supportsGlass && translucentBackground)
+            \.ganchoOpaqueSurfaces, !PanelTranslucency.isEffective(enabled: translucentBackground)
         )
         // The glass IS the panel: it fills the window edge to edge, title-bar
         // band included, so there is no transparent ring for AppKit's window

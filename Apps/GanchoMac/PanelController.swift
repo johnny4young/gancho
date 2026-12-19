@@ -95,9 +95,10 @@ final class PanelController: NSObject, NSWindowDelegate {
         set { defaults.set(newValue, forKey: PanelAmbientTint.storageKey) }
     }
 
-    /// Off by default: a solid panel. The view reads the same key through `@AppStorage`.
+    /// Off by default: a solid panel. Reads as off where glass does not exist,
+    /// whatever an older version stored. The view reads the same key through `@AppStorage`.
     var translucentBackground: Bool {
-        get { PanelTranslucency.isEnabled(in: defaults) }
+        get { PanelTranslucency.isEffective(in: defaults) }
         set {
             defaults.set(newValue, forKey: PanelTranslucency.storageKey)
             if let panel { applyBackground(to: panel) }
@@ -435,7 +436,7 @@ final class PanelController: NSObject, NSWindowDelegate {
     }
 
     private func applyBackground(to panel: NSPanel) {
-        var translucent = PanelTranslucency.supportsGlass && translucentBackground
+        var translucent = translucentBackground
         #if DEBUG
             if CommandLine.arguments.contains("-opaque-panel-for-ui-test") { translucent = false }
         #endif
