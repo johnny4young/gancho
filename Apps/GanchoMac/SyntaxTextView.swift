@@ -107,8 +107,6 @@ struct SyntaxTextView: NSViewRepresentable {
             accessibilityLabel ?? AppLanguage.localizedString("Snippet body"))
         textView.setAccessibilityHelp(
             accessibilityHelp ?? AppLanguage.localizedString("Command-S saves changes"))
-        textView.setAccessibilityHelp(
-            accessibilityHelp ?? AppLanguage.localizedString("Command-S saves changes"))
         textView.string = text
 
         let scrollView = SyntaxScrollView { [weak coordinator = context.coordinator] in
@@ -196,8 +194,7 @@ struct SyntaxTextView: NSViewRepresentable {
                 case .placeholder:
                     storage.addAttribute(
                         .backgroundColor,
-                        value: GanchoTokens.Syntax.nsBackgroundColor(
-                            for: .placeholder, alpha: GanchoTokens.Syntax.placeholderWashAlpha),
+                        value: GanchoTokens.Syntax.nsBackgroundColor(for: .placeholder),
                         range: nsRange)
                 default:
                     break
@@ -206,8 +203,7 @@ struct SyntaxTextView: NSViewRepresentable {
             // Over the code tint: these spans can hold spaces the tokenizer skips.
             for token in SnippetTemplate.tokens(in: string) {
                 let color = GanchoTokens.Syntax.nsColor(for: token.placeholder)
-                let background = GanchoTokens.Syntax.nsBackgroundColor(
-                    for: token.placeholder, alpha: GanchoTokens.Syntax.placeholderWashAlpha)
+                let background = GanchoTokens.Syntax.nsBackgroundColor(for: token.placeholder)
                 let nsRange = NSRange(token.range, in: string)
                 storage.addAttribute(.foregroundColor, value: color, range: nsRange)
                 storage.addAttribute(.backgroundColor, value: background, range: nsRange)

@@ -31,7 +31,7 @@ extension GanchoTokens.Syntax {
         }
 
         public static func nsBackgroundColor(
-            for placeholder: SnippetTemplate.Placeholder, alpha: Double = 0.16
+            for placeholder: SnippetTemplate.Placeholder, alpha: Double = placeholderWashAlpha
         ) -> NSColor {
             let t = triples(for: placeholder)
             return GanchoTokens.ColorPair(
