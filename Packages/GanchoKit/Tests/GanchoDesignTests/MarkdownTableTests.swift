@@ -184,6 +184,9 @@ struct MarkdownTableTests {
         let tooManyRows =
             "| A | B |\n| --- | --- |\n"
             + (0...MarkdownTableParser.maxRows).map { "| \($0) | x |" }.joined(separator: "\n")
+        // Every line is a valid header/delimiter pair, so a rescan from each row would find a table.
+        let tooManyDelimiterRows = String(
+            repeating: "|-|\n", count: MarkdownTableParser.maxRows + 3)
         let cases = [
             "",
             "Plain text only",
@@ -198,7 +201,8 @@ struct MarkdownTableTests {
             "| A | B |\n| --- ||",
             "| A | B |\n| --:-- | --- |",
             "\(wideHeader)\n\(wideDelim)",
-            tooManyRows
+            tooManyRows,
+            tooManyDelimiterRows
         ]
 
         for input in cases {

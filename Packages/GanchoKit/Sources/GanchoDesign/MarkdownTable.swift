@@ -100,12 +100,18 @@ public enum MarkdownTableParser: Sendable {
             }
 
             if let parsed = parseTable(in: lines, startingAt: index) {
+                guard let table = parsed.table else {
+                    // Oversized: keep the whole run as text so its rows are not rescanned.
+                    textStart = textStart ?? index
+                    index = parsed.nextIndex
+                    continue
+                }
                 appendTextBlock(
                     from: textStart, to: index, in: lines, source: source,
                     beforeTable: true, into: &result)
                 textStart = nil
                 foundTable = true
-                result.append(.table(parsed.table))
+                result.append(.table(table))
                 index = parsed.nextIndex
                 continue
             }
@@ -187,7 +193,7 @@ public enum MarkdownTableParser: Sendable {
 
     private static func parseTable(
         in lines: [LineSlice], startingAt start: Int
-    ) -> (table: MarkdownTable, nextIndex: Int)? {
+    ) -> (table: MarkdownTable?, nextIndex: Int)? {
         guard start + 1 < lines.count else { return nil }
         let headerLine = lines[start].content
         let delimiterLine = lines[start + 1].content
@@ -201,6 +207,7 @@ public enum MarkdownTableParser: Sendable {
         else { return nil }
 
         var rows: [[String]] = []
+        var isOversized = false
         var rowIndex = start + 2
         while rowIndex < lines.count {
             let line = lines[rowIndex].content
@@ -209,11 +216,15 @@ public enum MarkdownTableParser: Sendable {
                 !isUnpipedBlockInterrupt(line),
                 let rawCells = parseContentRow(line)
             else { break }
-            if rows.count >= maxRows { return nil }
-            rows.append(normalizedCells(rawCells, columnCount: alignments.count))
+            if rows.count < maxRows {
+                rows.append(normalizedCells(rawCells, columnCount: alignments.count))
+            } else {
+                isOversized = true
+            }
             rowIndex += 1
         }
 
+        if isOversized { return (nil, rowIndex) }
         let table = MarkdownTable(headers: headers, alignments: alignments, rows: rows)
         return (table, rowIndex)
     }
