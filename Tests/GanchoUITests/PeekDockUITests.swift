@@ -167,7 +167,16 @@ final class PeekDockUITests: XCTestCase {
         XCTAssertTrue(panel.waitForNonexistence(timeout: 5))
         app.typeKey("k", modifierFlags: .command)
         XCTAssertTrue(panel.appears(within: 5))
-        XCTAssertEqual(pin.label, "Unpin", "the verb ran while the transform was thinking")
+        XCTAssertTrue(waitForLabel("Unpin", pin), "the verb ran while the transform was thinking")
+    }
+
+    /// The pin commits off the main actor and the label follows the reloaded clip,
+    /// so a slow runner needs a wait, not a single read.
+    @MainActor
+    private func waitForLabel(_ label: String, _ element: XCUIElement) -> Bool {
+        let expectation = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "label == %@", label), object: element)
+        return XCTWaiter.wait(for: [expectation], timeout: 30) == .completed
     }
 
     @MainActor
