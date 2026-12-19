@@ -196,6 +196,17 @@ struct DetachedPeekCoordinatorTests {
         #expect(failing.revealedTexts == ["not base64 ~~"])
     }
 
+    @Test("The secret gate sees the output a failing chain keeps on screen")
+    func revealedTextsCoverAFailingChainsShownOutput() {
+        let decoded = "AKIAIOSFODNN7EXAMPLE"
+        let encoded = Data(decoded.utf8).base64EncodedString()
+        let content = DetachedPeekContent(
+            text: encoded,
+            seed: DetachedPeekTransformSeed(
+                pipeline: TransformPipeline(steps: [.dev(.base64Decode), .dev(.decodeJWT)])))
+        #expect(content.revealedTexts == [encoded, decoded])
+    }
+
     @Test("A consumed seed is cleared without replaying it")
     func consumedSeedIsCleared() {
         let clip = ClipItem(kind: .text, preview: "note", contentHash: "note")

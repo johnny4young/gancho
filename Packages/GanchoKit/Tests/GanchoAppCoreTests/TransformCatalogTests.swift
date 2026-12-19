@@ -187,4 +187,156 @@ struct TransformCatalogTests {
         pipeline.remove(at: 9)
         #expect(pipeline.steps == [.dev(.base64Encode), .text(.uppercase)])
     }
+
+    @Test("Multi-step DevActions chain output of each step into the next")
+    func multiStepDevActionChains() {
+        let jsonInput = #"{"b":2,"a":1}"#
+        let encodedJSON = Data(jsonInput.utf8).base64EncodedString()
+        let pretty = TransformPipeline(steps: [.dev(.base64Decode), .dev(.jsonPretty)])
+        guard case .text(let prettyOutput) = pretty.run(on: encodedJSON) else {
+            Issue.record("Expected pretty-printed JSON output")
+            return
+        }
+        #expect(prettyOutput.contains("\"a\" : 1"))
+
+        let unescape = TransformPipeline(steps: [.dev(.urlDecode), .dev(.jsonUnescape)])
+        #expect(unescape.run(on: "%22line1%5Cnline2%22") == .text("line1\nline2"))
+
+        let doubleEncoded = Data(encodedJSON.utf8).base64EncodedString()
+        let twice = TransformPipeline(steps: [
+            .dev(.base64Decode), .dev(.base64Decode), .dev(.jsonPretty)
+        ])
+        #expect(twice.run(on: doubleEncoded) == .text(prettyOutput))
+    }
+
+    @Test("Evaluate keeps the last valid output ahead of the first failing step")
+    func evaluationPreservesValidPrefix() {
+        let source = Data(#"{"a":1}"#.utf8).base64EncodedString()
+        var pipeline = TransformPipeline(steps: [
+            .dev(.base64Decode), .dev(.decodeJWT), .dev(.jsonPretty)
+        ])
+        #expect(
+            pipeline.evaluate(on: source)
+                == .init(lastValidOutput: #"{"a":1}"#, failedStepIndex: 1))
+        #expect(pipeline.run(on: source) == .failed(stepIndex: 1))
+
+        pipeline.move(from: 1, to: 2)
+        let moved = pipeline.evaluate(on: source)
+        #expect(moved.lastValidOutput.contains("\"a\" : 1"))
+        #expect(moved.failedStepIndex == 2)
+
+        pipeline.remove(at: 2)
+        #expect(pipeline.evaluate(on: source).failedStepIndex == nil)
+        #expect(TransformPipeline().evaluate(on: source).lastValidOutput == source)
+    }
+
+    @Test("A new step replaces the failing step, so the chain runs again")
+    func chainReplacesFailingStep() {
+        let source = Data(#"{"a":1}"#.utf8).base64EncodedString()
+        var pipeline = TransformPipeline(steps: [.dev(.base64Decode), .dev(.decodeJWT)])
+        let replaced = pipeline.chain(.dev(.jsonPretty), on: source)
+        #expect(replaced)
+        #expect(pipeline.steps == [.dev(.base64Decode), .dev(.jsonPretty)])
+        guard case .text(let pretty) = pipeline.run(on: source) else {
+            Issue.record("Expected the chain to run")
+            return
+        }
+        #expect(pretty.contains("\"a\" : 1"))
+    }
+
+    @Test("A full chain takes no step unless one fails")
+    func fullChainTakesNoStep() {
+        let full = Array(
+            repeating: TransformStep.text(.trimmed), count: TransformPipeline.maximumSteps)
+        var pipeline = TransformPipeline(steps: full)
+        let chain = TransformChain(pipeline: pipeline, source: " a ", sourceKind: .text)
+        #expect(!chain.acceptsStep)
+        let overflowed = pipeline.chain(.text(.uppercase), on: " a ")
+        #expect(!overflowed)
+        #expect(pipeline.steps == full)
+
+        var failing = TransformPipeline(steps: Array(full.dropLast()) + [.dev(.decodeJWT)])
+        #expect(TransformChain(pipeline: failing, source: " a ", sourceKind: .text).acceptsStep)
+        let swapped = failing.chain(.text(.uppercase), on: " a ")
+        #expect(swapped)
+        #expect(failing.run(on: " a ") == .text("A"))
+    }
+
+    @Test("A chain evaluates once and suggests for its output's kind")
+    func chainSnapshot() {
+        let source = Data(#"{"a":1}"#.utf8).base64EncodedString()
+        let empty = TransformChain(pipeline: TransformPipeline(), source: source, sourceKind: .text)
+        #expect(empty.outputKind == .text)
+        #expect(empty.result == nil)
+
+        let decoded = TransformChain(
+            pipeline: TransformPipeline(steps: [.dev(.base64Decode)]), source: source,
+            sourceKind: .text)
+        #expect(decoded.outputKind == .json)
+        #expect(decoded.result == #"{"a":1}"#)
+
+        let failing = TransformChain(
+            pipeline: TransformPipeline(steps: [.dev(.base64Decode), .dev(.decodeJWT)]),
+            source: source, sourceKind: .text)
+        #expect(failing.result == nil)
+        #expect(failing.evaluation.lastValidOutput == #"{"a":1}"#)
+    }
+
+    @Test("The chain memo never serves a stale chain")
+    func chainMemoTracksInputs() {
+        let memo = TransformChainMemo()
+        let decode = TransformPipeline(steps: [.dev(.base64Decode)])
+        let first = Data("one".utf8).base64EncodedString()
+        let second = Data("two".utf8).base64EncodedString()
+        #expect(memo.chain(decode, source: first, sourceKind: .text).result == "one")
+        #expect(memo.chain(decode, source: first, sourceKind: .text).result == "one")
+        #expect(memo.chain(decode, source: second, sourceKind: .text).result == "two")
+        let upper = TransformPipeline(steps: [.dev(.base64Decode), .text(.uppercase)])
+        #expect(memo.chain(upper, source: second, sourceKind: .text).result == "TWO")
+        #expect(
+            memo.chain(TransformPipeline(), source: second, sourceKind: .url).outputKind == .url)
+    }
+
+    @Test("All DevActions and text transforms remain reachable while prioritizing inferred kind")
+    func stepSectionsAndInferredKind() {
+        #expect(TransformCatalog.inferredKind(for: #"{"a":1}"#, fallbackKind: .text) == .json)
+        #expect(TransformCatalog.inferredKind(for: "", fallbackKind: .url) == .url)
+        let hugeJSON = #"{"a":""# + String(repeating: "a", count: 60_000) + #""}"#
+        #expect(TransformCatalog.inferredKind(for: hugeJSON, fallbackKind: .code) == .code)
+
+        let expectedTextSteps = Set(
+            PasteTransform.allCases.filter { $0 != .plainText }.map(TransformStep.text))
+        for kind in ClipContentKind.allCases {
+            let sections = TransformCatalog.stepSections(for: kind)
+            let devSteps = sections.flatMap(\.steps).compactMap { step -> DevActions.ActionID? in
+                guard case .dev(let id) = step else { return nil }
+                return id
+            }
+            #expect(Set(devSteps).count == DevActions.ActionID.allCases.count)
+            #expect(devSteps.count == DevActions.ActionID.allCases.count)
+
+            let textSteps = Set(
+                sections.flatMap(\.steps).filter {
+                    if case .text = $0 { return true }
+                    return false
+                })
+            #expect(textSteps == expectedTextSteps)
+
+            let kindDevList = DevActions.actions(for: kind).map(\.id)
+            if !kindDevList.isEmpty {
+                #expect(sections.first?.kind == .suggested(kind))
+                #expect(sections.first?.steps == kindDevList.map(TransformStep.dev))
+            }
+
+            let extra = TransformCatalog.moreDevActionsGroup(excludingKind: kind)
+            let kindDev = Set(kindDevList)
+            let extraIDs = extra.rows.compactMap { row -> DevActions.ActionID? in
+                guard case .step(.dev(let id)) = row else { return nil }
+                return id
+            }
+            #expect(extraIDs.count == Set(extraIDs).count)
+            #expect(Set(extraIDs).isDisjoint(with: kindDev))
+            #expect(Set(extraIDs).union(kindDev) == Set(DevActions.ActionID.allCases))
+        }
+    }
 }

@@ -50,12 +50,12 @@ public struct DetachedPeekContent: Equatable, Sendable {
         self.seed = seed
     }
 
-    /// The texts the secret gate must clear, the pipeline's output included.
+    /// The texts the secret gate must clear, including the pipeline output on
+    /// screen, which a failing chain keeps from its last valid step.
     public var revealedTexts: [String] {
         var texts = [text]
-        if !seed.pipeline.isEmpty, case .text(let output) = seed.pipeline.run(on: text) {
-            texts.append(output)
-        }
+        let shown = seed.pipeline.evaluate(on: text).lastValidOutput
+        if !seed.pipeline.isEmpty, shown != text { texts.append(shown) }
         if let actionResult = seed.actionResult { texts.append(actionResult) }
         if let describedChange = seed.describedChange { texts.append(describedChange.output) }
         return texts

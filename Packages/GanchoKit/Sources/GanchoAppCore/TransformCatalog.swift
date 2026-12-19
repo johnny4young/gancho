@@ -95,13 +95,87 @@ public struct TransformPipeline: Equatable, Sendable {
         case failed(stepIndex: Int)
     }
 
-    public func run(on text: String) -> Outcome {
+    /// How far the steps got: the last valid output ahead of the first failing step.
+    public struct Evaluation: Equatable, Sendable {
+        public let lastValidOutput: String
+        public let failedStepIndex: Int?
+    }
+
+    public func evaluate(on text: String) -> Evaluation {
         var current = text
         for (index, step) in steps.enumerated() {
-            guard let next = try? step.apply(to: current) else { return .failed(stepIndex: index) }
+            guard let next = try? step.apply(to: current) else {
+                return Evaluation(lastValidOutput: current, failedStepIndex: index)
+            }
             current = next
         }
-        return .text(current)
+        return Evaluation(lastValidOutput: current, failedStepIndex: nil)
+    }
+
+    public func run(on text: String) -> Outcome {
+        let evaluation = evaluate(on: text)
+        if let failed = evaluation.failedStepIndex { return .failed(stepIndex: failed) }
+        return .text(evaluation.lastValidOutput)
+    }
+
+    /// Adds `step` where it can run: in place of the first failing step, else at
+    /// the end. Returns false when a full chain has no failing step to replace.
+    @discardableResult
+    public mutating func chain(_ step: TransformStep, on source: String) -> Bool {
+        if let failed = evaluate(on: source).failedStepIndex {
+            steps[failed] = step
+            return true
+        }
+        guard !isFull else { return false }
+        steps.append(step)
+        return true
+    }
+}
+
+/// One evaluation of a pipeline over its source, and the kind its output suggests.
+public struct TransformChain: Equatable, Sendable {
+    public let pipeline: TransformPipeline
+    public let evaluation: TransformPipeline.Evaluation
+    public let outputKind: ClipContentKind
+
+    public init(pipeline: TransformPipeline, source: String, sourceKind: ClipContentKind) {
+        self.pipeline = pipeline
+        evaluation = pipeline.evaluate(on: source)
+        outputKind =
+            pipeline.isEmpty
+            ? sourceKind
+            : TransformCatalog.inferredKind(
+                for: evaluation.lastValidOutput, fallbackKind: sourceKind)
+    }
+
+    /// The text that pastes: nil while empty or while a step fails.
+    public var result: String? {
+        pipeline.isEmpty || evaluation.failedStepIndex != nil ? nil : evaluation.lastValidOutput
+    }
+
+    /// Whether `TransformPipeline.chain` would take another step.
+    public var acceptsStep: Bool { evaluation.failedStepIndex != nil || !pipeline.isFull }
+}
+
+/// Keeps the last chain so repeated reads in one render run the pipeline once.
+public final class TransformChainMemo {
+    private var key: (pipeline: TransformPipeline, source: String, kind: ClipContentKind)?
+    private var cached: TransformChain?
+
+    public init() {}
+
+    public func chain(
+        _ pipeline: TransformPipeline, source: String, sourceKind: ClipContentKind
+    ) -> TransformChain {
+        if let key, let cached, key.pipeline == pipeline, key.kind == sourceKind,
+            key.source == source
+        {
+            return cached
+        }
+        let chain = TransformChain(pipeline: pipeline, source: source, sourceKind: sourceKind)
+        key = (pipeline, source, sourceKind)
+        cached = chain
+        return chain
     }
 }
 
@@ -177,7 +251,7 @@ public struct TransformGroup: Equatable, Sendable, Identifiable {
         case clip
         /// The clip's own developer actions, titled by its kind.
         case clipKind(ClipContentKind)
-        case text, recipes, smartPaste
+        case text, moreDevActions, recipes, smartPaste
     }
 
     public let kind: Kind
@@ -270,9 +344,57 @@ public enum TransformCatalog {
         }
     }
 
-    /// The deterministic steps "+ step" can add for a clip kind.
-    public static func steps(for kind: ClipContentKind) -> [TransformStep] {
-        DevActions.actions(for: kind).map { .dev($0.id) }
-            + PasteTransform.allCases.filter { $0 != .plainText }.map { .text($0) }
+    public enum StepSectionKind: Hashable, Sendable {
+        case suggested(ClipContentKind)
+        case text
+        case moreDevActions
+    }
+
+    public struct StepSection: Equatable, Sendable, Identifiable {
+        public let kind: StepSectionKind
+        public let steps: [TransformStep]
+        public var id: StepSectionKind { kind }
+    }
+
+    /// The deterministic steps "+ step" can add: the kind's own actions first,
+    /// then text transforms, then every other dev action so chains can cross kinds.
+    public static func stepSections(for kind: ClipContentKind) -> [StepSection] {
+        let suggestedActions = DevActions.actions(for: kind)
+        let suggested = suggestedActions.map { TransformStep.dev($0.id) }
+        let textSteps = PasteTransform.allCases.filter { $0 != .plainText }.map {
+            TransformStep.text($0)
+        }
+        let remaining = remainingDevActionIDs(excluding: Set(suggestedActions.map(\.id)))
+            .map { TransformStep.dev($0) }
+        var sections: [StepSection] = []
+        if !suggested.isEmpty {
+            sections.append(StepSection(kind: .suggested(kind), steps: suggested))
+        }
+        sections.append(StepSection(kind: .text, steps: textSteps))
+        if !remaining.isEmpty {
+            sections.append(StepSection(kind: .moreDevActions, steps: remaining))
+        }
+        return sections
+    }
+
+    public static func moreDevActionsGroup(excludingKind kind: ClipContentKind) -> TransformGroup {
+        let shown = Set(DevActions.actions(for: kind).map(\.id))
+        let rows = remainingDevActionIDs(excluding: shown).map { TransformRow.step(.dev($0)) }
+        return TransformGroup(kind: .moreDevActions, rows: rows)
+    }
+
+    private static func remainingDevActionIDs(
+        excluding shown: Set<DevActions.ActionID>
+    ) -> [DevActions.ActionID] {
+        DevActions.ActionID.allCases.filter { !shown.contains($0) }
+    }
+
+    /// Infers the kind of an intermediate transform output for prioritizing next
+    /// steps, bounded so large payloads stay responsive.
+    public static func inferredKind(
+        for text: String, fallbackKind: ClipContentKind
+    ) -> ClipContentKind {
+        guard !text.isEmpty, text.utf8.count <= 50_000 else { return fallbackKind }
+        return RuleClassifier().classify(text)
     }
 }
