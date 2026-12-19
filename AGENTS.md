@@ -9,12 +9,11 @@
   type only when one genuinely needs it. Adding a new top-level package under
   `Packages/` requires extending the Makefile's `PACKAGE` wiring so the gates
   cover it.
-- **No deprecated APIs.** Minimum OS is macOS 15.0 on Apple Silicon / iOS 26;
-  macOS-26-only APIs (`FoundationModels`, Liquid Glass,
-  `TranslationSession(installedSource:target:)`), 15.2+/15.4+ APIs
-  (`SCScreenshotManager.captureImage(in:)`, `NSPasteboard.accessBehavior`), and
-  new SDK-27 APIs go behind `#available`. Do not install beta SDKs on work
-  machines.
+- **No deprecated APIs.** Minimum OS is macOS 15 on Apple Silicon / iOS 26;
+  macOS 26+ APIs (and 15.x point-release APIs such as
+  `SCScreenshotManager.captureImage(in:)` or `NSPasteboard.accessBehavior`) go
+  behind `#available`, and so do new SDK-27 APIs. Do not install beta SDKs on
+  work machines.
 - **Run `make format` before committing; `make check-pr` (`make lint` + `make coverage`) must pass.**
   PR CI runs only `test` (`Lint, package tests & coverage`) on code-changing PRs and skips macOS on `push: main`; run heavier macOS checks locally (`make test-ui`, `make test-storekit`, `make test-shortcuts-menu`, `make test-shortcuts-recorder`) or via manual `workflow_dispatch` (no scheduled macOS crons).
 - **Tests:** Swift Testing (`@Suite`/`@Test`) for unit tests. XCTest only for
