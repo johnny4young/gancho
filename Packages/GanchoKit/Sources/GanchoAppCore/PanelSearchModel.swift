@@ -14,7 +14,7 @@ import Observation
     /// Whether a clip's delete is in its undo window — such rows hide at once.
     /// macOS only: iOS deletes immediately, with no undo window to hide behind.
     func isDeletionPending(_ id: UUID) -> Bool
-    /// Clips first copied inside `range`, oldest first (durable stores only).
+    /// Clips last copied inside `range`, oldest first (durable stores only).
     func clipsCreated(in range: ClosedRange<Date>) async -> [ClipItem]
 }
 
@@ -664,7 +664,7 @@ extension PanelSearchModel {
     public var contextAnchorID: UUID? { contextMode.anchorID }
     public var isShowingContext: Bool { contextMode.anchorID != nil }
 
-    /// Lists the clips first copied within ±2 min of the selected result.
+    /// Lists the clips last copied within ±2 min of the selected result.
     public func enterContext() async {
         guard !isShowingContext, hasCurrentResults, let anchor = selectedItem else { return }
         let request = UUID()

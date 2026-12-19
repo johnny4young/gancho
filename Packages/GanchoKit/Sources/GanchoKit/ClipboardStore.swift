@@ -123,15 +123,12 @@ public actor InMemoryClipboardStore: ClipboardStore, ClipImporting {
             let now = Date()
             existing.lastUsedAt = now
             existing.updatedAt = now
-            let keepsExpiredSecret =
-                existing.isSensitive && item.expiresAt == nil
-                && (existing.expiresAt.map { $0 <= now } ?? false)
-            if !keepsExpiredSecret {
-                existing.createdAt = max(existing.createdAt, item.createdAt)
-                if let expiry = existing.expiresAt, expiry <= now {
-                    existing.expiresAt = item.expiresAt
-                }
-            }
+            let dates = RecopyPolicy.resolve(
+                existingCreatedAt: existing.createdAt, existingExpiresAt: existing.expiresAt,
+                isSensitive: existing.isSensitive, incomingCreatedAt: item.createdAt,
+                incomingExpiresAt: item.expiresAt, now: now)
+            existing.createdAt = dates.createdAt
+            existing.expiresAt = dates.expiresAt
             storage.insert(existing, at: 0)
             return existing
         }

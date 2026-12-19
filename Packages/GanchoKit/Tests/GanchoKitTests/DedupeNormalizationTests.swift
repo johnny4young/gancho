@@ -98,6 +98,33 @@ struct StoreDedupeTests {
         #expect(groups.last?.clips.first?.id == old.id)
     }
 
+    @Test("A future-dated duplicate cannot pin itself above the present")
+    func futureDatedRecopyIsClamped() async throws {
+        let store = try makeStore()
+        let original = ClipItem(
+            createdAt: Date.now.addingTimeInterval(-3 * 86_400), preview: "skew",
+            contentHash: "h-skew")
+        try await store.insert(original, content: .text("skew"))
+
+        let stored = try await store.insert(
+            ClipItem(
+                createdAt: Date.now.addingTimeInterval(3_600), preview: "skew",
+                contentHash: "h-skew"),
+            content: .text("skew"))
+
+        #expect(stored.createdAt <= Date.now)
+        #expect(stored.createdAt > original.createdAt)
+
+        let memory = InMemoryClipboardStore()
+        try await memory.insert(original, content: .text("skew"))
+        let memoryStored = try await memory.insert(
+            ClipItem(
+                createdAt: Date.now.addingTimeInterval(3_600), preview: "skew",
+                contentHash: "h-skew"),
+            content: .text("skew"))
+        #expect(memoryStored.createdAt <= Date.now)
+    }
+
     @Test("InMemoryClipboardStore advances createdAt on recopy")
     func inMemoryRecopyAdvancesCreatedAt() async throws {
         let store = InMemoryClipboardStore()

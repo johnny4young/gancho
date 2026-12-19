@@ -1,7 +1,7 @@
 import Foundation
 import GRDB
 
-/// The clips first copied around one moment: the session behind a result.
+/// The clips last copied around one moment: the session behind a result.
 public protocol ClipTimeWindowReading: Sendable {
     /// Visible clips created inside `range`, oldest first. Pinned rows sit at
     /// their own time, not on top.

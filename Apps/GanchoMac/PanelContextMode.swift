@@ -24,7 +24,7 @@ struct PanelContextHeader: View {
     }
 }
 
-/// A context row: the time it was first copied, the card, and the match.
+/// A context row: the time it was last copied, the card, and the match.
 struct PanelContextRow<Card: View>: View {
     let item: ClipItem
     let isAnchor: Bool
