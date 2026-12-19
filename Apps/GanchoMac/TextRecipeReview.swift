@@ -13,6 +13,8 @@ struct TextRecipeReviewRequest: Identifiable {
 
 struct TextRecipeReview: View {
     let clipID: UUID
+    /// A detached window outlives the quick panel, so only the panel's sheet follows it.
+    var followsPanel = true
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorSchemeContrast) private var contrast
@@ -94,8 +96,9 @@ struct TextRecipeReview: View {
             }
             // The result depends only on the steps; renaming keeps it.
             .onChange(of: draft?.steps) { _, _ in cancel() }
-            .onChange(of: model.preferences.isPrivateModePaused) { _, paused in
-                if paused {
+            // Private Mode or an unrevealed screen share hides recipe results too.
+            .onChange(of: model.previewsHidden) { _, hidden in
+                if hidden {
                     cancel()
                     dismiss()
                 }
@@ -104,7 +107,7 @@ struct TextRecipeReview: View {
                 NotificationCenter.default.publisher(
                     for: NSWindow.didChangeOcclusionStateNotification)
             ) { _ in
-                if !model.panel.isVisible {
+                if followsPanel, !model.panel.isVisible {
                     cancel()
                     part = nil
                     dismiss()

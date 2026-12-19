@@ -39,6 +39,12 @@ struct ClipPeek: View {
     /// Shared with the list: the peek owns the keyboard when this equals `.peek`
     /// (entered with → from the list, left with ←).
     var focus: FocusState<PanelFocus?>.Binding
+    let isDetached: Bool
+    let popOutRequest: Int
+    let externalSeed: DetachedPeekTransformSeed
+    let externalSeedRevision: UInt64
+    let onPopOut: ((DetachedPeekTransformSeed, String) -> Void)?
+    let onCloseDetached: (() -> Void)?
     @Environment(AppModel.self) var model
     @Environment(\.accessibilityReduceMotion) var reduceMotion
     @State var recipeRequest: TextRecipeReviewRequest?
@@ -70,9 +76,9 @@ struct ClipPeek: View {
     @State var isThinking = false
     /// The board auto-board thinks this clip belongs to (a suggestion, never
     /// auto-filed); nil until computed or once accepted/dismissed.
-    @State private var suggestedBoard: Pinboard?
+    @State var suggestedBoard: Pinboard?
     /// The highlighted action while the peek owns the keyboard (focus == .peek).
-    @State private var actionIndex = 0
+    @State var actionIndex = 0
     /// User-authored titles are edited inline; drafts never mutate the store
     /// until Save succeeds.
     @State private var presentedTitle: String
@@ -84,6 +90,8 @@ struct ClipPeek: View {
     /// The current durable body. The text editor changes this only after Save;
     /// transforms and Smart Paste therefore use the just-saved value.
     @State var presentedText: String
+    /// Starts true so Pop out stays hidden until the off-main secret scan clears it.
+    @State var revealsSecret = true
     /// While the multiline editor owns the keyboard, parent navigation must
     /// not intercept Return, arrows, or Escape.
     @State private var isEditingText = false
@@ -106,8 +114,13 @@ struct ClipPeek: View {
         focus: FocusState<PanelFocus?>.Binding, isEditingInline: Binding<Bool>,
         actionPanelIsOpen: Binding<Bool>,
         transformRequest: Int = 0, revealRequest: Int = 0, isShort: Bool = false,
+        isDetached: Bool = false, popOutRequest: Int = 0,
+        externalSeed: DetachedPeekTransformSeed = DetachedPeekTransformSeed(),
+        externalSeedRevision: UInt64 = 0,
         addToBoard: @escaping () -> Void, addToLastBoard: @escaping () -> Void,
-        showContext: (() -> Void)? = nil
+        showContext: (() -> Void)? = nil,
+        onPopOut: ((DetachedPeekTransformSeed, String) -> Void)? = nil,
+        onCloseDetached: (() -> Void)? = nil
     ) {
         self.item = item
         self.text = text
@@ -118,12 +131,22 @@ struct ClipPeek: View {
         self.transformRequest = transformRequest
         self.revealRequest = revealRequest
         self.isShort = isShort
+        self.isDetached = isDetached
+        self.popOutRequest = popOutRequest
+        self.externalSeed = externalSeed
+        self.externalSeedRevision = externalSeedRevision
         self.addToBoard = addToBoard
         self.addToLastBoard = addToLastBoard
         self.showContext = showContext
+        self.onPopOut = onPopOut
+        self.onCloseDetached = onCloseDetached
         _presentedTitle = State(initialValue: item.title)
         _titleDraft = State(initialValue: item.title)
         _presentedText = State(initialValue: text)
+        _transformPipeline = State(initialValue: externalSeed.pipeline)
+        _actionResult = State(initialValue: externalSeed.actionResult)
+        _describeMode = State(initialValue: externalSeed.describeMode)
+        _describedChange = State(initialValue: externalSeed.describedChange)
     }
 
     var hidesPreview: Bool {
@@ -151,6 +174,7 @@ struct ClipPeek: View {
                 endSecretReveal()
             }
             .onReceive(NotificationCenter.default.publisher(for: .ganchoPanelDidHide)) { _ in
+                guard !isDetached else { return }
                 endSecretReveal()
                 // Cleared now: the panel's show handlers read these before the next render.
                 showsActionPanel = false
@@ -174,8 +198,12 @@ struct ClipPeek: View {
                     if focus.wrappedValue == nil { focus.wrappedValue = .peek }
                 }
             }
-            // The open action panel owns the keyboard like an inline editor does.
-            .onChange(of: isInlineEditing || showsActionPanel, initial: true) { _, editing in
+            // The open action panel owns the keyboard like an inline editor does, and
+            // so does a detached window's eyedropper: neither may close the window.
+            .onChange(
+                of: isInlineEditing || showsActionPanel || (isDetached && isPickingColor),
+                initial: true
+            ) { _, editing in
                 isEditingInline = editing
             }
             .onChange(of: showsActionPanel) { _, open in actionPanelIsOpen = open }
@@ -187,6 +215,7 @@ struct ClipPeek: View {
             .task(id: translationAvailabilityRequest) { await refreshTranslationTargets() }
             // The panel's hosting view has no scene phase; re-check pairs on every show.
             .onReceive(NotificationCenter.default.publisher(for: .ganchoPanelDidShow)) { _ in
+                guard !isDetached else { return }
                 translationRefresh += 1
             }
             .onDisappear { translationTask?.cancel() }
@@ -302,6 +331,17 @@ struct ClipPeek: View {
                 .accessibilityLabel(Text("Edit title"))
                 .accessibilityIdentifier("preview-edit-title")
                 favoriteButton
+                if canPopOut {
+                    Button {
+                        popOutCurrentPeek()
+                    } label: {
+                        Image(systemName: "arrow.up.right.square")
+                    }
+                    .ganchoTextButton()
+                    .help("Pop out (⌘O)")
+                    .accessibilityLabel(Text("Pop out"))
+                    .accessibilityIdentifier("peek-pop-out")
+                }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -343,7 +383,8 @@ extension ClipPeek {
                                 PeekImageTextSection(
                                     item: item, hoveredLine: $ocrHoveredLine,
                                     copiedLine: $ocrCopiedLine,
-                                    revealSecret: $ocrRevealSecret, isEditing: $isEditingOCR)
+                                    revealSecret: isDetached ? .constant(false) : $ocrRevealSecret,
+                                    isEditing: $isEditingOCR)
                             }
                             if !transformPipeline.isEmpty {
                                 pipelineSection.id(PeekResultSection.pipeline)
@@ -406,7 +447,7 @@ extension ClipPeek {
                 return moveAction(1)
             }
             .onKeyPress(.leftArrow) {
-                guard !isInlineEditing else { return .ignored }
+                guard !isDetached, !isInlineEditing else { return .ignored }
                 focus.wrappedValue = .search
                 return .handled
             }
@@ -463,6 +504,8 @@ extension ClipPeek {
                 // esc puts the eyedropper down, then closes a transform, before it hides the panel.
                 if isPickingColor {
                     isPickingColor = false
+                } else if isDetached {
+                    onCloseDetached?()
                 } else if !transformPipeline.isEmpty || actionResult != nil || describeMode {
                     closeTransform()
                 } else {
@@ -482,6 +525,9 @@ extension ClipPeek {
             // Opens while a transform runs too: its verbs stay runnable.
             .onChange(of: transformRequest) { _, _ in openActionPanel() }
             .onChange(of: revealRequest) { _, _ in toggleSecretReveal() }
+            .onChange(of: popOutRequest) { _, _ in popOutCurrentPeek() }
+            .onChange(of: externalSeedRevision) { _, _ in applyExternalSeed() }
+            .task(id: detachedContent) { await refreshSecretGate() }
             // A verb that folds away must not keep the keyboard focus.
             .onChange(of: visibleDockIDs) { _, _ in
                 actionIndex = min(actionIndex, max(0, navActions.count - 1))
@@ -496,7 +542,11 @@ extension ClipPeek {
             // The result is transient and lives exactly as long as this clip stays
             // selected: leaving the clip, or hiding the panel, discards it.
             .onDisappear {
-                if model.manualOCR.itemID == item.id { model.manualOCR.cancel() }
+                if model.manualOCR.itemID == item.id,
+                    isDetached || !model.detachedPeekWindows.isDetached(item.id)
+                {
+                    model.manualOCR.cancel()
+                }
             }
             .onChange(of: item.title) { _, newTitle in
                 guard !isEditingTitle else { return }
@@ -600,8 +650,9 @@ extension ClipPeek {
         {
             PeekImageStage(
                 item: item, thumbnail: thumbnail, hoveredLine: $ocrHoveredLine,
-                copiedLine: $ocrCopiedLine, revealSecret: $ocrRevealSecret,
-                isPickingColor: $isPickingColor)
+                copiedLine: $ocrCopiedLine,
+                revealSecret: isDetached ? .constant(false) : $ocrRevealSecret,
+                isPickingColor: $isPickingColor, maxHeight: isDetached ? 320 : 240)
         } else if isTextEditable {
             ClipTextEditor(
                 text: $presentedText, kind: item.kind,
@@ -609,6 +660,7 @@ extension ClipPeek {
                 // its Edit affordance until editing starts.
                 readViewHidden: linkParts != nil,
                 parts: mergedParts,
+                maxHeight: isDetached ? 360 : 200,
                 onEditingChanged: { editing in
                     isEditingText = editing
                     focus.wrappedValue = editing ? nil : .peek
@@ -619,85 +671,12 @@ extension ClipPeek {
             )
             .id(item.id)
         } else if linkParts == nil, colorValue == nil {
-            ClipReadOnlyTextPreview(text: bodyText, kind: item.kind)
-                .id(item.id)
+            ClipReadOnlyTextPreview(
+                text: bodyText, kind: item.kind, maxHeight: isDetached ? 360 : 200
+            )
+            .id(item.id)
         }
     }
-}
-
-// MARK: - Action dock and chips
-
-extension ClipPeek {
-    /// The action dock, one row: Return's verb is the only filled control, the
-    /// others are quiet text with their keys, and Actions closes the row. The
-    /// widest tier that fits wins; Actions lists every verb either way.
-    private var dock: some View {
-        let actions = dockActions
-        let tiers = PeekDockFold.tiers(
-            for: actions.map(\.id), primaryHasShortTitle: actions.first?.shortTitle != nil)
-        // A slot of the row's own height: in the overlay the tiers are measured
-        // once, at the final width, not for every width the peek's stacks probe.
-        return Color.clear
-            .frame(maxWidth: .infinity)
-            .frame(height: PeekActionButton.dockHeight * typeScale)
-            .overlay {
-                ViewThatFits(in: .horizontal) {
-                    ForEach(tiers, id: \.self) { tier in
-                        dockRow(actions, tier: tier)
-                    }
-                }
-            }
-            .onPreferenceChange(DockVisibleIDs.self) { [shown = $visibleDockIDs] ids in
-                shown.wrappedValue = ids
-            }
-            .sheet(item: $recipeRequest) { request in
-                TextRecipeReview(clipID: request.clipID).environment(model)
-            }
-            .accessibilityElement(children: .contain)
-            .accessibilityIdentifier("peek-dock")
-    }
-
-    private func dockRow(_ actions: [PeekAction], tier: PeekDockFold.Tier) -> some View {
-        let visible = tier.visible
-        let shown = actions.filter { visible.contains($0.id) }
-        return HStack(spacing: GanchoTokens.Spacing.xxs) {
-            ForEach(Array(shown.enumerated()), id: \.element.id) { index, action in
-                actionButton(
-                    action, index: index,
-                    style: .dock(isPrimary: index == 0, short: tier.shortPrimary))
-            }
-            Spacer(minLength: 0)
-            actionsButton
-        }
-        .preference(key: DockVisibleIDs.self, value: visible)
-    }
-
-    /// The dock verbs in the row right now: the keyboard moves among these.
-    var shownDockActions: [PeekAction] {
-        let actions = dockActions
-        let shown = actions.filter { visibleDockIDs.contains($0.id) }
-        return shown.isEmpty ? actions : shown
-    }
-
-    /// Arrowing through rows must not compute an embedding per row.
-    private func loadSuggestedBoard() async {
-        try? await Task.sleep(for: .milliseconds(350))
-        guard !Task.isCancelled else { return }
-        suggestedBoard = await model.suggestedBoard(for: item)
-    }
-
-    func actionButton(
-        _ action: PeekAction, index: Int, style: PeekActionButton.Style
-    ) -> some View {
-        PeekActionButton(
-            action: action, style: style,
-            isFocused: focus.wrappedValue == .peek && index == actionIndex
-        ) {
-            actionIndex = index
-            action.run()
-        }
-    }
-
 }
 
 // MARK: - Smart Paste & deterministic transforms
@@ -786,59 +765,5 @@ extension ClipPeek {
     private func runFocusedAction() {
         guard navActions.indices.contains(actionIndex) else { return }
         navActions[actionIndex].run()
-    }
-
-}
-
-/// The ids of the dock tier on screen, reported by the row that fits.
-private struct DockVisibleIDs: PreferenceKey {
-    static let defaultValue: [String] = []
-
-    static func reduce(value: inout [String], nextValue: () -> [String]) {
-        value += nextValue()
-    }
-}
-
-// MARK: - Board suggestion
-
-extension ClipPeek {
-    /// The board suggestion, the hero card's last row. Accepting files the
-    /// clip; the ✕ dismisses it. Auto-board never files silently.
-    private func suggestionRow(_ board: Pinboard) -> some View {
-        let name = Text(verbatim: board.name).fontWeight(.semibold)
-            .foregroundStyle(GanchoTokens.Palette.ink)
-        return HStack(spacing: GanchoTokens.Spacing.xs) {
-            Image(systemName: "tray")
-            Text("Looks like your \(name) board").lineLimit(1)
-            Spacer(minLength: 0)
-            Button("Add") {
-                model.assign(item, toBoard: board)
-                suggestedBoard = nil
-            }
-            .ganchoTextButton()
-            Button {
-                suggestedBoard = nil
-            } label: {
-                Image(systemName: "xmark")
-            }
-            .buttonStyle(.borderless).foregroundStyle(GanchoTokens.Palette.ink3)
-            .accessibilityLabel(Text("Dismiss"))
-        }
-        .panelFont(.subheadline)
-        .foregroundStyle(GanchoTokens.Palette.ink2)
-        .padding(.horizontal, GanchoTokens.Spacing.sm)
-        .frame(minHeight: 36)
-        .background(
-            GanchoTokens.Palette.controlFill,
-            in: UnevenRoundedRectangle(
-                bottomLeadingRadius: GanchoTokens.Radius.lg,
-                bottomTrailingRadius: GanchoTokens.Radius.lg, style: .continuous)
-        )
-        .overlay(alignment: .top) {
-            Rectangle().fill(GanchoTokens.Palette.hairline)
-                .frame(height: GanchoTokens.Stroke.hairline)
-        }
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("board-suggestion")
     }
 }
