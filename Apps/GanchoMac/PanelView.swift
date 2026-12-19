@@ -79,7 +79,6 @@ struct PanelView: View {
     @State private var storeRevision = 0
     @State private var storeRefreshDeferred = false
     @State private var panelOpenCount = 0
-    @State private var lastHiddenAt: ContinuousClock.Instant?
     /// The `device:` token's choices, read when the panel opens.
     @State private var deviceNames: [String] = []
     /// The other modes and scopes, counted, while the query matches nothing,
@@ -294,6 +293,8 @@ struct PanelView: View {
                 DispatchQueue.main.async { model.panel.notePanelDidAppear() }
                 let refreshesStore = storeRefreshDeferred
                 storeRefreshDeferred = false
+                let resetsForFreshOpen = model.panel.freshOpen.consumeReset(
+                    preservingEdit: peekIsEditingInline)
                 // An unsaved inline edit survives a trip to another app.
                 guard !peekIsEditingInline else {
                     Task {
@@ -305,11 +306,6 @@ struct PanelView: View {
                     }
                     return
                 }
-                let completedAction = model.panel.consumeCompletedAction()
-                let hiddenAt = lastHiddenAt
-                lastHiddenAt = nil
-                let resetsForFreshOpen = PanelSearchModel.shouldResetForFreshOpen(
-                    hiddenAt: hiddenAt, reopenedAt: .now, completedAction: completedAction)
                 var didResetSearchState = false
                 if resetsForFreshOpen {
                     askTask?.cancel()
@@ -345,7 +341,7 @@ struct PanelView: View {
                 guard let window = notification.object as? NSWindow,
                     model.panel.isPanelWindow(window)
                 else { return }
-                lastHiddenAt = .now
+                model.panel.freshOpen.noteHidden()
                 search.cancelMeaningSearch()
                 cancelPendingPaste()
             }

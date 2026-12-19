@@ -100,6 +100,10 @@ public struct PanelDateGroup: Identifiable, Sendable {
         let deviceName: String?
         let createdBefore: Date?
         let meaningOnly: Bool
+
+        static let allClips = Context(
+            query: "", mode: .fuzzy, kind: .all, pinnedOnly: false, boardID: nil,
+            sourceApp: nil, deviceName: nil, createdBefore: nil, meaningOnly: false)
     }
 
     private var context: Context {
@@ -440,7 +444,10 @@ public struct PanelDateGroup: Identifiable, Sendable {
         snippetMatch = snippet
         displayedContext = requestedContext
         displayedSnapshotIsValid = true
-        if resetSelection, !selectionModel.isFollowingNewest {
+        // Only a fresh open's return to All keeps following the newest unpinned clip;
+        // any other new view selects its top row.
+        let keepsNewestFollow = selectionModel.isFollowingNewest && requestedContext == .allClips
+        if resetSelection, !keepsNewestFollow {
             selectionModel.select(0, toggling: false, in: filtered)
         }
         rebuildGroups()
@@ -737,22 +744,6 @@ extension PanelSearchModel {
         rebuildGroups()
         let index = id.flatMap { id in filtered.firstIndex { $0.id == id } } ?? 0
         selectionModel.select(index, toggling: false, in: filtered)
-    }
-
-    /// How long the panel must stay hidden before reopening resets to All clips.
-    public static let freshOpenResetInterval: Duration = .seconds(30)
-
-    /// Whether reopening the panel should discard the previous session's query,
-    /// board, filters, and search mode.
-    public static func shouldResetForFreshOpen(
-        hiddenAt: ContinuousClock.Instant?,
-        reopenedAt: ContinuousClock.Instant,
-        completedAction: Bool,
-        threshold: Duration = freshOpenResetInterval
-    ) -> Bool {
-        if completedAction { return true }
-        guard let hiddenAt else { return false }
-        return hiddenAt.duration(to: reopenedAt) >= threshold
     }
 
     /// Resets query, board, filters, search mode, and context view back to the

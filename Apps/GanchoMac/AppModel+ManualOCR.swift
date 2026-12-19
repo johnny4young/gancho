@@ -78,9 +78,7 @@ extension AppModel {
 
     func writeManualText(_ text: String, concealed: Bool? = nil) {
         writeTextToPasteboard(text, concealed: concealed)
-        if panel.isVisible {
-            panel.noteCompletedAction()
-        }
+        panel.noteCompletedAction()
     }
 
     /// Copies one recognized line, or an edited draft, after the same

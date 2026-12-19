@@ -61,16 +61,10 @@ final class PanelController: NSObject, NSWindowDelegate {
     private static let quietBeforeRejoin: Duration = .seconds(60)
     private var storeChangeWatch: Task<Void, Never>?
     private var rejoin: Task<Void, Never>?
-    /// Set once a panel paste or copy succeeds so the next reopen starts fresh on All clips.
-    private var completedActionSinceLastOpen = false
+    var freshOpen = PanelFreshOpen()
 
     func noteCompletedAction() {
-        completedActionSinceLastOpen = true
-    }
-
-    func consumeCompletedAction() -> Bool {
-        defer { completedActionSinceLastOpen = false }
-        return completedActionSinceLastOpen
+        freshOpen.noteCompletedAction(panelVisible: isVisible)
     }
 
     var isVisible: Bool {

@@ -1168,9 +1168,7 @@ final class AppModel {
             #else
                 SystemPasteboardWriter().write(content, asPlainText: false)
             #endif
-            if panel.isVisible {
-                panel.noteCompletedAction()
-            }
+            panel.noteCompletedAction()
             toasts.show(GanchoToast(message: "Copied"))
         }
     }

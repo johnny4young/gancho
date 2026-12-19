@@ -8,26 +8,34 @@ import Testing
 @Suite("Panel fresh-open reset and progressive Escape")
 struct PanelFreshOpenAndEscapeTests {
     @Test func freshOpenResetPolicyRespectsThresholdAndCompletedAction() {
-        let threshold = PanelSearchModel.freshOpenResetInterval
         let hiddenAt = ContinuousClock.now
-        #expect(
-            !PanelSearchModel.shouldResetForFreshOpen(
-                hiddenAt: nil, reopenedAt: hiddenAt, completedAction: false))
-        #expect(
-            !PanelSearchModel.shouldResetForFreshOpen(
-                hiddenAt: hiddenAt,
-                reopenedAt: hiddenAt.advanced(by: threshold - .milliseconds(1)),
-                completedAction: false))
-        #expect(
-            PanelSearchModel.shouldResetForFreshOpen(
-                hiddenAt: hiddenAt,
-                reopenedAt: hiddenAt.advanced(by: threshold),
-                completedAction: false))
-        #expect(
-            PanelSearchModel.shouldResetForFreshOpen(
-                hiddenAt: hiddenAt,
-                reopenedAt: hiddenAt.advanced(by: .seconds(1)),
-                completedAction: true))
+        let interval = PanelFreshOpen.resetInterval
+        var policy = PanelFreshOpen()
+        var resets: [Bool] = []
+        resets.append(policy.consumeReset(at: hiddenAt))
+        policy.noteHidden(at: hiddenAt)
+        resets.append(policy.consumeReset(at: hiddenAt.advanced(by: interval - .milliseconds(1))))
+        policy.noteHidden(at: hiddenAt)
+        resets.append(policy.consumeReset(at: hiddenAt.advanced(by: interval)))
+        // An action outside the open panel is not counted; each show consumes one.
+        policy.noteCompletedAction(panelVisible: false)
+        resets.append(policy.consumeReset(at: hiddenAt))
+        policy.noteCompletedAction(panelVisible: true)
+        resets.append(policy.consumeReset(at: hiddenAt))
+        resets.append(policy.consumeReset(at: hiddenAt))
+        #expect(resets == [false, false, true, false, true, false])
+    }
+
+    @Test func showKeepingAnInlineEditStillConsumesTheReset() {
+        let hiddenAt = ContinuousClock.now
+        let later = hiddenAt.advanced(by: PanelFreshOpen.resetInterval)
+        var policy = PanelFreshOpen()
+        policy.noteCompletedAction(panelVisible: true)
+        policy.noteHidden(at: hiddenAt)
+        let keptEdit = policy.consumeReset(at: later, preservingEdit: true)
+        let nextShow = policy.consumeReset(at: later)
+        #expect(!keptEdit)
+        #expect(!nextShow)
     }
 
     @Test func resetForFreshOpenClearsFiltersAndFollowsNewestUnpinnedClip() async {
@@ -108,5 +116,20 @@ struct PanelFreshOpenAndEscapeTests {
         #expect(!model.hasActiveFilter)
 
         #expect(model.nextEscapeAction(showShortcuts: false, stackIsShown: false) == .hidePanel)
+    }
+    @Test func typingAQueryAfterOpenSelectsTheTopMatchEvenWhenPinned() async {
+        let source = PanelSearchFakeSource()
+        let pinned = ClipItem(preview: "Pinned clip", isPinned: true)
+        let newest = ClipItem(preview: "Newest clip")
+        source.recent = [pinned, newest]
+        source.searchResults = [pinned, newest]
+        let model = PanelSearchModel(source: source)
+        await model.refresh()
+        model.followNewestClip()
+        #expect(model.selectedItem?.id == newest.id)
+
+        model.query = "clip"
+        await model.refresh()
+        #expect(model.selectedItem?.id == pinned.id)
     }
 }
