@@ -15,9 +15,10 @@ final class DetachedPeekUITests: XCTestCase {
         XCTAssertTrue(transform.appears(within: 5))
         transform.click()
 
-        let encode = app.buttons["transform-row-dev-base64Encode"].firstMatch
-        XCTAssertTrue(encode.appears(within: 5))
-        encode.click()
+        // Base64 of this clip reads as a password, so the secret gate would hide Pop out.
+        let uppercase = app.buttons["transform-row-text-uppercase"].firstMatch
+        XCTAssertTrue(uppercase.appears(within: 5))
+        uppercase.click()
 
         let panel = app.dialogs["history-panel"].firstMatch
         let popOut = panel.buttons["transform-pop-out"].firstMatch

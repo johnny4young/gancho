@@ -1,5 +1,6 @@
 import CoreGraphics
 import Foundation
+import GanchoAI
 import GanchoKit
 import Testing
 
@@ -209,5 +210,20 @@ struct DetachedPeekCoordinatorTests {
         coordinator.detach(clip, seed: seed, previewsHidden: false)
         #expect(coordinator.window(for: clip.id)?.seed == seed)
         #expect(coordinator.window(for: clip.id)?.seedRevision == 2)
+    }
+
+    @Test("A Base64 output that reads as a password keeps Pop out closed; plain casing does not")
+    func gateJudgesTheTransformOutput() {
+        let source = "let greeting = \"Hello\""
+        let detector = SensitiveDataDetector()
+        func gated(_ step: TransformStep) -> Bool {
+            DetachedPeekContent(
+                text: source,
+                seed: DetachedPeekTransformSeed(pipeline: TransformPipeline(steps: [step]))
+            ).revealedTexts.contains { detector.shouldConceal($0) }
+        }
+        #expect(!detector.shouldConceal(source))
+        #expect(gated(.dev(.base64Encode)))
+        #expect(!gated(.text(.uppercase)))
     }
 }
