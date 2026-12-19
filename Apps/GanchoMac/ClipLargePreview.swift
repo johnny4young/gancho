@@ -12,6 +12,7 @@ struct ClipLargePreview: View {
     let onClose: @MainActor () -> Void
 
     @State private var payload: ClipPreviewPayload?
+    @State private var showsRawMarkdown = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -22,7 +23,10 @@ struct ClipLargePreview: View {
         .frame(minWidth: 640, minHeight: 420)
         .background(Color(nsColor: .windowBackgroundColor))
         .background { closeShortcut }
+        .environment(\.panelTypeScale, model.panel.textSize.scale)
+        .environment(\.ganchoOpaqueSurfaces, !model.panel.translucentBackground)
         .task(id: item.id) {
+            showsRawMarkdown = false
             let store = model.store
             payload = await ClipPreviewLoader().load(item) { id in
                 try await store.content(for: id)
@@ -64,6 +68,11 @@ struct ClipLargePreview: View {
                 Button("Copy text from image") { model.copyImageText(item) }
                     .accessibilityIdentifier("image-copy-text")
             }
+            if markdownTablePreviewText != nil {
+                MarkdownPreviewToggleButton(
+                    showsRaw: $showsRawMarkdown,
+                    identifier: "large-preview-markdown-toggle")
+            }
             Button("Close", systemImage: "xmark") { onClose() }
                 .labelStyle(.iconOnly)
                 .ganchoTextButton()
@@ -91,6 +100,13 @@ struct ClipLargePreview: View {
         case .text(let text):
             if item.kind == .color, let color = Color(hexString: text) {
                 colorPreview(color, value: text)
+            } else if let markdown = markdownTablePreviewText, !showsRawMarkdown {
+                ScrollView {
+                    MarkdownPreviewView(text: markdown)
+                        .padding(GanchoTokens.Spacing.lg)
+                }
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("large-preview-content")
             } else {
                 ClipPreviewTextView(text: text, highlightsCode: item.kind == .code)
             }
@@ -174,6 +190,13 @@ struct ClipLargePreview: View {
             .padding(GanchoTokens.Spacing.md)
         }
         .accessibilityIdentifier("large-preview-files")
+    }
+
+    private var markdownTablePreviewText: String? {
+        guard case .text(let text) = payload,
+            MarkdownTableParser.hasPreviewableTable(in: text, kind: item.kind)
+        else { return nil }
+        return text
     }
 
     /// A command-level shortcut wins over the field editor in the parent

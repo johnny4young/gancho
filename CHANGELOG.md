@@ -29,6 +29,10 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
   header, and `⌘K` Actions): pop any non-sensitive clip or active transform
   session into a persistent floating window with an **Always on top** toggle,
   per-clip deduplication, live store sync, and Private Mode masking.
+- **GitHub-flavored Markdown tables in clip previews** on macOS and iOS
+  (peek, large preview, and detail views) with column alignment, horizontal
+  scrolling for wide tables, and a **Raw** / **Preview** toggle that keeps raw
+  copy, paste, and inline editing exact.
 
 ### Fixed
 
