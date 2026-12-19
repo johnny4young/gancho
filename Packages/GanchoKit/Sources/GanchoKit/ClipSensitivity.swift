@@ -13,6 +13,7 @@ public protocol ClipSensitivityMutating: Sendable {
     func markNotSensitive(
         id: UUID,
         kind: ClipContentKind,
+        contentText: String?,
         preview: String,
         contentHash: String,
         now: Date
@@ -37,6 +38,7 @@ extension GRDBClipboardStore: ClipSensitivityMutating {
     public func markNotSensitive(
         id: UUID,
         kind: ClipContentKind,
+        contentText: String? = nil,
         preview: String,
         contentHash: String,
         now: Date = .now
@@ -49,6 +51,7 @@ extension GRDBClipboardStore: ClipSensitivityMutating {
                     SET isSensitive = 0,
                         expiresAt = NULL,
                         kind = ?,
+                        contentText = COALESCE(?, contentText),
                         preview = ?,
                         contentHash = ?,
                         updatedAt = ?,
@@ -59,6 +62,7 @@ extension GRDBClipboardStore: ClipSensitivityMutating {
                     """,
                 arguments: [
                     effectiveKind.rawValue,
+                    contentText,
                     preview,
                     contentHash,
                     now,

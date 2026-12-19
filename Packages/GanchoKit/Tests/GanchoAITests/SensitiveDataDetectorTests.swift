@@ -389,6 +389,44 @@ struct SensitiveMaskingTests {
             clean, finding: nil, originalText: "hello")
         #expect(untouched == clean)
     }
+
+    @Test("Credential URLs over 64 chars, DB/broker URIs, and KEY=url assignments are detected")
+    func credentialURLsBeyondLengthCapAndDBSchemes() {
+        let detector = SensitiveDataDetector()
+        let samples = [
+            "https://admin:Sup3r$ecretPassword123@production-api.my-company.example.com/v2/webhooks",
+            "API_URL=https://admin:mysecretpassword@api.example.com/v1",
+            "postgres://admin:supersecretpass@db.internal.example.com:5432/app",
+            "postgresql://admin:supersecretpass@db.local/app",
+            "mysql://root:supersecretpass@mysql.local/shop",
+            "mongodb+srv://appuser:supersecretpass@cluster0.example.mongodb.net/prod",
+            "redis://default:supersecretpass@cache.internal.local:6379/0",
+            "amqps://worker:supersecretpass@broker.internal.local:5671/vhost",
+            // URLComponents can't parse these; entropy must still catch them.
+            "mongodb://u:Sup3rSecret!@h1:27017,h2:27017/db",
+            "postgresql://admin:Sup3r#secretPass@db/app",
+            "postgres://admin:Sup3r/secretPass@db/app"
+        ]
+        for sample in samples {
+            #expect(
+                detector.detect(sample) == .probablePassword,
+                "Expected credential URL to be detected: \(sample)")
+        }
+
+        // Public DB/HTTP URLs without credentials or with placeholder passwords stay clean.
+        #expect(detector.detect("postgres://db.internal.example.com:5432/app") == nil)
+        #expect(detector.detect("https://admin:changeme@example.com/v1") == nil)
+    }
+
+    @Test("shouldConceal holds bare JWTs even though detect(_:) has no JWT category")
+    func shouldConcealHoldsBareJWT() {
+        let detector = SensitiveDataDetector()
+        let jwt =
+            "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9"
+            + ".eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IkpvaG4gRG9lIn0"
+            + ".SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c"
+        #expect(detector.shouldConceal(jwt, policy: .default))
+    }
 }
 
 extension SecretExceptionKey {

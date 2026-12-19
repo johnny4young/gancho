@@ -291,6 +291,13 @@ extension SensitiveDataDetector {
         "http://", "https://", "ftp://", "ssh://", "git://", "mailto:", "file://",
         "ws://", "wss://", "s3://", "gs://"
     ]
+
+    /// Database and broker URIs: public only without userinfo, since an `@`
+    /// there is a login that URLComponents may fail to parse.
+    private static let serviceURISchemes: [String] = [
+        "postgres://", "postgresql://", "mysql://", "mongodb://", "mongodb+srv://",
+        "redis://", "rediss://", "amqp://", "amqps://"
+    ]
 }
 
 // MARK: - Matchers & heuristics
@@ -406,7 +413,9 @@ extension SensitiveDataDetector {
         if !contextMatches.isEmpty { return contextMatches }
 
         let token = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard (12...64).contains(token.count), !token.contains(where: \.isWhitespace) else {
+        guard !token.contains(where: \.isWhitespace) else { return [] }
+        if Self.hasEmbeddedCredentialURL(token) { return [token] }
+        guard (12...64).contains(token.count) else {
             return []
         }
         // Known PUBLIC key formats (Stripe publishable) are high-entropy by
@@ -415,7 +424,6 @@ extension SensitiveDataDetector {
             return []
         }
         if UUID(uuidString: token) != nil { return [] }
-        if Self.isURLWithEmbeddedCredential(token) { return [token] }
         if Self.isPublicStructuredToken(token) { return [] }
 
         let classes = [
@@ -507,9 +515,21 @@ extension SensitiveDataDetector {
         return codeExpressionPrefixes.contains { lowered.hasPrefix($0) }
     }
 
+    private static func hasEmbeddedCredentialURL(_ token: String) -> Bool {
+        if isURLWithEmbeddedCredential(token) { return true }
+        guard let eq = token.firstIndex(of: "=") else { return false }
+        let lhs = token[..<eq]
+        guard !lhs.isEmpty, lhs.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "_" }) else {
+            return false
+        }
+        let rhs = String(token[token.index(after: eq)...])
+        return isURLWithEmbeddedCredential(rhs)
+    }
+
     private static func isURLWithEmbeddedCredential(_ token: String) -> Bool {
         let lowered = token.lowercased()
-        guard let scheme = urlSchemes.first(where: { lowered.hasPrefix($0) }),
+        guard
+            let scheme = (urlSchemes + serviceURISchemes).first(where: { lowered.hasPrefix($0) }),
             scheme.hasSuffix("://"),
             let components = URLComponents(string: token),
             let password = components.password,
@@ -533,6 +553,8 @@ extension SensitiveDataDetector {
         }
         let lowered = token.lowercased()
         return urlSchemes.contains(where: { lowered.hasPrefix($0) })
+            || (serviceURISchemes.contains(where: { lowered.hasPrefix($0) })
+                && !token.contains("@"))
             || matches(emailTokenPattern, in: token)
             || matches(containerRefPattern, in: token)
             || matches(filenameTokenPattern, in: token)

@@ -52,10 +52,12 @@ public struct ClipCurationController: Sendable {
 
         switch result {
         case .pinned:
-            await engine.enqueue([item])
+            let updated = (try? await store.item(id: item.id)) ?? item
+            await engine.enqueue([updated])
             return .pinned
         case .unpinned:
-            await engine.enqueue([item])
+            let updated = (try? await store.item(id: item.id)) ?? item
+            await engine.enqueue([updated])
             return .unpinned
         case .alreadyPinned:
             return .alreadyPinned

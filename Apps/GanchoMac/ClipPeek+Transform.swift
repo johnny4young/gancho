@@ -24,7 +24,24 @@ extension ClipPeek {
         let secret = await model.revealsSecret(content)
         guard !Task.isCancelled else { return }
         revealsSecret = secret
+        secretGateContent = content
         if isDetached, secret { onCloseDetached?() }
+    }
+
+    var masksTransformOutput: Bool {
+        guard !model.secretRevealAllowed || isDetached else { return false }
+        if revealsSecret { return true }
+        return !currentTransformSeed.isEmpty && secretGateContent != detachedContent
+    }
+
+    private func localized(_ resource: LocalizedStringResource) -> String {
+        var resource = resource
+        resource.locale = locale
+        return String(localized: resource)
+    }
+
+    private func localizedKey(_ key: String) -> String {
+        localized(LocalizedStringResource(String.LocalizationValue(key)))
     }
 
     var currentTransformSeed: DetachedPeekTransformSeed {
@@ -141,7 +158,7 @@ extension ClipPeek {
         PeekTransformPipeline(
             pipeline: $transformPipeline, source: presentedText, chain: transformChain,
             stepSections: TransformCatalog.stepSections(for: transformChain.outputKind),
-            title: { String(localized: String.LocalizationValue($0.title)) },
+            title: { localizedKey($0.title) },
             paste: { result in
                 rememberPipeline()
                 model.pasteText(result)
@@ -154,6 +171,7 @@ extension ClipPeek {
             saveRecipe: { saveRecipe(named: $0) },
             close: closeTransform, isEditing: $isEditingTransformField,
             isDetached: isDetached,
+            masksOutput: masksTransformOutput,
             onPopOut: canPopOut ? { popOutCurrentPeek() } : nil)
     }
 
@@ -222,6 +240,7 @@ extension ClipPeek {
                 }
             },
             close: closeTransform, isEditing: $isEditingTransformField,
+            masksOutput: masksTransformOutput,
             onPopOut: canPopOut ? { popOutCurrentPeek() } : nil)
     }
 
@@ -282,12 +301,12 @@ extension ClipPeek {
     private func transformTitle(_ row: TransformRow) -> String {
         switch row {
         case .verb(let verb): verbTitle(verb)
-        case .recipes: String(localized: "Text recipes…")
-        case .step(let step): String(localized: String.LocalizationValue(step.title))
-        case .smartPaste(let action): String(localized: String.LocalizationValue(action.titleKey))
+        case .recipes: localized("Text recipes…")
+        case .step(let step): localizedKey(step.title)
+        case .smartPaste(let action): localizedKey(action.titleKey)
         case .translate(let code):
-            String(localized: "Translate to \(LanguageName.localized(code: code))")
-        case .describeChange: String(localized: "Describe the change…")
+            localized("Translate to \(LanguageName.localized(code: code, locale: locale))")
+        case .describeChange: localized("Describe the change…")
         case .savedPrompt(let prompt): prompt
         }
     }
@@ -295,25 +314,25 @@ extension ClipPeek {
     private func verbTitle(_ verb: ClipVerb) -> String {
         switch verb {
         case .paste: pasteVerbTitle
-        case .pastePlain: String(localized: "Paste plain")
-        case .copy: String(localized: "Copy")
-        case .convert: String(localized: "Convert")
-        case .stack: String(localized: "Add to paste stack")
-        case .pin: String(localized: item.isPinned ? "Unpin" : "Pin")
-        case .board: String(localized: "Add to board…")
-        case .context: String(localized: "Show context")
-        case .imageText: String(localized: "Copy text from image")
-        case .markdownLink: String(localized: "Copy as Markdown link")
-        case .popOut: String(localized: "Pop out")
-        case .delete: String(localized: "Delete")
+        case .pastePlain: localized("Paste plain")
+        case .copy: localized("Copy")
+        case .convert: localized("Convert")
+        case .stack: localized("Add to paste stack")
+        case .pin: localized(item.isPinned ? "Unpin" : "Pin")
+        case .board: localized("Add to board…")
+        case .context: localized("Show context")
+        case .imageText: localized("Copy text from image")
+        case .markdownLink: localized("Copy as Markdown link")
+        case .popOut: localized("Pop out")
+        case .delete: localized("Delete")
         }
     }
 
     private var pasteVerbTitle: String {
         switch model.pasteTarget.label {
-        case .pasteInto(let app): String(localized: "Paste into \(app)")
-        case .paste: String(localized: "Paste")
-        case .copy: String(localized: "Copy")
+        case .pasteInto(let app): localized("Paste into \(app)")
+        case .paste: localized("Paste")
+        case .copy: localized("Copy")
         }
     }
 
@@ -329,19 +348,19 @@ extension ClipPeek {
     private var panelFootnote: String {
         let rows = offersTransforms ? transformGroups.flatMap(\.rows) : []
         var names: [String] = []
-        if rows.contains(.recipes) { names.append(String(localized: "recipes")) }
+        if rows.contains(.recipes) { names.append(localized("recipes")) }
         if rows.contains(where: {
             switch $0 {
             case .smartPaste, .describeChange, .savedPrompt: true
             default: false
             }
         }) {
-            names.append(String(localized: "smart paste"))
+            names.append(localized("smart paste"))
         }
         if rows.contains(where: { if case .translate = $0 { true } else { false } }) {
-            names.append(String(localized: "translate"))
+            names.append(localized("translate"))
         }
-        return names.formatted(.list(type: .and, width: .narrow))
+        return names.formatted(.list(type: .and, width: .narrow).locale(locale))
     }
 
     private func groupTitle(_ group: TransformGroup) -> Text {
@@ -442,9 +461,10 @@ extension ClipPeek {
 
     /// A one-off action's output with its Paste and Copy.
     func resultBox(_ result: String) -> some View {
-        VStack(alignment: .leading, spacing: GanchoTokens.Spacing.xxs) {
+        let displayed = masksTransformOutput ? ClipSafePresentation.masked : result
+        return VStack(alignment: .leading, spacing: GanchoTokens.Spacing.xxs) {
             ScrollView {
-                Text(result)
+                Text(verbatim: displayed)
                     .accessibilityIdentifier("intelligence-result-text")
                     .panelFont(.body, design: .monospaced)
                     .frame(maxWidth: .infinity, alignment: .leading)

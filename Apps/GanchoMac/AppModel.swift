@@ -887,6 +887,7 @@ final class AppModel {
                 guard let self else { return }
                 if preferences.isPrivateModePaused || sharingAppName != nil {
                     copyMerger.reset()
+                    clipPendingNotSecret = nil
                 }
                 observePrivacyTransitions()
             }
@@ -1129,6 +1130,18 @@ final class AppModel {
             item: item, text: text, isTextEditable: isTextEditable, seed: seed, model: self)
     }
 
+    /// Fetches active, non-archived, unexpired clip metadata across both
+    /// durable and fallback in-memory stores.
+    func visibleItem(id: UUID, now: Date = .now) async throws -> ClipItem? {
+        if let fullStore {
+            return try await fullStore.visibleItem(id: id, now: now)
+        }
+        guard let item = try await store.item(id: id),
+            item.expiresAt.map({ $0 > now }) ?? true
+        else { return nil }
+        return item
+    }
+
     /// Writes a clip's stored content to the system pasteboard after re-checking
     /// that it is still non-sensitive, unpaused, and unedited during the read.
     func copyClip(_ clip: ClipItem) {
@@ -1136,15 +1149,13 @@ final class AppModel {
         Task {
             guard !preferences.isPrivateModePaused,
                 !pendingDeletionIDs.contains(clip.id),
-                let current = try? await store.item(id: clip.id),
+                let current = try? await visibleItem(id: clip.id),
                 !ClipSafePresentation.requiresMasking(current),
-                current.expiresAt.map({ $0 > .now }) ?? true,
                 let content = try? await store.content(for: clip.id),
-                let latest = try? await store.item(id: clip.id),
+                let latest = try? await visibleItem(id: clip.id),
                 !Task.isCancelled, !preferences.isPrivateModePaused,
                 !pendingDeletionIDs.contains(clip.id),
                 !ClipSafePresentation.requiresMasking(latest),
-                latest.expiresAt.map({ $0 > .now }) ?? true,
                 latest.updatedAt == current.updatedAt, latest.kind == current.kind,
                 latest.contentHash == current.contentHash,
                 revision == NSPasteboard.general.changeCount
@@ -1521,7 +1532,9 @@ final class AppModel {
             let clipboard = await clipboardPlaceholderValues(in: body)
             let rendered = SnippetTemplate.render(
                 body, values: values, dates: dates, clipboard: clipboard)
-            let delivery = await pasteBackWorkflow.deliver(
+            let delivery = await pasteBackWorkflow(
+                concealed: shouldConcealText(rendered.text)
+            ).deliver(
                 .text(rendered.text),
                 asPlainText: false,
                 intendedTarget: intendedTarget,
@@ -1755,7 +1768,11 @@ final class AppModel {
     /// one Undo action for the entire transaction.
     func delete(_ items: [ClipItem]) {
         guard !items.isEmpty else { return }
-        copyMerger.didDelete(Set(items.map(\.id)))
+        let deletedIDs = Set(items.map(\.id))
+        copyMerger.didDelete(deletedIDs)
+        if let pending = clipPendingNotSecret, deletedIDs.contains(pending.id) {
+            clipPendingNotSecret = nil
+        }
         let transaction = reuseController.delete(
             items,
             performDelete: { [weak self] ids in
@@ -2234,7 +2251,9 @@ final class AppModel {
     /// Demotes a false-positive sensitive clip back to normal history, remembers
     /// its exception hash for future copies, and queues it for sync.
     func markNotSecret(_ item: ClipItem) {
-        guard let fullStore else { return }
+        guard let fullStore, secretRevealAllowed, !pendingDeletionIDs.contains(item.id) else {
+            return
+        }
         retrySecretExceptionKeyIfLocked()
         Task { @MainActor in
             switch await secretDemotionController.markNotSecret(
@@ -2244,9 +2263,11 @@ final class AppModel {
                 syncEngine: syncController.engine)
             {
             case .demoted(let updated, let content, let exception):
+                // The demotion is committed, so an Undo of a delete restores it.
                 if let exception { intelligence.secretDetection.allow(exception) }
                 await refreshRecents()
                 notifyStoreChanged(for: .clips)
+                guard !pendingDeletionIDs.contains(updated.id) else { return }
                 let outcome = ingestionCoordinator.enrichmentOutcome(
                     for: updated, content: content, configuration: ingestionConfiguration())
                 enrich(outcome)
@@ -2266,7 +2287,7 @@ final class AppModel {
     /// "Mark as secret": masks the clip again, retracts it from iCloud, and
     /// forgets the exception it created.
     func markSecret(_ item: ClipItem) {
-        guard let fullStore else { return }
+        guard let fullStore, !pendingDeletionIDs.contains(item.id) else { return }
         Task { @MainActor in
             switch await secretDemotionController.markSecret(
                 item,

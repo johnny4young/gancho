@@ -281,4 +281,62 @@ struct ClipSecretDemotionTests {
         #expect(outcome == .alreadyNotSensitive)
         #expect(await sync.enqueued.isEmpty)
     }
+
+    @Test("Demoting a sensitive URL normalizes stored contentText to match hash and preview")
+    func demotingSensitiveURLNormalizesContentText() async throws {
+        let store = try makeStore()
+        let sync = RecordingSyncEngine()
+        let coordinator = ClipIngestionCoordinator()
+        let controller = ClipSecretDemotionController()
+        let raw =
+            "  https://admin:Sup3r$ecret123@example.com/hook?utm_source=docs&keep=1  "
+        let expected = "https://admin:Sup3r$ecret123@example.com/hook?keep=1"
+
+        let ingested = try await coordinator.ingest(
+            PasteboardCapture(payload: .text(raw), sourceAppBundleID: "com.test"),
+            configuration: .init(tier: .pro, intelligence: IntelligencePreferences()),
+            store: store, syncEngine: sync)
+        #expect(ingested.item.isSensitive)
+
+        let outcome = await controller.markNotSecret(
+            ingested.item, policy: keyed, store: store, syncEngine: sync)
+        guard case .demoted(let updated, let content, _) = outcome else {
+            Issue.record("Expected .demoted, got \(outcome)")
+            return
+        }
+        #expect(updated.kind == .url)
+        #expect(content == .text(expected))
+        #expect(try await store.content(for: updated.id) == .text(expected))
+        #expect(updated.contentHash == ClipItem.hash(of: expected, kind: .url))
+    }
+
+    @Test("Demoting while a category chip is disabled still records fragment hashes")
+    func demotingWithDisabledCategoryStillRecordsFragments() async throws {
+        let store = try makeStore()
+        let sync = RecordingSyncEngine()
+        let coordinator = ClipIngestionCoordinator()
+        let controller = ClipSecretDemotionController()
+        let text = "DB_PASSWORD=Sup3r$ecret!"
+
+        let ingested = try await coordinator.ingest(
+            PasteboardCapture(payload: .text(text), sourceAppBundleID: "com.test"),
+            configuration: .init(tier: .pro, intelligence: IntelligencePreferences()),
+            store: store, syncEngine: sync)
+        #expect(ingested.item.isSensitive)
+
+        var disabledPolicy = keyed
+        disabledPolicy.disabledGroups.insert(.passwords)
+        let outcome = await controller.markNotSecret(
+            ingested.item, policy: disabledPolicy, store: store, syncEngine: sync)
+        guard case .demoted(_, _, let exception?) = outcome else {
+            Issue.record("Expected .demoted with exception")
+            return
+        }
+        #expect(!exception.fragmentHashes.isEmpty)
+        var reenabled = keyed
+        reenabled.allow(exception)
+        #expect(
+            !SensitiveDataDetector().shouldConceal(
+                "export DB_PASSWORD=Sup3r$ecret!", policy: reenabled))
+    }
 }

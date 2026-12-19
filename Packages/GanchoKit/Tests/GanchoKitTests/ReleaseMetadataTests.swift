@@ -130,6 +130,9 @@ struct ReleaseMetadataTests {
             #expect(!text.contains("or macOS 15 on v0.10.2"))
             #expect(text.contains("15.0–15.3"))
         }
+        let site = try Self.text("site", "index.html")
+        #expect(!site.contains("or macOS 15 stay on v0.10.2"))
+        #expect(!site.contains("o macOS 15 se quedan en v0.10.2"))
     }
 
     @Test func releaseWorkflowBuildsTheProfileBackedSignedDMG() throws {
@@ -240,9 +243,12 @@ struct ReleaseMetadataTests {
         #expect(cask.contains("sha256 \"\(checksum)\""))
         // A tag regenerates the tap cask from this template, changing only version
         // and checksum, so its requirements must already describe the source version.
-        if floor.hasPrefix("15.") {
+        if floor == "15" || floor.hasPrefix("15.") {
             #expect(cask.contains("depends_on macos: :sequoia"))
-            #expect(cask.contains("Gancho requires macOS \(floor) or later."))
+            #expect(cask.contains("depends_on arch: :arm64"))
+            if floor != "15" && floor != "15.0" {
+                #expect(cask.contains("Gancho requires macOS \(floor) or later."))
+            }
         } else {
             #expect(cask.contains("depends_on macos: :tahoe"))
             #expect(cask.contains("depends_on arch: :arm64"))

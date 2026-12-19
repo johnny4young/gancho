@@ -20,8 +20,9 @@ final class LibraryWindowController {
             let created = NSWindow(contentViewController: hosting)
             // The sidebar runs under the traffic lights; the hidden title still
             // names the window for VoiceOver and the Window menu.
-            created.title = String(localized: "Library")
+            created.title = AppLanguage.localizedString("Library")
             created.styleMask = [.titled, .closable, .resizable, .fullSizeContentView]
+            created.collectionBehavior = [.moveToActiveSpace]
             created.titleVisibility = .hidden
             created.titlebarAppearsTransparent = true
             created.isReleasedWhenClosed = false

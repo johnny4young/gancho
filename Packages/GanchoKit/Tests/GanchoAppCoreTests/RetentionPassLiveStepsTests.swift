@@ -45,22 +45,27 @@ struct RetentionPassLiveStepsTests {
         return controller
     }
 
-    /// A synced, sensitive clip older than the sensitive lifetime: the purge
-    /// tombstones it (it carries system fields) and deletes it.
-    private func seedExpiredSecret(in store: GRDBClipboardStore) async throws -> UUID {
-        let clip = try await store.insert(
+    /// One expired synced clip (propagates a cloud deletion) and one expired
+    /// local secret (increments the private activity receipt).
+    private func seedExpiredClips(in store: GRDBClipboardStore) async throws -> UUID {
+        let synced = try await store.insert(
+            ClipItem(
+                createdAt: now.addingTimeInterval(-3_600), preview: "expired clip",
+                contentHash: "expired-clip", expiresAt: now.addingTimeInterval(-1)),
+            content: .text("expired clip"))
+        try await store.markUploaded(id: synced.id, systemFields: Data("system-fields".utf8))
+        _ = try await store.insert(
             ClipItem(
                 createdAt: now.addingTimeInterval(-3_600), preview: "expired secret",
                 contentHash: "expired-secret", isSensitive: true),
             content: .text("expired secret"))
-        try await store.markUploaded(id: clip.id, systemFields: Data("system-fields".utf8))
-        return clip.id
+        return synced.id
     }
 
     @Test("With sync on the clip is deleted, counted once, and its deletion reaches the engine")
     func livePassPurgesRecordsAndPropagates() async throws {
         let store = try makeStore()
-        let id = try await seedExpiredSecret(in: store)
+        let id = try await seedExpiredClips(in: store)
         let engine = DeletionRecorder()
         let sync = makeController(store: store, engine: engine, tier: .pro)
         #expect(sync.isEnabled)
@@ -93,7 +98,7 @@ struct RetentionPassLiveStepsTests {
     @Test("With sync off the clip is still deleted and counted, and no engine is asked")
     func livePassWithSyncOffTouchesNoEngine() async throws {
         let store = try makeStore()
-        _ = try await seedExpiredSecret(in: store)
+        _ = try await seedExpiredClips(in: store)
         let engine = DeletionRecorder()
         let sync = makeController(store: store, engine: engine, tier: .free)
         #expect(!sync.isEnabled)

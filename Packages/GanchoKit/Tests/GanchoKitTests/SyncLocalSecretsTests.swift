@@ -104,4 +104,36 @@ struct SyncLocalSecretsTests {
             .filter { (try? $0.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true }
         #expect(files?.isEmpty ?? true, "no secret bytes reach the blob store")
     }
+
+    @Test("In-flight upload acks and sync resets never stamp sync metadata onto a secret row")
+    func syncMutationsNeverStampSecretRows() async throws {
+        let store = try makeStore()
+        let t1 = Date(timeIntervalSince1970: 1_750_000_000)
+        let t2 = t1.addingTimeInterval(5)
+
+        let secret = ClipItem(
+            createdAt: t1, updatedAt: t1, kind: .secret, preview: "●●●●",
+            contentHash: "s", isSensitive: true)
+        try await store.insert(secret, content: .text("local-secret-fixture"))
+
+        func needsUpload() async throws -> Int? {
+            try await store.writer.read { db in
+                try Int.fetchOne(
+                    db, sql: "SELECT needsUpload FROM clip WHERE id = ?",
+                    arguments: [secret.id.uuidString])
+            }
+        }
+
+        // Each mutation is checked on its own: the reset clears system fields
+        // for every row, so asserting only at the end would hide a stamped ack.
+        try await store.markUploaded(id: secret.id, systemFields: Data([9, 9]), uploadedAt: t2)
+        #expect(try await store.systemFields(for: secret.id) == nil)
+        #expect(try await store.syncedCount() == 0)
+        #expect(try await store.pendingDeletionRecordIDs() == [secret.id.uuidString])
+        try await store.markNeedsUpload(id: secret.id)
+        #expect(try await needsUpload() != 1)
+        try await store.forgetAllSyncFields()
+        #expect(try await needsUpload() != 1)
+        #expect(try await store.pendingUploads().isEmpty)
+    }
 }

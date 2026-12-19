@@ -47,8 +47,10 @@ struct ClipPeek: View {
     let onCloseDetached: (() -> Void)?
     @Environment(AppModel.self) var model
     @Environment(\.accessibilityReduceMotion) var reduceMotion
+    @Environment(\.locale) var locale
     @State var recipeRequest: TextRecipeReviewRequest?
     @State var actionResult: String?
+    @State var secretGateContent: DetachedPeekContent?
     @State var showsActionPanel = false
     /// Where the keyboard goes back to when the action panel closes.
     @State var actionPanelReturnFocus: PanelFocus = .search
@@ -230,6 +232,8 @@ struct ClipPeek: View {
                 translationFailed = false
                 smartPasteFailed = false
             }
+            // Pin and rename reload the preview text; only an edit voids a result.
+            .onChange(of: item.contentHash) { _, _ in actionResult = nil }
             .task(id: ClipContentVersion(item)) { await model.thumbnails.ensureLoaded(item) }
             .task(id: item) {
                 let membership = await model.boardMembership(for: item)
@@ -314,7 +318,7 @@ struct ClipPeek: View {
                     .disabled(isSavingTitle)
                     .accessibilityIdentifier("preview-cancel-title")
             } else {
-                Text(presentedTitle.isEmpty ? String(localized: "Untitled") : presentedTitle)
+                (presentedTitle.isEmpty ? Text("Untitled") : Text(verbatim: presentedTitle))
                     .panelFont(size: 27, design: .serif)
                     .foregroundStyle(
                         presentedTitle.isEmpty

@@ -105,7 +105,9 @@ extension ClipCard {
                     compactSourceBadge(for: bundleID)
                 }
                 TimelineView(.everyMinute) { context in
-                    Text(verbatim: Self.shortAge(since: item.createdAt, now: context.date))
+                    Text(
+                        verbatim: Self.shortAge(
+                            since: item.createdAt, now: context.date, locale: locale))
                 }
                 .panelFont(.caption2, digits: true)
                 .foregroundStyle(GanchoTokens.Palette.ink3)

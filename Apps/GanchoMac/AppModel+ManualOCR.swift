@@ -43,6 +43,7 @@ extension AppModel {
         screenTextWorkflow.cancel()
         manualOCRWindow.close()
         let detector = SensitiveDataDetector()
+        let policy = intelligence.secretDetection
         manualOCR.start(
             itemID: item.id,
             recognize: { try await ManualImageTextService().result(for: item.id, store: reader) },
@@ -55,7 +56,7 @@ extension AppModel {
                     return self.canCopyImageText(item)
                 }
             },
-            isSensitive: { detector.detect($0) != nil },
+            isSensitive: { detector.shouldConceal($0, policy: policy) },
             clipboardRevision: { NSPasteboard.general.changeCount },
             copy: { [weak self] in self?.writeManualText($0) },
             didFinish: { [weak self] state in self?.finishManualOCR(state, surface: surface) })

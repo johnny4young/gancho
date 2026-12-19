@@ -1,5 +1,6 @@
 import GanchoAppCore
 import GanchoDesign
+import GanchoKit
 import SwiftUI
 
 /// "Describe the change": the request field, then the rewrite as a word diff,
@@ -15,6 +16,7 @@ struct PeekDescribeChange: View {
     let savePrompt: (String) -> Void
     let close: () -> Void
     @Binding var isEditing: Bool
+    var masksOutput = false
     var onPopOut: (() -> Void)?
 
     @State private var prompt = ""
@@ -60,8 +62,14 @@ struct PeekDescribeChange: View {
                 HStack(alignment: .top, spacing: GanchoTokens.Spacing.xs) {
                     box(Text("Was"), diff(segments, showing: .removed), isResult: false)
                         .accessibilityIdentifier("describe-change-was")
-                    box(Text("Will paste"), diff(segments, showing: .added), isResult: true)
-                        .accessibilityIdentifier("describe-change-will-paste")
+                    box(
+                        Text("Will paste"),
+                        masksOutput
+                            ? AttributedString(ClipSafePresentation.masked)
+                            : diff(segments, showing: .added),
+                        isResult: true
+                    )
+                    .accessibilityIdentifier("describe-change-will-paste")
                 }
                 ViewThatFits(in: .horizontal) {
                     actions(result, compact: false)

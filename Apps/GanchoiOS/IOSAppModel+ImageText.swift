@@ -24,6 +24,7 @@ extension IOSAppModel {
             return
         }
         let detector = SensitiveDataDetector()
+        let policy = intelligence.secretDetection
         manualOCR.start(
             itemID: item.id,
             recognize: {
@@ -31,7 +32,7 @@ extension IOSAppModel {
                     for: item.id, store: reader, freshRegions: true)
             },
             isAllowed: { (try? await reader.permitsImageText(id: item.id, now: .now)) == true },
-            isSensitive: { detector.detect($0) != nil },
+            isSensitive: { detector.shouldConceal($0, policy: policy) },
             autoCopy: false,
             clipboardRevision: { UIPasteboard.general.changeCount },
             copy: { _ in },

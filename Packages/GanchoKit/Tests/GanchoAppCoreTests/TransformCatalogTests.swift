@@ -339,4 +339,22 @@ struct TransformCatalogTests {
             #expect(Set(extraIDs).union(kindDev) == Set(DevActions.ActionID.allCases))
         }
     }
+
+    @Test("Evaluate enforces the recipe byte cap on inputs and expanding chains")
+    func evaluationEnforcesByteCap() {
+        let oversized = String(repeating: "a", count: TextRecipeExecutor.maximumUTF8Bytes + 1)
+        let inputCapped = TransformPipeline(steps: [.text(.uppercase)]).evaluate(on: oversized)
+        #expect(inputCapped.failedStepIndex == 0)
+        #expect(inputCapped.lastValidOutput == oversized)
+
+        // Repeated caseConvert multiplies output by ~6x per step.
+        let expandingSource = String(repeating: "alpha beta ", count: 100)
+        let chain = TransformPipeline(
+            steps: Array(
+                repeating: TransformStep.dev(.caseConvert),
+                count: TransformPipeline.maximumSteps))
+        let result = chain.evaluate(on: expandingSource)
+        #expect(result.failedStepIndex != nil)
+        #expect(result.lastValidOutput.utf8.count <= TextRecipeExecutor.maximumUTF8Bytes)
+    }
 }

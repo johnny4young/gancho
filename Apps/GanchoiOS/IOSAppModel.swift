@@ -142,10 +142,21 @@ final class IOSAppModel {
 
     @ObservationIgnored private var secretExceptionKeyLoad: SecretExceptionKeyStore.KeyLoad
 
+    private static func loadSecretExceptionKey() -> SecretExceptionKeyStore.KeyLoad {
+        #if DEBUG
+            // Simulator UI tests run unsigned on throwaway stores where Keychain
+            // access groups return errSecMissingEntitlement.
+            if CommandLine.arguments.contains("-use-temp-durable-store") {
+                return SecretExceptionKey.random().map { .loaded($0) } ?? .unavailable
+            }
+        #endif
+        return SecretExceptionKeyStore.platformDefault.loadKey()
+    }
+
     /// A Keychain locked before first unlock is asked again; a denied one is not.
     private func retrySecretExceptionKeyIfLocked() {
         guard secretExceptionKeyLoad == .locked else { return }
-        secretExceptionKeyLoad = SecretExceptionKeyStore.platformDefault.loadKey()
+        secretExceptionKeyLoad = Self.loadSecretExceptionKey()
         if let key = secretExceptionKeyLoad.key { intelligence.secretDetection.exceptionKey = key }
     }
 
@@ -207,7 +218,7 @@ final class IOSAppModel {
         let forceFreeTier = CommandLine.arguments.contains("-force-free-tier")
         SharedCapture.adoptLegacyPreferences(from: defaults)
         var loadedIntelligence = IntelligencePreferences.load(from: SharedCapture.preferences)
-        secretExceptionKeyLoad = SecretExceptionKeyStore.platformDefault.loadKey()
+        secretExceptionKeyLoad = Self.loadSecretExceptionKey()
         loadedIntelligence.secretDetection.exceptionKey = secretExceptionKeyLoad.key
         intelligence = loadedIntelligence
         spotlightIndexing =

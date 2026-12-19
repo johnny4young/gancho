@@ -89,6 +89,7 @@ struct StoreKitPurchaseTests {
             backing: .buffered,
             defer: false
         )
+        window.isReleasedWhenClosed = false
         window.title = "StoreKit Test Host"
         window.makeKeyAndOrderFront(nil)
         NSApp.activate()

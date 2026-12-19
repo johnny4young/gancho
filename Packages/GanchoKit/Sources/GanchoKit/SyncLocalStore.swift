@@ -297,8 +297,17 @@ extension GRDBClipboardStore: SyncLocalStore {
                 unchanged = Self.isSameRevision(current, uploadedAt)
             }
             try db.execute(
-                sql: "UPDATE clip SET syncSystemFields = ?, needsUpload = ? WHERE id = ?",
+                sql:
+                    "UPDATE clip SET syncSystemFields = ?, needsUpload = ? WHERE id = ? AND isSensitive = 0",
                 arguments: [systemFields, unchanged ? 0 : 1, id.uuidString])
+            guard db.changesCount == 0 else { return }
+            // The upload landed after the clip became a secret: retract it.
+            try db.execute(
+                sql: """
+                    INSERT OR REPLACE INTO sync_tombstone (recordID, deletedAt)
+                    SELECT id, ? FROM clip WHERE id = ? AND isSensitive = 1
+                    """,
+                arguments: [Date.now, id.uuidString])
         }
     }
 
@@ -319,7 +328,7 @@ extension GRDBClipboardStore: SyncLocalStore {
     public func markNeedsUpload(id: UUID) async throws {
         try await writer.write { db in
             try db.execute(
-                sql: "UPDATE clip SET needsUpload = 1 WHERE id = ?",
+                sql: "UPDATE clip SET needsUpload = 1 WHERE id = ? AND isSensitive = 0",
                 arguments: [id.uuidString])
         }
     }
@@ -726,7 +735,12 @@ extension GRDBClipboardStore: SyncLocalStore {
 
     public func forgetAllSyncFields() async throws {
         try await writer.write { db in
-            try db.execute(sql: "UPDATE clip SET syncSystemFields = NULL, needsUpload = 1")
+            try db.execute(
+                sql: """
+                    UPDATE clip
+                    SET syncSystemFields = NULL,
+                        needsUpload = CASE WHEN isSensitive = 0 THEN 1 ELSE 0 END
+                    """)
         }
     }
 

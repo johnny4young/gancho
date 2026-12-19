@@ -60,6 +60,9 @@ public protocol ClipReading: Sendable {
     /// without paging the blob. `content(for:)` remains the only blob load.
     func item(id: UUID) async throws -> ClipItem?
 
+    /// Single-clip metadata fetch restricted to active, non-archived, unexpired clips.
+    func visibleItem(id: UUID, now: Date) async throws -> ClipItem?
+
     /// Full content for paste-back/detail — the only blob-loading call.
     func content(for id: UUID) async throws -> ClipContent?
 
@@ -71,6 +74,17 @@ public protocol ClipReading: Sendable {
     /// cached thumbnail, never the full blob once warmed) — the only
     /// thumbnail API in the client contract.
     func thumbnailData(for id: UUID) async throws -> Data?
+}
+
+extension ClipReading {
+    /// Expiry-only fallback for stores without archiving. No default `now`: a
+    /// call through the protocol that omitted it would bind here statically.
+    public func visibleItem(id: UUID, now: Date) async throws -> ClipItem? {
+        guard let item = try await item(id: id),
+            item.expiresAt.map({ $0 > now }) ?? true
+        else { return nil }
+        return item
+    }
 }
 
 // MARK: - Searching

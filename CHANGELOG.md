@@ -67,6 +67,21 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
   mirror, and Homebrew cask metadata with the published v0.13.0 DMG.
   Physical-device acceptance remains pending; the published app, tag, and
   checksum are unchanged.
+- Pre-release QA hardening across privacy, transforms, sync, iOS, macOS UI, and
+  release gates: enforce the 1 MiB byte cap in `TransformPipeline.evaluate(on:)`,
+  route image/screen OCR through `shouldConceal` so bare JWTs stay held, mask
+  decoded secret outputs in `ClipPeek` during screen sharing, write filled
+  secret snippets concealed, detect credential-bearing URLs over 64 characters
+  and DB/broker URIs, normalize stored `contentText` and record full fragment
+  hashes on "Not a secret" demotion, guard `markNotSecret`/`markSecret` against
+  pending deletions and screen sharing, keep `Mark as secret` reachable in iOS
+  clip detail, guard `SyncLocalStore` sync metadata updates with
+  `isSensitive = 0`, close detached peek windows on archive while wiring `⌘,`
+  and opaque surface tokens, honor live `AppLanguage` overrides across secret
+  labels, compact row ages, actions, and window titles, disclose the macOS 26
+  AI requirement in `PaywallView` on macOS 15, fix `StoreKitPurchaseTests`
+  `NSWindow` release-on-close crash, and align Homebrew cask floor and Early
+  Adopter site gates.
 
 ## [0.13.0] - 2026-12-16
 

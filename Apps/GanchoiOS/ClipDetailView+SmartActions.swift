@@ -24,7 +24,7 @@ extension ClipDetailView {
                     // The full URL, never the row's shortened preview.
                     if let linkParts, hasLoadedFullText {
                         chip("Markdown link") {
-                            showActionResult(linkParts.markdownLink(title: item.title))
+                            showActionResult(linkParts.markdownLink(title: activeItem.title))
                         }
                         .accessibilityIdentifier("detail-markdown-link")
                     }

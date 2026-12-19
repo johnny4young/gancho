@@ -101,7 +101,7 @@ extension ClipDetailView {
     /// Board and Snippet, quiet under the content; the dock holds the rest.
     var actionsSection: some View {
         Section {
-            HStack(spacing: GanchoTokens.Spacing.xs) {
+            FlowLayout(spacing: GanchoTokens.Spacing.xs) {
                 Button {
                     showMoveSheet = true
                 } label: {
@@ -109,6 +109,12 @@ extension ClipDetailView {
                 }
                 .accessibilityIdentifier("detail-board")
                 if isTextLike { snippetButton }
+                if model.canMarkSecret(activeItem) {
+                    Button(action: markClipAsSecret) {
+                        quietAction("Mark as secret", systemImage: "lock")
+                    }
+                    .accessibilityIdentifier("detail-mark-secret")
+                }
             }
             .buttonStyle(.plain)
             .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))

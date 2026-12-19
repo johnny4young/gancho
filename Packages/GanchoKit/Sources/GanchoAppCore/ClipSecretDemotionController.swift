@@ -71,12 +71,13 @@ public struct ClipSecretDemotionController: Sendable {
             let preview = String(canonical.prefix(120))
             let contentHash = ClipItem.hash(of: canonical, kind: kind)
 
-            let findings = detector.allFindings(canonical, policy: policy)
+            let findings = detector.allFindings(canonical, policy: policy.exceptionsOnly)
 
             guard
                 let updated = try await store.markNotSensitive(
                     id: item.id,
                     kind: kind,
+                    contentText: canonical != text ? canonical : nil,
                     preview: preview,
                     contentHash: contentHash,
                     now: now)

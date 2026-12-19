@@ -110,11 +110,12 @@ private actor CurationStoreSpy:
 }
 
 private actor CurationEngineSpy: SyncEngine {
-    private(set) var enqueuedItemIDs: [UUID] = []
+    private(set) var enqueuedItems: [ClipItem] = []
+    var enqueuedItemIDs: [UUID] { enqueuedItems.map(\.id) }
 
     func start() async throws {}
     func stop() async {}
-    func enqueue(_ items: [ClipItem]) async { enqueuedItemIDs += items.map(\.id) }
+    func enqueue(_ items: [ClipItem]) async { enqueuedItems += items }
     func enqueueDeletion(ids _: [UUID]) async {}
     func enqueue(boards _: [Pinboard]) async {}
     func enqueueBoardDeletion(ids _: [UUID]) async {}
@@ -137,6 +138,9 @@ struct ClipCurationControllerTests {
         #expect(await store.setPinnedCalls == [true])
         #expect(await store.currentItem()?.isPinned == true)
         #expect(await engine.enqueuedItemIDs == [item.id])
+        #expect(
+            await engine.enqueuedItems.map(\.isPinned) == [true], "the stored row, not the snapshot"
+        )
     }
 
     @Test("Unpin bypasses the free limit and enqueues the mutation")
