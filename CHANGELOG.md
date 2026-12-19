@@ -30,6 +30,10 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
   step's output (Base64 decode, then Pretty-print JSON). Next steps are
   suggested for the output's kind with every dev action still reachable, and
   a failing step is flagged while the last valid output stays on screen.
+- **GitHub-flavored Markdown tables in clip previews** on macOS and iOS
+  (peek, large preview, and detail views) with column alignment, horizontal
+  scrolling for wide tables, and a **Raw** / **Preview** toggle that keeps raw
+  copy, paste, and inline editing exact.
 
 ### Fixed
 

@@ -14,6 +14,7 @@ struct ClipTextEditor: View {
     @State private var isEditing = false
     @State private var isSaving = false
     @State private var saveFailed = false
+    @State private var showsRawMarkdown = false
 
     init(
         text: Binding<String>, kind: ClipContentKind, startsEditing: Bool = false,
@@ -27,22 +28,41 @@ struct ClipTextEditor: View {
     }
 
     var body: some View {
+        let renderedText = displayText
+        let hasTable = MarkdownTableParser.hasPreviewableTable(in: renderedText, kind: kind)
         Section("Content") {
             if isEditing {
                 editor
             } else {
-                Button("Edit", systemImage: "pencil") { beginEditing() }
-                    .accessibilityLabel(Text("Edit content"))
-                    .accessibilityIdentifier("detail-edit-content")
-                Text(displayText)
-                    .font(kind == .code ? .body.monospaced() : .body)
-                    .textSelection(.enabled)
-                    .accessibilityIdentifier("detail-content")
+                HStack(spacing: GanchoTokens.Spacing.sm) {
+                    Button("Edit", systemImage: "pencil") { beginEditing() }
+                        .buttonStyle(.borderless)
+                        .accessibilityLabel(Text("Edit content"))
+                        .accessibilityIdentifier("detail-edit-content")
+                    if hasTable {
+                        Spacer(minLength: 0)
+                        MarkdownPreviewToggleButton(
+                            showsRaw: $showsRawMarkdown,
+                            identifier: "detail-markdown-toggle"
+                        )
+                        .buttonStyle(.borderless)
+                    }
+                }
+                if hasTable, !showsRawMarkdown {
+                    MarkdownPreviewView(text: renderedText)
+                        .accessibilityIdentifier("detail-content")
+                } else {
+                    Text(renderedText)
+                        .font(kind == .code ? .body.monospaced() : .body)
+                        .textSelection(.enabled)
+                        .accessibilityIdentifier("detail-content")
+                }
             }
         }
         .onChange(of: text) { _, newText in
             guard !isEditing else { return }
             draft = newText
+            showsRawMarkdown = false
         }
     }
 
@@ -103,6 +123,7 @@ struct ClipTextEditor: View {
             text = pending
             draft = pending
             isEditing = false
+            showsRawMarkdown = false
         }
     }
 

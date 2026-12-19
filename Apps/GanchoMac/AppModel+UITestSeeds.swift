@@ -50,6 +50,7 @@ extension AppModel {
             seedReuseSuggestionIfRequested(),
             seedClipEditingIfRequested(),
             seedDevActionChainingIfRequested(),
+            seedMarkdownTableIfRequested(),
             seedVisualLibraryIfRequested(),
             seedPeekLinkIfRequested(),
             seedPeekSecretIfRequested(),
