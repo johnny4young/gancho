@@ -112,7 +112,13 @@ struct DenylistSettingsSection: View {
                 TextField("Bundle identifier", text: $newDenylistEntry)
                     .textFieldStyle(.roundedBorder)
                     .focused($identifierFieldFocused)
-                    .onAppear { identifierFieldFocused = true }
+                    // Focus once the menu has closed and the field is in the window;
+                    // onAppear can fire before that and the request is dropped.
+                    .task {
+                        await Task.yield()
+                        guard !Task.isCancelled else { return }
+                        identifierFieldFocused = true
+                    }
                     .onSubmit(addTypedIdentifier)
                     .accessibilityIdentifier("denylist-add-field")
                 Button("Add", action: addTypedIdentifier)
