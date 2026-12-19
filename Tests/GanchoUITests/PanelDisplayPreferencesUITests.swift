@@ -110,6 +110,165 @@ final class PanelDisplayPreferencesUITests: XCTestCase {
     }
 
     @MainActor
+    func testCompactDensityFitsHighDensityRowsAndToggles() throws {
+        let suite = "com.johnny4young.gancho.uitests.compact-density.\(UUID().uuidString)"
+        let app = launchWithPanel(extraArguments: [
+            "-use-temp-durable-store", "-seed-compact-density-clips",
+            "-force-free-tier", "-start-capture-paused",
+            "-opaque-panel-for-ui-test", "-place-panel-for-ui-test",
+            "-suppress-storage-notice-for-ui-test", "-AppleLanguages", "(en)",
+            // Fits the hosted runner's 1024×768 display from the (100, 100) origin.
+            "-panel-content-width", "864", "-panel-content-height", "560",
+            "-ui-test-defaults-suite", suite
+        ])
+        defer { app.terminate() }
+
+        let panel = historyPanel(in: app)
+        XCTAssertTrue(panel.appears(within: 10))
+        let rows = app.descendants(matching: .any).matching(identifier: "clip-row")
+        XCTAssertTrue(rows.firstMatch.appears(within: 10))
+        XCTAssertTrue(
+            waitUntil { rows.firstMatch.frame.height > 0 },
+            "standard rows must report a non-zero layout height")
+        let standardHeight = rows.firstMatch.frame.height
+        let listScroll = panel.scrollViews.containing(.any, identifier: "clip-row").firstMatch
+        let visibleBounds =
+            listScroll.exists && !listScroll.frame.isEmpty ? listScroll.frame : panel.frame
+        let standardVisible = visibleRows(rows, in: visibleBounds).count
+
+        let toggle = app.buttons["panel-density-toggle"].firstMatch
+        XCTAssertTrue(toggle.appears(within: 3))
+        XCTAssertEqual(toggle.value as? String, "Off")
+        toggle.click()
+
+        XCTAssertTrue(
+            waitUntil { self.hasCompactRowHeight(rows) },
+            "compact rows must render at single-line height")
+        XCTAssertEqual(toggle.value as? String, "On")
+        let compactHeight = rows.firstMatch.frame.height
+        XCTAssertGreaterThan(standardHeight, compactHeight + 20)
+
+        let compactVisible = visibleRows(rows, in: visibleBounds).count
+        XCTAssertGreaterThanOrEqual(
+            compactVisible, standardVisible * 2,
+            "compact rows must fit at least twice the standard rows (\(standardVisible))")
+
+        try focusSearch(in: app, before: "navigating compact rows")
+        app.typeKey(.downArrow, modifierFlags: [])
+        // LazyVStack element order shifts across row-height transitions, so target
+        // the seeded second clip by label rather than bound index.
+        let secondRow = rows.matching(
+            NSPredicate(format: "label MATCHES %@", "(?s).*gancho\\.app/clips/1([^0-9].*|$)")
+        ).firstMatch
+        XCTAssertTrue(
+            waitUntil { secondRow.exists && secondRow.isSelected },
+            "arrow navigation must advance selection in compact mode")
+        XCTAssertEqual(rows.allElementsBoundByIndex.filter(\.isSelected).count, 1)
+
+        toggle.click()
+
+        XCTAssertTrue(
+            waitUntil { rows.firstMatch.frame.height > compactHeight + 20 },
+            "toggling density off must restore standard two-line rows")
+        XCTAssertEqual(toggle.value as? String, "Off")
+
+        try assertCommandDKeepsDeepSelectionVisible(
+            in: app, rows: rows, toggle: toggle, bounds: visibleBounds)
+
+        try keepRender(of: "history-panel", in: app, named: "panel-list-density-compact")
+    }
+
+    /// Selects a row far below the first screen, where the shorter compact rows
+    /// would otherwise leave it outside the kept scroll offset, then presses ⌘D.
+    @MainActor
+    private func assertCommandDKeepsDeepSelectionVisible(
+        in app: XCUIApplication, rows: XCUIElementQuery, toggle: XCUIElement, bounds: CGRect
+    ) throws {
+        try focusSearch(in: app, before: "⌘D")
+        for _ in 0..<40 { app.typeKey(.downArrow, modifierFlags: []) }
+        app.typeKey("d", modifierFlags: .command)
+        XCTAssertTrue(
+            waitUntil { self.hasCompactRowHeight(rows) },
+            "⌘D must toggle back to compact single-line rows")
+        XCTAssertEqual(toggle.value as? String, "On")
+        XCTAssertTrue(
+            waitUntil { self.visibleRows(rows, in: bounds).contains(where: \.isSelected) },
+            "switching density must keep the selected row on screen")
+    }
+
+    @MainActor
+    private func visibleRows(_ rows: XCUIElementQuery, in bounds: CGRect) -> [XCUIElement] {
+        rows.allElementsBoundByIndex.filter { row in
+            !row.frame.isEmpty && row.frame.minY >= bounds.minY && row.frame.maxY <= bounds.maxY
+        }
+    }
+
+    @MainActor
+    private func hasCompactRowHeight(_ rows: XCUIElementQuery) -> Bool {
+        let height = rows.firstMatch.frame.height
+        return height > 0 && height < 24
+    }
+
+    @MainActor
+    private func focusSearch(in app: XCUIApplication, before action: String) throws {
+        let search = app.textFields["search-field"].firstMatch
+        XCTAssertTrue(search.appears(within: 3))
+        try activateForInput(app)
+        search.click()
+        guard SynthesizedInput.waitForKeyboardFocus(search, timeout: 2) else {
+            throw XCTSkip("the search field must own keyboard focus before \(action)")
+        }
+        try SynthesizedInput.requireForeground(app)
+    }
+
+    @MainActor
+    func testListDensityPersistsAcrossSettingsAndRelaunch() throws {
+        let suite = "com.johnny4young.gancho.uitests.density-persist.\(UUID().uuidString)"
+        let settingsURL = try XCTUnwrap(URL(string: "gancho://settings"))
+        let commandToken = UUID().uuidString
+        let persistenceArguments = [
+            "-ui-test-defaults-suite", suite,
+            "-force-ephemeral-store", "-seed-sample-clips", "-opaque-panel-for-ui-test",
+            "-suppress-storage-notice-for-ui-test", "-AppleLanguages", "(en)"
+        ]
+
+        var app: XCUIApplication = GanchoUITestApplication()
+        defer { app.terminate() }
+        app.launchArguments =
+            [
+                "-regular-activation-for-ui-tests",
+                "-command-nonce", commandToken,
+                "-open-deep-link-on-launch", settingsURL.absoluteString
+            ] + persistenceArguments
+        app.launch()
+        waitForAppToStart(app)
+        XCTAssertTrue(app.windows["Settings"].firstMatch.appears(within: 5))
+
+        let densityPicker = app.radioGroups["panel-list-density"].firstMatch
+        XCTAssertTrue(densityPicker.appears(within: 3))
+        XCTAssertEqual(densityPicker.radioButtons["Standard"].value as? Int, 1)
+        densityPicker.radioButtons["Compact"].click()
+
+        GanchoUITestCommands.post("openPanel", token: commandToken)
+        let panel = historyPanel(in: app)
+        XCTAssertTrue(panel.appears(within: 5))
+        let rows = app.descendants(matching: .any).matching(identifier: "clip-row")
+        XCTAssertTrue(rows.firstMatch.appears(within: 5))
+        XCTAssertTrue(waitUntil { self.hasCompactRowHeight(rows) })
+
+        app.terminate()
+        app = launchWithPanel(
+            extraArguments: persistenceArguments + ["-preserve-ui-test-defaults"])
+        XCTAssertTrue(historyPanel(in: app).appears(within: 5))
+        let relaunchedRows = app.descendants(matching: .any).matching(identifier: "clip-row")
+        XCTAssertTrue(relaunchedRows.firstMatch.appears(within: 5))
+        XCTAssertTrue(
+            waitUntil { self.hasCompactRowHeight(relaunchedRows) },
+            "compact density must survive relaunch")
+        XCTAssertEqual(app.buttons["panel-density-toggle"].firstMatch.value as? String, "On")
+    }
+
+    @MainActor
     private func activateForInput(_ app: XCUIApplication) throws {
         app.activate()
         guard app.wait(for: .runningForeground, timeout: 5) else {

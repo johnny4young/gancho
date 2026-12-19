@@ -193,6 +193,8 @@ public struct ClipCard: View {
     let marksReturn: Bool
     /// Off where the host shows the clip's state instead, e.g. a paste-stack row.
     let showsSourceAndTime: Bool
+    /// Standard two-line card or single-line high-density row.
+    let density: PanelListDensity
     // Dynamic Type grows the tile on iOS; the panel's own scale on the Mac.
     @ScaledMetric(relativeTo: .body) private var baseTileSize: CGFloat = Self.tileBase
     #if os(iOS)
@@ -202,9 +204,13 @@ public struct ClipCard: View {
         static let isTouchRow = false
     #endif
     static let tileBase: CGFloat = isTouchRow ? 40 : 34
-    @Environment(\.panelTypeScale) private var typeScale
-    private var tileSize: CGFloat { baseTileSize * typeScale }
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    static let compactTileBase: CGFloat = 16
+    @Environment(\.panelTypeScale) var typeScale
+    var compactContentHeight: CGFloat { Self.compactTileBase * typeScale }
+    private var tileSize: CGFloat {
+        (density == .compact ? Self.compactTileBase : baseTileSize) * typeScale
+    }
+    @Environment(\.accessibilityReduceMotion) var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.listIsScrolling) private var listIsScrolling
     @State private var isHovered = false
@@ -215,7 +221,8 @@ public struct ClipCard: View {
         selectionNamespace: Namespace.ID? = nil, isSelectionAnchor: Bool = true,
         currentDeviceName: String? = nil, sensitiveLifetime: TimeInterval? = nil,
         match: ClipMatch? = nil, marksReturn: Bool = true,
-        showsSourceAndTime: Bool = true
+        showsSourceAndTime: Bool = true,
+        density: PanelListDensity = .standard
     ) {
         let protected = ClipSafePresentation.requiresMasking(item)
         let masking = ClipRowContent.Masking.for(item, previewsHidden: previewsHidden)
@@ -238,6 +245,7 @@ public struct ClipCard: View {
         self.match = Self.match(match, masking: masking)
         self.marksReturn = marksReturn
         self.showsSourceAndTime = showsSourceAndTime
+        self.density = density
     }
 
     /// A masked row never marks a match: the mark would say what it hides.
@@ -289,34 +297,13 @@ public struct ClipCard: View {
     private static let syntaxPreviewLimit = 240
 
     public var body: some View {
-        let layout =
-            stacksMeta
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: GanchoTokens.Spacing.xxs))
-            : AnyLayout(HStackLayout(spacing: GanchoTokens.Spacing.sm))
-        layout {
-            HStack(spacing: GanchoTokens.Spacing.sm) {
-                leadingTile
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 3) {
-                    if masking == .hidden {
-                        redaction
-                    } else {
-                        headline
-                            .lineLimit(1)
-                            .foregroundStyle(GanchoTokens.Palette.ink)
-                        description
-                    }
-                }
+        Group {
+            if density == .compact {
+                compactBody
+            } else {
+                standardBody
             }
-            if !stacksMeta { Spacer(minLength: GanchoTokens.Spacing.xs) }
-            trailingMeta
         }
-        #if os(macOS)
-            // With the tile, a row is 50 pt at the standard text size; on iOS
-            // the List row's insets space it.
-            .padding(.vertical, GanchoTokens.Spacing.xs)
-            .padding(.horizontal, GanchoTokens.Spacing.xs + 1)
-        #endif
         .background {
             // Scoped to the highlight: an animated selection transaction would
             // also cross-fade the peek and animate the list's scroll-to.
@@ -348,6 +335,37 @@ public struct ClipCard: View {
         .accessibilityIdentifier("clip-row")
     }
 
+    private var standardBody: some View {
+        let layout =
+            stacksMeta
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: GanchoTokens.Spacing.xxs))
+            : AnyLayout(HStackLayout(spacing: GanchoTokens.Spacing.sm))
+        return layout {
+            HStack(spacing: GanchoTokens.Spacing.sm) {
+                leadingTile
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 3) {
+                    if masking == .hidden {
+                        redaction
+                    } else {
+                        headlineView(textStyle: .body)
+                            .lineLimit(1)
+                            .foregroundStyle(GanchoTokens.Palette.ink)
+                        description
+                    }
+                }
+            }
+            if !stacksMeta { Spacer(minLength: GanchoTokens.Spacing.xs) }
+            trailingMeta
+        }
+        #if os(macOS)
+            // With the tile, a row is 50 pt at the standard text size; on iOS
+            // the List row's insets space it.
+            .padding(.vertical, GanchoTokens.Spacing.xs)
+            .padding(.horizontal, GanchoTokens.Spacing.xs + 1)
+        #endif
+    }
+
     /// Hidden previews: two bars where the two lines of text would be.
     @ViewBuilder private var redaction: some View {
         let widths = Redaction.widths(seed: Redaction.seed(for: item.id))
@@ -358,12 +376,12 @@ public struct ClipCard: View {
     }
 
     /// Line 1: the clip as itself.
-    @ViewBuilder private var headline: some View {
+    @ViewBuilder func headlineView(textStyle: PanelTextStyle) -> some View {
         switch content.headline {
         case .text(let text):
-            marked(text).panelFont(.body, .medium)
+            marked(text).panelFont(textStyle, .medium)
         case .kindName(let kind):
-            Text(kind.cardName).panelFont(.body, .medium)
+            Text(kind.cardName).panelFont(textStyle, .medium)
         case .value(let value):
             marked(value).panelFont(.callout, design: .monospaced)
         case .code(let line):
@@ -372,7 +390,7 @@ public struct ClipCard: View {
                 .panelFont(.callout, design: .monospaced)
         case .link(let host, let path):
             linkHeadline(host: host, path: path ?? "")
-                .panelFont(.body, .medium)
+                .panelFont(textStyle, .medium)
                 .truncationMode(.middle)
         }
     }
@@ -409,7 +427,7 @@ public struct ClipCard: View {
         }
     }
 
-    private func descriptionLine(timeLeft: String?) -> some View {
+    func descriptionLine(timeLeft: String?, style: PanelTextStyle = .subheadline) -> some View {
         let parts =
             content.details.map(text(for:)) + (timeLeft.map { [Text("\($0) left")] } ?? [])
         let line = parts.dropFirst().reduce(parts.first ?? Text(verbatim: "")) {
@@ -417,7 +435,7 @@ public struct ClipCard: View {
         }
         return
             line
-            .panelFont(.subheadline, digits: true)
+            .panelFont(style, digits: true)
             .foregroundStyle(GanchoTokens.Palette.ink3)
             .lineLimit(1)
     }
@@ -430,9 +448,13 @@ public struct ClipCard: View {
         }
     }
 
+    private var rowCornerRadius: CGFloat {
+        density == .compact ? GanchoTokens.Radius.sm : GanchoTokens.Radius.md
+    }
+
     @ViewBuilder private var hoverBackground: some View {
         if isHovered, !isSelected {
-            RoundedRectangle(cornerRadius: GanchoTokens.Radius.md, style: .continuous)
+            RoundedRectangle(cornerRadius: rowCornerRadius, style: .continuous)
                 .fill(.quaternary.opacity(0.45))
         }
     }
@@ -456,19 +478,7 @@ public struct ClipCard: View {
                 .accessibilityHidden(true)
             }
             HStack(spacing: GanchoTokens.Spacing.xxs) {
-                // The description already counts a protected clip down.
-                if item.expiresAt != nil, countdown == nil {
-                    // A coarse tick decides show/hide (the timer text updates
-                    // itself), so the badge appears as a clip enters its last
-                    // hour and goes once it expires.
-                    TimelineView(.periodic(from: .now, by: 15)) { context in
-                        if let expiresAt = item.expiresAt,
-                            Self.showsExpiryCountdown(expiresAt: expiresAt, now: context.date)
-                        {
-                            expiryBadge(expiresAt)
-                        }
-                    }
-                }
+                expiryCountdownView
                 // The device name already says where it came from.
                 if item.tags.contains("universal-clipboard"), foreignDevice == nil {
                     Image(systemName: "icloud.and.arrow.down")
@@ -492,6 +502,19 @@ public struct ClipCard: View {
         .animation(GanchoMotion.quick(reduceMotion: reduceMotion), value: item.isPinned)
     }
 
+    /// Coarse timer mounted only when a non-protected item carries an expiry.
+    @ViewBuilder var expiryCountdownView: some View {
+        if item.expiresAt != nil, countdown == nil {
+            TimelineView(.periodic(from: .now, by: 15)) { context in
+                if let expiresAt = item.expiresAt,
+                    Self.showsExpiryCountdown(expiresAt: expiresAt, now: context.date)
+                {
+                    expiryBadge(expiresAt)
+                }
+            }
+        }
+    }
+
     private func expiryBadge(_ expiresAt: Date) -> some View {
         HStack(spacing: 2) {
             Image(systemName: "timer")
@@ -512,7 +535,7 @@ public struct ClipCard: View {
     /// than swapping it.
     @ViewBuilder private var selectionBackground: some View {
         if isSelected {
-            let shape = RoundedRectangle(cornerRadius: GanchoTokens.Radius.md, style: .continuous)
+            let shape = RoundedRectangle(cornerRadius: rowCornerRadius, style: .continuous)
             shape
                 .fill(GanchoTokens.Palette.selectionWash)
                 .modifier(
@@ -521,10 +544,10 @@ public struct ClipCard: View {
         }
     }
 
-    private var leadingTile: some View {
+    var leadingTile: some View {
         ClipTile(
             item: item, size: tileSize, previewsHidden: masking == .hidden, thumbnail: thumbnail,
-            sensitiveLifetime: sensitiveLifetime)
+            sensitiveLifetime: sensitiveLifetime, dense: density == .compact)
     }
 
     /// "Safari · 12 minutes ago" ("Safari · 12 min" on iOS), hidden in private mode.
@@ -595,9 +618,11 @@ public struct ClipShortcutBadge: View {
     }
 
     let key: Key?
+    let size: KeyCap.Size
 
-    public init(number: Int?, isSelected: Bool = false) {
+    public init(number: Int?, isSelected: Bool = false, size: KeyCap.Size = .regular) {
         key = Self.key(number: number, isSelected: isSelected)
+        self.size = size
     }
 
     /// Return on the selected row, numbered or not; ⌘1–⌘9 elsewhere.
@@ -608,8 +633,8 @@ public struct ClipShortcutBadge: View {
 
     public var body: some View {
         switch key {
-        case .returnKey: ReturnKeyCap()
-        case .number(let number): KeyCap("⌘\(number)").accessibilityHidden(true)
+        case .returnKey: ReturnKeyCap(size: size)
+        case .number(let number): KeyCap("⌘\(number)", size: size).accessibilityHidden(true)
         case nil: EmptyView()
         }
     }

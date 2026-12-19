@@ -36,6 +36,7 @@ struct PanelResultsView<RowContent: View>: View {
     /// List rows, or a grid of cards `columns` wide; the grid reports the
     /// column count it fits so keyboard moves match what is on screen.
     let layout: PanelLayout
+    var density: PanelListDensity = .standard
     let columns: Int
     let onColumnsChange: (Int) -> Void
     let clearFilters: () -> Void
@@ -72,7 +73,7 @@ struct PanelResultsView<RowContent: View>: View {
                     switch layout {
                     case .list:
                         LazyVStack(
-                            spacing: GanchoTokens.Spacing.xxs,
+                            spacing: density.rowSpacing,
                             pinnedViews: showsSections ? [.sectionHeaders] : []
                         ) {
                             if showsSections {
@@ -107,6 +108,11 @@ struct PanelResultsView<RowContent: View>: View {
                 .onChange(of: selectedID) { _, id in
                     guard let id else { return }
                     reveal(id, with: proxy)
+                }
+                // Rows change height, so the kept scroll offset lands elsewhere.
+                .onChange(of: density) {
+                    guard let selectedID else { return }
+                    reveal(selectedID, with: proxy)
                 }
                 .onScrollPhaseChange { _, phase in
                     listIsScrolling = phase != .idle
@@ -188,7 +194,7 @@ struct PanelResultsView<RowContent: View>: View {
         }
         .peekCaps()
         .padding(.horizontal, GanchoTokens.Spacing.xs)
-        .padding(.vertical, GanchoTokens.Spacing.xxs)
+        .padding(.vertical, density == .compact ? 2 : GanchoTokens.Spacing.xxs)
         // Pinned over scrolling rows, so it wears the panel's own surface: no band.
         .background {
             if opaqueSurfaces {

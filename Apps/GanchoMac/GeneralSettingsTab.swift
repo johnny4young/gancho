@@ -15,6 +15,7 @@ struct GeneralSettingsTab: View {
     @State private var ambientTint = false
     @State private var translucentBackground = false
     @State private var panelSize: PanelSizePreset?
+    @State private var listDensity: PanelListDensity = .standard
     @State private var shortcutWarning: String?
     @State private var loginNote: String?
     @State private var transferNote: String?
@@ -78,6 +79,23 @@ struct GeneralSettingsTab: View {
                 }
                 .ganchoSegmented()
                 .accessibilityIdentifier("panel-text-size")
+
+                Picker("List density", selection: listDensityBinding) {
+                    Text("Standard").tag(PanelListDensity.standard)
+                    Text("Compact").tag(PanelListDensity.compact)
+                }
+                .ganchoSegmented()
+                .onAppear { listDensity = model.panel.listDensity }
+                .onReceive(
+                    NotificationCenter.default.publisher(
+                        for: UserDefaults.didChangeNotification, object: model.defaults
+                    )
+                    .receive(on: DispatchQueue.main)
+                ) { _ in
+                    let current = model.panel.listDensity
+                    if listDensity != current { listDensity = current }
+                }
+                .accessibilityIdentifier("panel-list-density")
 
                 Picker("Panel size", selection: panelSizeSelection) {
                     Text("Compact").tag(PanelSizePreset?.some(.compact))
@@ -207,6 +225,15 @@ struct GeneralSettingsTab: View {
             set: { model.panel.textSize = $0 })
     }
 
+    private var listDensityBinding: Binding<PanelListDensity> {
+        Binding(
+            get: { listDensity },
+            set: {
+                listDensity = $0
+                model.panel.listDensity = $0
+            })
+    }
+
     /// Resizes only on a user choice, never when the remembered size is shown.
     private var panelSizeSelection: Binding<PanelSizePreset?> {
         Binding(
@@ -305,6 +332,7 @@ struct GeneralSettingsTab: View {
         }
         model.apply(snapshot)
         panelSize = PanelSizePreset.matching(model.panel.preferredContentSize)
+        listDensity = model.panel.listDensity
         transferNote = String(localized: "Settings imported.")
     }
 }

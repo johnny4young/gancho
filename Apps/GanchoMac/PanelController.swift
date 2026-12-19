@@ -104,6 +104,12 @@ final class PanelController: NSObject, NSWindowDelegate {
         }
     }
 
+    /// Standard two-line cards by default, or single-line rows in compact mode.
+    var listDensity: PanelListDensity {
+        get { PanelListDensity.resolved(defaults.string(forKey: PanelListDensity.storageKey)) }
+        set { defaults.set(newValue.rawValue, forKey: PanelListDensity.storageKey) }
+    }
+
     var preferredContentSize: CGSize {
         let width = defaults.double(forKey: PreferenceKey.contentWidth)
         let height = defaults.double(forKey: PreferenceKey.contentHeight)
