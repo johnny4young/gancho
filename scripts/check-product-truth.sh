@@ -134,7 +134,14 @@ require_literal site/index.html "Código fuente disponible bajo FSL-1.1-MIT · v
 require_literal site/index.html "Source-available under FSL-1.1-MIT · public v${release_series}."
 require_literal site/index.html "data-i18n=\"pro.free\">El DMG v${published_version} "
 require_literal site/index.html "\"pro.free\": \"The v${published_version} DMG "
+# The landing DMG size badges mirror the published appcast enclosure (decimal MB).
+dmg_bytes="$(sed -nE "s|.*/v${published_version}/Gancho-${published_version}\.dmg\" length=\"([0-9]+)\".*|\1|p" site/appcast.xml)"
+[[ "$dmg_bytes" =~ ^[0-9]+$ ]] || fail "site/appcast.xml must have one DMG length for v${published_version}"
+dmg_size="$(awk -v b="$dmg_bytes" 'BEGIN { printf "%.1f MB", b / 1000000 }')"
+require_literal_count site/index.html "<span data-dmg-size>${dmg_size}</span>" 3
 
+# The app embeds Sparkle (Objective-C) and SQLCipher (C), so it is not pure Swift.
+forbid_regex site/index.html '100 ?% (swift nativo|native swift)'
 forbid_regex README.md 'seven library products'
 forbid_regex README.md 'Status:.*pre-release'
 forbid_regex docs/INTEGRATIONS.md 'publisher.*placeholder|confirming/registering that domain'
