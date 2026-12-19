@@ -18,10 +18,6 @@ macOS 15.0 (Sequoia) support restored on Apple Silicon, compact high-density lis
 
 ![Gancho panel in graphite showing compact high-density rows, a rendered GitHub-flavored Markdown table preview, and the detach floating peek control](https://gancho.app/assets/v0.14.0-release.png) (local asset — attach when publishing)
 
-### Platform notes
-
-- **Do not post before publication:** `v0.14.0` is currently a release candidate in preparation (build 26). Publish only after the `v0.14.0` tag, signed/notarized DMG, Homebrew cask bump, and signed Sparkle appcast are live and verified.
-
 ### X / Bluesky — 274 characters
 
 Gancho 0.14.0 (macOS 15+, Apple Silicon): Sequoia support restored, compact list mode (⌘D), detachable floating peek windows (⌘O), chained ⌘K dev transforms, Markdown table previews, and keyed-hash "Not a secret" overrides. Free locally, FSL-1.1-MIT. https://gancho.app
