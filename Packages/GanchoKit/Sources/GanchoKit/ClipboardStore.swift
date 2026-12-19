@@ -120,8 +120,18 @@ public actor InMemoryClipboardStore: ClipboardStore, ClipImporting {
                 && $0.sourceDeviceName == item.sourceDeviceName
         }) {
             var existing = storage.remove(at: index)
-            existing.lastUsedAt = .now
-            existing.updatedAt = .now
+            let now = Date()
+            existing.lastUsedAt = now
+            existing.updatedAt = now
+            let keepsExpiredSecret =
+                existing.isSensitive && item.expiresAt == nil
+                && (existing.expiresAt.map { $0 <= now } ?? false)
+            if !keepsExpiredSecret {
+                existing.createdAt = max(existing.createdAt, item.createdAt)
+                if let expiry = existing.expiresAt, expiry <= now {
+                    existing.expiresAt = item.expiresAt
+                }
+            }
             storage.insert(existing, at: 0)
             return existing
         }

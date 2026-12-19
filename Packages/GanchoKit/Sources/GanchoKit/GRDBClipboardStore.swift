@@ -381,15 +381,17 @@ public final class GRDBClipboardStore: ClipboardStore, ClipImporting {
             existing.lastUsedAt = now
             existing.updatedAt = now
             existing.isArchived = false
-            // A recopy after the row's own expiry is a new capture. Left with
-            // its old dates the row would stay hidden until retention purged
-            // it, and the copy would never show. A sensitive row never trades
-            // its expiry for none.
-            if let expiry = existing.expiresAt, expiry <= now,
-                row.expiresAt != nil || !existing.isSensitive
-            {
-                existing.createdAt = row.createdAt
-                existing.expiresAt = row.expiresAt
+            // A genuine recopy is a new capture: advance createdAt so browse order,
+            // date buckets, retention, and free-tier archiving treat it as current.
+            // An expired sensitive row without a new expiry stays expired.
+            let keepsExpiredSecret =
+                existing.isSensitive && row.expiresAt == nil
+                && (existing.expiresAt.map { $0 <= now } ?? false)
+            if !keepsExpiredSecret {
+                existing.createdAt = max(existing.createdAt, row.createdAt)
+                if let expiry = existing.expiresAt, expiry <= now {
+                    existing.expiresAt = row.expiresAt
+                }
             }
             try existing.update(db)
             return existing
