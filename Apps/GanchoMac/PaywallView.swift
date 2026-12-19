@@ -307,6 +307,7 @@ final class PaywallWindowController {
                 hasPastedBackOnce: model.defaults.object(forKey: "first-pasteback-at")
                     != nil)
         else { return }
+        model.panel.hide()
         let hosting = NSHostingController(
             rootView: PaywallView(trigger: trigger).environment(model).ganchoTinted())
         let created = NSWindow(contentViewController: hosting)
