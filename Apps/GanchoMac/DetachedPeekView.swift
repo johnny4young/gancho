@@ -204,6 +204,10 @@ struct DetachedPeekView: View {
                 onCloseDetached: onClose
             )
             .id(item.id)
+            // The peek holds the seed now; a rebuild after delete-and-undo starts clean.
+            .onChange(of: windowState?.seedRevision, initial: true) { _, _ in
+                coordinator.consumeSeed(for: clipID)
+            }
             .onGeometryChange(for: Bool.self) {
                 $0.size.height < Self.shortPeekHeight
             } action: {
@@ -281,27 +285,19 @@ struct DetachedPeekView: View {
         refreshGeneration &+= 1
         let generation = refreshGeneration
         let store = model.store
-        let loaded = try? await store.item(id: clipID)
+        let loaded: ClipItem??
+        do { loaded = try await store.item(id: clipID) } catch { loaded = nil }
         guard !Task.isCancelled, generation == refreshGeneration else { return }
-        guard let fresh = loaded else {
-            if !model.pendingDeletionIDs.contains(clipID) {
-                isAvailable = false
-                text = ""
-                isTextEditable = false
-                showBoardPicker = false
-                isEditingInline = false
-                actionPanelIsOpen = false
-            }
+        guard let found = loaded else { return dropContent(closing: false) }
+        guard let fresh = found else {
+            // Gone for good (undo window over, sync delete, retention): close the window.
+            if !model.pendingDeletionIDs.contains(clipID) { dropContent(closing: true) }
             return
         }
         if ClipSafePresentation.requiresMasking(fresh)
             || fresh.expiresAt.map({ $0 <= .now }) == true
         {
-            text = ""
-            isTextEditable = false
-            showBoardPicker = false
-            onClose()
-            return
+            return dropContent(closing: true)
         }
 
         let versionChanged = ClipContentVersion(fresh) != ClipContentVersion(item)
@@ -317,26 +313,30 @@ struct DetachedPeekView: View {
             try await store.content(for: id)
         }
         guard !Task.isCancelled, generation == refreshGeneration else { return }
+        apply(payload, of: fresh)
+    }
+
+    private func apply(_ payload: ClipPreviewPayload, of fresh: ClipItem) {
         switch payload {
         case .text(let loadedText):
             if text != loadedText { text = loadedText }
             isTextEditable =
                 !ClipSafePresentation.requiresMasking(fresh) && fresh.kind.allowsTextEditing
         case .masked:
-            text = ""
-            isTextEditable = false
-            showBoardPicker = false
-            isEditingInline = false
-            actionPanelIsOpen = false
-            onClose()
+            dropContent(closing: true)
         case .binary, .fileReferences:
             isTextEditable = false
         case .unavailable:
-            isAvailable = false
-            text = ""
-            isTextEditable = false
-            isEditingInline = false
-            actionPanelIsOpen = false
+            dropContent(closing: false)
         }
+    }
+
+    private func dropContent(closing: Bool) {
+        text = ""
+        isTextEditable = false
+        showBoardPicker = false
+        isEditingInline = false
+        actionPanelIsOpen = false
+        if closing { onClose() } else { isAvailable = false }
     }
 }

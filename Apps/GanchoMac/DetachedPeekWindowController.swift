@@ -16,7 +16,7 @@ final class DetachedPeekWindowController: NSObject, NSWindowDelegate {
     private var panels: [UUID: DetachedPeekPanel] = [:]
     private weak var model: AppModel?
 
-    init(defaults: UserDefaults = .standard) {
+    init(defaults: UserDefaults) {
         self.coordinator = DetachedPeekCoordinator(defaults: defaults)
         super.init()
     }
@@ -74,6 +74,8 @@ final class DetachedPeekWindowController: NSObject, NSWindowDelegate {
         guard let pinned = coordinator.togglePinnedOnTop(for: clipID) else { return }
         if let panel = panels[clipID] {
             applyWindowLevel(to: panel, pinnedOnTop: pinned)
+            // Dropping to the normal level must not sink it under the active app.
+            panel.orderFrontRegardless()
         }
     }
 
@@ -201,10 +203,9 @@ final class DetachedPeekWindowController: NSObject, NSWindowDelegate {
     }
 
     private func orderPanelFront(_ panel: DetachedPeekPanel) {
+        // An inactive agent's normal-level window would open behind the active app.
         panel.makeKeyAndOrderFront(nil)
-        if Self.isUITestLaunch {
-            panel.orderFrontRegardless()
-        }
+        panel.orderFrontRegardless()
     }
 
     private static var isUITestLaunch: Bool {

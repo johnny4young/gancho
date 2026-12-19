@@ -40,6 +40,28 @@ public struct DetachedPeekTransformSeed: Equatable, Sendable {
     }
 }
 
+/// A clip's text and its transform state: everything a detached window would show.
+public struct DetachedPeekContent: Equatable, Sendable {
+    public var text: String
+    public var seed: DetachedPeekTransformSeed
+
+    public init(text: String, seed: DetachedPeekTransformSeed = DetachedPeekTransformSeed()) {
+        self.text = text
+        self.seed = seed
+    }
+
+    /// The texts the secret gate must clear, the pipeline's output included.
+    public var revealedTexts: [String] {
+        var texts = [text]
+        if !seed.pipeline.isEmpty, case .text(let output) = seed.pipeline.run(on: text) {
+            texts.append(output)
+        }
+        if let actionResult = seed.actionResult { texts.append(actionResult) }
+        if let describedChange = seed.describedChange { texts.append(describedChange.output) }
+        return texts
+    }
+}
+
 /// State tracked for a single detached floating peek window.
 public struct DetachedPeekWindowState: Identifiable, Equatable, Sendable {
     public var id: UUID { clipID }
@@ -169,6 +191,15 @@ public enum DetachedPeekPlacement {
             sequence: sequence)
         windows.append(state)
         return .opened(state)
+    }
+
+    /// Drops a seed once its window applied it, so a rebuilt peek starts clean
+    /// and transformed text does not outlive the session that made it.
+    public func consumeSeed(for clipID: UUID) {
+        guard let index = windows.firstIndex(where: { $0.clipID == clipID }),
+            !windows[index].seed.isEmpty
+        else { return }
+        windows[index].seed = DetachedPeekTransformSeed()
     }
 
     @discardableResult

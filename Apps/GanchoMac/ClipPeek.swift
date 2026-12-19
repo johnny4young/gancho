@@ -90,6 +90,8 @@ struct ClipPeek: View {
     /// The current durable body. The text editor changes this only after Save;
     /// transforms and Smart Paste therefore use the just-saved value.
     @State var presentedText: String
+    /// Starts true so Pop out stays hidden until the off-main secret scan clears it.
+    @State var revealsSecret = true
     /// While the multiline editor owns the keyboard, parent navigation must
     /// not intercept Return, arrows, or Escape.
     @State private var isEditingText = false
@@ -521,6 +523,7 @@ extension ClipPeek {
             .onChange(of: revealRequest) { _, _ in toggleSecretReveal() }
             .onChange(of: popOutRequest) { _, _ in popOutCurrentPeek() }
             .onChange(of: externalSeedRevision) { _, _ in applyExternalSeed() }
+            .task(id: detachedContent) { await refreshSecretGate() }
             // A verb that folds away must not keep the keyboard focus.
             .onChange(of: visibleDockIDs) { _, _ in
                 actionIndex = min(actionIndex, max(0, navActions.count - 1))

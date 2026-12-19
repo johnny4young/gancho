@@ -175,4 +175,39 @@ struct DetachedPeekCoordinatorTests {
                 pipeline: TransformPipeline(steps: [.text(.trimmed)])
             ).isEmpty)
     }
+
+    @Test("The secret gate sees the pipeline output, the action result and the described change")
+    func revealedTextsCoverEveryTransform() {
+        let decoded = "AKIAIOSFODNN7EXAMPLE"
+        let encoded = Data(decoded.utf8).base64EncodedString()
+        let content = DetachedPeekContent(
+            text: encoded,
+            seed: DetachedPeekTransformSeed(
+                pipeline: TransformPipeline(steps: [.dev(.base64Decode)]),
+                actionResult: "result",
+                describedChange: DescribedChange(prompt: "p", input: encoded, output: "described")))
+        #expect(content.revealedTexts == [encoded, decoded, "result", "described"])
+
+        let failing = DetachedPeekContent(
+            text: "not base64 ~~",
+            seed: DetachedPeekTransformSeed(
+                pipeline: TransformPipeline(steps: [.dev(.base64Decode)])))
+        #expect(failing.revealedTexts == ["not base64 ~~"])
+    }
+
+    @Test("A consumed seed is cleared without replaying it")
+    func consumedSeedIsCleared() {
+        let clip = ClipItem(kind: .text, preview: "note", contentHash: "note")
+        let coordinator = DetachedPeekCoordinator()
+        let seed = DetachedPeekTransformSeed(actionResult: "transformed")
+        coordinator.detach(clip, seed: seed, previewsHidden: false)
+
+        coordinator.consumeSeed(for: clip.id)
+        #expect(coordinator.window(for: clip.id)?.seed.isEmpty == true)
+        #expect(coordinator.window(for: clip.id)?.seedRevision == 1)
+
+        coordinator.detach(clip, seed: seed, previewsHidden: false)
+        #expect(coordinator.window(for: clip.id)?.seed == seed)
+        #expect(coordinator.window(for: clip.id)?.seedRevision == 2)
+    }
 }

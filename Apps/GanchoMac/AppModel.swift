@@ -127,7 +127,7 @@ final class AppModel {
     /// clip text, never persisted or uploaded.
     let diagnostics = DiagnosticLog()
     let panel: PanelController
-    let detachedPeekWindows = DetachedPeekWindowController()
+    let detachedPeekWindows: DetachedPeekWindowController
     /// Transient HUD for action feedback (copy-only paste, pin/unpin).
     let toasts: ToastPresenter
     let copyHUD: CopyHUDPresenter
@@ -399,6 +399,7 @@ final class AppModel {
         appDefaults.removeObject(forKey: "show-in-dock")
         defaults = appDefaults
         panel = PanelController(defaults: appDefaults)
+        detachedPeekWindows = DetachedPeekWindowController(defaults: appDefaults)
         activationTracker = ActivationTracker(defaults: appDefaults)
         let directory = SharedStorageLocation.macAppStoreDirectory
         // Which store this launch wants, and opening it, both live in
@@ -1121,9 +1122,8 @@ final class AppModel {
         guard !ClipSafePresentation.requiresMasking(item),
             !pendingDeletionIDs.contains(item.id),
             item.expiresAt.map({ $0 > .now }) ?? true,
-            !shouldConcealText(text),
-            seed.actionResult.map({ !shouldConcealText($0) }) ?? true,
-            seed.describedChange.map({ !shouldConcealText($0.output) }) ?? true
+            !DetachedPeekContent(text: text, seed: seed).revealedTexts.contains(
+                where: shouldConcealText)
         else { return }
         detachedPeekWindows.open(
             item: item, text: text, isTextEditable: isTextEditable, seed: seed, model: self)
@@ -1163,6 +1163,16 @@ final class AppModel {
     /// True when text matches secret detection or an always-masked kind.
     func shouldConcealText(_ text: String) -> Bool {
         SensitiveDataDetector().shouldConceal(text, policy: intelligence.secretDetection)
+    }
+
+    /// Off the main actor: a peek re-checks this on every text or transform change.
+    func revealsSecret(_ content: DetachedPeekContent) async -> Bool {
+        let policy = intelligence.secretDetection
+        return await Task.detached(priority: .userInitiated) {
+            content.revealedTexts.contains {
+                SensitiveDataDetector().shouldConceal($0, policy: policy)
+            }
+        }.value
     }
 
     /// Writes plain text to the pasteboard, applying concealed/transient markers

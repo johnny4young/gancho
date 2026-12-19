@@ -135,7 +135,8 @@ extension ClipPeek {
                 shown.wrappedValue = ids
             }
             .sheet(item: $recipeRequest) { request in
-                TextRecipeReview(clipID: request.clipID).environment(model)
+                TextRecipeReview(clipID: request.clipID, followsPanel: !isDetached)
+                    .environment(model)
             }
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("peek-dock")

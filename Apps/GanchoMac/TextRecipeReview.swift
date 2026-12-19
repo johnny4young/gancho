@@ -13,6 +13,8 @@ struct TextRecipeReviewRequest: Identifiable {
 
 struct TextRecipeReview: View {
     let clipID: UUID
+    /// A detached window outlives the quick panel, so only the panel's sheet follows it.
+    var followsPanel = true
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     @State private var records: [StoredTextRecipe] = []
@@ -103,7 +105,7 @@ struct TextRecipeReview: View {
                 NotificationCenter.default.publisher(
                     for: NSWindow.didChangeOcclusionStateNotification)
             ) { _ in
-                if !model.panel.isVisible {
+                if followsPanel, !model.panel.isVisible {
                     cancel()
                     part = nil
                     dismiss()

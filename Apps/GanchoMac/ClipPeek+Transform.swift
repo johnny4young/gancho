@@ -10,11 +10,21 @@ extension ClipPeek {
 
     var canPopOut: Bool {
         !isDetached && !isInlineEditing && !hidesPreview && !showsSecretHero
-            && !ClipSafePresentation.requiresMasking(item)
-            && !model.shouldConcealText(presentedText)
-            && (actionResult.map { !model.shouldConcealText($0) } ?? true)
-            && (describedChange.map { !model.shouldConcealText($0.output) } ?? true)
+            && !ClipSafePresentation.requiresMasking(item) && !revealsSecret
             && onPopOut != nil
+    }
+
+    var detachedContent: DetachedPeekContent {
+        DetachedPeekContent(text: presentedText, seed: currentTransformSeed)
+    }
+
+    /// A detached window closes once its text or a transform of it reads as a secret.
+    func refreshSecretGate() async {
+        let content = detachedContent
+        let secret = await model.revealsSecret(content)
+        guard !Task.isCancelled else { return }
+        revealsSecret = secret
+        if isDetached, secret { onCloseDetached?() }
     }
 
     var currentTransformSeed: DetachedPeekTransformSeed {
