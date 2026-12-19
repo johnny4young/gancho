@@ -409,10 +409,11 @@ extension SensitiveDataDetector {
     /// 3. Shape: a single ≥24 char all-alphanumeric token with very high
     ///    entropy — base32 TOTP seeds, random generator output.
     private func probablePasswordMatches(in text: String) -> [String] {
+        let urlLines = Self.credentialURLLines(in: text)
         let contextMatches = contextPasswordMatches(in: text)
-        if !contextMatches.isEmpty { return contextMatches }
+        let combined = contextMatches + urlLines.filter { !contextMatches.contains($0) }
+        if !combined.isEmpty { return combined }
 
-        if let line = Self.credentialURLLine(in: text) { return [line] }
         let token = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !token.contains(where: \.isWhitespace) else { return [] }
         guard (12...64).contains(token.count) else {
@@ -515,17 +516,17 @@ extension SensitiveDataDetector {
         return codeExpressionPrefixes.contains { lowered.hasPrefix($0) }
     }
 
-    /// The first line that is a credential URL, bare or as `[export ]NAME=url`.
-    private static func credentialURLLine(in text: String) -> String? {
-        for rawLine in text.split(whereSeparator: \.isNewline) {
+    /// Every line that is a credential URL, bare or as `[export ]NAME=url`.
+    private static func credentialURLLines(in text: String) -> [String] {
+        text.split(whereSeparator: \.isNewline).compactMap { rawLine in
             let line = rawLine.trimmingCharacters(in: .whitespaces)
             let assignment = line.hasPrefix("export ") ? String(line.dropFirst(7)) : line
             let token = assignment.trimmingCharacters(in: .whitespaces)
-            if !token.contains(where: \.isWhitespace), hasEmbeddedCredentialURL(token) {
-                return line
+            guard !token.contains(where: \.isWhitespace), hasEmbeddedCredentialURL(token) else {
+                return nil
             }
+            return line
         }
-        return nil
     }
 
     private static func hasEmbeddedCredentialURL(_ token: String) -> Bool {

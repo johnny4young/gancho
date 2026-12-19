@@ -448,6 +448,42 @@ struct SensitiveMaskingTests {
         }
     }
 
+    @Test("An excepted credential URL line never hides another credential URL line")
+    func exceptedCredentialURLLineKeepsLaterLinesDetected() {
+        let detector = SensitiveDataDetector()
+        let text =
+            "DEV_URL=postgres://dev:LocalDevPass1@localhost/app\n"
+            + "PROD_URL=postgres://admin:RealProdPass9@prod/app"
+        let findings = detector.allFindings(text)
+        #expect(findings.count == 2)
+
+        var policy = SecretDetectionPolicy(exceptionKey: .testKey)
+        policy.allow(fullText: "other clip", matchedFragments: [findings[0].matchedFragment])
+        #expect(detector.detect(text, policy: policy) == .probablePassword)
+        #expect(detector.shouldConceal(text, policy: policy))
+        #expect(detector.allFindings(text, policy: policy).count == 1)
+    }
+
+    @Test("A password-context match does not stop the credential URL line scan")
+    func contextPasswordDoesNotSkipCredentialURLLines() {
+        let detector = SensitiveDataDetector()
+        let text =
+            "DB_PASSWORD=localdevpass1\n"
+            + "DATABASE_URL=postgres://admin:Pr0dSecret99@prod/app"
+        let findings = detector.allFindings(text)
+        #expect(findings.count == 2)
+        #expect(findings.contains { $0.matchedFragment.contains("Pr0dSecret99") })
+
+        var policy = SecretDetectionPolicy(exceptionKey: .testKey)
+        policy.allow(fullText: "other clip", matchedFragments: ["DB_PASSWORD=localdevpass1"])
+        #expect(detector.detect(text, policy: policy) == .probablePassword)
+        #expect(detector.shouldConceal(text, policy: policy))
+
+        // Nothing but credential URLs joins the context matches.
+        let plain = "DB_PASSWORD=localdevpass1\nREDIS_URL=redis://cache:6379\nDEBUG=true"
+        #expect(detector.allFindings(plain).count == 1)
+    }
+
     @Test("shouldConceal holds bare JWTs even though detect(_:) has no JWT category")
     func shouldConcealHoldsBareJWT() {
         let detector = SensitiveDataDetector()
