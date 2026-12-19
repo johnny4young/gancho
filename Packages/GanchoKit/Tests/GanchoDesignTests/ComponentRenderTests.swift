@@ -152,5 +152,107 @@
             renderer.scale = 1
             #expect(try #require(renderer.cgImage).height == 19)
         }
+
+        @Test("A compact key cap is 16 pt high at the standard text size")
+        func compactKeyCapHeight() throws {
+            let renderer = ImageRenderer(content: KeyCap("⌘1", size: .compact))
+            renderer.scale = 1
+            #expect(try #require(renderer.cgImage).height == 16)
+        }
+
+        @Test("A compact row renders at 18 pt height across clip variants")
+        func compactRowHeight() throws {
+            let variants: [(ClipItem, Bool)] = [
+                (Self.sampleItem, false),
+                (ClipItem(kind: .text, preview: "One line", contentHash: "b"), false),
+                (
+                    ClipItem(kind: .text, preview: "First line\nSecond line", contentHash: "m"),
+                    false
+                ),
+                (
+                    ClipItem(kind: .color, title: "Mint", preview: "#34C759", contentHash: "clr"),
+                    false
+                ),
+                (
+                    ClipItem(
+                        kind: .code, preview: "let count = items.count",
+                        contentHash: "c", sourceAppBundleID: "com.apple.dt.Xcode", isPinned: true),
+                    false
+                ),
+                (
+                    ClipItem(
+                        kind: .text, preview: "Temporary token note", contentHash: "exp-text",
+                        expiresAt: .now.addingTimeInterval(300)),
+                    false
+                ),
+                (
+                    ClipItem(
+                        kind: .secret, preview: "●●●● 6789", contentHash: "sec",
+                        isSensitive: true, expiresAt: .now.addingTimeInterval(300)),
+                    false
+                ),
+                (
+                    ClipItem(
+                        kind: .secret, preview: "●●●● 6789", contentHash: "sec-hidden",
+                        isSensitive: true, expiresAt: .now.addingTimeInterval(300)),
+                    true
+                ),
+                (
+                    ClipItem(
+                        kind: .image, preview: "Image (1.2 MB)", contentHash: "d",
+                        imageInfo: ClipImageInfo(
+                            width: 1200, height: 800, typeIdentifier: "public.png")),
+                    false
+                )
+            ]
+            for (item, hidden) in variants {
+                let row = ClipCard(
+                    item: item, isSelected: item.isPinned, previewsHidden: hidden,
+                    shortcutNumber: 1, match: .words("count"), density: .compact
+                ).frame(width: 420)
+                let renderer = ImageRenderer(content: row)
+                renderer.scale = 1
+                let height = try #require(renderer.cgImage).height
+                #expect(height == 18, "kind: \(item.kind), hidden: \(hidden)")
+            }
+        }
+
+        @Test("Compact rows scale with panel text size and render in both schemes")
+        func compactRowScalesAndRenders() throws {
+            let heights = try PanelTextSize.allCases.map { size in
+                let row = ClipCard(
+                    item: Self.sampleItem, isSelected: true, shortcutNumber: 2, density: .compact
+                )
+                .environment(\.panelTypeScale, size.scale)
+                return try #require(render(row, dark: false)).height
+            }
+            #expect(zip(heights, heights.dropFirst()).allSatisfy { $0 < $1 }, "\(heights)")
+
+            for dark in [false, true] {
+                for kind in ClipContentKind.allCases {
+                    let item = ClipItem(
+                        kind: kind, preview: kind == .color ? "#FF6B4A" : "let x = \"1\"",
+                        contentHash: "compact-\(kind.rawValue)",
+                        expiresAt: .now.addingTimeInterval(90))
+                    let row = ClipCard(
+                        item: item, isSelected: kind == .url, previewsHidden: kind == .secret,
+                        shortcutNumber: 3, density: .compact)
+                    #expect((render(row, dark: dark)?.width ?? 0) > 0, "compact \(kind)")
+                }
+            }
+        }
+
+        @Test("A compact row still shows the details line after its headline")
+        func compactRowShowsDetails() throws {
+            func pixels(title: String) throws -> Data? {
+                let item = ClipItem(
+                    kind: .url, title: title, preview: "https://gancho.app/docs",
+                    contentHash: "compact-details")
+                let image = try #require(
+                    render(ClipCard(item: item, density: .compact), dark: false))
+                return image.dataProvider?.data as Data?
+            }
+            #expect(try pixels(title: "Release checklist") != pixels(title: ""))
+        }
     }
 #endif
