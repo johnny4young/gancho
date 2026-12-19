@@ -64,6 +64,7 @@ final class ReuseSuggestionUITests: XCTestCase {
 
     @MainActor
     private func launchSeededApp() throws -> XCUIApplication {
+        try requirePhoneIdiom()
         let app = XCUIApplication()
         // Xcode's Simulator runner can occasionally launch without the requested
         // process arguments. Retry once rather than exercising production-style
@@ -90,7 +91,8 @@ final class ReuseSuggestionUITests: XCTestCase {
     private func copySeededClip(in app: XCUIApplication) throws {
         let capture = app.descendants(matching: .any)["capture-screen"].firstMatch
         guard capture.appears(within: 10) else {
-            throw XCTSkip("capture screen is not reachable on this runner")
+            _ = try XCTUnwrap(nil as XCUIElement?, "capture screen must appear on iPhone")
+            return
         }
         let row = app.descendants(matching: .any).matching(identifier: "clip-row").firstMatch
         XCTAssertTrue(row.appears(within: 8))

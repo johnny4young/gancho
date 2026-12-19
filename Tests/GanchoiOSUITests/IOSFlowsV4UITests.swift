@@ -207,6 +207,7 @@ final class IOSFlowsV4UITests: XCTestCase {
 
     @MainActor
     private func launch(_ extra: [String]) throws -> XCUIApplication {
+        try requirePhoneIdiom()
         let app = XCUIApplication()
         app.launchArguments =
             [
@@ -218,7 +219,8 @@ final class IOSFlowsV4UITests: XCTestCase {
                 .appears(within: 10)
         else {
             app.terminate()
-            throw XCTSkip("capture screen is not reachable on this runner")
+            return try XCTUnwrap(
+                nil as XCUIApplication?, "capture screen must appear on iPhone")
         }
         return app
     }

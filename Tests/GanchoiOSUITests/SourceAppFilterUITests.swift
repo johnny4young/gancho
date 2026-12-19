@@ -3,6 +3,7 @@ import XCTest
 final class SourceAppFilterUITests: XCTestCase {
     @MainActor
     func testSourceAppFilterNarrowsHistoryAndCapturesEvidence() throws {
+        try requirePhoneIdiom()
         let app = XCUIApplication()
         app.launchArguments = [
             "-skip-welcome-on-launch", "-use-temp-durable-store", "-seed-source-apps",
@@ -13,12 +14,14 @@ final class SourceAppFilterUITests: XCTestCase {
 
         let capture = app.descendants(matching: .any)["capture-screen"].firstMatch
         guard capture.appears(within: 10) else {
-            throw XCTSkip("capture screen is not reachable on this runner")
+            XCTFail("capture screen must appear on iPhone")
+            return
         }
 
         let filter = app.descendants(matching: .any)["history-filter-menu"].firstMatch
         guard filter.waitForHittable(timeout: 8) else {
-            throw XCTSkip("history filter menu is not reachable on this runner")
+            XCTFail("history filter menu must be reachable on iPhone")
+            return
         }
         filter.tap()
 

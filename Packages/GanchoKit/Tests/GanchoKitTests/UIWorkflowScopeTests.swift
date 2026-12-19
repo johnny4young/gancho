@@ -7,16 +7,25 @@ struct UIWorkflowScopeTests {
     func stressAllocation() throws {
         let source = try workflow()
         #expect(source.contains("timeout-minutes: 90"))
+        let macOSGate =
+            "if: ${{ inputs.scope != 'ios-interaction-stress'"
+            + " && inputs.scope != 'ios-full' && inputs.scope != 'ipad-full' }}"
+        let iPadGate =
+            "if: ${{ (inputs.scope || 'full') == 'full'"
+            + " || inputs.scope == 'ios-full' || inputs.scope == 'ipad-full' }}"
+        #expect(source.contains(macOSGate))
         #expect(
             source.contains(
-                "if: ${{ inputs.scope != 'ios-interaction-stress' && inputs.scope != 'ios-full' }}"
+                "if: ${{ inputs.scope != 'interaction-stress' && inputs.scope != 'ipad-full' }}"
             ))
-        #expect(source.contains("if: ${{ inputs.scope != 'interaction-stress' }}"))
+        #expect(source.contains(iPadGate))
+        #expect(source.contains("GANCHO_WARM_UP_TEST: GanchoiOSUITests/IOSOnboardingUITests"))
+        #expect(source.contains("scripts/ipad-ui-suites.txt"))
         #expect(source.contains("case \"$GANCHO_IOS_UI_SCOPE\" in"))
         #expect(source.contains("-only-testing:GanchoiOSUITests/OutboundPrivacyUITests"))
         let scopedCoverage = source.components(
             separatedBy: #"echo "Coverage scope: $UI_EVIDENCE_LABEL""#)
-        #expect(scopedCoverage.count == 3, "each coverage summary must name its scope")
+        #expect(scopedCoverage.count == 4, "each coverage summary must name its scope")
         let macOSLabel =
             "UI_EVIDENCE_LABEL: ${{ inputs.scope == 'feature-stress' && 'macOS feature stress (10x)'"
         let iOSLabel =
@@ -33,9 +42,9 @@ struct UIWorkflowScopeTests {
         let parts = try workflow().components(separatedBy: "\n  report-scheduled-failure:\n")
         let afterFailure = try #require(parts.dropFirst().first, "no report job")
         let job = afterFailure.components(separatedBy: "\n  report-scheduled-flakes:\n")[0]
-        #expect(job.contains("needs: [macos-ui, ios-ui]"))
+        #expect(job.contains("needs: [macos-ui, ios-ui, ipad-ui]"))
         #expect(job.contains("always() && github.event_name == 'schedule'"))
-        for platform in ["macos-ui", "ios-ui"] {
+        for platform in ["macos-ui", "ios-ui", "ipad-ui"] {
             #expect(
                 job.contains(
                     #"contains(fromJSON('["failure","cancelled"]'), needs.\#(platform).result)"#))
@@ -56,18 +65,18 @@ struct UIWorkflowScopeTests {
         let source = try workflow()
         let parts = source.components(separatedBy: "\n  report-scheduled-flakes:\n")
         let job = try #require(parts.dropFirst().first, "no flaky report job")
-        #expect(job.contains("needs: [macos-ui, ios-ui]"))
+        #expect(job.contains("needs: [macos-ui, ios-ui, ipad-ui]"))
         #expect(job.contains("always() && github.event_name == 'schedule'"))
-        for platform in ["macos-ui", "ios-ui"] {
+        for platform in ["macos-ui", "ios-ui", "ipad-ui"] {
             #expect(job.contains("needs.\(platform).outputs.flaky > 0"))
             #expect(job.contains("needs.\(platform).outputs.flaky_tests"))
         }
         #expect(job.contains("issues: write"))
-        // Both platform jobs export the collector's flaky count and names.
+        // All three platform jobs export the collector's flaky count and names.
         #expect(
             source.components(separatedBy: "flaky: ${{ steps.evidence.outputs.flaky }}").count
-                == 3)
-        #expect(source.components(separatedBy: "        id: evidence\n").count == 3)
+                == 4)
+        #expect(source.components(separatedBy: "        id: evidence\n").count == 4)
     }
 
     @Test("The capacity re-run starts only the jobs that never got a runner")
@@ -95,10 +104,49 @@ struct UIWorkflowScopeTests {
             encoding: .utf8)
     }
 
+    @Test("The shared iPad suite list names real UI test classes and stays non-empty")
+    func ipadSuiteListMatchesUITestFiles() throws {
+        let root = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent()
+        let content = try String(
+            contentsOf: root.appendingPathComponent("scripts/ipad-ui-suites.txt"),
+            encoding: .utf8)
+        #expect(!content.contains("\r"), "suite list must use LF line endings")
+        let rawLines = content.split(separator: "\n", omittingEmptySubsequences: false).map(
+            String.init)
+        var suites: [String] = []
+        for line in rawLines {
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            #expect(
+                line == trimmed,
+                "suite list lines must not have leading or trailing spaces: \(line.debugDescription)"
+            )
+            if !trimmed.isEmpty && !trimmed.hasPrefix("#") {
+                suites.append(trimmed)
+            }
+        }
+        #expect(!suites.isEmpty)
+        #expect(suites.contains("GanchoiOSUITests/IPadSplitUITests"))
+        let testsDir = root.appendingPathComponent("Tests/GanchoiOSUITests")
+        for suite in suites {
+            let parts = suite.split(separator: "/")
+            guard parts.count == 2, parts[0] == "GanchoiOSUITests" else {
+                Issue.record("unexpected entry: \(suite)")
+                continue
+            }
+            let file = testsDir.appendingPathComponent("\(parts[1]).swift")
+            #expect(
+                FileManager.default.fileExists(atPath: file.path),
+                "missing test file for \(suite)")
+        }
+    }
+
     @Test(
         arguments: [
-            "full", "ios-full", "interaction-stress", "ios-interaction-stress", "feature-stress",
-            "",
+            "full", "ios-full", "ipad-full", "interaction-stress", "ios-interaction-stress",
+            "feature-stress", "",
             "full; touch INJECTED", "-skip-testing:GanchoUITests"
         ], ["macos", "ios"])
     func routesOnlyKnownScopes(scope: String, platform: String) throws {

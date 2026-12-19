@@ -6,12 +6,13 @@ on:
   workflow_dispatch:
     inputs:
       scope:
-        description: Full platform suites, iOS only, or ten repetitions of interaction regressions
+        description: Full platform suites, iOS/iPad only, or ten repetitions of interaction regressions
         type: choice
         default: full
         options:
           - full
           - ios-full
+          - ipad-full
           - interaction-stress
           - ios-interaction-stress
           - feature-stress
@@ -26,7 +27,7 @@ concurrency:
 
 jobs:
   macos-ui:
-    if: ${{ inputs.scope != 'ios-interaction-stress' && inputs.scope != 'ios-full' }}
+    if: ${{ inputs.scope != 'ios-interaction-stress' && inputs.scope != 'ios-full' && inputs.scope != 'ipad-full' }}
     name: ${{ inputs.scope == 'feature-stress' && 'macOS feature stress (10x)' || inputs.scope == 'interaction-stress' && 'macOS interaction stress (10x)' || 'macOS UI tests' }}
     runs-on: macos-26
     # The full suite outgrew 45 minutes, and ten stress rounds need as long.
@@ -164,7 +165,7 @@ jobs:
 
   ios-ui:
     # Stress is additional evidence, never a replacement for a full platform run.
-    if: ${{ inputs.scope != 'interaction-stress' }}
+    if: ${{ inputs.scope != 'interaction-stress' && inputs.scope != 'ipad-full' }}
     name: ${{ inputs.scope == 'feature-stress' && 'iOS feature stress (10x)' || inputs.scope == 'ios-interaction-stress' && 'iOS context interaction stress (10x)' || 'iOS UI tests' }}
     runs-on: macos-26
     timeout-minutes: 45
@@ -317,14 +318,173 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
+  ipad-ui:
+    if: ${{ (inputs.scope || 'full') == 'full' || inputs.scope == 'ios-full' || inputs.scope == 'ipad-full' }}
+    name: iPad UI tests
+    runs-on: macos-26
+    timeout-minutes: 45
+    outputs:
+      flaky: ${{ steps.evidence.outputs.flaky }}
+      flaky_tests: ${{ steps.evidence.outputs.flaky_tests }}
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Record toolchain
+        run: |
+          {
+            echo "### iPad UI test toolchain"
+            sw_vers
+            xcodebuild -version
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Cache resolved packages
+        uses: actions/cache@v6
+        with:
+          path: build/xcode-packages
+          key: xcode-spm-${{ runner.os }}-${{ hashFiles('Dependencies/Package.resolved') }}
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_INSTALL_CLEANUP: "1"
+
+      - name: Generate project
+        run: |
+          ./scripts/fetch-sparkle.sh
+          xcodegen generate
+
+      - name: Select newest available iPad simulator
+        run: |
+          selected=$(jq -n \
+            --argjson runtimes "$(xcrun simctl list runtimes available -j)" \
+            --argjson devices "$(xcrun simctl list devices available -j)" '
+            [$runtimes.runtimes[] | select(.platform == "iOS")]
+            | sort_by((.version // "") | [scan("[0-9]+") | tonumber])
+            | reverse
+            | map(
+                . as $rt
+                | ($devices.devices[$rt.identifier] // [])
+                | (
+                    (map(select(.name | startswith("iPad Pro 13-inch"))) | sort_by(.name) | reverse)
+                    + (map(select(.name | startswith("iPad"))) | sort_by(.name))
+                  )
+                | first
+                | select(. != null)
+                | { runtime: $rt.identifier, udid: .udid, name: .name }
+              )
+            | first // empty
+          ')
+          runtime=$(jq -r '.runtime // empty' <<<"$selected")
+          simulator=$(jq -r '.udid // empty' <<<"$selected")
+          sim_name=$(jq -r '.name // empty' <<<"$selected")
+          if [[ -z "$runtime" || -z "$simulator" ]]; then
+            echo "::error::No available iOS iPad simulator was found"
+            exit 1
+          fi
+          echo "Selected runtime: $runtime"
+          echo "Selected simulator: $sim_name ($simulator)"
+          echo "IPAD_SIMULATOR_UDID=$simulator" >> "$GITHUB_ENV"
+          xcrun simctl boot "$simulator" 2>/dev/null || true
+          xcrun simctl bootstatus "$simulator" -b
+
+      - name: Build the app and UI test runner
+        run: |
+          mkdir -p build
+          set -o pipefail
+          xcodebuild -disableAutomaticPackageResolution \
+            -clonedSourcePackagesDirPath build/xcode-packages \
+            build-for-testing -project Gancho.xcodeproj -scheme GanchoiOS \
+            -destination "platform=iOS Simulator,id=$IPAD_SIMULATOR_UDID" \
+            -enableCodeCoverage YES \
+            CODE_SIGNING_ALLOWED=YES CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- \
+            PROVISIONING_PROFILE_SPECIFIER= AD_HOC_CODE_SIGNING_ALLOWED=YES \
+            2>&1 | tee build/ipad-ui-build.log
+
+      - name: Warm the simulator with an unmeasured UI launch
+        timeout-minutes: 8
+        continue-on-error: true
+        env:
+          GANCHO_WARM_UP_TEST: GanchoiOSUITests/IOSOnboardingUITests
+        run: |
+          ./scripts/warm-ios-simulator.sh warm "$IPAD_SIMULATOR_UDID" build/ipad-warm-up \
+            -disableAutomaticPackageResolution \
+            -clonedSourcePackagesDirPath build/xcode-packages
+
+      - name: Stop anything the warm-up left running
+        run: ./scripts/warm-ios-simulator.sh stop "$IPAD_SIMULATOR_UDID"
+
+      - name: Run iPad UI tests
+        run: |
+          mkdir -p build
+          set -o pipefail
+          test_arguments=(-retry-tests-on-failure -test-iterations 2)
+          suite_count=0
+          while IFS= read -r suite || [[ -n "$suite" ]]; do
+            if [[ -n "$suite" && "$suite" != \#* ]]; then
+              test_arguments+=("-only-testing:$suite")
+              suite_count=$((suite_count + 1))
+            fi
+          done < scripts/ipad-ui-suites.txt
+          if (( suite_count == 0 )); then
+            echo "::error::scripts/ipad-ui-suites.txt has no suites"
+            exit 1
+          fi
+          xcodebuild -disableAutomaticPackageResolution \
+            -clonedSourcePackagesDirPath build/xcode-packages \
+            test-without-building -project Gancho.xcodeproj -scheme GanchoiOS \
+            -destination "platform=iOS Simulator,id=$IPAD_SIMULATOR_UDID" \
+            "${test_arguments[@]}" \
+            -enableCodeCoverage YES \
+            -resultBundlePath build/ipad-ui.xcresult \
+            2>&1 | tee build/ipad-ui.log
+
+      - name: Collect iPad UI evidence
+        id: evidence
+        if: always()
+        env:
+          UI_EVIDENCE_RETRIED: "1"
+          UI_EVIDENCE_LABEL: iPad UI tests
+        run: |
+          ./scripts/collect-ui-test-evidence.sh \
+            build/ipad-ui.xcresult "$UI_EVIDENCE_LABEL" build/ipad-ui-evidence
+
+      - name: Report iPad app-target coverage
+        if: always()
+        continue-on-error: true
+        env:
+          UI_EVIDENCE_LABEL: iPad UI tests
+        run: |
+          set -o pipefail
+          echo "Coverage scope: $UI_EVIDENCE_LABEL" | tee -a "$GITHUB_STEP_SUMMARY"
+          ./scripts/report-apps-coverage.sh build/ipad-ui.xcresult \
+            | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload iPad UI evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ipad-ui-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            build/ipad-ui.xcresult
+            build/ipad-ui.log
+            build/ipad-ui-build.log
+            build/ipad-warm-up
+            build/ipad-ui-evidence
+          if-no-files-found: warn
+          retention-days: 14
+
   # A red weekly run only reached whoever last edited the schedule; an issue keeps it in view.
   report-scheduled-failure:
     name: Report a failed weekly UI run
-    needs: [macos-ui, ios-ui]
+    needs: [macos-ui, ios-ui, ipad-ui]
     if: >-
       always() && github.event_name == 'schedule' &&
       (contains(fromJSON('["failure","cancelled"]'), needs.macos-ui.result) ||
-       contains(fromJSON('["failure","cancelled"]'), needs.ios-ui.result))
+       contains(fromJSON('["failure","cancelled"]'), needs.ios-ui.result) ||
+       contains(fromJSON('["failure","cancelled"]'), needs.ipad-ui.result))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -359,10 +519,11 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           MACOS_RESULT: ${{ needs.macos-ui.result }}
           IOS_RESULT: ${{ needs.ios-ui.result }}
+          IPAD_RESULT: ${{ needs.ipad-ui.result }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           title="Weekly UI test run failed"
-          body="The scheduled UI test run on $(date -u +%Y-%m-%d) finished with macOS: ${MACOS_RESULT}, iOS: ${IOS_RESULT}.
+          body="The scheduled UI test run on $(date -u +%Y-%m-%d) finished with macOS: ${MACOS_RESULT}, iOS: ${IOS_RESULT}, iPad: ${IPAD_RESULT}.
 
           ${RUN_URL}"
           existing=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open \
@@ -377,10 +538,10 @@ jobs:
   # green summary is rarely read. Flakes get an issue of their own.
   report-scheduled-flakes:
     name: Report weekly UI tests that passed only on retry
-    needs: [macos-ui, ios-ui]
+    needs: [macos-ui, ios-ui, ipad-ui]
     if: >-
       always() && github.event_name == 'schedule' &&
-      (needs.macos-ui.outputs.flaky > 0 || needs.ios-ui.outputs.flaky > 0)
+      (needs.macos-ui.outputs.flaky > 0 || needs.ios-ui.outputs.flaky > 0 || needs.ipad-ui.outputs.flaky > 0)
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -391,6 +552,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           MACOS_FLAKY: ${{ needs.macos-ui.outputs.flaky_tests }}
           IOS_FLAKY: ${{ needs.ios-ui.outputs.flaky_tests }}
+          IPAD_FLAKY: ${{ needs.ipad-ui.outputs.flaky_tests }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           title="Weekly UI tests passed only on retry"
@@ -398,6 +560,7 @@ jobs:
 
           macOS: ${MACOS_FLAKY:-none}
           iOS: ${IOS_FLAKY:-none}
+          iPad: ${IPAD_FLAKY:-none}
 
           ${RUN_URL}"
           existing=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open \

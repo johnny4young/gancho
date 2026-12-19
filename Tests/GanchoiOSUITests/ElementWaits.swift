@@ -1,4 +1,29 @@
+import UIKit
 import XCTest
+
+extension XCTestCase {
+    @MainActor
+    func requirePhoneIdiom(
+        _ reason: String = "this layout is iPhone only",
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) throws {
+        guard UIDevice.current.userInterfaceIdiom == .phone else {
+            throw XCTSkip(reason, file: file, line: line)
+        }
+    }
+
+    @MainActor
+    func requirePadIdiom(
+        _ reason: String = "the split view is iPad only",
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) throws {
+        guard UIDevice.current.userInterfaceIdiom == .pad else {
+            throw XCTSkip(reason, file: file, line: line)
+        }
+    }
+}
 
 extension XCUIElement {
     /// `waitForExistence` first looks after a second even when the element is

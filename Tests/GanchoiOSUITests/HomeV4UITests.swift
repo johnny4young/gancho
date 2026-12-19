@@ -58,7 +58,8 @@ final class HomeV4UITests: XCTestCase {
         defer { app.terminate() }
         let filter = app.descendants(matching: .any)["history-filter-menu"].firstMatch
         guard filter.waitForHittable(timeout: 8) else {
-            throw XCTSkip("history filter menu is not reachable on this runner")
+            XCTFail("history filter menu must be reachable on iPhone")
+            return
         }
         XCTAssertFalse(app.descendants(matching: .any)["filter-chips"].exists)
         filter.tap()
@@ -102,6 +103,7 @@ final class HomeV4UITests: XCTestCase {
 
     @MainActor
     private func launch(_ extra: [String]) throws -> XCUIApplication {
+        try requirePhoneIdiom()
         let app = XCUIApplication()
         app.launchArguments =
             [
@@ -111,7 +113,8 @@ final class HomeV4UITests: XCTestCase {
         let capture = app.descendants(matching: .any)["capture-screen"].firstMatch
         guard capture.appears(within: 10) else {
             app.terminate()
-            throw XCTSkip("capture screen is not reachable on this runner")
+            return try XCTUnwrap(
+                nil as XCUIApplication?, "capture screen must appear on iPhone")
         }
         return app
     }
