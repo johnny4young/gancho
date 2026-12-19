@@ -86,6 +86,9 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
   AI requirement in `PaywallView` on macOS 15, fix `StoreKitPurchaseTests`
   `NSWindow` release-on-close crash, and align Homebrew cask floor and Early
   Adopter site gates.
+- Secret detection now catches credential-bearing URLs written as
+  `export NAME=url`, with a quoted value, or on one line of a multi-line `.env`
+  block.
 
 ## [0.13.0] - 2026-12-16
 
