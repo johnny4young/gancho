@@ -79,6 +79,7 @@ struct PanelView: View {
     @State private var storeRevision = 0
     @State private var storeRefreshDeferred = false
     @State private var panelOpenCount = 0
+    @State private var lastHiddenAt: ContinuousClock.Instant?
     /// The `device:` token's choices, read when the panel opens.
     @State private var deviceNames: [String] = []
     /// The other modes and scopes, counted, while the query matches nothing,
@@ -222,6 +223,17 @@ struct PanelView: View {
             peekIsEditingInline || showBoardPicker || showShortcuts
                 || presentedSheet != nil || boardSheet != nil || boardPendingDeletion != nil
         )
+        .overlay {
+            // Window-level Escape fallback when focus is not in the peek or a modal,
+            // so Escape still works after clicking toolbar buttons or clearing the query.
+            Button("") { handleEscape() }
+                .keyboardShortcut(.cancelAction)
+                .disabled(
+                    focus == .peek || peekIsEditingInline || showBoardPicker
+                        || presentedSheet != nil || boardSheet != nil
+                        || boardPendingDeletion != nil
+                )
+        }
         .opacity(0)
         .frame(width: 0, height: 0)
         .accessibilityHidden(true)
@@ -282,22 +294,50 @@ struct PanelView: View {
                 DispatchQueue.main.async { model.panel.notePanelDidAppear() }
                 let refreshesStore = storeRefreshDeferred
                 storeRefreshDeferred = false
+                // An unsaved inline edit survives a trip to another app.
+                guard !peekIsEditingInline else {
+                    Task {
+                        if refreshesStore {
+                            await search.refreshAfterStoreChange()
+                        } else {
+                            await search.refreshSourceApps()
+                        }
+                    }
+                    return
+                }
+                let completedAction = model.panel.consumeCompletedAction()
+                let hiddenAt = lastHiddenAt
+                lastHiddenAt = nil
+                let resetsForFreshOpen = PanelSearchModel.shouldResetForFreshOpen(
+                    hiddenAt: hiddenAt, reopenedAt: .now, completedAction: completedAction)
+                var didResetSearchState = false
+                if resetsForFreshOpen {
+                    askTask?.cancel()
+                    askTask = nil
+                    isAsking = false
+                    answer = nil
+                    historyCursor = nil
+                    searchHistory = []
+                    recalledQuery = nil
+                    model.activePanelQuery = ""
+                    didResetSearchState = search.resetForFreshOpen()
+                }
+                showsStack = model.pasteStack.isRunActive
+                railFocus = nil
+                focus = .search
+                search.followNewestClip()
                 Task {
                     if refreshesStore {
                         await search.refreshAfterStoreChange()
                     } else {
                         await search.refreshSourceApps()
+                        // Only a reset or Meaning search needs restarting; recents refresh on their own.
+                        if didResetSearchState
+                            || (search.meaningEnabled && !ClipListShape.isBlank(search.query))
+                        {
+                            await search.refresh()
+                        }
                     }
-                }
-                // An unsaved inline edit survives a trip to another app.
-                guard !peekIsEditingInline else { return }
-                showsStack = model.pasteStack.isRunActive
-                railFocus = nil
-                focus = .search
-                search.followNewestClip()
-                // Only a meaning search needs restarting; recents refresh on their own.
-                if !refreshesStore, search.meaningEnabled, !ClipListShape.isBlank(search.query) {
-                    Task { await search.refresh() }
                 }
             }
             .onReceive(NotificationCenter.default.publisher(for: .ganchoPanelDidHide)) {
@@ -305,6 +345,7 @@ struct PanelView: View {
                 guard let window = notification.object as? NSWindow,
                     model.panel.isPanelWindow(window)
                 else { return }
+                lastHiddenAt = .now
                 search.cancelMeaningSearch()
                 cancelPendingPaste()
             }
@@ -770,21 +811,7 @@ struct PanelView: View {
                 return .handled
             }
             .onKeyPress(.escape) {
-                // The cheat-sheet intercepts esc first, then context mode;
-                // otherwise esc hides the panel.
-                if showShortcuts {
-                    showShortcuts = false
-                    return .handled
-                }
-                if stackIsShown {
-                    closeStack()
-                    return .handled
-                }
-                if search.isShowingContext {
-                    exitContext()
-                    return .handled
-                }
-                model.panel.hide()
+                handleEscape()
                 return .handled
             }
             .onKeyPress(characters: CharacterSet(charactersIn: "/"), phases: .down) { press in
@@ -1788,7 +1815,8 @@ struct PanelView: View {
                         text: currentText,
                         isTextEditable: presentation.isTextEditable,
                         seed: seed)
-                }
+                },
+                onEscape: { handleEscape() }
             )
             // Drafts, async save callbacks, and action state belong to
             // one clip only. A new selection gets a fresh preview identity.
@@ -1811,6 +1839,32 @@ struct PanelView: View {
     }
 
     private var stackIsShown: Bool { showsStack && !model.pasteStackEntries.isEmpty }
+
+    /// Progressive Escape: clears one layer per press before hiding the panel.
+    private func handleEscape() {
+        switch search.nextEscapeAction(showShortcuts: showShortcuts, stackIsShown: stackIsShown) {
+        case .dismissShortcuts:
+            showShortcuts = false
+        case .closeStack:
+            closeStack()
+        case .exitContext:
+            exitContext()
+        case .clearInlineModeOrTokens:
+            railFocus = nil
+            search.clearInlineModeOrTokens()
+            DispatchQueue.main.async { focus = .search }
+        case .clearQuery:
+            railFocus = nil
+            search.query = ""
+            DispatchQueue.main.async { focus = .search }
+        case .clearFilters:
+            railFocus = nil
+            search.clearFilters()
+            DispatchQueue.main.async { focus = .search }
+        case .hidePanel:
+            model.panel.hide()
+        }
+    }
 
     /// The footer's toggle. Opening hands the keyboard back to the search
     /// field; an inline edit in the peek is never swapped out from under it.

@@ -45,6 +45,7 @@ struct ClipPeek: View {
     let externalSeedRevision: UInt64
     let onPopOut: ((DetachedPeekTransformSeed, String) -> Void)?
     let onCloseDetached: (() -> Void)?
+    let onEscape: (() -> Void)?
     @Environment(AppModel.self) var model
     @Environment(\.accessibilityReduceMotion) var reduceMotion
     @Environment(\.locale) var locale
@@ -123,7 +124,8 @@ struct ClipPeek: View {
         addToBoard: @escaping () -> Void, addToLastBoard: @escaping () -> Void,
         showContext: (() -> Void)? = nil,
         onPopOut: ((DetachedPeekTransformSeed, String) -> Void)? = nil,
-        onCloseDetached: (() -> Void)? = nil
+        onCloseDetached: (() -> Void)? = nil,
+        onEscape: (() -> Void)? = nil
     ) {
         self.item = item
         self.text = text
@@ -143,6 +145,7 @@ struct ClipPeek: View {
         self.showContext = showContext
         self.onPopOut = onPopOut
         self.onCloseDetached = onCloseDetached
+        self.onEscape = onEscape
         _presentedTitle = State(initialValue: item.title)
         _titleDraft = State(initialValue: item.title)
         _presentedText = State(initialValue: text)
@@ -515,6 +518,8 @@ extension ClipPeek {
                     onCloseDetached?()
                 } else if !transformPipeline.isEmpty || actionResult != nil || describeMode {
                     closeTransform()
+                } else if let onEscape {
+                    onEscape()
                 } else {
                     model.panel.hide()
                 }
