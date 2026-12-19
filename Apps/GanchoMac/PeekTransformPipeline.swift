@@ -230,5 +230,7 @@ struct PeekTransformPipeline: View {
             in: shape
         )
         .overlay(shape.strokeBorder(.separator, lineWidth: GanchoTokens.Stroke.hairline))
+        // One element per box, so its identifier names the box and not each child.
+        .accessibilityElement(children: .contain)
     }
 }
