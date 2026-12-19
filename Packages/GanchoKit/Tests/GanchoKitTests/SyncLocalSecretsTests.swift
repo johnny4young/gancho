@@ -129,6 +129,7 @@ struct SyncLocalSecretsTests {
         try await store.markUploaded(id: secret.id, systemFields: Data([9, 9]), uploadedAt: t2)
         #expect(try await store.systemFields(for: secret.id) == nil)
         #expect(try await store.syncedCount() == 0)
+        #expect(try await store.pendingDeletionRecordIDs() == [secret.id.uuidString])
         try await store.markNeedsUpload(id: secret.id)
         #expect(try await needsUpload() != 1)
         try await store.forgetAllSyncFields()

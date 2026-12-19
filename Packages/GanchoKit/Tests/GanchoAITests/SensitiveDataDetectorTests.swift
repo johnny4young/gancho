@@ -401,7 +401,11 @@ struct SensitiveMaskingTests {
             "mysql://root:supersecretpass@mysql.local/shop",
             "mongodb+srv://appuser:supersecretpass@cluster0.example.mongodb.net/prod",
             "redis://default:supersecretpass@cache.internal.local:6379/0",
-            "amqps://worker:supersecretpass@broker.internal.local:5671/vhost"
+            "amqps://worker:supersecretpass@broker.internal.local:5671/vhost",
+            // URLComponents can't parse these; entropy must still catch them.
+            "mongodb://u:Sup3rSecret!@h1:27017,h2:27017/db",
+            "postgresql://admin:Sup3r#secretPass@db/app",
+            "postgres://admin:Sup3r/secretPass@db/app"
         ]
         for sample in samples {
             #expect(

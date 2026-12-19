@@ -300,6 +300,14 @@ extension GRDBClipboardStore: SyncLocalStore {
                 sql:
                     "UPDATE clip SET syncSystemFields = ?, needsUpload = ? WHERE id = ? AND isSensitive = 0",
                 arguments: [systemFields, unchanged ? 0 : 1, id.uuidString])
+            guard db.changesCount == 0 else { return }
+            // The upload landed after the clip became a secret: retract it.
+            try db.execute(
+                sql: """
+                    INSERT OR REPLACE INTO sync_tombstone (recordID, deletedAt)
+                    SELECT id, ? FROM clip WHERE id = ? AND isSensitive = 1
+                    """,
+                arguments: [Date.now, id.uuidString])
         }
     }
 

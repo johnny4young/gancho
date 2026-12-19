@@ -2263,13 +2263,11 @@ final class AppModel {
                 syncEngine: syncController.engine)
             {
             case .demoted(let updated, let content, let exception):
-                guard !pendingDeletionIDs.contains(updated.id) else {
-                    await refreshRecents()
-                    return
-                }
+                // The demotion is committed, so an Undo of a delete restores it.
                 if let exception { intelligence.secretDetection.allow(exception) }
                 await refreshRecents()
                 notifyStoreChanged(for: .clips)
+                guard !pendingDeletionIDs.contains(updated.id) else { return }
                 let outcome = ingestionCoordinator.enrichmentOutcome(
                     for: updated, content: content, configuration: ingestionConfiguration())
                 enrich(outcome)

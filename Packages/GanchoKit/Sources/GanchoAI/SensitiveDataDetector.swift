@@ -289,7 +289,12 @@ extension SensitiveDataDetector {
 
     private static let urlSchemes: [String] = [
         "http://", "https://", "ftp://", "ssh://", "git://", "mailto:", "file://",
-        "ws://", "wss://", "s3://", "gs://",
+        "ws://", "wss://", "s3://", "gs://"
+    ]
+
+    /// Database and broker URIs: public only without userinfo, since an `@`
+    /// there is a login that URLComponents may fail to parse.
+    private static let serviceURISchemes: [String] = [
         "postgres://", "postgresql://", "mysql://", "mongodb://", "mongodb+srv://",
         "redis://", "rediss://", "amqp://", "amqps://"
     ]
@@ -523,7 +528,8 @@ extension SensitiveDataDetector {
 
     private static func isURLWithEmbeddedCredential(_ token: String) -> Bool {
         let lowered = token.lowercased()
-        guard let scheme = urlSchemes.first(where: { lowered.hasPrefix($0) }),
+        guard
+            let scheme = (urlSchemes + serviceURISchemes).first(where: { lowered.hasPrefix($0) }),
             scheme.hasSuffix("://"),
             let components = URLComponents(string: token),
             let password = components.password,
@@ -547,6 +553,8 @@ extension SensitiveDataDetector {
         }
         let lowered = token.lowercased()
         return urlSchemes.contains(where: { lowered.hasPrefix($0) })
+            || (serviceURISchemes.contains(where: { lowered.hasPrefix($0) })
+                && !token.contains("@"))
             || matches(emailTokenPattern, in: token)
             || matches(containerRefPattern, in: token)
             || matches(filenameTokenPattern, in: token)

@@ -225,7 +225,6 @@ struct ClipPeek: View {
             .onChange(of: presentedText) { _, _ in
                 // A rewrite of the previous text must never paste over the edit.
                 if describeMode { closeTransform() }
-                actionResult = nil
                 translationTargets = []
                 translationTask?.cancel()
                 translationRequestID = UUID()
@@ -233,6 +232,8 @@ struct ClipPeek: View {
                 translationFailed = false
                 smartPasteFailed = false
             }
+            // Pin and rename reload the preview text; only an edit voids a result.
+            .onChange(of: item.contentHash) { _, _ in actionResult = nil }
             .task(id: ClipContentVersion(item)) { await model.thumbnails.ensureLoaded(item) }
             .task(id: item) {
                 let membership = await model.boardMembership(for: item)
