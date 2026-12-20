@@ -134,14 +134,12 @@ struct ClipRowContentTests {
         #expect(row(.text, "a?b").headline.withoutLinkQuery == .text("a?b"))
     }
 
-    @Test("The selected row keeps its ⌘1–⌘9 number for visual continuity")
+    @Test("Only the first nine rows carry ⌘1–⌘9, the selected row included")
     func shortcutKey() {
-        #expect(ClipShortcutBadge.key(number: 3, isSelected: false) == .number(3))
-        #expect(ClipShortcutBadge.key(number: 3, isSelected: true) == .number(3))
-        #expect(ClipShortcutBadge.key(number: nil, isSelected: true) == nil)
-        #expect(ClipShortcutBadge.key(number: 12, isSelected: true) == nil)
-        #expect(ClipShortcutBadge.key(number: 12, isSelected: false) == nil)
-        #expect(ClipShortcutBadge.key(number: nil, isSelected: false) == nil)
+        #expect(ClipShortcutBadge.key(number: 3) == 3)
+        #expect(ClipShortcutBadge.key(number: 9) == 9)
+        #expect(ClipShortcutBadge.key(number: 12) == nil)
+        #expect(ClipShortcutBadge.key(number: nil) == nil)
     }
 
     @Test("Redundant auto-titles are suppressed while distinct titles remain visible")
@@ -203,6 +201,8 @@ struct ClipRowContentTests {
 
         let tilde = ClipPathParts(text: "~/Personal/notes.md")
         #expect(tilde == ClipPathParts(parent: "~/Personal", filename: "notes.md"))
+        #expect(tilde?.fullPath == "~/Personal/notes.md")
+        #expect(ClipPathParts(parent: "/", filename: "etc").fullPath == "/etc")
         let fileURL = ClipPathParts(text: "file:///Users/foo/My%20Docs/report.pdf")
         #expect(fileURL == ClipPathParts(parent: "/Users/foo/My Docs", filename: "report.pdf"))
 

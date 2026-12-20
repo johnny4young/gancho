@@ -135,10 +135,9 @@ struct DesignTokenGuardTests {
             ])
         #expect(offenders.isEmpty, "the accent has four places: \(offenders)")
 
-        // The module draws the Return cap once: on the selected row's key.
-        let caps = try Self.matches(
-            of: #"\bReturnKeyCap\("#, in: design, excluding: ["Components.swift"])
-        #expect(caps.isEmpty, "the Return cap marks the selected row only: \(caps)")
+        // Rows keep their ⌘N; only the app's Return surfaces draw the cap.
+        let caps = try Self.matches(of: #"\bReturnKeyCap\("#, in: design)
+        #expect(caps.isEmpty, "the module never draws the Return cap: \(caps)")
     }
 
     /// A hand-built pill keeps the raw hue as text, below 4.5:1 on its own wash.

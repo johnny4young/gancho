@@ -90,10 +90,7 @@ extension ClipCard {
                     .transition(.scale.combined(with: .opacity))
             }
             compactSourceAndAge
-            ClipShortcutBadge(
-                number: shortcutNumber,
-                isSelected: isSelected && isSelectionAnchor && marksReturn,
-                size: .compact)
+            ClipShortcutBadge(number: shortcutNumber, size: .compact)
         }
         .animation(GanchoMotion.quick(reduceMotion: reduceMotion), value: item.isPinned)
     }

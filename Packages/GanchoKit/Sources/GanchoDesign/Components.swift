@@ -190,8 +190,6 @@ public struct ClipCard: View {
     let foreignDevice: String?
     /// What to mark in the row's text; nil for a masked row.
     let match: ClipMatch?
-    /// Off while Return acts elsewhere: the selected row keeps its ⌘N.
-    let marksReturn: Bool
     /// Off where the host shows the clip's state instead, e.g. a paste-stack row.
     let showsSourceAndTime: Bool
     /// Standard two-line card or single-line high-density row.
@@ -222,7 +220,7 @@ public struct ClipCard: View {
         shortcutNumber: Int? = nil, thumbnail: Image? = nil,
         selectionNamespace: Namespace.ID? = nil, isSelectionAnchor: Bool = true,
         currentDeviceName: String? = nil, sensitiveLifetime: TimeInterval? = nil,
-        match: ClipMatch? = nil, marksReturn: Bool = true,
+        match: ClipMatch? = nil,
         showsSourceAndTime: Bool = true,
         density: PanelListDensity = .standard
     ) {
@@ -245,7 +243,6 @@ public struct ClipCard: View {
             previewsHidden
             ? nil : currentDeviceName.flatMap { Self.foreignDeviceName(of: item, current: $0) }
         self.match = Self.match(match, masking: masking)
-        self.marksReturn = marksReturn
         self.showsSourceAndTime = showsSourceAndTime
         self.density = density
     }
@@ -504,10 +501,7 @@ public struct ClipCard: View {
                         .accessibilityLabel(Text("Pinned"))
                         .transition(.scale.combined(with: .opacity))
                 }
-                // Return pastes only the anchor of a ⇧ range.
-                ClipShortcutBadge(
-                    number: shortcutNumber,
-                    isSelected: isSelected && isSelectionAnchor && marksReturn)
+                ClipShortcutBadge(number: shortcutNumber)
             }
         }
         .animation(GanchoMotion.quick(reduceMotion: reduceMotion), value: item.isPinned)
@@ -650,34 +644,25 @@ public struct ClipCard: View {
     }
 }
 
-/// A row's key: ⌘N for the first nine, and the Return cap in its place on the
-/// selected row. Hidden from VoiceOver: the row exposes the number as its
-/// accessibility value and selection as a trait.
+/// A row's key: ⌘N for the first nine, selected or not, since Return already
+/// lives on the peek dock's primary verb. Hidden from VoiceOver: the row exposes
+/// the number as its accessibility value and selection as a trait.
 public struct ClipShortcutBadge: View {
-    public enum Key: Equatable, Sendable {
-        case returnKey
-        case number(Int)
-    }
-
-    let key: Key?
+    let number: Int?
     let size: KeyCap.Size
 
-    public init(number: Int?, isSelected: Bool = false, size: KeyCap.Size = .regular) {
-        key = Self.key(number: number, isSelected: isSelected)
+    public init(number: Int?, size: KeyCap.Size = .regular) {
+        self.number = Self.key(number: number)
         self.size = size
     }
 
-    /// ⌘1–⌘9 stay continuous across the first nine rows, including the selected row
-    /// (Return already lives on the peek dock's primary action).
-    nonisolated public static func key(number: Int?, isSelected: Bool) -> Key? {
-        number.flatMap { (1...9).contains($0) ? .number($0) : nil }
+    nonisolated public static func key(number: Int?) -> Int? {
+        number.flatMap { (1...9).contains($0) ? $0 : nil }
     }
 
     public var body: some View {
-        switch key {
-        case .returnKey: ReturnKeyCap(size: size)
-        case .number(let number): KeyCap("⌘\(number)", size: size).accessibilityHidden(true)
-        case nil: EmptyView()
+        if let number {
+            KeyCap("⌘\(number)", size: size).accessibilityHidden(true)
         }
     }
 }

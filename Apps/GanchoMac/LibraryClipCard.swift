@@ -273,7 +273,7 @@ struct LibraryClipCard: View {
         switch content.headline {
         case .link(let host, let path): parts.append(Text(verbatim: host + (path ?? "")))
         case .path(let parent, let filename):
-            parts.append(Text(verbatim: parent == "/" ? "/\(filename)" : "\(parent)/\(filename)"))
+            parts.append(Text(verbatim: ClipPathParts(parent: parent, filename: filename).fullPath))
         case .value(let text), .code(let text): parts.append(Text(verbatim: text))
         case .text(let text): parts.append(Text(verbatim: isProse && !masked ? bodyText : text))
         case .kindName: break
