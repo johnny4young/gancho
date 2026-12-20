@@ -46,10 +46,12 @@ public enum PanelCaptureChip: Sendable, Equatable {
 /// The app a paste would land in, and whether ⌘V can be posted there.
 public struct PanelPasteTarget: Sendable, Equatable {
     public var appName: String?
+    public var bundleID: String?
     public var canPostPaste: Bool
 
-    public init(appName: String? = nil, canPostPaste: Bool = true) {
+    public init(appName: String? = nil, bundleID: String? = nil, canPostPaste: Bool = true) {
         self.appName = appName
+        self.bundleID = bundleID
         self.canPostPaste = canPostPaste
     }
 

@@ -597,10 +597,21 @@ final class KeyPanel: NSPanel {
     override func performClose(_ sender: Any?) {
         orderOut(sender)
     }
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
+        if flags == .command, event.charactersIgnoringModifiers == "/" {
+            NotificationCenter.default.post(name: .ganchoToggleShortcuts, object: self)
+            return true
+        }
+        return super.performKeyEquivalent(with: event)
+    }
 }
 
 extension Notification.Name {
     static let ganchoPanelDidHide = Notification.Name("com.johnny4young.gancho.panel-did-hide")
     /// The panel went from hidden to shown (never a re-order of a visible one).
     static let ganchoPanelDidShow = Notification.Name("com.johnny4young.gancho.panel-did-show")
+    static let ganchoToggleShortcuts = Notification.Name(
+        "com.johnny4young.gancho.panel-toggle-shortcuts")
 }

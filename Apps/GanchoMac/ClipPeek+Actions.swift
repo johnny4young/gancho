@@ -1,3 +1,4 @@
+import AppKit
 import GanchoAI
 import GanchoAppCore
 import GanchoDesign
@@ -23,7 +24,7 @@ extension ClipPeek {
             PeekAction(
                 id: "preview-paste", title: pasteTitle,
                 symbol: model.pasteTarget.label == .copy ? "doc.on.doc" : "doc.on.clipboard",
-                shortTitle: pasteShortTitle, shortcut: "↩"
+                shortTitle: pasteShortTitle, leadingIcon: pasteTargetIcon, shortcut: "↩"
             ) {
                 model.paste(item)
             },
@@ -85,10 +86,17 @@ extension ClipPeek {
         }
     }
 
-    /// "Paste" once the dock has no room to name the app.
+    /// "Paste" once the dock has no room to name the app, or beside its icon.
     private var pasteShortTitle: LocalizedStringKey? {
         if case .pasteInto = model.pasteTarget.label { return "Paste" }
         return nil
+    }
+
+    private var pasteTargetIcon: NSImage? {
+        guard case .pasteInto = model.pasteTarget.label,
+            let bundleID = model.pasteTarget.bundleID
+        else { return nil }
+        return SourceApp.icon(forBundleID: bundleID)
     }
 
     /// A colour clip's Convert, a dock action with ⇧↩; its formats open in the result box.
@@ -118,7 +126,9 @@ extension ClipPeek {
     var dock: some View {
         let actions = dockActions
         let tiers = PeekDockFold.tiers(
-            for: actions.map(\.id), primaryHasShortTitle: actions.first?.shortTitle != nil)
+            for: actions.map(\.id),
+            primaryHasShortTitle: actions.first?.shortTitle != nil
+                && actions.first?.leadingIcon == nil)
         // A slot of the row's own height: in the overlay the tiers are measured
         // once, at the final width, not for every width the peek's stacks probe.
         return Color.clear

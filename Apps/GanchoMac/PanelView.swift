@@ -355,6 +355,19 @@ struct PanelView: View {
                 search.cancelMeaningSearch()
                 cancelPendingPaste()
             }
+            .onReceive(NotificationCenter.default.publisher(for: .ganchoToggleShortcuts)) {
+                notification in
+                if let window = notification.object as? NSWindow,
+                    !model.panel.isPanelWindow(window)
+                {
+                    return
+                }
+                guard model.panel.isVisible,
+                    !peekIsEditingInline, !showBoardPicker, presentedSheet == nil,
+                    boardSheet == nil, boardPendingDeletion == nil
+                else { return }
+                toggleKeyboardShortcuts()
+            }
     }
 
     @ViewBuilder private var panelSurface: some View {
@@ -817,12 +830,6 @@ struct PanelView: View {
                 handleEscape()
                 return .handled
             }
-            .onKeyPress(characters: CharacterSet(charactersIn: "/"), phases: .down) { press in
-                // ⌘/ — the universal "show me the shortcuts" gesture.
-                guard press.modifiers.contains(.command) else { return .ignored }
-                toggleKeyboardShortcuts()
-                return .handled
-            }
             .onKeyPress(characters: CharacterSet(charactersIn: "a"), phases: .down) { press in
                 // ⌘A select-all: a menu-bar agent has no Edit menu to bind it,
                 // so route selectAll: down the responder chain to the field.
@@ -1031,6 +1038,7 @@ struct PanelView: View {
                 historyEmpty: historyIsEmpty, narrowed: isNarrowed,
                 listIsEmpty: search.filtered.isEmpty && !search.isSearching
                     && search.searchFailure == nil),
+            hasPasteStackEntries: !model.pasteStackEntries.isEmpty,
             stackIsOpen: stackBinding,
             showKeyboardShortcuts: { toggleKeyboardShortcuts() }
         )

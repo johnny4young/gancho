@@ -148,8 +148,8 @@ final class PeekDockUITests: XCTestCase {
         app.typeKey(.escape, modifierFlags: [])
         XCTAssertTrue(panel.waitForNonexistence(timeout: 5), "esc closes the panel")
         XCTAssertTrue(
-            app.buttons["panel-shortcuts-button"].firstMatch.appears(within: 3),
-            "the footer's own keys come back")
+            app.staticTexts["panel-hint-pick"].firstMatch.waitForNonexistence(timeout: 3),
+            "action-panel footer hints clear when it closes")
         let search = app.textFields["search-field"].firstMatch
         XCTAssertTrue(search.waitForHittable(timeout: 3), "esc closes only the action panel")
         XCTAssertTrue(

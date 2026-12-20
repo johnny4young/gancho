@@ -21,23 +21,46 @@ struct PanelStatusFooter: View {
     var offersEyedropper = false
     /// Picks the trailing key hints.
     var state: PanelFooterState = .list
+    /// Whether the paste stack currently holds any entries.
+    var hasPasteStackEntries = false
     /// The stack is showing in the peek.
     @Binding var stackIsOpen: Bool
     let showKeyboardShortcuts: () -> Void
 
+    private var visibility: PanelFooterVisibility {
+        PanelFooterVisibility.resolve(
+            chip: chip,
+            syncStatus: syncStatus,
+            hasPasteStackEntries: hasPasteStackEntries,
+            awaitsFirstCopy: awaitsFirstCopy,
+            hints: hints)
+    }
+
     var body: some View {
-        HStack(spacing: GanchoTokens.Spacing.md) {
-            PanelCaptureChipView(
-                chip: chip, awaitsFirstCopy: awaitsFirstCopy, privateModeStart: privateModeStart)
-            SyncStatusView(status: syncStatus, isQuiet: true)
-            PasteStackStrip(isOpen: $stackIsOpen)
-            Spacer(minLength: 0)
-            ForEach(hints, id: \.self, content: hintView)
+        if visibility.isVisible {
+            VStack(spacing: 0) {
+                Divider()
+                HStack(spacing: GanchoTokens.Spacing.md) {
+                    if visibility.showsCaptureChip {
+                        PanelCaptureChipView(
+                            chip: chip, awaitsFirstCopy: awaitsFirstCopy,
+                            privateModeStart: privateModeStart)
+                    }
+                    if visibility.showsSyncStatus {
+                        SyncStatusView(status: syncStatus, isQuiet: true)
+                    }
+                    if visibility.showsPasteStack {
+                        PasteStackStrip(isOpen: $stackIsOpen)
+                    }
+                    Spacer(minLength: 0)
+                    ForEach(hints, id: \.self, content: hintView)
+                }
+                .panelFont(.caption2)
+                .foregroundStyle(GanchoTokens.Palette.ink3)
+                .padding(.vertical, GanchoTokens.Spacing.xxs)
+                .padding(.horizontal, GanchoTokens.Spacing.sm)
+            }
         }
-        .panelFont(.caption2)
-        .foregroundStyle(GanchoTokens.Palette.ink3)
-        .padding(.top, GanchoTokens.Spacing.xxs)
-        .padding(.horizontal, GanchoTokens.Spacing.xxs)
     }
 
     private var showsPrivateModeOff: Bool {
