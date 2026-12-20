@@ -16,8 +16,8 @@ public enum ClipPeekMetrics: Sendable {
     /// Character and line counts for text-backed clips; nil for empty or image clips.
     public static func textCounts(for text: String, kind: ClipContentKind) -> TextCounts? {
         guard kind != .image, !text.isEmpty else { return nil }
-        let lines = text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).count
-        return TextCounts(characters: text.count, lines: max(1, lines))
+        return TextCounts(
+            characters: text.count, lines: max(1, ClipRowContent.trimmedLineCount(of: text)))
     }
 
     /// Pixel dimensions and optional format for image clips (e.g. "1280 × 720 · PNG").

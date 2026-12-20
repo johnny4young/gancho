@@ -10377,16 +10377,6 @@
         }
       }
     },
-    "Expires %@": {
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Caduca %@"
-          }
-        }
-      }
-    },
     "%@ · %lld": {
       "localizations": {
         "es": {
@@ -16879,16 +16869,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Añadir título"
-          }
-        }
-      }
-    },
-    "%lld chars": {
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld car."
           }
         }
       }

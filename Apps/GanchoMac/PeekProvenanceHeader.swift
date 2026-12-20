@@ -180,14 +180,14 @@ struct PeekProvenanceHeader: View {
     private func lengthValue(_ counts: ClipPeekMetrics.TextCounts) -> some View {
         if counts.lines > 1 {
             HStack(spacing: 4) {
-                Text("\(counts.characters) chars")
+                Text("\(counts.characters) characters")
                 Text(verbatim: "·")
                     .foregroundStyle(GanchoTokens.Palette.ink3)
                     .accessibilityHidden(true)
                 Text("\(counts.lines) lines")
             }
         } else {
-            Text("\(counts.characters) chars")
+            Text("\(counts.characters) characters")
         }
     }
 
@@ -201,7 +201,7 @@ struct PeekProvenanceHeader: View {
 
     private func expiryText(_ expiresAt: Date) -> Text {
         expiresAt <= frozenMenuDate ?? .now
-            ? Text("Expired") : Text("Expires \(relativeText(to: expiresAt))")
+            ? Text("Expired") : relativeText(to: expiresAt)
     }
 
     private var ageText: Text {

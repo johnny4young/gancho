@@ -28,7 +28,7 @@ struct ClipTextEditor: View {
 
     init(
         text: Binding<String>, kind: ClipContentKind, readViewHidden: Bool = false,
-        parts: [String]? = nil, maxHeight: CGFloat? = nil,
+        parts: [String]? = nil, maxHeight: CGFloat? = 200,
         onEditingChanged: @escaping @MainActor (Bool) -> Void,
         onSave: @escaping @MainActor (String) async -> Bool
     ) {
@@ -107,7 +107,7 @@ struct ClipTextEditor: View {
                 .focused($isEditorFocused)
                 .accessibilityLabel(Text("Clip content"))
                 .accessibilityIdentifier("preview-content-field")
-                .frame(minHeight: 160, maxHeight: max(240, maxHeight ?? 360))
+                .frame(minHeight: 160, maxHeight: max(220, maxHeight ?? 360))
                 .padding(GanchoTokens.Spacing.xxs)
                 .background(GanchoTokens.Palette.controlFill, in: shape)
                 .clipShape(shape)
@@ -200,7 +200,6 @@ struct ClipTextEditor: View {
 struct ClipReadOnlyTextPreview: View {
     let text: String
     let kind: ClipContentKind
-    var maxHeight: CGFloat?
 
     @State private var showsRawMarkdown = false
 
@@ -215,18 +214,8 @@ struct ClipReadOnlyTextPreview: View {
                         identifier: "preview-markdown-toggle")
                 }
             }
-            if let maxHeight {
-                ScrollView {
-                    ClipTextReadBody(
-                        text: text, kind: kind, showsRaw: showsRawMarkdown,
-                        hasMarkdownTable: hasTable)
-                }
-                .frame(maxHeight: maxHeight)
-            } else {
-                ClipTextReadBody(
-                    text: text, kind: kind, showsRaw: showsRawMarkdown,
-                    hasMarkdownTable: hasTable)
-            }
+            ClipTextReadBody(
+                text: text, kind: kind, showsRaw: showsRawMarkdown, hasMarkdownTable: hasTable)
         }
     }
 }

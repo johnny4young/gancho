@@ -733,10 +733,8 @@ extension ClipPeek {
             )
             .id(item.id)
         } else if linkParts == nil, colorValue == nil {
-            ClipReadOnlyTextPreview(
-                text: bodyText, kind: item.kind, maxHeight: nil
-            )
-            .id(item.id)
+            ClipReadOnlyTextPreview(text: bodyText, kind: item.kind)
+                .id(item.id)
         }
     }
 }

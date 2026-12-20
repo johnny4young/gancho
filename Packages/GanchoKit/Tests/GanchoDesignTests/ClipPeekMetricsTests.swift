@@ -14,6 +14,9 @@ struct ClipPeekMetricsTests {
         let multi = ClipPeekMetrics.textCounts(for: "line 1\nline 2\nline 3", kind: .text)
         #expect(multi == ClipPeekMetrics.TextCounts(characters: 20, lines: 3))
 
+        // Counts lines like the row does, so a trailing newline adds none.
+        #expect(ClipPeekMetrics.textCounts(for: "line 1\nline 2\n", kind: .text)?.lines == 2)
+
         #expect(ClipPeekMetrics.textCounts(for: "", kind: .text) == nil)
         #expect(ClipPeekMetrics.textCounts(for: "PNG · 100 × 100", kind: .image) == nil)
     }
