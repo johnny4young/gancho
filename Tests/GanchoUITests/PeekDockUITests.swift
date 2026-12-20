@@ -170,6 +170,25 @@ final class PeekDockUITests: XCTestCase {
         XCTAssertTrue(waitForLabel("Unpin", pin), "the verb ran while the transform was thinking")
     }
 
+    /// The Actions list is where a pointer user finds the ⌘/ cheat-sheet.
+    @MainActor
+    func testActionsListOpensTheShortcutsCard() throws {
+        let app = launchPanel()
+        defer { app.terminate() }
+        XCTAssertTrue(app.textFields["search-field"].firstMatch.appears(within: 15))
+        try SynthesizedInput.requireForeground(app)
+        app.typeKey("k", modifierFlags: .command)
+        let shortcuts = app.buttons["action-row-shortcuts"].firstMatch
+        XCTAssertTrue(shortcuts.appears(within: 5), "Actions lists Keyboard shortcuts")
+        shortcuts.click()
+        XCTAssertTrue(
+            app.descendants(matching: .any)["panel-shortcuts"].firstMatch.appears(within: 3),
+            "the row opens the cheat-sheet")
+        XCTAssertTrue(
+            app.descendants(matching: .any)["transform-popover"].firstMatch
+                .waitForNonexistence(timeout: 3), "the action panel closes behind it")
+    }
+
     /// The pin commits off the main actor and the label follows the reloaded clip,
     /// so a slow runner needs a wait, not a single read.
     @MainActor

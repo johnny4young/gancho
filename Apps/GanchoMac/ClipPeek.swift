@@ -53,6 +53,8 @@ struct ClipPeek: View {
     @State var actionResult: String?
     @State var secretGateContent: DetachedPeekContent?
     @State var showsActionPanel = false
+    /// The Actions row for the shortcuts card waits for the panel to stop owning the keyboard.
+    @State var opensShortcutsWhenPanelCloses = false
     /// Where the keyboard goes back to when the action panel closes.
     @State var actionPanelReturnFocus: PanelFocus = .search
     /// A fresh identity for each opening of the action panel.
@@ -211,6 +213,10 @@ struct ClipPeek: View {
                 initial: true
             ) { _, editing in
                 isEditingInline = editing
+                if !editing, opensShortcutsWhenPanelCloses {
+                    opensShortcutsWhenPanelCloses = false
+                    model.panel.requestShortcutsToggle()
+                }
             }
             .onChange(of: showsActionPanel) { _, open in actionPanelIsOpen = open }
             // A new clip swaps the peek on every arrow; unchanged flags stay unwritten.

@@ -73,6 +73,13 @@ final class PanelController: NSObject, NSWindowDelegate {
 
     func isPanelWindow(_ window: NSWindow) -> Bool { window === panel }
 
+    /// Asks the visible panel to toggle its shortcuts card; the key window is
+    /// unreliable here, since the panel never activates the app.
+    func requestShortcutsToggle() {
+        guard let panel else { return }
+        NotificationCenter.default.post(name: .ganchoToggleShortcuts, object: panel)
+    }
+
     var position: PanelPosition {
         get {
             PanelPosition(

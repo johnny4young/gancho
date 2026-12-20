@@ -195,12 +195,13 @@ public enum ClipVerb: String, CaseIterable, Hashable, Sendable {
     case imageText = "image-copy-text"
     case markdownLink = "markdown-link"
     case popOut = "pop-out"
+    case shortcuts
     case delete
 
     /// The dock action this verb runs; nil for the verbs only the panel lists.
     public var dockID: String? {
         switch self {
-        case .markdownLink, .popOut, .delete: nil
+        case .markdownLink, .popOut, .shortcuts, .delete: nil
         case .imageText: rawValue
         default: "preview-\(rawValue)"
         }
@@ -268,14 +269,17 @@ public struct TransformGroup: Equatable, Sendable, Identifiable {
 
 public enum TransformCatalog {
     /// The clip's verbs in panel order: the dock's actions on offer, a link's
-    /// Markdown copy, Pop out when detachable, then Delete unless an inline edit is open.
+    /// Markdown copy, Pop out when detachable, the shortcuts card when the panel hosts the peek,
+    /// then Delete unless an inline edit is open.
     public static func clipGroup(
-        dockIDs: [String], markdownLink: Bool, popOut: Bool = false, deletes: Bool = true
+        dockIDs: [String], markdownLink: Bool, popOut: Bool = false, shortcuts: Bool = false,
+        deletes: Bool = true
     ) -> TransformGroup {
         let verbs = ClipVerb.allCases.filter { verb in
             switch verb {
             case .markdownLink: markdownLink
             case .popOut: popOut
+            case .shortcuts: shortcuts
             case .delete: deletes
             default: verb.dockID.map(dockIDs.contains) ?? false
             }
