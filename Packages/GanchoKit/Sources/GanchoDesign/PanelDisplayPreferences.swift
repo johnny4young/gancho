@@ -6,16 +6,87 @@ import SwiftUI
 /// text styles (`PanelTextStyle`), because macOS SwiftUI does not scale text
 /// through Dynamic Type.
 public enum PanelTextSize: String, CaseIterable, Identifiable, Sendable {
-    public static let storageKey = "panel-text-size"
+    nonisolated public static let storageKey = "panel-text-size"
 
     case small
     case standard
+    case comfortable
     case large
 
-    public var id: String { rawValue }
+    nonisolated public var id: String { rawValue }
 
-    public static func resolved(_ rawValue: String?) -> Self {
+    nonisolated public static func resolved(_ rawValue: String?) -> Self {
         rawValue.flatMap(Self.init(rawValue:)) ?? .standard
+    }
+
+    /// One step larger, clamped at `.large`.
+    nonisolated public var zoomedIn: Self {
+        switch self {
+        case .small: .standard
+        case .standard: .comfortable
+        case .comfortable, .large: .large
+        }
+    }
+
+    /// One step smaller, clamped at `.small`.
+    nonisolated public var zoomedOut: Self {
+        switch self {
+        case .small, .standard: .small
+        case .comfortable: .standard
+        case .large: .comfortable
+        }
+    }
+
+    nonisolated public func applying(_ command: PanelZoomCommand) -> Self {
+        switch command {
+        case .zoomIn: zoomedIn
+        case .zoomOut: zoomedOut
+        case .reset: .standard
+        }
+    }
+}
+
+/// In-panel text zoom actions driven by ⌘+ (⌘=), ⌘- and ⌘0.
+public enum PanelZoomCommand: Equatable, Sendable {
+    case zoomIn
+    case zoomOut
+    case reset
+
+    /// Resolves key-equivalent input across keyboard layouts where `+` may or
+    /// may not require Shift.
+    nonisolated public static func matching(
+        charactersIgnoringModifiers chars: String?,
+        command: Bool,
+        shift: Bool,
+        option: Bool,
+        control: Bool
+    ) -> Self? {
+        guard command, !option, !control, let chars else { return nil }
+        if chars == "=" || chars == "+" {
+            return .zoomIn
+        }
+        guard !shift else { return nil }
+        switch chars {
+        case "-": return .zoomOut
+        case "0": return .reset
+        default: return nil
+        }
+    }
+}
+
+/// Font family used for clip content in the history list and peek preview.
+/// Interface chrome keeps Gancho's bundled face so visual identity stays intact.
+public enum PanelContentFont: String, CaseIterable, Identifiable, Sendable {
+    nonisolated public static let storageKey = "panel-content-font"
+
+    case geist
+    case system
+    case monospace
+
+    nonisolated public var id: String { rawValue }
+
+    nonisolated public static func resolved(_ rawValue: String?) -> Self {
+        rawValue.flatMap(Self.init(rawValue:)) ?? .geist
     }
 }
 

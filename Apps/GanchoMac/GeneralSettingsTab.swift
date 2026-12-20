@@ -15,6 +15,8 @@ struct GeneralSettingsTab: View {
     @State private var ambientTint = false
     @State private var translucentBackground = false
     @State private var panelSize: PanelSizePreset?
+    @State private var textSize: PanelTextSize = .standard
+    @State private var contentFont: PanelContentFont = .geist
     @State private var listDensity: PanelListDensity = .standard
     @State private var shortcutWarning: String?
     @State private var loginNote: String?
@@ -93,10 +95,39 @@ struct GeneralSettingsTab: View {
                 Picker("Text size", selection: textSizeBinding) {
                     Text("Small").tag(PanelTextSize.small)
                     Text("Standard").tag(PanelTextSize.standard)
+                    Text("Comfortable").tag(PanelTextSize.comfortable)
                     Text("Large").tag(PanelTextSize.large)
                 }
                 .ganchoSegmented()
+                .onAppear { textSize = model.panel.textSize }
+                .onReceive(
+                    NotificationCenter.default.publisher(
+                        for: UserDefaults.didChangeNotification, object: model.defaults
+                    )
+                    .receive(on: DispatchQueue.main)
+                ) { _ in
+                    let current = model.panel.textSize
+                    if textSize != current { textSize = current }
+                }
                 .accessibilityIdentifier("panel-text-size")
+
+                Picker("Content font", selection: contentFontBinding) {
+                    Text("Geist").tag(PanelContentFont.geist)
+                    Text("System").tag(PanelContentFont.system)
+                    Text("Monospace").tag(PanelContentFont.monospace)
+                }
+                .ganchoSegmented()
+                .onAppear { contentFont = model.panel.contentFont }
+                .onReceive(
+                    NotificationCenter.default.publisher(
+                        for: UserDefaults.didChangeNotification, object: model.defaults
+                    )
+                    .receive(on: DispatchQueue.main)
+                ) { _ in
+                    let current = model.panel.contentFont
+                    if contentFont != current { contentFont = current }
+                }
+                .accessibilityIdentifier("panel-content-font")
 
                 Picker("List density", selection: listDensityBinding) {
                     Text("Standard").tag(PanelListDensity.standard)
@@ -245,8 +276,20 @@ struct GeneralSettingsTab: View {
 
     private var textSizeBinding: Binding<PanelTextSize> {
         Binding(
-            get: { model.panel.textSize },
-            set: { model.panel.textSize = $0 })
+            get: { textSize },
+            set: {
+                textSize = $0
+                model.panel.textSize = $0
+            })
+    }
+
+    private var contentFontBinding: Binding<PanelContentFont> {
+        Binding(
+            get: { contentFont },
+            set: {
+                contentFont = $0
+                model.panel.contentFont = $0
+            })
     }
 
     private var listDensityBinding: Binding<PanelListDensity> {
@@ -356,6 +399,8 @@ struct GeneralSettingsTab: View {
         }
         model.apply(snapshot)
         panelSize = PanelSizePreset.matching(model.panel.preferredContentSize)
+        textSize = model.panel.textSize
+        contentFont = model.panel.contentFont
         listDensity = model.panel.listDensity
         transferNote = String(localized: "Settings imported.")
     }

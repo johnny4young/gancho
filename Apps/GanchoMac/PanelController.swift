@@ -101,6 +101,12 @@ final class PanelController: NSObject, NSWindowDelegate {
         }
     }
 
+    /// Clip content font family for the history list and peek preview.
+    var contentFont: PanelContentFont {
+        get { PanelContentFont.resolved(defaults.string(forKey: PanelContentFont.storageKey)) }
+        set { defaults.set(newValue.rawValue, forKey: PanelContentFont.storageKey) }
+    }
+
     /// The ambient wash toggle; the view reads the same key through `@AppStorage`.
     var ambientTint: Bool {
         get { defaults.bool(forKey: PanelAmbientTint.storageKey) }
@@ -558,6 +564,7 @@ extension NSRect {
 /// search field needs it for type-to-search.
 final class KeyPanel: NSPanel {
     static let toggleRequestKey = "request"
+    static let zoomRequestKey = "zoomRequest"
 
     override var canBecomeKey: Bool { true }
 
@@ -619,6 +626,20 @@ final class KeyPanel: NSPanel {
                 userInfo: [Self.toggleRequestKey: request])
             if request.handled { return true }
         }
+        if let zoom = PanelZoomCommand.matching(
+            charactersIgnoringModifiers: event.charactersIgnoringModifiers,
+            command: flags.contains(.command),
+            shift: flags.contains(.shift),
+            option: flags.contains(.option),
+            control: flags.contains(.control)
+        ) {
+            if event.isARepeat { return true }
+            let request = PanelZoomRequest(command: zoom)
+            NotificationCenter.default.post(
+                name: .ganchoZoomTextSize, object: self,
+                userInfo: [Self.zoomRequestKey: request])
+            if request.handled { return true }
+        }
         return super.performKeyEquivalent(with: event)
     }
 }
@@ -628,10 +649,22 @@ final class ShortcutsToggleRequest {
     var handled = false
 }
 
+/// Carried by the ⌘+ / ⌘- / ⌘0 notification: handled unless the panel is editing or modal.
+final class PanelZoomRequest {
+    let command: PanelZoomCommand
+    var handled = false
+
+    init(command: PanelZoomCommand) {
+        self.command = command
+    }
+}
+
 extension Notification.Name {
     static let ganchoPanelDidHide = Notification.Name("com.johnny4young.gancho.panel-did-hide")
     /// The panel went from hidden to shown (never a re-order of a visible one).
     static let ganchoPanelDidShow = Notification.Name("com.johnny4young.gancho.panel-did-show")
     static let ganchoToggleShortcuts = Notification.Name(
         "com.johnny4young.gancho.panel-toggle-shortcuts")
+    static let ganchoZoomTextSize = Notification.Name(
+        "com.johnny4young.gancho.panel-zoom-text-size")
 }

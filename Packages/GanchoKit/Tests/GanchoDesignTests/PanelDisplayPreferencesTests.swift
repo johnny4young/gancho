@@ -15,19 +15,111 @@ struct PanelDisplayPreferencesTests {
         #expect(PanelTextSize.resolved(nil) == .standard)
         #expect(PanelTextSize.resolved("future-value") == .standard)
         #expect(PanelTextSize.resolved("small") == .small)
+        #expect(PanelTextSize.resolved("standard") == .standard)
+        #expect(PanelTextSize.resolved("comfortable") == .comfortable)
         #expect(PanelTextSize.resolved("large") == .large)
     }
 
-    @Test("Text size is a scale around the standard styles")
+    @Test("Text size scales monotonically across all four steps")
     func textScaleOrdering() {
-        #expect(PanelTextSize.small.scale < 1)
+        #expect(PanelTextSize.allCases == [.small, .standard, .comfortable, .large])
+        #expect(PanelTextSize.small.scale == 0.9)
         #expect(PanelTextSize.standard.scale == 1)
-        #expect(PanelTextSize.large.scale > 1)
+        #expect(PanelTextSize.comfortable.scale == 1.1)
+        #expect(PanelTextSize.large.scale == 1.25)
+    }
+
+    @Test("Zoom stepping clamps at the ends and reset returns to Standard")
+    func textSizeZoomStepping() {
+        #expect(PanelTextSize.small.zoomedOut == .small)
+        #expect(PanelTextSize.small.zoomedIn == .standard)
+        #expect(PanelTextSize.standard.zoomedOut == .small)
+        #expect(PanelTextSize.standard.zoomedIn == .comfortable)
+        #expect(PanelTextSize.comfortable.zoomedOut == .standard)
+        #expect(PanelTextSize.comfortable.zoomedIn == .large)
+        #expect(PanelTextSize.large.zoomedOut == .comfortable)
+        #expect(PanelTextSize.large.zoomedIn == .large)
+        for size in PanelTextSize.allCases {
+            #expect(size.applying(.reset) == .standard)
+            #expect(size.applying(.zoomIn) == size.zoomedIn)
+            #expect(size.applying(.zoomOut) == size.zoomedOut)
+        }
+    }
+
+    @Test("Zoom shortcuts match ⌘+/⌘=, ⌘-, and ⌘0 across keyboard layouts")
+    func zoomCommandMatching() {
+        #expect(
+            PanelZoomCommand.matching(
+                charactersIgnoringModifiers: "=", command: true, shift: false, option: false,
+                control: false) == .zoomIn)
+        #expect(
+            PanelZoomCommand.matching(
+                charactersIgnoringModifiers: "+", command: true, shift: false, option: false,
+                control: false) == .zoomIn)
+        #expect(
+            PanelZoomCommand.matching(
+                charactersIgnoringModifiers: "+", command: true, shift: true, option: false,
+                control: false) == .zoomIn)
+        #expect(
+            PanelZoomCommand.matching(
+                charactersIgnoringModifiers: "=", command: true, shift: true, option: false,
+                control: false) == .zoomIn)
+        #expect(
+            PanelZoomCommand.matching(
+                charactersIgnoringModifiers: "-", command: true, shift: false, option: false,
+                control: false) == .zoomOut)
+        #expect(
+            PanelZoomCommand.matching(
+                charactersIgnoringModifiers: "0", command: true, shift: false, option: false,
+                control: false) == .reset)
+        // Extra or missing modifiers must not trigger zoom.
+        #expect(
+            PanelZoomCommand.matching(
+                charactersIgnoringModifiers: "=", command: false, shift: false, option: false,
+                control: false) == nil)
+        #expect(
+            PanelZoomCommand.matching(
+                charactersIgnoringModifiers: "=", command: true, shift: false, option: true,
+                control: false) == nil)
+        #expect(
+            PanelZoomCommand.matching(
+                charactersIgnoringModifiers: "-", command: true, shift: true, option: false,
+                control: false) == nil)
+        #expect(
+            PanelZoomCommand.matching(
+                charactersIgnoringModifiers: "0", command: true, shift: true, option: false,
+                control: false) == nil)
+        #expect(
+            PanelZoomCommand.matching(
+                charactersIgnoringModifiers: "a", command: true, shift: false, option: false,
+                control: false) == nil)
+    }
+
+    @Test("Content font resolves unknown or missing values to Geist and persists")
+    func contentFontResolutionAndPersistence() throws {
+        #expect(PanelContentFont.resolved(nil) == .geist)
+        #expect(PanelContentFont.resolved("unknown") == .geist)
+        #expect(PanelContentFont.resolved("geist") == .geist)
+        #expect(PanelContentFont.resolved("system") == .system)
+        #expect(PanelContentFont.resolved("monospace") == .monospace)
+
+        let suite = "panel-content-font-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        #expect(PanelContentFont.storageKey == "panel-content-font")
+        #expect(
+            PanelContentFont.resolved(defaults.string(forKey: PanelContentFont.storageKey))
+                == .geist)
+        defaults.set(PanelContentFont.system.rawValue, forKey: PanelContentFont.storageKey)
+        #expect(
+            PanelContentFont.resolved(defaults.string(forKey: PanelContentFont.storageKey))
+                == .system)
     }
 
     #if canImport(AppKit)
         @Test(
-            "Panel text styles start from the system's own sizes",
+            "Panel text styles floor macOS system sizes at 11 pt for readability",
             arguments: [
                 (PanelTextStyle.title2, NSFont.TextStyle.title2), (.title3, .title3),
                 (.headline, .headline), (.body, .body), (.callout, .callout),
@@ -35,7 +127,11 @@ struct PanelDisplayPreferencesTests {
                 (.caption2, .caption2)
             ])
         func textStyleBases(style: PanelTextStyle, system: NSFont.TextStyle) {
-            #expect(style.baseSize == NSFont.preferredFont(forTextStyle: system).pointSize)
+            let expected = max(
+                PanelTextStyle.minimumBaseSize,
+                NSFont.preferredFont(forTextStyle: system).pointSize)
+            #expect(style.baseSize == expected)
+            #expect(style.baseSize >= 11)
         }
     #endif
 

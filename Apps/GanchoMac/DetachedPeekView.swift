@@ -17,6 +17,8 @@ struct DetachedPeekView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage(PanelTextSize.storageKey) private var panelTextSizeRaw = PanelTextSize.standard
         .rawValue
+    @AppStorage(PanelContentFont.storageKey) private var panelContentFontRaw = PanelContentFont
+        .geist.rawValue
 
     @State private var item: ClipItem
     @State private var text: String
@@ -70,6 +72,7 @@ struct DetachedPeekView: View {
             content
         }
         .environment(\.panelTypeScale, PanelTextSize.resolved(panelTextSizeRaw).scale)
+        .environment(\.panelContentFont, PanelContentFont.resolved(panelContentFontRaw))
         .environment(\.ganchoOpaqueSurfaces, true)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(GanchoTokens.Palette.surface(.panel))

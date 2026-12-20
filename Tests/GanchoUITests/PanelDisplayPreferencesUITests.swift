@@ -11,9 +11,12 @@ final class PanelDisplayPreferencesUITests: XCTestCase {
     func testTextSizeChangesRowHeight() throws {
         let small = try firstRowHeight(textSize: "small")
         let standard = try firstRowHeight(textSize: "standard")
+        let comfortable = try firstRowHeight(textSize: "comfortable")
         let large = try firstRowHeight(textSize: "large")
         XCTAssertGreaterThan(standard, small + 1, "Standard rows must be taller than Small")
-        XCTAssertGreaterThan(large, standard + 1, "Large rows must be taller than Standard")
+        XCTAssertGreaterThan(
+            comfortable, standard + 1, "Comfortable rows must be taller than Standard")
+        XCTAssertGreaterThan(large, comfortable + 1, "Large rows must be taller than Comfortable")
     }
 
     @MainActor
@@ -260,6 +263,106 @@ final class PanelDisplayPreferencesUITests: XCTestCase {
         XCTAssertTrue(
             waitUntil { self.hasCompactRowHeight(relaunchedRows) },
             "compact density must survive relaunch")
+    }
+
+    /// In-panel zoom shortcuts (⌘=/⌘+, ⌘-, ⌘0) step across all four sizes
+    /// and stay disabled while editing inline.
+    @MainActor
+    func testZoomShortcutsStepAndRespectInlineEditing() throws {
+        let suite = "com.johnny4young.gancho.uitests.zoom.\(UUID().uuidString)"
+        let common = [
+            "-ui-test-defaults-suite", suite,
+            "-force-ephemeral-store", "-seed-sample-clips",
+            "-opaque-panel-for-ui-test", "-place-panel-for-ui-test",
+            "-suppress-storage-notice-for-ui-test", "-AppleLanguages", "(en)"
+        ]
+
+        let app = launchWithPanel(extraArguments: common)
+        defer { app.terminate() }
+        let panel = historyPanel(in: app)
+        XCTAssertTrue(panel.appears(within: 10))
+        XCTAssertEqual(panel.value as? String, "standard")
+
+        try activateForInput(app)
+        app.typeKey("=", modifierFlags: .command)
+        XCTAssertTrue(
+            waitUntil { panel.value as? String == "comfortable" },
+            "⌘= must step Standard → Comfortable")
+        app.typeKey("=", modifierFlags: [.command, .shift])
+        XCTAssertTrue(
+            waitUntil { panel.value as? String == "large" },
+            "⌘+ must step Comfortable → Large")
+        app.typeKey("-", modifierFlags: .command)
+        XCTAssertTrue(
+            waitUntil { panel.value as? String == "comfortable" },
+            "⌘- must step Large → Comfortable")
+        app.typeKey("0", modifierFlags: .command)
+        XCTAssertTrue(
+            waitUntil { panel.value as? String == "standard" },
+            "⌘0 must reset directly to Standard")
+        app.typeKey("-", modifierFlags: .command)
+        XCTAssertTrue(
+            waitUntil { panel.value as? String == "small" },
+            "⌘- must step Standard → Small")
+
+        let editButton = app.buttons["preview-edit-content"].firstMatch
+        XCTAssertTrue(editButton.appears(within: 5))
+        editButton.click()
+        XCTAssertTrue(app.textViews["preview-content-field"].firstMatch.appears(within: 5))
+        app.typeKey("=", modifierFlags: .command)
+        RunLoop.current.run(until: Date().addingTimeInterval(0.3))
+        XCTAssertEqual(
+            panel.value as? String, "small",
+            "⌘= must not change panel text size while editing inline")
+    }
+
+    /// Settings exposes the 4-step text size and 3-way content font pickers and persists both.
+    @MainActor
+    func testContentFontPreferencePersistsAcrossRelaunch() throws {
+        let suite = "com.johnny4young.gancho.uitests.content-font.\(UUID().uuidString)"
+        let settingsURL = try XCTUnwrap(URL(string: "gancho://settings"))
+        let baseArgs = [
+            "-regular-activation-for-ui-tests",
+            "-open-deep-link-on-launch", settingsURL.absoluteString,
+            "-ui-test-defaults-suite", suite,
+            "-force-ephemeral-store", "-seed-sample-clips",
+            "-opaque-panel-for-ui-test", "-suppress-storage-notice-for-ui-test",
+            "-AppleLanguages", "(en)"
+        ]
+
+        var app = GanchoUITestApplication()
+        defer { app.terminate() }
+        app.launchArguments = baseArgs
+        app.launch()
+        waitForAppToStart(app)
+        XCTAssertTrue(app.windows["Settings"].firstMatch.appears(within: 5))
+
+        let textSize = app.radioGroups["panel-text-size"].firstMatch
+        XCTAssertTrue(textSize.appears(within: 3))
+        textSize.radioButtons["Comfortable"].click()
+        XCTAssertEqual(textSize.radioButtons["Comfortable"].value as? Int, 1)
+
+        let contentFont = app.radioGroups["panel-content-font"].firstMatch
+        XCTAssertTrue(contentFont.appears(within: 3))
+        XCTAssertEqual(contentFont.radioButtons["Geist"].value as? Int, 1)
+        contentFont.radioButtons["System"].click()
+        XCTAssertEqual(contentFont.radioButtons["System"].value as? Int, 1)
+
+        app.terminate()
+
+        app = GanchoUITestApplication()
+        app.launchArguments = baseArgs + ["-preserve-ui-test-defaults"]
+        app.launch()
+        waitForAppToStart(app)
+        XCTAssertTrue(app.windows["Settings"].firstMatch.appears(within: 5))
+        let persistedSize = app.radioGroups["panel-text-size"].firstMatch
+        XCTAssertTrue(persistedSize.appears(within: 3))
+        XCTAssertEqual(persistedSize.radioButtons["Comfortable"].value as? Int, 1)
+        let persistedFont = app.radioGroups["panel-content-font"].firstMatch
+        XCTAssertTrue(persistedFont.appears(within: 3))
+        XCTAssertEqual(
+            persistedFont.radioButtons["System"].value as? Int, 1,
+            "Content font selection must survive relaunch")
     }
 
     @MainActor

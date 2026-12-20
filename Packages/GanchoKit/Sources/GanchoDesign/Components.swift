@@ -377,7 +377,7 @@ public struct ClipCard: View {
     @ViewBuilder func headlineView(textStyle: PanelTextStyle) -> some View {
         switch content.headline {
         case .text(let text):
-            marked(text).panelFont(textStyle, .medium)
+            marked(text).panelContentFont(textStyle, .medium)
         case .kindName(let kind):
             Text(kind.cardName).panelFont(textStyle, .medium)
         case .value(let value):
@@ -388,11 +388,11 @@ public struct ClipCard: View {
                 .panelFont(.callout, design: .monospaced)
         case .link(let host, let path):
             linkHeadline(host: host, path: path ?? "")
-                .panelFont(textStyle, .medium)
+                .panelContentFont(textStyle, .medium)
                 .truncationMode(.middle)
         case .path(_, let filename):
             marked(filename)
-                .panelFont(textStyle, .semibold)
+                .panelContentFont(textStyle, .semibold)
                 .truncationMode(.middle)
         }
     }
@@ -437,7 +437,7 @@ public struct ClipCard: View {
         }
         return
             line
-            .panelFont(style, digits: true)
+            .panelContentFont(style, digits: true)
             .foregroundStyle(GanchoTokens.Palette.ink3)
             .lineLimit(1)
             .truncationMode(isPathHeadline ? .middle : .tail)

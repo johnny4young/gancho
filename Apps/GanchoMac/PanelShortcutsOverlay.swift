@@ -79,6 +79,8 @@ struct PanelShortcutsOverlay: View {
             shortcutLine(["⌘", "R"], "Reveal a secret for 10 s")
             shortcutLine(["⌘", "G"], "List or gallery")
             shortcutLine(["⌘", "D"], "Compact or standard list")
+            shortcutLine(["⌘", "+", "−"], "Resize text")
+            shortcutLine(["⌘", "0"], "Reset text size")
             shortcutLine(["⇧", "⌘", "C"], "Copy text from image")
             shortcutLine(["⌘", "↑"], "Recall recent searches")
             shortcutLine(["⌘", "A"], "Select all in search")

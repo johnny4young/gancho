@@ -102,7 +102,7 @@ struct ClipTextEditor: View {
         let shape = RoundedRectangle(cornerRadius: GanchoTokens.Radius.md, style: .continuous)
         return VStack(alignment: .leading, spacing: GanchoTokens.Spacing.xs) {
             TextEditor(text: $draft)
-                .panelFont(.body, design: kind == .code ? .monospaced : .default)
+                .clipBodyFont(kind: kind)
                 .scrollContentBackground(.hidden)
                 .focused($isEditorFocused)
                 .accessibilityLabel(Text("Clip content"))
@@ -245,7 +245,7 @@ struct ClipTextReadBody: View {
             MarkdownPreviewView(text: text)
         } else {
             Text(highlighted)
-                .panelFont(.body, design: kind == .code ? .monospaced : .default)
+                .clipBodyFont(kind: kind)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .textSelection(.enabled)
         }
@@ -256,5 +256,16 @@ struct ClipTextReadBody: View {
             return AttributedString(text)
         }
         return GanchoTokens.Syntax.highlighted(text)
+    }
+}
+
+extension View {
+    /// Code clips stay monospace; other text honors the user's Content font preference.
+    @ViewBuilder func clipBodyFont(kind: ClipContentKind) -> some View {
+        if kind == .code {
+            panelFont(.body, design: .monospaced)
+        } else {
+            panelContentFont(.body)
+        }
     }
 }

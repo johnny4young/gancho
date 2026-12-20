@@ -21,7 +21,7 @@ struct PeekMergedParts: View {
                         .accessibilityHidden(true)
                 }
                 Text(verbatim: part)
-                    .panelFont(.body, design: kind == .code ? .monospaced : .default)
+                    .clipBodyFont(kind: kind)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .accessibilityValue(Text("Part \(index + 1) of \(parts.count)"))
                     .accessibilityIdentifier("peek-part")

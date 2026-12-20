@@ -220,9 +220,10 @@ struct PeekProvenanceHeader: View {
 
 extension View {
     /// The peek's captions and part labels: small mono capitals, letter-spaced.
-    func peekCaps(size: CGFloat = 10) -> some View {
-        panelFont(size: size, .medium, design: .monospaced)
-            .tracking(size * 0.09)
+    func peekCaps(size: CGFloat = PanelTextStyle.minimumBaseSize) -> some View {
+        let clamped = max(PanelTextStyle.minimumBaseSize, size)
+        return panelFont(size: clamped, .medium, design: .monospaced)
+            .tracking(clamped * 0.09)
             .textCase(.uppercase)
             .foregroundStyle(GanchoTokens.Palette.ink3)
     }

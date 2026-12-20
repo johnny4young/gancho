@@ -14,9 +14,18 @@ import SwiftUI
 public enum PanelTextStyle: Sendable, CaseIterable {
     case title2, title3, headline, body, callout, subheadline, footnote, caption, caption2
 
-    /// The system's current point size for this style.
+    /// Minimum base point size on macOS so panel captions and footnotes stay
+    /// readable at Standard scale.
+    nonisolated public static let minimumBaseSize: CGFloat = 11
+
+    /// The system's current point size for this style, floored on macOS.
     public var baseSize: CGFloat {
-        PlatformFont.preferredFont(forTextStyle: platformStyle).pointSize
+        let systemSize = PlatformFont.preferredFont(forTextStyle: platformStyle).pointSize
+        #if os(macOS)
+            return max(Self.minimumBaseSize, systemSize)
+        #else
+            return systemSize
+        #endif
     }
 
     public var defaultWeight: Font.Weight {
@@ -36,6 +45,26 @@ public enum PanelTextStyle: Sendable, CaseIterable {
             return GanchoType.font(
                 design: design, size: baseSize * scale, weight: resolvedWeight)
         #endif
+    }
+
+    /// Resolves a clip-content face honoring `contentFont` (Geist, System SF,
+    /// or Monospace).
+    public func contentFont(
+        _ contentFont: PanelContentFont, scale: CGFloat = 1, weight: Font.Weight? = nil
+    ) -> Font {
+        let resolvedWeight = weight ?? defaultWeight
+        switch contentFont {
+        case .geist:
+            return font(scale: scale, weight: resolvedWeight, design: .default)
+        case .system:
+            #if os(iOS)
+                return .system(textStyle, design: .default, weight: resolvedWeight)
+            #else
+                return .system(size: baseSize * scale, weight: resolvedWeight, design: .default)
+            #endif
+        case .monospace:
+            return font(scale: scale, weight: resolvedWeight, design: .monospaced)
+        }
     }
 
     #if os(iOS)
@@ -90,15 +119,31 @@ extension EnvironmentValues {
     /// Multiplier for the panel's text and the metrics that follow it; the
     /// Text size preference sets it at the panel root.
     @Entry public var panelTypeScale: CGFloat = 1
+    /// Content font preference for clip text in the list and peek preview.
+    @Entry public var panelContentFont: PanelContentFont = .geist
 }
 
 extension PanelTextSize {
-    public var scale: CGFloat {
+    nonisolated public var scale: CGFloat {
         switch self {
         case .small: 0.9
         case .standard: 1
-        case .large: 1.15
+        case .comfortable: 1.1
+        case .large: 1.25
         }
+    }
+}
+
+private struct PanelContentFontModifier: ViewModifier {
+    @Environment(\.panelTypeScale) private var scale
+    @Environment(\.panelContentFont) private var contentFont
+    let style: PanelTextStyle
+    let weight: Font.Weight
+    let digits: Bool
+
+    func body(content: Content) -> some View {
+        let resolved = style.contentFont(contentFont, scale: scale, weight: weight)
+        content.font(digits ? resolved.monospacedDigit() : resolved)
     }
 }
 
@@ -132,6 +177,15 @@ extension View {
             PanelFontModifier(
                 style: style, size: 0, weight: weight ?? style.defaultWeight, design: design,
                 digits: digits))
+    }
+
+    /// A clip-content text style at the current type scale and content font.
+    public func panelContentFont(
+        _ style: PanelTextStyle, _ weight: Font.Weight? = nil, digits: Bool = false
+    ) -> some View {
+        modifier(
+            PanelContentFontModifier(
+                style: style, weight: weight ?? style.defaultWeight, digits: digits))
     }
 
     /// A fixed base size (glyphs, monograms, empty-state symbols) at the

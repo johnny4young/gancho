@@ -62,7 +62,7 @@ struct PeekColorHero: View {
     private func formatRow(_ label: String, key: String, value: String) -> some View {
         HStack(spacing: GanchoTokens.Spacing.xs) {
             Text(verbatim: label)
-                .panelFont(size: 10, .bold)
+                .panelFont(size: 11, .bold)
                 .foregroundStyle(.secondary)
                 .frame(width: 38, alignment: .leading)
             Text(verbatim: value)

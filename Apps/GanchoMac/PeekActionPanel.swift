@@ -92,7 +92,7 @@ struct PeekActionPanel: View {
         }
         .panelFont(.callout)
         .padding(.horizontal, GanchoTokens.Spacing.sm)
-        .padding(.vertical, GanchoTokens.Spacing.sm)
+        .padding(.vertical, 7)
     }
 
     private var footer: some View {
@@ -101,10 +101,10 @@ struct PeekActionPanel: View {
             Spacer(minLength: 0)
             Text(verbatim: footnote).lineLimit(1)
         }
-        .panelFont(size: 10.5)
+        .panelFont(size: 11)
         .foregroundStyle(GanchoTokens.Palette.ink3)
         .padding(.horizontal, GanchoTokens.Spacing.sm)
-        .padding(.vertical, GanchoTokens.Spacing.xs)
+        .padding(.vertical, 5)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("action-panel-footer")
     }
@@ -116,10 +116,10 @@ struct PeekActionPanel: View {
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(filtered) { group in
                         groupTitle(groups.first { $0.kind == group.kind } ?? group)
-                            .peekCaps(size: 9.5)
+                            .peekCaps()
                             .accessibilityAddTraits(.isHeader)
                             .padding(.horizontal, GanchoTokens.Spacing.xs)
-                            .padding(.top, GanchoTokens.Spacing.xs)
+                            .padding(.top, 5)
                             .padding(.bottom, 2)
                         ForEach(group.rows) { row in
                             rowButton(row, isHighlighted: row == current)
@@ -168,7 +168,7 @@ struct PeekActionPanel: View {
             }
             .panelFont(.callout)
             .padding(.horizontal, GanchoTokens.Spacing.xs)
-            .padding(.vertical, 5)
+            .padding(.vertical, 4)
             .background(
                 isHighlighted
                     ? AnyShapeStyle(GanchoTokens.Palette.selectionWash) : AnyShapeStyle(.clear),
