@@ -1,4 +1,5 @@
 import CoreGraphics
+import GanchoKit
 import SwiftUI
 import Testing
 
@@ -46,53 +47,57 @@ struct PanelDisplayPreferencesTests {
         }
     }
 
-    @Test("Zoom shortcuts match ⌘+/⌘=, ⌘-, and ⌘0 across keyboard layouts")
+    @Test("Zoom shortcuts follow the typed character on any keyboard layout")
     func zoomCommandMatching() {
-        #expect(
+        func zoom(
+            _ chars: String, command: Bool = true, option: Bool = false, control: Bool = false
+        ) -> PanelZoomCommand? {
             PanelZoomCommand.matching(
-                charactersIgnoringModifiers: "=", command: true, shift: false, option: false,
-                control: false) == .zoomIn)
-        #expect(
-            PanelZoomCommand.matching(
-                charactersIgnoringModifiers: "+", command: true, shift: false, option: false,
-                control: false) == .zoomIn)
-        #expect(
-            PanelZoomCommand.matching(
-                charactersIgnoringModifiers: "+", command: true, shift: true, option: false,
-                control: false) == .zoomIn)
-        #expect(
-            PanelZoomCommand.matching(
-                charactersIgnoringModifiers: "=", command: true, shift: true, option: false,
-                control: false) == .zoomIn)
-        #expect(
-            PanelZoomCommand.matching(
-                charactersIgnoringModifiers: "-", command: true, shift: false, option: false,
-                control: false) == .zoomOut)
-        #expect(
-            PanelZoomCommand.matching(
-                charactersIgnoringModifiers: "0", command: true, shift: false, option: false,
-                control: false) == .reset)
-        // Extra or missing modifiers must not trigger zoom.
-        #expect(
-            PanelZoomCommand.matching(
-                charactersIgnoringModifiers: "=", command: false, shift: false, option: false,
-                control: false) == nil)
-        #expect(
-            PanelZoomCommand.matching(
-                charactersIgnoringModifiers: "=", command: true, shift: false, option: true,
-                control: false) == nil)
-        #expect(
-            PanelZoomCommand.matching(
-                charactersIgnoringModifiers: "-", command: true, shift: true, option: false,
-                control: false) == nil)
-        #expect(
-            PanelZoomCommand.matching(
-                charactersIgnoringModifiers: "0", command: true, shift: true, option: false,
-                control: false) == nil)
-        #expect(
-            PanelZoomCommand.matching(
-                charactersIgnoringModifiers: "a", command: true, shift: false, option: false,
-                control: false) == nil)
+                charactersIgnoringModifiers: chars, command: command, option: option,
+                control: control)
+        }
+        // Shift is not an input: AZERTY types 0 and - with it, US types + with it.
+        #expect(zoom("=") == .zoomIn)
+        #expect(zoom("+") == .zoomIn)
+        #expect(zoom("-") == .zoomOut)
+        #expect(zoom("0") == .reset)
+        // US ⌘⇧- and ⌘⇧0 type "_" and ")", so they never zoom.
+        #expect(zoom("_") == nil)
+        #expect(zoom(")") == nil)
+        #expect(zoom("a") == nil)
+        #expect(zoom("=", command: false) == nil)
+        #expect(zoom("=", option: true) == nil)
+        #expect(zoom("-", control: true) == nil)
+    }
+
+    @Test("A zoom key is consumed only when the panel accepts it, and a held key steps once")
+    @MainActor
+    func zoomRequestHandling() {
+        let declined = PanelZoomRequest(command: .zoomIn, isRepeat: true)
+        #expect(!declined.handled, "a declined held key must reach the editor or sheet")
+
+        let press = PanelZoomRequest(command: .zoomOut, isRepeat: false)
+        #expect(press.accept() == .zoomOut)
+        #expect(press.handled)
+
+        let held = PanelZoomRequest(command: .zoomOut, isRepeat: true)
+        #expect(held.accept() == nil)
+        #expect(held.handled)
+    }
+
+    @Test("Display settings survive a settings export and import")
+    func displaySettingsRoundTripThroughSnapshot() throws {
+        let exported = PanelDisplaySettings(
+            textSize: .comfortable, contentFont: .monospace, listDensity: .compact)
+        let snapshot = SettingsSnapshot(
+            retention: RetentionPolicy(), capturePreferencesJSON: Data(),
+            appSettings: exported.appSettings)
+        let imported = try SettingsSnapshot.decode(snapshot.encoded())
+
+        let fresh = PanelDisplaySettings(
+            textSize: .standard, contentFont: .geist, listDensity: .standard)
+        #expect(fresh.merging(imported.appSettings) == exported)
+        #expect(exported.merging([:]) == exported, "a missing key keeps the current value")
     }
 
     @Test("Content font resolves unknown or missing values to Geist and persists")

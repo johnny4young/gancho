@@ -99,16 +99,6 @@ struct GeneralSettingsTab: View {
                     Text("Large").tag(PanelTextSize.large)
                 }
                 .ganchoSegmented()
-                .onAppear { textSize = model.panel.textSize }
-                .onReceive(
-                    NotificationCenter.default.publisher(
-                        for: UserDefaults.didChangeNotification, object: model.defaults
-                    )
-                    .receive(on: DispatchQueue.main)
-                ) { _ in
-                    let current = model.panel.textSize
-                    if textSize != current { textSize = current }
-                }
                 .accessibilityIdentifier("panel-text-size")
 
                 Picker("Content font", selection: contentFontBinding) {
@@ -117,16 +107,6 @@ struct GeneralSettingsTab: View {
                     Text("Monospace").tag(PanelContentFont.monospace)
                 }
                 .ganchoSegmented()
-                .onAppear { contentFont = model.panel.contentFont }
-                .onReceive(
-                    NotificationCenter.default.publisher(
-                        for: UserDefaults.didChangeNotification, object: model.defaults
-                    )
-                    .receive(on: DispatchQueue.main)
-                ) { _ in
-                    let current = model.panel.contentFont
-                    if contentFont != current { contentFont = current }
-                }
                 .accessibilityIdentifier("panel-content-font")
 
                 Picker("List density", selection: listDensityBinding) {
@@ -134,16 +114,6 @@ struct GeneralSettingsTab: View {
                     Text("Compact").tag(PanelListDensity.compact)
                 }
                 .ganchoSegmented()
-                .onAppear { listDensity = model.panel.listDensity }
-                .onReceive(
-                    NotificationCenter.default.publisher(
-                        for: UserDefaults.didChangeNotification, object: model.defaults
-                    )
-                    .receive(on: DispatchQueue.main)
-                ) { _ in
-                    let current = model.panel.listDensity
-                    if listDensity != current { listDensity = current }
-                }
                 .accessibilityIdentifier("panel-list-density")
 
                 Picker("Panel size", selection: panelSizeSelection) {
@@ -183,6 +153,15 @@ struct GeneralSettingsTab: View {
                 Text("A faint wash of the selected clip’s color behind the list and the peek.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
+            }
+            .onAppear { syncPanelDisplay() }
+            .onReceive(
+                NotificationCenter.default.publisher(
+                    for: UserDefaults.didChangeNotification, object: model.defaults
+                )
+                .receive(on: DispatchQueue.main)
+            ) { _ in
+                syncPanelDisplay()
             }
 
             Picker("Appearance", selection: $model.appearance) {
@@ -272,6 +251,14 @@ struct GeneralSettingsTab: View {
     private func syncLaunchAtLogin() {
         launchAtLogin = SMAppService.mainApp.status == .enabled
         if launchAtLogin { loginNote = nil }
+    }
+
+    /// Mirrors display preferences that zoom keys and imports change outside this form.
+    private func syncPanelDisplay() {
+        let panel = model.panel
+        if textSize != panel.textSize { textSize = panel.textSize }
+        if contentFont != panel.contentFont { contentFont = panel.contentFont }
+        if listDensity != panel.listDensity { listDensity = panel.listDensity }
     }
 
     private var textSizeBinding: Binding<PanelTextSize> {
@@ -399,9 +386,7 @@ struct GeneralSettingsTab: View {
         }
         model.apply(snapshot)
         panelSize = PanelSizePreset.matching(model.panel.preferredContentSize)
-        textSize = model.panel.textSize
-        contentFont = model.panel.contentFont
-        listDensity = model.panel.listDensity
+        syncPanelDisplay()
         transferNote = String(localized: "Settings imported.")
     }
 }

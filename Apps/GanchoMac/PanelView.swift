@@ -381,8 +381,7 @@ struct PanelView: View {
                     let request = notification.userInfo?[KeyPanel.zoomRequestKey]
                         as? PanelZoomRequest
                 else { return }
-                applyPanelZoom(request.command)
-                request.handled = true
+                if let command = request.accept() { applyPanelZoom(command) }
             }
     }
 

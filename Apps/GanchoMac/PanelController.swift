@@ -629,12 +629,10 @@ final class KeyPanel: NSPanel {
         if let zoom = PanelZoomCommand.matching(
             charactersIgnoringModifiers: event.charactersIgnoringModifiers,
             command: flags.contains(.command),
-            shift: flags.contains(.shift),
             option: flags.contains(.option),
             control: flags.contains(.control)
         ) {
-            if event.isARepeat { return true }
-            let request = PanelZoomRequest(command: zoom)
+            let request = PanelZoomRequest(command: zoom, isRepeat: event.isARepeat)
             NotificationCenter.default.post(
                 name: .ganchoZoomTextSize, object: self,
                 userInfo: [Self.zoomRequestKey: request])
@@ -647,16 +645,6 @@ final class KeyPanel: NSPanel {
 /// Carried by the ⌘/ notification: the panel sets `handled` only when it toggled.
 final class ShortcutsToggleRequest {
     var handled = false
-}
-
-/// Carried by the ⌘+ / ⌘- / ⌘0 notification: handled unless the panel is editing or modal.
-final class PanelZoomRequest {
-    let command: PanelZoomCommand
-    var handled = false
-
-    init(command: PanelZoomCommand) {
-        self.command = command
-    }
 }
 
 extension Notification.Name {

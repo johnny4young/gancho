@@ -2758,15 +2758,18 @@ final class AppModel {
         SettingsSnapshot(
             retention: retentionPolicy,
             capturePreferencesJSON: (try? JSONEncoder().encode(preferences)) ?? Data(),
-            appSettings: [
+            appSettings: panelDisplaySettings.appSettings.merging([
                 "panel-position": panel.position.rawValue,
-                PanelTextSize.storageKey: panel.textSize.rawValue,
-                PanelContentFont.storageKey: panel.contentFont.rawValue,
-                PanelListDensity.storageKey: panel.listDensity.rawValue,
                 "panel-content-width": String(describing: panel.preferredContentSize.width),
                 "panel-content-height": String(describing: panel.preferredContentSize.height),
                 "appearance": appearance.rawValue
-            ])
+            ]) { display, _ in display })
+    }
+
+    private var panelDisplaySettings: PanelDisplaySettings {
+        PanelDisplaySettings(
+            textSize: panel.textSize, contentFont: panel.contentFont,
+            listDensity: panel.listDensity)
     }
 
     func apply(_ snapshot: SettingsSnapshot) {
@@ -2786,15 +2789,10 @@ final class AppModel {
         {
             appearance = value
         }
-        if let raw = snapshot.appSettings[PanelTextSize.storageKey] {
-            panel.textSize = PanelTextSize.resolved(raw)
-        }
-        if let raw = snapshot.appSettings[PanelContentFont.storageKey] {
-            panel.contentFont = PanelContentFont.resolved(raw)
-        }
-        if let raw = snapshot.appSettings[PanelListDensity.storageKey] {
-            panel.listDensity = PanelListDensity.resolved(raw)
-        }
+        let display = panelDisplaySettings.merging(snapshot.appSettings)
+        panel.textSize = display.textSize
+        panel.contentFont = display.contentFont
+        panel.listDensity = display.listDensity
         if let widthRaw = snapshot.appSettings["panel-content-width"],
             let heightRaw = snapshot.appSettings["panel-content-height"],
             let width = Double(widthRaw), let height = Double(heightRaw)

@@ -168,7 +168,7 @@ struct PeekActionPanel: View {
             }
             .panelFont(.callout)
             .padding(.horizontal, GanchoTokens.Spacing.xs)
-            .padding(.vertical, 4)
+            .padding(.vertical, GanchoTokens.Spacing.xxs)
             .background(
                 isHighlighted
                     ? AnyShapeStyle(GanchoTokens.Palette.selectionWash) : AnyShapeStyle(.clear),

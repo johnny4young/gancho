@@ -437,7 +437,7 @@ public struct ClipCard: View {
         }
         return
             line
-            .panelContentFont(style, digits: true)
+            .panelFont(style, digits: true)
             .foregroundStyle(GanchoTokens.Palette.ink3)
             .lineLimit(1)
             .truncationMode(isPathHeadline ? .middle : .tail)

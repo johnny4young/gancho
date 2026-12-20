@@ -52,25 +52,43 @@ public enum PanelZoomCommand: Equatable, Sendable {
     case zoomOut
     case reset
 
-    /// Resolves key-equivalent input across keyboard layouts where `+` may or
-    /// may not require Shift.
+    /// Resolves key-equivalent input by the character typed, so Shift is
+    /// accepted wherever a layout needs it for `+`, `-` or `0` (AZERTY's ⌘⇧0).
     nonisolated public static func matching(
         charactersIgnoringModifiers chars: String?,
         command: Bool,
-        shift: Bool,
         option: Bool,
         control: Bool
     ) -> Self? {
         guard command, !option, !control, let chars else { return nil }
-        if chars == "=" || chars == "+" {
-            return .zoomIn
-        }
-        guard !shift else { return nil }
         switch chars {
+        case "=", "+": return .zoomIn
         case "-": return .zoomOut
         case "0": return .reset
         default: return nil
         }
+    }
+}
+
+/// Carried by the zoom key notification. Only an accepting panel marks it
+/// handled, so a declined key (inline edit, sheet) still reaches the responder
+/// chain, held or not.
+@MainActor
+public final class PanelZoomRequest {
+    public let command: PanelZoomCommand
+    public let isRepeat: Bool
+    public private(set) var handled = false
+
+    public init(command: PanelZoomCommand, isRepeat: Bool) {
+        self.command = command
+        self.isRepeat = isRepeat
+    }
+
+    /// Marks the key consumed; returns the step to apply, nil for a held
+    /// key's repeats so one press moves one step.
+    public func accept() -> PanelZoomCommand? {
+        handled = true
+        return isRepeat ? nil : command
     }
 }
 
@@ -209,5 +227,45 @@ public enum PanelListDensity: String, CaseIterable, Identifiable, Sendable {
         case .standard: 2
         case .compact: 1
         }
+    }
+}
+
+/// The panel display preferences a settings export carries, under the same
+/// keys the app reads them from.
+public struct PanelDisplaySettings: Equatable, Sendable {
+    public var textSize: PanelTextSize
+    public var contentFont: PanelContentFont
+    public var listDensity: PanelListDensity
+
+    nonisolated public init(
+        textSize: PanelTextSize, contentFont: PanelContentFont, listDensity: PanelListDensity
+    ) {
+        self.textSize = textSize
+        self.contentFont = contentFont
+        self.listDensity = listDensity
+    }
+
+    nonisolated public var appSettings: [String: String] {
+        [
+            PanelTextSize.storageKey: textSize.rawValue,
+            PanelContentFont.storageKey: contentFont.rawValue,
+            PanelListDensity.storageKey: listDensity.rawValue
+        ]
+    }
+
+    /// These settings with every value `appSettings` carries; a key the
+    /// export lacks keeps its current value.
+    nonisolated public func merging(_ appSettings: [String: String]) -> Self {
+        var merged = self
+        if let raw = appSettings[PanelTextSize.storageKey] {
+            merged.textSize = PanelTextSize.resolved(raw)
+        }
+        if let raw = appSettings[PanelContentFont.storageKey] {
+            merged.contentFont = PanelContentFont.resolved(raw)
+        }
+        if let raw = appSettings[PanelListDensity.storageKey] {
+            merged.listDensity = PanelListDensity.resolved(raw)
+        }
+        return merged
     }
 }
