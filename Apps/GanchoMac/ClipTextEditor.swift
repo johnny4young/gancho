@@ -13,7 +13,8 @@ struct ClipTextEditor: View {
     let readViewHidden: Bool
     /// A merged clip's parts, shown one per block while reading.
     let parts: [String]?
-    let maxHeight: CGFloat
+    /// Optional height cap; nil lets the enclosing peek ScrollView scroll cleanly.
+    let maxHeight: CGFloat?
     let onEditingChanged: @MainActor (Bool) -> Void
     let onSave: @MainActor (String) async -> Bool
 
@@ -27,7 +28,7 @@ struct ClipTextEditor: View {
 
     init(
         text: Binding<String>, kind: ClipContentKind, readViewHidden: Bool = false,
-        parts: [String]? = nil, maxHeight: CGFloat = 200,
+        parts: [String]? = nil, maxHeight: CGFloat? = nil,
         onEditingChanged: @escaping @MainActor (Bool) -> Void,
         onSave: @escaping @MainActor (String) async -> Bool
     ) {
@@ -65,15 +66,25 @@ struct ClipTextEditor: View {
             if isEditing {
                 editor
             } else if let parts, !readViewHidden {
-                ScrollView { PeekMergedParts(parts: parts, kind: kind) }
-                    .frame(maxHeight: maxHeight)
+                if let maxHeight {
+                    ScrollView { PeekMergedParts(parts: parts, kind: kind) }
+                        .frame(maxHeight: maxHeight)
+                } else {
+                    PeekMergedParts(parts: parts, kind: kind)
+                }
             } else if !readViewHidden {
-                ScrollView {
+                if let maxHeight {
+                    ScrollView {
+                        ClipTextReadBody(
+                            text: renderedText, kind: kind, showsRaw: showsRawMarkdown,
+                            hasMarkdownTable: hasTable, identifier: "preview-content")
+                    }
+                    .frame(maxHeight: maxHeight)
+                } else {
                     ClipTextReadBody(
                         text: renderedText, kind: kind, showsRaw: showsRawMarkdown,
                         hasMarkdownTable: hasTable, identifier: "preview-content")
                 }
-                .frame(maxHeight: maxHeight)
             }
         }
         .onChange(of: text) { _, newText in
@@ -96,7 +107,7 @@ struct ClipTextEditor: View {
                 .focused($isEditorFocused)
                 .accessibilityLabel(Text("Clip content"))
                 .accessibilityIdentifier("preview-content-field")
-                .frame(minHeight: 160, maxHeight: max(220, maxHeight))
+                .frame(minHeight: 160, maxHeight: max(240, maxHeight ?? 360))
                 .padding(GanchoTokens.Spacing.xxs)
                 .background(GanchoTokens.Palette.controlFill, in: shape)
                 .clipShape(shape)
@@ -189,7 +200,7 @@ struct ClipTextEditor: View {
 struct ClipReadOnlyTextPreview: View {
     let text: String
     let kind: ClipContentKind
-    var maxHeight: CGFloat = 200
+    var maxHeight: CGFloat?
 
     @State private var showsRawMarkdown = false
 
@@ -204,12 +215,18 @@ struct ClipReadOnlyTextPreview: View {
                         identifier: "preview-markdown-toggle")
                 }
             }
-            ScrollView {
+            if let maxHeight {
+                ScrollView {
+                    ClipTextReadBody(
+                        text: text, kind: kind, showsRaw: showsRawMarkdown,
+                        hasMarkdownTable: hasTable)
+                }
+                .frame(maxHeight: maxHeight)
+            } else {
                 ClipTextReadBody(
                     text: text, kind: kind, showsRaw: showsRawMarkdown,
                     hasMarkdownTable: hasTable)
             }
-            .frame(maxHeight: maxHeight)
         }
     }
 }

@@ -99,7 +99,7 @@ final class PanelAppearanceUITests: XCTestCase {
             predicate: NSPredicate(format: "isSelected == true"), object: secondRow)
         XCTAssertEqual(XCTWaiter.wait(for: [selected], timeout: 3), .completed)
         XCTAssertTrue(
-            app.descendants(matching: .any)["preview-title"].firstMatch.appears(
+            app.descendants(matching: .any)["peek-hero"].firstMatch.appears(
                 within: 5),
             "selecting a row must open the peek beside the list")
         verifyDock(in: app)
