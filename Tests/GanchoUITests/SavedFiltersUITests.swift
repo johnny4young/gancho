@@ -25,7 +25,7 @@ final class SavedFiltersUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [seeded], timeout: 15), .completed)
         let initialCount = panelRows.count
         try typeTextReliably("Yesterday", into: field, in: app)
-        app.buttons["filter-save"].click()
+        app.selectFilterMenuItem("filter-save", timeout: 5)
         let name = app.textFields["filter-name-field"]
         XCTAssertTrue(name.appears(within: 5))
         try typeTextReliably("Daily notes", into: name, in: app)

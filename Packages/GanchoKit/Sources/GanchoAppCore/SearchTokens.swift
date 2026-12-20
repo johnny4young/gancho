@@ -176,4 +176,13 @@ public enum PanelSearchMode: String, CaseIterable, Sendable {
         case .meaning: nil
         }
     }
+
+    /// Cycles modes starting from Fuzzy so a keyboard shortcut steps cleanly
+    /// through Exact, Regex, and (when available) Meaning.
+    public func next(includingMeaning: Bool) -> Self {
+        let order: [Self] =
+            includingMeaning ? [.fuzzy, .exact, .regex, .meaning] : [.fuzzy, .exact, .regex]
+        guard let index = order.firstIndex(of: self) else { return .fuzzy }
+        return order[(index + 1) % order.count]
+    }
 }

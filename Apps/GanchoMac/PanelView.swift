@@ -199,6 +199,16 @@ struct PanelView: View {
             // ⌘D toggles compact single-line rows (exiting gallery into compact list).
             Button("") { toggleListDensity() }
                 .keyboardShortcut("d", modifiers: .command)
+            // ⇧⌘F cycles the type filter; ⇧⌘M cycles the search mode.
+            Button("") {
+                search.kindFilter = search.kindFilter.next
+                search.selectedIndex = 0
+            }
+            .keyboardShortcut("f", modifiers: [.command, .shift])
+            Button("") {
+                search.searchMode = search.searchMode.next(includingMeaning: meaningAvailable)
+            }
+            .keyboardShortcut("m", modifiers: [.command, .shift])
             // ⇧⌘C reads the selected image's text into the peek. Return keeps
             // pasting; the OCR action never takes position 0 of the peek list.
             Button("") {
@@ -726,10 +736,7 @@ struct PanelView: View {
             ) {
                 SearchTokenChips(search: search)
             } trailing: {
-                SearchModeControl(
-                    search: search,
-                    showsMeaning: model.intelligence.semanticSearch
-                        && !model.preferences.isPrivateModePaused)
+                SearchModeChip(search: search)
             }
             .background { WindowDragArea() }
             .focused($focus, equals: .search)
@@ -945,6 +952,15 @@ struct PanelView: View {
                 retrySearch: { Task { await search.refresh() } },
                 searchMode: search.searchMode,
                 alternatives: currentAlternatives,
+                offersMeaningSuggestion: PanelMeaningSuggestion(
+                    resultCount: search.filtered.count,
+                    query: search.query,
+                    mode: search.searchMode,
+                    meaningAvailable: meaningAvailable,
+                    isShowingContext: search.isShowingContext,
+                    isSearching: search.isSearching,
+                    hasFailure: search.searchFailure != nil
+                ).isOffered,
                 scopeName: selectedBoardName,
                 applyAlternative: { search.apply($0) },
                 isPrivateMode: model.preferences.isPrivateModePaused,
@@ -963,34 +979,29 @@ struct PanelView: View {
     }
 
     /// One row that never wraps: boards as text tabs in their own scroll,
-    /// then the type filters, the source app and Save filter as glyphs.
+    /// paired with a single filter dropdown on the trailing edge.
     private var panelToolbar: some View {
         HStack(spacing: 2) {
             boardRail.frame(minWidth: 80)
             Rectangle().fill(GanchoTokens.Palette.hairline)
                 .frame(width: 1, height: 14)
                 .padding(.horizontal, 6)
-            filterRail
-            if !search.sourceApps.isEmpty {
-                sourceAppMenu
-            }
-            densityToggleButton
-            Button {
-                presentedSheet = .savedFilter(search.savedRule(named: ""))
-            } label: {
-                railTab(isActive: false, isFocused: false) {
-                    Image(systemName: "line.3.horizontal.decrease.circle")
-                }
-            }
-            .buttonStyle(.plain)
-            .help("Save filter")
-            .disabled(model.fullStore == nil)
-            .accessibilityLabel(Text("Save filter"))
-            .accessibilityIdentifier("filter-save")
+            PanelFilterMenu(
+                search: search,
+                scopeCounts: scopeCounts,
+                showsMeaning: meaningAvailable,
+                canSaveFilter: model.fullStore != nil,
+                railScale: railScale,
+                onSaveFilter: { presentedSheet = .savedFilter(search.savedRule(named: "")) }
+            )
         }
         .padding(.horizontal, GanchoTokens.Spacing.sm)
         .frame(height: 38 * railScale)
         .background { WindowDragArea() }
+    }
+
+    private var meaningAvailable: Bool {
+        model.intelligence.semanticSearch && !model.preferences.isPrivateModePaused
     }
 
     private var railScale: CGFloat { PanelTextSize.resolved(panelTextSizeRaw).scale }
@@ -1031,24 +1042,6 @@ struct PanelView: View {
         }
     }
 
-    /// The type filters: All / Links / Code / Colors / Images / Secrets, as glyphs.
-    private var filterRail: some View {
-        HStack(spacing: 2) {
-            ForEach(ClipKindFilter.allCases) { filter in
-                filterChip(filter)
-            }
-        }
-        // The board rail beside it is a greedy ScrollView.
-        .fixedSize()
-        // A plain stack is not an accessibility container: without this the
-        // rail's id would replace every chip's own `filter-*` id.
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("filter-rail")
-        .animation(
-            GanchoMotion.quick(reduceMotion: reduceMotion),
-            value: search.kindFilter)
-    }
-
     /// Appears only for a batch, keeping single-selection navigation visually
     /// unchanged while making the available group operations explicit.
     @ViewBuilder private var selectionContextBar: some View {
@@ -1071,75 +1064,6 @@ struct PanelView: View {
             .transition(
                 GanchoMotion.travel(
                     .opacity.combined(with: .move(edge: .top)), reduceMotion: reduceMotion))
-        }
-    }
-
-    /// Source-app filter: recent apps and content-free counts in one compact
-    /// menu, intersected with the board, type, and text query owned by search.
-    private var sourceAppMenu: some View {
-        let selectedBundleID = search.selectedSourceAppBundleID
-        return Menu {
-            Button {
-                search.selectedSourceAppBundleID = nil
-            } label: {
-                Label("All apps", systemImage: "square.grid.2x2")
-            }
-            .accessibilityIdentifier("source-app-all")
-            Divider()
-            ForEach(search.sourceApps) { app in
-                Button {
-                    search.selectedSourceAppBundleID = app.bundleID
-                } label: {
-                    HStack {
-                        Text(verbatim: SourceApp.displayName(forBundleID: app.bundleID))
-                        Spacer()
-                        Text(verbatim: "\(app.clipCount)")
-                        if selectedBundleID == app.bundleID {
-                            Image(systemName: "checkmark")
-                        }
-                    }
-                }
-                .accessibilityIdentifier("source-app-\(app.bundleID)")
-            }
-        } label: {
-            railTab(isActive: selectedBundleID != nil, isFocused: false) {
-                if let bundleID = selectedBundleID, let icon = SourceApp.icon(forBundleID: bundleID)
-                {
-                    Image(nsImage: icon).resizable().frame(width: 14, height: 14)
-                } else {
-                    Image(systemName: "app.dashed")
-                }
-            }
-        }
-        .menuStyle(.borderlessButton)
-        .menuIndicator(.hidden)
-        .fixedSize()
-        .help(
-            selectedBundleID.map { Text(verbatim: SourceApp.displayName(forBundleID: $0)) }
-                ?? Text("Filter by app")
-        )
-        .accessibilityLabel(Text("Filter by app"))
-        .accessibilityValue(
-            selectedBundleID.map { Text(verbatim: SourceApp.displayName(forBundleID: $0)) }
-                ?? Text("All apps")
-        )
-        .accessibilityIdentifier("source-app-filter")
-    }
-
-    private func filterChip(_ filter: ClipKindFilter) -> some View {
-        let isActive = filter == search.kindFilter
-        let index = ClipKindFilter.allCases.firstIndex(of: filter) ?? -1
-        // The glyph carries no name, so the label says the kind and its count.
-        let title = scopeTitle(
-            Text(filter.title),
-            count: scopeCounts.kinds(in: search.selectedBoardID).map(filter.count(in:)))
-        return railButton(title, isActive: isActive, identifier: "filter-\(filter.rawValue)") {
-            search.kindFilter = filter
-            search.selectedIndex = 0
-        } label: {
-            railTab(isActive: isActive, isFocused: railFocus == .filters(index)) {
-                Image(systemName: filter.symbolName)
-            }
         }
     }
 
@@ -1271,12 +1195,18 @@ struct PanelView: View {
             HStack(spacing: 6) {
                 mark()
                 // Truncate rather than widen the rail; `.help` has the full name.
-                name.frame(maxWidth: 120)
+                name
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .layoutPriority(1)
+                    .frame(maxWidth: 120, alignment: .leading)
                 if let count {
                     Text(verbatim: "\(count)")
                         .panelFont(size: 10.5, design: .monospaced)
                         .foregroundStyle(
-                            isActive ? GanchoTokens.Palette.ink2 : GanchoTokens.Palette.ink3)
+                            isActive ? GanchoTokens.Palette.ink2 : GanchoTokens.Palette.ink3
+                        )
+                        .fixedSize(horizontal: true, vertical: false)
                 }
             }
         }
@@ -1525,7 +1455,7 @@ struct PanelView: View {
                 title: SourceApp.displayName(forBundleID: $0.bundleID), value: $0.bundleID)
         }
         let boards = model.boards.filter { !$0.isSystem }.map {
-            SearchTokenCandidate(title: $0.name, value: $0.id.uuidString)
+            SearchTokenCandidate(title: $0.displayName, value: $0.id.uuidString)
         }
         let devices = deviceNames.map { SearchTokenCandidate(title: $0, value: $0) }
         return SearchTokenParser(candidates: { key in
@@ -1566,7 +1496,7 @@ struct PanelView: View {
         guard let board = model.boards.first(where: { $0.id == search.selectedBoardID }) else {
             return nil
         }
-        return board.isSystem ? String(localized: "Favorites") : board.name
+        return board.displayName
     }
 
     private var alternativesKey: PanelAlternativesKey {
@@ -1661,23 +1591,6 @@ struct PanelView: View {
         } else {
             panelListDensityRaw = listDensity.toggled.rawValue
         }
-    }
-
-    private var densityToggleButton: some View {
-        let isCompact = layout == .list && listDensity == .compact
-        return Button {
-            toggleListDensity()
-        } label: {
-            railTab(isActive: isCompact, isFocused: false) {
-                Image(systemName: "rectangle.compress.vertical")
-            }
-        }
-        .buttonStyle(.plain)
-        .help("Compact rows (⌘D)")
-        .accessibilityLabel(Text("Compact rows"))
-        .accessibilityValue(isCompact ? Text("On") : Text("Off"))
-        .accessibilityAddTraits(isCompact ? .isSelected : [])
-        .accessibilityIdentifier("panel-density-toggle")
     }
 
     @ViewBuilder private func row(for item: ClipItem) -> some View {

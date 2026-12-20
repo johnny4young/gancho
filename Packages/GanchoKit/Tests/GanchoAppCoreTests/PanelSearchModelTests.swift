@@ -779,7 +779,7 @@ extension PanelSearchModelTests {
             let result = PanelNavigation.reduce(
                 .up, state: state,
                 context: PanelNavigationContext(rowCount: 1, boardIDs: [], hasSelection: true))
-            #expect(result.state.railFocus == .filters(0))
+            #expect(result.state.railFocus == .boards(0))
             #expect(result.state.selectedIndex == state.selectedIndex)
             if result.state.railFocus != state.railFocus { model.cancelPendingPaste() }
         }

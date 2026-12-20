@@ -14,17 +14,13 @@ final class PanelFreshOpenEscapeUITests: XCTestCase {
         XCTAssertTrue(search.appears(within: 15))
         try SynthesizedInput.requireForeground(app)
 
-        let links = app.buttons["filter-links"].firstMatch
-        let allFilter = app.buttons["filter-all"].firstMatch
-        let exactMode = app.buttons["search-mode-exact"].firstMatch
-        let fuzzyMode = app.buttons["search-mode-fuzzy"].firstMatch
-        XCTAssertTrue(links.appears(within: 5))
-        XCTAssertTrue(exactMode.appears(within: 5))
+        let filterMenu = app.descendants(matching: .any)["panel-filter-menu"].firstMatch
+        XCTAssertTrue(filterMenu.appears(within: 5))
+        app.selectFilterMenuItem("filter-links", timeout: 5)
+        app.selectFilterMenuItem("search-mode-exact", timeout: 5)
 
-        links.click()
-        assertSelected(links, timeout: 3)
-        exactMode.click()
-        assertSelected(exactMode, timeout: 3)
+        let modeChip = app.buttons["search-mode-chip"].firstMatch
+        XCTAssertTrue(modeChip.appears(within: 5))
 
         search.click()
         guard SynthesizedInput.waitForKeyboardFocus(search, timeout: 5) else {
@@ -45,7 +41,8 @@ final class PanelFreshOpenEscapeUITests: XCTestCase {
         XCTAssertTrue(search.exists)
 
         app.typeKey(.escape, modifierFlags: [])
-        assertSelected(fuzzyMode, timeout: 3, message: "Escape must reset search mode to Fuzzy")
+        XCTAssertTrue(
+            modeChip.waitForNonexistence(timeout: 3), "Escape must reset search mode to Fuzzy")
         XCTAssertEqual(search.value as? String, "gancho")
 
         app.typeKey(.escape, modifierFlags: [])
@@ -58,7 +55,12 @@ final class PanelFreshOpenEscapeUITests: XCTestCase {
         XCTAssertTrue(search.exists)
 
         app.typeKey(.escape, modifierFlags: [])
-        assertSelected(allFilter, timeout: 3, message: "Escape must clear active filters")
+        let resetMenu = NSPredicate(format: "value == %@", "All types")
+        XCTAssertEqual(
+            XCTWaiter().wait(
+                for: [XCTNSPredicateExpectation(predicate: resetMenu, object: filterMenu)],
+                timeout: 3),
+            .completed, "Escape must clear active filters")
         XCTAssertTrue(search.exists)
 
         app.typeKey(.escape, modifierFlags: [])

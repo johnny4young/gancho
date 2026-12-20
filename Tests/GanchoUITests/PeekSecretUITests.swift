@@ -8,9 +8,7 @@ final class PeekSecretUITests: XCTestCase {
         let nonce = UUID().uuidString
         let app = launchPanel(nonce: nonce)
         defer { app.terminate() }
-        let secrets = app.buttons["filter-secrets"].firstMatch
-        XCTAssertTrue(secrets.appears(within: 15))
-        secrets.click()
+        app.selectFilterMenuItem("filter-secrets", timeout: 15)
         let row = app.descendants(matching: .any).matching(identifier: "clip-row")
             .matching(NSPredicate(format: "label BEGINSWITH 'secret,'")).firstMatch
         XCTAssertTrue(row.appears(within: 5))

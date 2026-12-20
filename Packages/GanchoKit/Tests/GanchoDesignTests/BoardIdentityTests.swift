@@ -63,4 +63,19 @@ struct BoardIdentityTests {
         #expect(BoardIdentityEmoji.canonicalToken("🧪") == nil)
         #expect(BoardIdentityEmoji.canonicalToken(nil) == nil)
     }
+
+    @Test("Blank or whitespace-only legacy board names fall back to Untitled board")
+    func blankBoardNamesFallBackToUntitledBoard() {
+        let empty = Pinboard(name: "")
+        let spaces = Pinboard(name: "   \t\n ")
+        let named = Pinboard(name: "Claude")
+        let system = Pinboard(id: Pinboard.favoritesID, name: "   ", isSystem: true)
+
+        #expect(empty.displayName == String(localized: "Untitled board"))
+        #expect(spaces.displayName == String(localized: "Untitled board"))
+        #expect(named.displayName == "Claude")
+        #expect(system.displayName == String(localized: "Favorites"))
+        #expect(String(describing: empty.displayTitle).contains("Untitled board"))
+        #expect(String(describing: named.displayTitle).contains("Claude"))
+    }
 }

@@ -24,26 +24,26 @@ final class MeaningSearchUITests: XCTestCase {
         app.activate()
         let rows = app.descendants(matching: .any).matching(identifier: "clip-row")
         XCTAssertTrue(rows.firstMatch.appears(within: 10))
-        let meaning = app.buttons["search-mode-meaning"].firstMatch
-        XCTAssertTrue(meaning.appears(within: 5))
         let query = app.textFields["search-field"].firstMatch
         XCTAssertTrue(query.exists)
         try typeTextReliably("syntheticnomatch", into: query, in: app)
         let noResults = app.descendants(matching: .any)["panel-empty-noresults"].firstMatch
         XCTAssertTrue(noResults.appears(within: 5))
-        XCTAssertTrue(meaning.waitForHittable(timeout: 5))
-        XCTAssertTrue(meaning.click(until: NSPredicate(format: "isSelected == true")))
+        app.selectFilterMenuItem("search-mode-meaning", timeout: 5)
+        let modeChip = app.buttons["search-mode-chip"].firstMatch
+        XCTAssertTrue(modeChip.appears(within: 5))
         let status = app.descendants(matching: .any)["meaning-search-status"].firstMatch
         XCTAssertTrue(
             rows.firstMatch.appears(within: 5),
-            "Meaning lists the related clips; query \(query.value ?? "nil"), selected "
-                + "\(meaning.isSelected), status \(status.exists), no results \(noResults.exists)")
+            "Meaning lists the related clips; query \(query.value ?? "nil"), chip "
+                + "\(modeChip.exists), status \(status.exists), no results \(noResults.exists)")
         XCTAssertTrue(
             app.descendants(matching: .any)["meaning-search-status"].firstMatch.exists)
         try keepRender(
             of: "history-panel", in: app,
             named: "Meaning search synthetic routing — \(language) — \(appearance)")
-        app.buttons["search-mode-fuzzy"].firstMatch.click()
+        modeChip.click()
+        XCTAssertTrue(modeChip.waitForNonexistence(timeout: 3))
         XCTAssertTrue(noResults.appears(within: 5), "Fuzzy has no related rows")
     }
 }

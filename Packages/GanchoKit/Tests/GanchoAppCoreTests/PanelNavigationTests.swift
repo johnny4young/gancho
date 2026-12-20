@@ -50,29 +50,22 @@ struct PanelNavigationTests {
         #expect(result.loadMoreAt == nil)
     }
 
-    // MARK: - Entering / leaving the rails
+    // MARK: - Entering / leaving the board rail
 
-    @Test func upAtRowZeroEntersTheFilterRailThenTheBoardRail() {
-        let intoFilters = PanelNavigation.reduce(
-            .up, state: PanelNavigationState(selectedIndex: 0, kindFilter: .code),
-            context: context())
-        // The filter rail focuses the currently-active pill.
-        #expect(
-            intoFilters.state.railFocus == .filters(ClipKindFilter.allCases.firstIndex(of: .code)!))
-
+    @Test func upAtRowZeroEntersTheBoardRailDirectly() {
         let intoBoards = PanelNavigation.reduce(
-            .up, state: intoFilters.state, context: context())
+            .up, state: PanelNavigationState(selectedIndex: 0), context: context())
         #expect(intoBoards.state.railFocus == .boards(0))  // no board selected → "All clips"
     }
 
     @Test func upIntoBoardsHighlightsTheSelectedBoard() {
-        let state = PanelNavigationState(railFocus: .filters(0), selectedBoardID: boardB)
+        let state = PanelNavigationState(selectedIndex: 0, selectedBoardID: boardB)
         let result = PanelNavigation.reduce(.up, state: state, context: context())
         #expect(result.state.railFocus == .boards(2))  // boardB is slot 2 (1-based, All is 0)
     }
 
-    @Test func downFromFilterRailReturnsToTheListTop() {
-        let state = PanelNavigationState(railFocus: .filters(3), selectedIndex: 4)
+    @Test func downFromBoardRailReturnsToTheListTop() {
+        let state = PanelNavigationState(railFocus: .boards(2), selectedIndex: 4)
         let result = PanelNavigation.reduce(.down, state: state, context: context())
         #expect(result.state.railFocus == nil)
         #expect(result.state.selectedIndex == 0)
@@ -87,26 +80,19 @@ struct PanelNavigationTests {
 
     // MARK: - Horizontal rail movement + focus hand-off
 
-    @Test func leftAndRightMoveWithinAFilterRailAndClamp() {
+    @Test func leftAndRightMoveWithinBoardRailAndClamp() {
         let mid = PanelNavigation.reduce(
-            .left, state: PanelNavigationState(railFocus: .filters(2)), context: context())
-        #expect(mid.state.railFocus == .filters(1))
+            .left, state: PanelNavigationState(railFocus: .boards(2)), context: context())
+        #expect(mid.state.railFocus == .boards(1))
 
         let clampedLow = PanelNavigation.reduce(
-            .left, state: PanelNavigationState(railFocus: .filters(0)), context: context())
-        #expect(clampedLow.state.railFocus == .filters(0))
+            .left, state: PanelNavigationState(railFocus: .boards(0)), context: context())
+        #expect(clampedLow.state.railFocus == .boards(0))
 
-        let last = ClipKindFilter.allCases.count - 1
-        let clampedHigh = PanelNavigation.reduce(
-            .right, state: PanelNavigationState(railFocus: .filters(last)), context: context())
-        #expect(clampedHigh.state.railFocus == .filters(last))
-    }
-
-    @Test func rightInBoardRailClampsAtTheBoardCount() {
         // The board rail is All(0) + 2 boards → max slot is boardIDs.count == 2.
-        let result = PanelNavigation.reduce(
+        let clampedHigh = PanelNavigation.reduce(
             .right, state: PanelNavigationState(railFocus: .boards(2)), context: context())
-        #expect(result.state.railFocus == .boards(2))
+        #expect(clampedHigh.state.railFocus == .boards(2))
     }
 
     @Test func rightInTheListHandsFocusToThePeekWhenAClipIsSelected() {
@@ -128,23 +114,7 @@ struct PanelNavigationTests {
         #expect(!result.handled)
     }
 
-    // MARK: - Toggling chips
-
-    @Test func toggleFilterChipSelectsThenDeselects() {
-        let filterIndex = ClipKindFilter.allCases.firstIndex(of: .links)!
-        let on = PanelNavigation.reduce(
-            .toggle,
-            state: PanelNavigationState(railFocus: .filters(filterIndex), selectedIndex: 3),
-            context: context())
-        #expect(on.state.kindFilter == .links)
-        #expect(on.state.selectedIndex == 0)  // a new filter resets the cursor
-
-        let off = PanelNavigation.reduce(
-            .toggle,
-            state: PanelNavigationState(railFocus: .filters(filterIndex), kindFilter: .links),
-            context: context())
-        #expect(off.state.kindFilter == .all)  // toggling the active pill clears it
-    }
+    // MARK: - Toggling board tabs
 
     @Test func toggleBoardChipSelectsAndAllClipsClears() {
         let pickB = PanelNavigation.reduce(

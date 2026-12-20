@@ -107,8 +107,21 @@ public enum BoardColors {
 }
 
 extension Pinboard {
-    /// The system board's localized name, or the user's name verbatim.
-    public var displayTitle: Text { isSystem ? Text("Favorites") : Text(verbatim: name) }
-    /// The same name as plain text, for toasts.
-    public var displayName: String { isSystem ? String(localized: "Favorites") : name }
+    /// Legacy macOS boards could be persisted with whitespace-only names.
+    private var hasVisibleName: Bool {
+        !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    /// The system board's localized name, the user's name verbatim, or a
+    /// localized fallback for blank-named legacy boards.
+    public var displayTitle: Text {
+        if isSystem { return Text("Favorites") }
+        return hasVisibleName ? Text(verbatim: name) : Text("Untitled board")
+    }
+
+    /// The same name as plain text, for toasts, captions, and token completions.
+    public var displayName: String {
+        if isSystem { return String(localized: "Favorites") }
+        return hasVisibleName ? name : String(localized: "Untitled board")
+    }
 }

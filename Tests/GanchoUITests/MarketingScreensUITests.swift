@@ -65,11 +65,8 @@ final class MarketingScreensUITests: XCTestCase {
         try Self.skipUnlessEnabled()
         let app = launchShowcase(["-appearance", "dark", "-seed-markdown-table"])
         defer { app.terminate() }
-        let toggle = app.buttons["panel-density-toggle"].firstMatch
-        XCTAssertTrue(toggle.appears(within: 5))
-        if (toggle.value as? String) != "On" {
-            toggle.click()
-        }
+        try SynthesizedInput.requireForeground(app)
+        app.typeKey("d", modifierFlags: .command)
         RunLoop.current.run(until: Date().addingTimeInterval(0.8))
         select(NSPredicate(format: "label CONTAINS %@", "Latency"), in: app)
         XCTAssertTrue(
