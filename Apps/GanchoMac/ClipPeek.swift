@@ -250,6 +250,9 @@ struct ClipPeek: View {
                 boardIDs = membership
             }
             .task(id: item.id) { await loadSuggestedBoard() }
+            .onChange(of: presentedText, initial: true) { _, text in
+                textCounts = ClipPeekMetrics.textCounts(for: text, of: item)
+            }
             .task(id: PeekSyncStateKey(id: item.id, status: model.syncStatus)) {
                 // A masked clip never shows the chip, so it is not looked up.
                 var state: ClipUploadState?
@@ -264,11 +267,12 @@ struct ClipPeek: View {
     /// Measured height of the Peek scroll viewport so image previews grow to
     /// use available panel space without hardcoded 240 pt caps.
     @State private var peekScrollHeight: CGFloat = 340
+    @State private var textCounts: ClipPeekMetrics.TextCounts?
     /// Provenance, boards, and sync facts rendered below the preview.
     private var informationSection: some View {
         PeekProvenanceHeader(
             item: item,
-            presentedText: presentedText,
+            textCounts: textCounts,
             // Favorites is the top bar's star, so the section skips it.
             boards: Array(
                 model.boards.filter { boardIDs.contains($0.id) && !$0.isSystem }.prefix(3)),
@@ -406,6 +410,7 @@ extension ClipPeek {
             }
             if model.preferences.isPrivateModePaused {
                 PeekPrivateModeNotice()
+                informationSection
             } else if showsSecretHero {
                 secretSection
                 informationSection

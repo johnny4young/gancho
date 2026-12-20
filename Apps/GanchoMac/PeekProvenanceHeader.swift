@@ -12,14 +12,15 @@ struct PeekSyncStateKey: Equatable {
 /// Compact Gancho-styled key-value Information block shown below the Peek
 /// preview: Source (with local app icon), Type, Copied, Length / Dimensions,
 /// Boards, Sync, and Expiry. Masked clips disclose only Type and Expiry;
-/// hidden-preview mode discloses only Type ("Kind only") and Expiry.
+/// hidden-preview mode discloses only Type ("Kind only").
 struct PeekProvenanceHeader: View {
     enum Disclosure {
         case full, masked, kindOnly
     }
 
     let item: ClipItem
-    let presentedText: String
+    /// Counted by the peek once per body change, never per render.
+    let textCounts: ClipPeekMetrics.TextCounts?
     let boards: [Pinboard]
     let syncState: ClipUploadState?
     let disclosure: Disclosure
@@ -93,9 +94,7 @@ struct PeekProvenanceHeader: View {
                                 .panelFont(.caption, .medium, digits: true)
                                 .accessibilityIdentifier("peek-dimensions")
                         }
-                    } else if let counts = ClipPeekMetrics.textCounts(
-                        for: presentedText, kind: item.kind)
-                    {
+                    } else if let counts = textCounts {
                         infoRow("Length") {
                             lengthValue(counts)
                                 .accessibilityIdentifier("peek-length")
@@ -125,7 +124,7 @@ struct PeekProvenanceHeader: View {
                     }
                 }
 
-                if showsExpiry, let expiresAt = item.expiresAt {
+                if disclosure != .kindOnly, showsExpiry, let expiresAt = item.expiresAt {
                     infoRow("Expires") {
                         expiryText(expiresAt)
                             .foregroundStyle(GanchoTokens.Palette.warningInk)

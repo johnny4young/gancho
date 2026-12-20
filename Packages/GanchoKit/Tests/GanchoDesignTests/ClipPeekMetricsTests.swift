@@ -8,17 +8,34 @@ import Testing
 struct ClipPeekMetricsTests {
     @Test("Text clips report character and line counts")
     func textCountsSingleAndMultiLine() {
-        let single = ClipPeekMetrics.textCounts(for: "Xcode source sample", kind: .code)
+        let single = counts("Xcode source sample", kind: .code)
         #expect(single == ClipPeekMetrics.TextCounts(characters: 19, lines: 1))
 
-        let multi = ClipPeekMetrics.textCounts(for: "line 1\nline 2\nline 3", kind: .text)
+        let multi = counts("line 1\nline 2\nline 3")
         #expect(multi == ClipPeekMetrics.TextCounts(characters: 20, lines: 3))
 
         // Counts lines like the row does, so a trailing newline adds none.
-        #expect(ClipPeekMetrics.textCounts(for: "line 1\nline 2\n", kind: .text)?.lines == 2)
+        #expect(counts("line 1\nline 2\n")?.lines == 2)
 
-        #expect(ClipPeekMetrics.textCounts(for: "", kind: .text) == nil)
-        #expect(ClipPeekMetrics.textCounts(for: "PNG · 100 × 100", kind: .image) == nil)
+        #expect(counts("") == nil)
+        #expect(counts("PNG · 100 × 100", kind: .image) == nil)
+    }
+
+    @Test("A cut stored preview or a file path is not counted as the clip")
+    func textCountsSkipTextThatIsNotTheBody() {
+        let cut = String(repeating: "a", count: ClipRowContent.storedPreviewLimit)
+        let longClip = ClipItem(kind: .text, preview: cut)
+        #expect(ClipPeekMetrics.textCounts(for: cut, of: longClip) == nil)
+        #expect(ClipPeekMetrics.textCounts(for: cut + "b", of: longClip)?.characters == 121)
+
+        let file = ClipItem(kind: .fileReference, preview: "/Users/me/report.pdf")
+        #expect(ClipPeekMetrics.textCounts(for: file.preview, of: file) == nil)
+    }
+
+    private func counts(
+        _ text: String, kind: ClipContentKind = .text
+    ) -> ClipPeekMetrics.TextCounts? {
+        ClipPeekMetrics.textCounts(for: text, of: ClipItem(kind: kind, preview: text))
     }
 
     @Test("Image clips report pixel dimensions and format")
