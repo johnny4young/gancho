@@ -99,8 +99,6 @@ struct PanelStatusFooter: View {
         case .run: ("run", ["↩"])
         case .close: ("close", ["esc"])
         case .addToStack: ("add to stack", ["⌥⌘↩"])
-        case .navigate: ("navigate", ["↑", "↓"])
-        case .pasteNth: ("paste nth", ["⌘", "1–9"])
         case .settings: ("settings", ["⌘,"])
         case .keys: ("keys", ["⌘/"])
         }

@@ -39,10 +39,11 @@ struct GanchoMacApp: App {
                 }
                 .keyboardShortcut(",", modifiers: .command)
             }
-            CommandGroup(replacing: .help) {
+            CommandGroup(after: .help) {
                 let language = AppLanguage(rawValue: languageRaw) ?? .system
                 Button(language.localizedString("Keyboard shortcuts")) {
-                    NotificationCenter.default.post(name: .ganchoToggleShortcuts, object: nil)
+                    NotificationCenter.default.post(
+                        name: .ganchoToggleShortcuts, object: NSApp.keyWindow)
                 }
                 .keyboardShortcut("/", modifiers: .command)
             }

@@ -88,6 +88,9 @@ final class PanelBehaviourUITests: XCTestCase {
         turnOff.click()
         XCTAssertTrue(chip.waitForNonexistence(timeout: 5), "resuming collapses the footer")
         XCTAssertFalse(notice.exists)
+        XCTAssertTrue(
+            app.buttons["preview-paste"].firstMatch.exists,
+            "resuming leaves the panel open, so the footer collapsed rather than the panel closed")
     }
 
     @MainActor

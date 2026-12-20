@@ -259,7 +259,7 @@ final class PanelUITests: XCTestCase {
     }
 
     @MainActor
-    func testFooterShortcutsButtonOpensCheatSheet() throws {
+    func testCommandSlashOpensCheatSheet() throws {
         let app = launchWithPanel(
             extraArguments: [
                 "-force-ephemeral-store", "-force-pasteboard-access-allowed",
@@ -333,6 +333,9 @@ final class PanelUITests: XCTestCase {
         XCTAssertTrue(
             app.staticTexts["Capture is paused"].firstMatch.waitForNonexistence(timeout: 5),
             "the notice action must resume capture")
+        XCTAssertTrue(
+            app.textFields["search-field"].firstMatch.exists,
+            "resuming leaves the panel open, so the notice cleared rather than the panel closed")
     }
 
     @MainActor

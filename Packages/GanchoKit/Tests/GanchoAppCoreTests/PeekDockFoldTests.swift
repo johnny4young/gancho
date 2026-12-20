@@ -50,6 +50,13 @@ struct PeekDockFoldTests {
         #expect(rows([]).isEmpty)
     }
 
+    @Test("A verb outside the contextual priority list never reaches the dock")
+    func unknownVerbsStayInActions() {
+        let tiers = rows(["preview-paste", "future-verb", "preview-copy"])
+        #expect(tiers == [["preview-paste", "preview-copy"], ["preview-paste"]])
+        #expect(rows(["preview-paste", "future-verb"]) == [["preview-paste"]])
+    }
+
     @Test("Every tier has at most two action buttons (three dock controls with Actions ⌘K)")
     func boundedDockBudget() {
         let allVerbs = [

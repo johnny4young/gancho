@@ -27,10 +27,9 @@ public enum PanelFooterState: Sendable, Equatable {
 /// One key hint in the footer's trailing group; the raw value names its
 /// accessibility identifier.
 public enum PanelFooterHint: String, Sendable {
-    case alternative, eyedropper, pick, run, close, navigate, settings, keys
+    case alternative, eyedropper, pick, run, close, settings, keys
     case privateModeOff = "private-mode-off"
     case addToStack = "add-to-stack"
-    case pasteNth = "paste-nth"
 
     /// Only situational hints appear in the footer; permanent navigation hints
     /// live in ⌘/ and first-run onboarding so the healthy panel stays quiet.

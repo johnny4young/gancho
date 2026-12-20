@@ -550,6 +550,8 @@ extension NSRect {
 /// Borderless-ish nonactivating panels refuse key status by default; the
 /// search field needs it for type-to-search.
 final class KeyPanel: NSPanel {
+    static let toggleRequestKey = "request"
+
     override var canBecomeKey: Bool { true }
 
     /// SwiftUI keeps re-rendering a hosting view in an ordered-out window; parked
@@ -601,11 +603,22 @@ final class KeyPanel: NSPanel {
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
         if flags == .command, event.charactersIgnoringModifiers == "/" {
-            NotificationCenter.default.post(name: .ganchoToggleShortcuts, object: self)
-            return true
+            // A held key must not flicker the card; a declined toggle (inline edit,
+            // sheet) falls through like any unhandled key.
+            if event.isARepeat { return true }
+            let request = ShortcutsToggleRequest()
+            NotificationCenter.default.post(
+                name: .ganchoToggleShortcuts, object: self,
+                userInfo: [Self.toggleRequestKey: request])
+            if request.handled { return true }
         }
         return super.performKeyEquivalent(with: event)
     }
+}
+
+/// Carried by the ⌘/ notification: the panel sets `handled` only when it toggled.
+final class ShortcutsToggleRequest {
+    var handled = false
 }
 
 extension Notification.Name {

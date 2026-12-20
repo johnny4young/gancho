@@ -98,8 +98,8 @@ struct PanelView: View {
     @State private var answer: AppModel.ClipboardAnswer?
     @State private var isAsking = false
     @State private var askTask: Task<Void, Never>?
-    /// The keyboard cheat-sheet overlay (⌘/ or the footer "?"): surfaces the
-    /// power shortcuts (⌘P/⌘S/⌥⏎/⌘1-9) that the footer hints can't fit.
+    /// The keyboard cheat-sheet overlay (⌘/ or the empty-state footer hint): surfaces
+    /// the power shortcuts (⌘P/⌘S/⌥⏎/⌘1-9) that the footer hints can't fit.
     @State private var showShortcuts = false
     /// The paste stack takes the peek: on request, and whenever a run is on.
     @State private var showsStack = false
@@ -357,16 +357,14 @@ struct PanelView: View {
             }
             .onReceive(NotificationCenter.default.publisher(for: .ganchoToggleShortcuts)) {
                 notification in
-                if let window = notification.object as? NSWindow,
-                    !model.panel.isPanelWindow(window)
-                {
-                    return
-                }
-                guard model.panel.isVisible,
+                guard let window = notification.object as? NSWindow,
+                    model.panel.isPanelWindow(window), model.panel.isVisible,
                     !peekIsEditingInline, !showBoardPicker, presentedSheet == nil,
                     boardSheet == nil, boardPendingDeletion == nil
                 else { return }
                 toggleKeyboardShortcuts()
+                (notification.userInfo?[KeyPanel.toggleRequestKey] as? ShortcutsToggleRequest)?
+                    .handled = true
             }
     }
 
