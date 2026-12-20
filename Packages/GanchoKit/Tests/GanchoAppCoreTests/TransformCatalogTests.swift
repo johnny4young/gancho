@@ -94,6 +94,13 @@ struct TransformCatalogTests {
             dockIDs: ["preview-paste", "preview-copy"], markdownLink: false, popOut: true)
         #expect(detachable.rows == [.verb(.paste), .verb(.copy), .verb(.popOut), .verb(.delete)])
         #expect(TransformRow.verb(.popOut).panelIdentifier == "action-row-pop-out")
+
+        let panelHosted = TransformCatalog.clipGroup(
+            dockIDs: ["preview-paste"], markdownLink: false, popOut: true, shortcuts: true)
+        #expect(
+            panelHosted.rows == [.verb(.paste), .verb(.popOut), .verb(.shortcuts), .verb(.delete)])
+        #expect(TransformRow.verb(.shortcuts).panelIdentifier == "action-row-shortcuts")
+        #expect(ClipVerb.shortcuts.dockID == nil)
     }
 
     @Test("↑ and ↓ stop at the ends of the list instead of wrapping")

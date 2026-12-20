@@ -37,7 +37,7 @@ final class PanelBehaviourUITests: XCTestCase {
     }
 
     @MainActor
-    func testDockAndFooterNameTheAppInFront() throws {
+    func testDockNamesTheAppInFrontAndHealthyFooterStaysHidden() throws {
         let app = launch(
             capturing: true,
             extra: ["-ui-test-paste-target", "Figma", "-ui-test-paste-sink", "pasted"])
@@ -47,7 +47,7 @@ final class PanelBehaviourUITests: XCTestCase {
         XCTAssertTrue(waitFor(paste, label: "Paste into Figma"), paste.label)
 
         let chip = app.descendants(matching: .any)["capture-indicator"].firstMatch
-        XCTAssertTrue(waitFor(chip, label: "Capturing · Figma in front"), chip.label)
+        XCTAssertFalse(chip.exists, "healthy capturing hides the status footer")
     }
 
     @MainActor
@@ -70,7 +70,8 @@ final class PanelBehaviourUITests: XCTestCase {
         let app = launch(capturing: true, extra: ["-command-nonce", nonce])
         defer { app.terminate() }
         let chip = app.descendants(matching: .any)["capture-indicator"].firstMatch
-        XCTAssertTrue(chip.appears(within: 15))
+        XCTAssertTrue(app.buttons["preview-paste"].firstMatch.appears(within: 15))
+        XCTAssertFalse(chip.exists, "healthy capturing hides the status footer")
         GanchoUITestCommands.post("togglePrivateMode", token: nonce)
 
         XCTAssertTrue(waitFor(chip, label: "Private mode · 60 min left"), chip.label)
@@ -85,8 +86,11 @@ final class PanelBehaviourUITests: XCTestCase {
         XCTAssertTrue(turnOff.exists)
         try SynthesizedInput.requireForeground(app)
         turnOff.click()
-        XCTAssertTrue(waitFor(chip, label: "Capturing"), chip.label)
+        XCTAssertTrue(chip.waitForNonexistence(timeout: 5), "resuming collapses the footer")
         XCTAssertFalse(notice.exists)
+        XCTAssertTrue(
+            app.buttons["preview-paste"].firstMatch.exists,
+            "resuming leaves the panel open, so the footer collapsed rather than the panel closed")
     }
 
     @MainActor

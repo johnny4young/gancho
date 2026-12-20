@@ -796,26 +796,6 @@
         }
       }
     },
-    "navigate": {
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "navegar"
-          }
-        }
-      }
-    },
-    "paste nth": {
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "pegar el n.º"
-          }
-        }
-      }
-    },
     "pick": {
       "localizations": {
         "es": {

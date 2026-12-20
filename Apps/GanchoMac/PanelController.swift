@@ -73,6 +73,13 @@ final class PanelController: NSObject, NSWindowDelegate {
 
     func isPanelWindow(_ window: NSWindow) -> Bool { window === panel }
 
+    /// Asks the visible panel to toggle its shortcuts card; the key window is
+    /// unreliable here, since the panel never activates the app.
+    func requestShortcutsToggle() {
+        guard let panel else { return }
+        NotificationCenter.default.post(name: .ganchoToggleShortcuts, object: panel)
+    }
+
     var position: PanelPosition {
         get {
             PanelPosition(
@@ -550,6 +557,8 @@ extension NSRect {
 /// Borderless-ish nonactivating panels refuse key status by default; the
 /// search field needs it for type-to-search.
 final class KeyPanel: NSPanel {
+    static let toggleRequestKey = "request"
+
     override var canBecomeKey: Bool { true }
 
     /// SwiftUI keeps re-rendering a hosting view in an ordered-out window; parked
@@ -597,10 +606,32 @@ final class KeyPanel: NSPanel {
     override func performClose(_ sender: Any?) {
         orderOut(sender)
     }
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
+        if flags == .command, event.charactersIgnoringModifiers == "/" {
+            // A held key must not flicker the card; a declined toggle (inline edit,
+            // sheet) falls through like any unhandled key.
+            if event.isARepeat { return true }
+            let request = ShortcutsToggleRequest()
+            NotificationCenter.default.post(
+                name: .ganchoToggleShortcuts, object: self,
+                userInfo: [Self.toggleRequestKey: request])
+            if request.handled { return true }
+        }
+        return super.performKeyEquivalent(with: event)
+    }
+}
+
+/// Carried by the ⌘/ notification: the panel sets `handled` only when it toggled.
+final class ShortcutsToggleRequest {
+    var handled = false
 }
 
 extension Notification.Name {
     static let ganchoPanelDidHide = Notification.Name("com.johnny4young.gancho.panel-did-hide")
     /// The panel went from hidden to shown (never a re-order of a visible one).
     static let ganchoPanelDidShow = Notification.Name("com.johnny4young.gancho.panel-did-show")
+    static let ganchoToggleShortcuts = Notification.Name(
+        "com.johnny4young.gancho.panel-toggle-shortcuts")
 }

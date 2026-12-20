@@ -1348,7 +1348,8 @@ final class AppModel {
     private(set) var pasteTarget = PanelPasteTarget()
 
     func refreshPasteTarget() {
-        var name = currentReuseTargetBundleID().flatMap { _ in
+        var bundleID = currentReuseTargetBundleID()
+        var name = bundleID.flatMap { _ in
             NSWorkspace.shared.frontmostApplication?.localizedName
         }
         #if DEBUG
@@ -1358,8 +1359,14 @@ final class AppModel {
             {
                 name = CommandLine.arguments[index + 1]
             }
+            if let index = CommandLine.arguments.firstIndex(of: "-ui-test-paste-target-bundle-id"),
+                CommandLine.arguments.indices.contains(index + 1)
+            {
+                bundleID = CommandLine.arguments[index + 1]
+            }
         #endif
-        let next = PanelPasteTarget(appName: name, canPostPaste: pasteBack.canPostPaste)
+        let next = PanelPasteTarget(
+            appName: name, bundleID: bundleID, canPostPaste: pasteBack.canPostPaste)
         if pasteTarget != next { pasteTarget = next }
         refreshUpNext()
     }

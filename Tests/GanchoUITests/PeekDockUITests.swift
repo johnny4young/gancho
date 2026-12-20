@@ -148,8 +148,8 @@ final class PeekDockUITests: XCTestCase {
         app.typeKey(.escape, modifierFlags: [])
         XCTAssertTrue(panel.waitForNonexistence(timeout: 5), "esc closes the panel")
         XCTAssertTrue(
-            app.buttons["panel-shortcuts-button"].firstMatch.appears(within: 3),
-            "the footer's own keys come back")
+            app.staticTexts["panel-hint-pick"].firstMatch.waitForNonexistence(timeout: 3),
+            "action-panel footer hints clear when it closes")
         let search = app.textFields["search-field"].firstMatch
         XCTAssertTrue(search.waitForHittable(timeout: 3), "esc closes only the action panel")
         XCTAssertTrue(
@@ -168,6 +168,25 @@ final class PeekDockUITests: XCTestCase {
         app.typeKey("k", modifierFlags: .command)
         XCTAssertTrue(panel.appears(within: 5))
         XCTAssertTrue(waitForLabel("Unpin", pin), "the verb ran while the transform was thinking")
+    }
+
+    /// The Actions list is where a pointer user finds the ⌘/ cheat-sheet.
+    @MainActor
+    func testActionsListOpensTheShortcutsCard() throws {
+        let app = launchPanel()
+        defer { app.terminate() }
+        XCTAssertTrue(app.textFields["search-field"].firstMatch.appears(within: 15))
+        try SynthesizedInput.requireForeground(app)
+        app.typeKey("k", modifierFlags: .command)
+        let shortcuts = app.buttons["action-row-shortcuts"].firstMatch
+        XCTAssertTrue(shortcuts.appears(within: 5), "Actions lists Keyboard shortcuts")
+        shortcuts.click()
+        XCTAssertTrue(
+            app.descendants(matching: .any)["panel-shortcuts"].firstMatch.appears(within: 3),
+            "the row opens the cheat-sheet")
+        XCTAssertTrue(
+            app.descendants(matching: .any)["transform-popover"].firstMatch
+                .waitForNonexistence(timeout: 3), "the action panel closes behind it")
     }
 
     /// The pin commits off the main actor and the label follows the reloaded clip,

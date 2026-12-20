@@ -259,7 +259,7 @@ final class PanelUITests: XCTestCase {
     }
 
     @MainActor
-    func testFooterShortcutsButtonOpensCheatSheet() throws {
+    func testCommandSlashOpensCheatSheet() throws {
         let app = launchWithPanel(
             extraArguments: [
                 "-force-ephemeral-store", "-force-pasteboard-access-allowed",
@@ -269,19 +269,13 @@ final class PanelUITests: XCTestCase {
         defer { app.terminate() }
         XCTAssertTrue(app.textFields["search-field"].firstMatch.appears(within: 5))
 
-        // The footer "?" surfaces the power shortcuts (⌘P/⌘S/⌥⏎/⌘1-9) the inline
-        // hints can't fit.
-        let helpButton = app.buttons["panel-shortcuts-button"].firstMatch
-        XCTAssertTrue(helpButton.appears(within: 3), "the footer ? button must exist")
-        // The button is tiny and edge-anchored, so XCUITest can report it as not
-        // hittable; click its center coordinate directly. Coordinate clicks are
-        // raw screen points, so only with the app verified frontmost.
+        // ⌘/ surfaces the keyboard cheat-sheet without burning permanent footer space.
         try SynthesizedInput.requireForeground(app)
-        helpButton.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).click()
+        app.typeKey("/", modifierFlags: .command)
 
         let card = app.descendants(matching: .any)["panel-shortcuts"].firstMatch
         XCTAssertTrue(
-            card.appears(within: 3), "the ? button must open the keyboard cheat-sheet")
+            card.appears(within: 3), "⌘/ must open the keyboard cheat-sheet")
 
         try keepRender(of: "history-panel", in: app, named: "panel-keyboard-shortcuts")
 
@@ -336,15 +330,12 @@ final class PanelUITests: XCTestCase {
             // frontmost, a center-coordinate click remains safely in its panel.
             resume.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).click()
         }
-        let resumedIndicatorResult = XCTWaiter().wait(
-            for: [
-                XCTNSPredicateExpectation(
-                    predicate: captureIndicatorValue("Capturing"), object: indicator)
-            ],
-            timeout: 5)
-        XCTAssertEqual(
-            resumedIndicatorResult, .completed,
+        XCTAssertTrue(
+            app.staticTexts["Capture is paused"].firstMatch.waitForNonexistence(timeout: 5),
             "the notice action must resume capture")
+        XCTAssertTrue(
+            app.textFields["search-field"].firstMatch.exists,
+            "resuming leaves the panel open, so the notice cleared rather than the panel closed")
     }
 
     @MainActor

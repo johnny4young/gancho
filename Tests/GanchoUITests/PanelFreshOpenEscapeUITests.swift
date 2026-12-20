@@ -29,9 +29,7 @@ final class PanelFreshOpenEscapeUITests: XCTestCase {
         app.typeText("gancho")
         XCTAssertEqual(search.value as? String, "gancho")
 
-        let helpButton = app.buttons["panel-shortcuts-button"].firstMatch
-        XCTAssertTrue(helpButton.appears(within: 3))
-        helpButton.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).click()
+        app.typeKey("/", modifierFlags: .command)
         let shortcuts = app.descendants(matching: .any)["panel-shortcuts"].firstMatch
         XCTAssertTrue(shortcuts.appears(within: 3))
 
