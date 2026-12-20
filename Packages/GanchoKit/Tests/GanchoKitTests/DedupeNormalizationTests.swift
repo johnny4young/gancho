@@ -72,16 +72,16 @@ struct StoreDedupeTests {
     @Test("Re-copy floats the item back to the top of browse order and Today bucket")
     func recopyMovesToTopOfBrowseAndTodayBucket() async throws {
         let store = try makeStore()
-        // Anchor at midday so subtracting 60 s never crosses local midnight.
-        let now = try #require(
-            Calendar.current.date(bySettingHour: 12, minute: 0, second: 0, of: Date()))
+        // Real clock, because the store stamps the re-copy with it; `recent` stays within today.
+        let now = Date()
         let pinned = ClipItem(
             createdAt: now.addingTimeInterval(-5 * 86_400), preview: "pinned",
             contentHash: "h-pinned", isPinned: true)
         let old = ClipItem(
             createdAt: now.addingTimeInterval(-3 * 86_400), preview: "older", contentHash: "h-old")
         let recent = ClipItem(
-            createdAt: now.addingTimeInterval(-60), preview: "newer", contentHash: "h-new")
+            createdAt: max(Calendar.current.startOfDay(for: now), now.addingTimeInterval(-60)),
+            preview: "newer", contentHash: "h-new")
         for clip in [pinned, old, recent] {
             try await store.insert(clip, content: .text(clip.preview))
         }
