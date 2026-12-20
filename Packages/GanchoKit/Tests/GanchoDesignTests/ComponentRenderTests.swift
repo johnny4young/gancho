@@ -88,13 +88,33 @@
             #expect(secret.preview.hasPrefix("●●●●"))
         }
 
-        @Test("A row is 50 pt high at the standard text size, with or without a description")
+        @Test("Single-line rows stay compact at 40 pt and two-line rows stay under 50 pt")
         func rowHeight() throws {
             let bare = ClipItem(kind: .text, preview: "One line", contentHash: "b")
-            for item in [Self.sampleItem, bare] {
-                let renderer = ImageRenderer(content: ClipCard(item: item).frame(width: 320))
-                renderer.scale = 1
-                #expect(try #require(renderer.cgImage).height == 50)
+            let bareRenderer = ImageRenderer(content: ClipCard(item: bare).frame(width: 320))
+            bareRenderer.scale = 1
+            #expect(try #require(bareRenderer.cgImage).height == 40)
+
+            let twoLineRenderer = ImageRenderer(
+                content: ClipCard(item: Self.sampleItem).frame(width: 320))
+            twoLineRenderer.scale = 1
+            let twoLineHeight = try #require(twoLineRenderer.cgImage).height
+            #expect((40...48).contains(twoLineHeight), "two-line height was \(twoLineHeight)")
+        }
+
+        @Test("Path rows render cleanly in standard and compact density", arguments: [false, true])
+        func pathRow(dark: Bool) {
+            let pathItem = ClipItem(
+                kind: .text,
+                title: "/Users/johnny4young/.gemini/antigravity/brain/6b…",
+                preview:
+                    "/Users/johnny4young/.gemini/antigravity/brain/6bd2d46e/plan-issue-519.md",
+                contentHash: "p1", sourceAppBundleID: "com.apple.Terminal")
+            for density in PanelListDensity.allCases {
+                let image = render(
+                    ClipCard(item: pathItem, isSelected: true, shortcutNumber: 3, density: density),
+                    dark: dark)
+                #expect((image?.width ?? 0) > 0)
             }
         }
 

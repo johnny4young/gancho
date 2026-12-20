@@ -134,14 +134,124 @@ struct ClipRowContentTests {
         #expect(row(.text, "a?b").headline.withoutLinkQuery == .text("a?b"))
     }
 
-    @Test("The selected row's key is Return; other rows keep ⌘1–⌘9")
+    @Test("Only the first nine rows carry ⌘1–⌘9, the selected row included")
     func shortcutKey() {
-        #expect(ClipShortcutBadge.key(number: 3, isSelected: false) == .number(3))
-        #expect(ClipShortcutBadge.key(number: 3, isSelected: true) == .returnKey)
-        #expect(ClipShortcutBadge.key(number: nil, isSelected: true) == .returnKey)
-        #expect(ClipShortcutBadge.key(number: 12, isSelected: true) == .returnKey)
-        #expect(ClipShortcutBadge.key(number: 12, isSelected: false) == nil)
-        #expect(ClipShortcutBadge.key(number: nil, isSelected: false) == nil)
+        #expect(ClipShortcutBadge.key(number: 3) == 3)
+        #expect(ClipShortcutBadge.key(number: 9) == 9)
+        #expect(ClipShortcutBadge.key(number: 12) == nil)
+        #expect(ClipShortcutBadge.key(number: nil) == nil)
+    }
+
+    @Test("Redundant auto-titles are suppressed while distinct titles remain visible")
+    func redundantTitleSuppression() {
+        // Identical URL host/title
+        let loopback = row(.url, "http://127.0.0.1", title: "127.0.0.1")
+        #expect(loopback.headline == .link(host: "127.0.0.1", path: nil))
+        #expect(loopback.details.isEmpty)
+
+        // URL prefix auto-title
+        let pr = row(
+            .url, "https://github.com/johnny4young/portavoz/issues/411",
+            title: "github.com/johnny4young")
+        #expect(
+            pr.headline == .link(host: "github.com", path: "/johnny4young/portavoz/issues/411"))
+        #expect(pr.details.isEmpty)
+
+        // Single-line text with prefix auto-title collapses to one line
+        let oneLine = row(
+            .text, "hay un feedback de tu plan en /Users/johnny4young/Personal",
+            title: "hay un feedback de tu plan")
+        #expect(
+            oneLine.headline == .text("hay un feedback de tu plan en /Users/johnny4young/Personal"))
+        #expect(oneLine.details.isEmpty)
+
+        // Multiline text with redundant title falls through to line 2 instead of repeating line 1
+        let multiline = row(
+            .text, "First line of note\nSecond line details",
+            title: "First line of note…")
+        #expect(multiline.headline == .text("First line of note"))
+        #expect(multiline.details == [.verbatim("Second line details"), .lines(2)])
+
+        // Distinct user title stays on top with the clip below
+        let named = row(.text, "/doctor prompt-audit", title: "Prompt-Audit Request")
+        #expect(named.headline == .text("Prompt-Audit Request"))
+        #expect(named.details == [.verbatim("/doctor prompt-audit")])
+
+        // Short user titles (<= 3 chars) are not swallowed by substring match
+        #expect(
+            !ClipTitlePresentation.isRedundant(title: "PR", with: "Open a PR today", kind: .text))
+
+        // JSON heuristic prefix is recognized as redundant
+        let json = row(.json, "{\"app\":\"gancho\"}", title: "JSON · {\"app\":\"gancho\"}")
+        #expect(json.details.isEmpty)
+    }
+
+    @Test("A title only repeats the headline on word boundaries, short ones only when equal")
+    func redundancyNeedsWholeWords() {
+        func redundant(_ title: String, _ headline: String) -> Bool {
+            ClipTitlePresentation.isRedundant(title: title, with: headline, kind: .text)
+        }
+        #expect(!redundant("Hiring plan for Q3", "Hi"))
+        #expect(!redundant("Plan", "Explanation of the budget"))
+        #expect(!redundant("PR", "PR review today"))
+        #expect(redundant("PR", "pr"))
+        #expect(redundant("Meeting notes", "Meeting notes for Monday"))
+        #expect(redundant("Meeting no…", "Meeting notes for Monday"))
+    }
+
+    @Test("A cut preview never claims its cut tail as the filename")
+    func truncatedPathStaysText() {
+        let full = "/Users/me/" + String(repeating: "deep-folder/", count: 12) + "report.md"
+        let stored = String(full.prefix(ClipRowContent.storedPreviewLimit))
+        #expect(row(.text, stored).headline == .text(stored))
+        #expect(row(.fileReference, stored).headline == .text(stored))
+    }
+
+    @Test("The first line skips blank lines and reads only a bounded prefix")
+    func firstLine() {
+        #expect(ClipTitlePresentation.firstLine(of: "\n  \n  Hello  \nWorld") == "Hello")
+        #expect(ClipTitlePresentation.firstLine(of: "").isEmpty)
+        let huge = String(repeating: "a", count: 1_000_000)
+        #expect(ClipTitlePresentation.firstLine(of: huge).count < huge.count)
+    }
+
+    @Test("A header never goes blank: a repeated title gives way to the first line")
+    func headerStandIn() {
+        func standIn(_ title: String, _ line: String) -> String? {
+            ClipTitlePresentation.standIn(forTitle: title, firstLine: line, kind: .text)
+        }
+        #expect(standIn("First line of note…", "First line of note") == "First line of note")
+        #expect(standIn("/Users/me/a/plan.md", "/Users/me/a/plan.md") == "plan.md")
+        #expect(standIn("Groceries", "Milk and eggs") == nil)
+        #expect(standIn("", "Milk and eggs") == nil)
+    }
+
+    @Test("File paths lead with filename and dim parent; slash commands stay plain text")
+    func pathHeadlineAndGuardrails() {
+        let full = "/Users/johnny4young/.gemini/antigravity/brain/6bd2d46e/plan-issue-519.md"
+        let pathRow = row(.text, full, title: "/Users/johnny4young/.gemini/antigravity/brain/6b…")
+        #expect(
+            pathRow.headline
+                == .path(
+                    parent: "/Users/johnny4young/.gemini/antigravity/brain/6bd2d46e",
+                    filename: "plan-issue-519.md"))
+        #expect(
+            pathRow.details
+                == [.verbatim("/Users/johnny4young/.gemini/antigravity/brain/6bd2d46e")])
+
+        let tilde = ClipPathParts(text: "~/Personal/notes.md")
+        #expect(tilde == ClipPathParts(parent: "~/Personal", filename: "notes.md"))
+        #expect(tilde?.fullPath == "~/Personal/notes.md")
+        #expect(ClipPathParts(parent: "/", filename: "etc").fullPath == "/etc")
+        let fileURL = ClipPathParts(text: "file:///Users/foo/My%20Docs/report.pdf")
+        #expect(fileURL == ClipPathParts(parent: "/Users/foo/My Docs", filename: "report.pdf"))
+
+        // Slash commands, URLs, and prose must never parse as file paths.
+        #expect(ClipPathParts(text: "/doctor prompt-audit") == nil)
+        #expect(ClipPathParts(text: "/goal run npx react-doctor@latest") == nil)
+        #expect(ClipPathParts(text: "UI/UX design") == nil)
+        #expect(ClipPathParts(text: "https://github.com/a/b") == nil)
+        #expect(ClipPathParts(text: "/") == nil)
     }
 
     @Test("Tiles use outline glyphs")

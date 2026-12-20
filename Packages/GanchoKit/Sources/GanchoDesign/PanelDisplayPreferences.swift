@@ -135,7 +135,7 @@ public enum PanelListDensity: String, CaseIterable, Identifiable, Sendable {
     /// Vertical gap between list rows.
     nonisolated public var rowSpacing: CGFloat {
         switch self {
-        case .standard: GanchoTokens.Spacing.xxs
+        case .standard: 2
         case .compact: 1
         }
     }

@@ -321,14 +321,7 @@ struct ClipPeek: View {
                     .disabled(isSavingTitle)
                     .accessibilityIdentifier("preview-cancel-title")
             } else {
-                (presentedTitle.isEmpty ? Text("Untitled") : Text(verbatim: presentedTitle))
-                    .panelFont(size: 27, design: .serif)
-                    .foregroundStyle(
-                        presentedTitle.isEmpty
-                            ? GanchoTokens.Palette.ink3 : GanchoTokens.Palette.ink
-                    )
-                    .lineLimit(1)
-                    .accessibilityIdentifier("preview-title")
+                peekTitleView
                 Spacer(minLength: GanchoTokens.Spacing.xs)
                 Button {
                     beginTitleEditing()
@@ -354,6 +347,41 @@ struct ClipPeek: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .clipDragSource(item)
+    }
+
+    /// A title that repeats the body gives way to the body's first line (a path's
+    /// filename); paths, URLs and code stay out of the display serif face.
+    @ViewBuilder private var peekTitleView: some View {
+        let trimmed = presentedTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let standIn = ClipTitlePresentation.standIn(
+            forTitle: trimmed, firstLine: ClipTitlePresentation.firstLine(of: presentedText),
+            kind: item.kind)
+        {
+            Text(verbatim: standIn)
+                .panelFont(size: 18, .semibold)
+                .foregroundStyle(GanchoTokens.Palette.ink)
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .accessibilityIdentifier("preview-title")
+        } else if !trimmed.isEmpty,
+            item.kind == .code || item.kind == .json || item.kind == .url
+                || ClipPathParts(text: trimmed) != nil
+        {
+            Text(verbatim: trimmed)
+                .panelFont(size: 19, .semibold)
+                .foregroundStyle(GanchoTokens.Palette.ink)
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .accessibilityIdentifier("preview-title")
+        } else {
+            (trimmed.isEmpty ? Text("Untitled") : Text(verbatim: trimmed))
+                .panelFont(size: 27, design: .serif)
+                .foregroundStyle(
+                    trimmed.isEmpty ? GanchoTokens.Palette.ink3 : GanchoTokens.Palette.ink
+                )
+                .lineLimit(1)
+                .accessibilityIdentifier("preview-title")
+        }
     }
 }
 

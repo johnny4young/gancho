@@ -27,6 +27,8 @@ public struct ClipRowContent: Equatable, Sendable {
         case code(String)
         /// Host first, then what follows it; no scheme and no `www.`.
         case link(host: String, path: String?)
+        /// File path: filename leads bold, parent directory middle-truncates below.
+        case path(parent: String, filename: String)
         /// An untitled image has no name of its own.
         case kindName(ClipContentKind)
     }
@@ -62,37 +64,89 @@ public struct ClipRowContent: Equatable, Sendable {
             .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
         let first = lines.first ?? ""
         let title = item.title.trimmingCharacters(in: .whitespacesAndNewlines)
-        let titled: [Detail] = title.isEmpty ? [] : [.verbatim(title)]
         let counted = lineCount(of: item.preview).map { [Detail.lines($0)] } ?? []
+        // A cut preview would hand its cut tail to the path as the filename.
+        let wholePath = item.preview.count < storedPreviewLimit
 
         switch item.kind {
         case .url:
             guard let link = ClipLinkParts(text: item.preview) else {
-                return (.text(first), titled)
+                return (.text(first), nonRedundantTitle(title, headline: first, kind: .url))
             }
-            return (.link(host: link.host, path: link.path), titled)
+            let linkHeadline = link.host + (link.path ?? "")
+            return (
+                .link(host: link.host, path: link.path),
+                nonRedundantTitle(title, headline: linkHeadline, kind: .url)
+            )
         case .color:
-            return (.value(first), titled + colorDetail(for: first))
+            return (
+                .value(first),
+                nonRedundantTitle(title, headline: first, kind: .color) + colorDetail(for: first)
+            )
         case .code, .json:
-            return (.code(first), titled + counted)
+            return (
+                .code(first),
+                nonRedundantTitle(title, headline: first, kind: item.kind) + counted
+            )
         case .image:
             let facts = imageFacts(for: item).map(Detail.verbatim)
             return (title.isEmpty ? .kindName(.image) : .text(title), facts)
         case .fileReference:
-            return (
-                .text(first), titled + [fileType(of: first)].compactMap(\.self).map(Detail.verbatim)
-            )
+            return plainFileReference(first: first, title: title, wholePath: wholePath)
         case .text, .richText:
-            let next = title.isEmpty ? lines.dropFirst().first : lines.first
-            return (
-                .text(title.isEmpty ? first : title),
-                [next].compactMap(\.self).map(Detail.verbatim) + counted
-            )
+            return plainText(
+                lines: lines, title: title, kind: item.kind, counted: counted,
+                wholePath: wholePath)
         case .uuid:
-            return (.value(first), title.isEmpty ? [.kindName(item.kind)] : titled)
+            let titled = nonRedundantTitle(title, headline: first, kind: .uuid)
+            return (.value(first), titled.isEmpty ? [.kindName(item.kind)] : titled)
         default:
-            return (.text(first), title.isEmpty ? [.kindName(item.kind)] : titled)
+            let titled = nonRedundantTitle(title, headline: first, kind: item.kind)
+            return (.text(first), titled.isEmpty ? [.kindName(item.kind)] : titled)
         }
+    }
+
+    private static func plainFileReference(
+        first: String, title: String, wholePath: Bool
+    ) -> (Headline, [Detail]) {
+        if wholePath, let path = ClipPathParts(text: first) {
+            let titled = nonRedundantTitle(title, headline: first, kind: .fileReference)
+            let parentDetail = titled.isEmpty ? [Detail.verbatim(path.parent)] : titled
+            return (
+                .path(parent: path.parent, filename: path.filename),
+                parentDetail
+                    + [fileType(of: path.filename)].compactMap(\.self).map(Detail.verbatim)
+            )
+        }
+        return (
+            .text(first),
+            nonRedundantTitle(title, headline: first, kind: .fileReference)
+                + [fileType(of: first)].compactMap(\.self).map(Detail.verbatim)
+        )
+    }
+
+    private static func plainText(
+        lines: [String], title: String, kind: ClipContentKind, counted: [Detail],
+        wholePath: Bool
+    ) -> (Headline, [Detail]) {
+        let first = lines.first ?? ""
+        if !ClipTitlePresentation.isRedundant(title: title, with: first, kind: kind) {
+            return (.text(title), [lines.first].compactMap(\.self).map(Detail.verbatim) + counted)
+        }
+        if wholePath, lines.count == 1, let path = ClipPathParts(text: first) {
+            return (.path(parent: path.parent, filename: path.filename), [.verbatim(path.parent)])
+        }
+        return (
+            .text(first),
+            [lines.dropFirst().first].compactMap(\.self).map(Detail.verbatim) + counted
+        )
+    }
+
+    private static func nonRedundantTitle(
+        _ title: String, headline: String, kind: ClipContentKind
+    ) -> [Detail] {
+        ClipTitlePresentation.isRedundant(title: title, with: headline, kind: kind)
+            ? [] : [.verbatim(title)]
     }
 
     /// The number of lines, from two up, when the preview is the whole clip.

@@ -1714,7 +1714,6 @@ struct PanelView: View {
             sensitiveLifetime: model.retentionPolicy.sensitiveLifetime,
             // Context rows are picked by time, not by the query.
             match: search.isShowingContext ? nil : search.searchMode.match(for: search.query),
-            marksReturn: !stackIsShown,
             density: listDensity)
     }
 
