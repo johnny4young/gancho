@@ -1101,6 +1101,7 @@ final class AppModel {
         PasteBackWorkflow(
             effects: .init(
                 hidePanel: { [panel, detachedPeekWindows] in
+                    panel.noteCompletedAction(dismissesPanel: true)
                     panel.hide()
                     detachedPeekWindows.yieldKeyFocusIfNeeded()
                 },
@@ -1167,6 +1168,7 @@ final class AppModel {
             #else
                 SystemPasteboardWriter().write(content, asPlainText: false)
             #endif
+            panel.noteCompletedAction(dismissesPanel: false)
             toasts.show(GanchoToast(message: "Copied"))
         }
     }

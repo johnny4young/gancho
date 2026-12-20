@@ -100,6 +100,10 @@ public struct PanelDateGroup: Identifiable, Sendable {
         let deviceName: String?
         let createdBefore: Date?
         let meaningOnly: Bool
+
+        static let allClips = Context(
+            query: "", mode: .fuzzy, kind: .all, pinnedOnly: false, boardID: nil,
+            sourceApp: nil, deviceName: nil, createdBefore: nil, meaningOnly: false)
     }
 
     private var context: Context {
@@ -440,7 +444,12 @@ public struct PanelDateGroup: Identifiable, Sendable {
         snippetMatch = snippet
         displayedContext = requestedContext
         displayedSnapshotIsValid = true
-        if resetSelection { selectionModel.select(0, toggling: false, in: filtered) }
+        // Only a fresh open's return to All keeps following the newest unpinned clip;
+        // any other new view selects its top row.
+        let keepsNewestFollow = selectionModel.isFollowingNewest && requestedContext == .allClips
+        if resetSelection, !keepsNewestFollow {
+            selectionModel.select(0, toggling: false, in: filtered)
+        }
         rebuildGroups()
         startMeaning(
             request: request, requestedContext: requestedContext, intent: intent,
@@ -735,5 +744,41 @@ extension PanelSearchModel {
         rebuildGroups()
         let index = id.flatMap { id in filtered.firstIndex { $0.id == id } } ?? 0
         selectionModel.select(index, toggling: false, in: filtered)
+    }
+
+    /// Resets query, board, filters, search mode, and context view back to the
+    /// default All-clips state. Returns true when any state changed.
+    @discardableResult
+    public func resetForFreshOpen() -> Bool {
+        let changed =
+            !query.isEmpty || hasActiveFilter || searchMode != .fuzzy || isShowingContext
+        if isShowingContext { dropContext() }
+        query = ""
+        clearFilters()
+        searchMode = .fuzzy
+        if changed { displayedSnapshotIsValid = false }
+        return changed
+    }
+
+    /// One layer of progressive Escape:
+    /// cheat-sheet → stack → context → inline mode/token chips → query → filters → hide.
+    public func nextEscapeAction(
+        showShortcuts: Bool,
+        stackIsShown: Bool
+    ) -> PanelEscapeAction {
+        if showShortcuts { return .dismissShortcuts }
+        if stackIsShown { return .closeStack }
+        if isShowingContext { return .exitContext }
+        if searchMode != .fuzzy || hasTokenOnlyFilter { return .clearInlineModeOrTokens }
+        if !query.isEmpty { return .clearQuery }
+        if hasActiveFilter { return .clearFilters }
+        return .hidePanel
+    }
+
+    /// Clears non-default search mode and inline-only token chips (`device:`, `before:`).
+    public func clearInlineModeOrTokens() {
+        searchMode = .fuzzy
+        deviceName = nil
+        createdBefore = nil
     }
 }

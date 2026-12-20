@@ -61,6 +61,11 @@ final class PanelController: NSObject, NSWindowDelegate {
     private static let quietBeforeRejoin: Duration = .seconds(60)
     private var storeChangeWatch: Task<Void, Never>?
     private var rejoin: Task<Void, Never>?
+    var freshOpen = PanelFreshOpen()
+
+    func noteCompletedAction(dismissesPanel: Bool) {
+        freshOpen.noteCompletedAction(panelVisible: isVisible, dismissesPanel: dismissesPanel)
+    }
 
     var isVisible: Bool {
         panel?.isVisible == true

@@ -18,6 +18,7 @@ import Observation
 
     var snapshot: PanelSelectionState { state }
     var selectedIndex: Int { state.cursorIndex }
+    var isFollowingNewest: Bool { newestFollow != nil }
 
     func selectedItem(in rows: [ClipItem]) -> ClipItem? {
         rows.indices.contains(state.cursorIndex) ? rows[state.cursorIndex] : nil

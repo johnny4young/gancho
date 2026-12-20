@@ -1,0 +1,142 @@
+import XCTest
+
+final class PanelFreshOpenEscapeUITests: XCTestCase {
+    private var selectedPredicate: NSPredicate {
+        NSPredicate(format: "isSelected == true OR value == %@", "Selected")
+    }
+
+    @MainActor
+    func testProgressiveEscapeClearsLayersBeforeHidingPanel() throws {
+        let app = launchSeededPanel(suitePrefix: "esc")
+        defer { app.terminate() }
+
+        let search = app.textFields["search-field"].firstMatch
+        XCTAssertTrue(search.appears(within: 15))
+        try SynthesizedInput.requireForeground(app)
+
+        let links = app.buttons["filter-links"].firstMatch
+        let allFilter = app.buttons["filter-all"].firstMatch
+        let exactMode = app.buttons["search-mode-exact"].firstMatch
+        let fuzzyMode = app.buttons["search-mode-fuzzy"].firstMatch
+        XCTAssertTrue(links.appears(within: 5))
+        XCTAssertTrue(exactMode.appears(within: 5))
+
+        links.click()
+        assertSelected(links, timeout: 3)
+        exactMode.click()
+        assertSelected(exactMode, timeout: 3)
+
+        search.click()
+        guard SynthesizedInput.waitForKeyboardFocus(search, timeout: 5) else {
+            throw XCTSkip("the search field never took keyboard focus")
+        }
+        app.typeText("gancho")
+        XCTAssertEqual(search.value as? String, "gancho")
+
+        let helpButton = app.buttons["panel-shortcuts-button"].firstMatch
+        XCTAssertTrue(helpButton.appears(within: 3))
+        helpButton.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).click()
+        let shortcuts = app.descendants(matching: .any)["panel-shortcuts"].firstMatch
+        XCTAssertTrue(shortcuts.appears(within: 3))
+
+        // 1. Cheat-sheet → 2. Search mode → 3. Query → 4. Filters → 5. Hide panel
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(shortcuts.waitForNonexistence(timeout: 3))
+        XCTAssertTrue(search.exists)
+
+        app.typeKey(.escape, modifierFlags: [])
+        assertSelected(fuzzyMode, timeout: 3, message: "Escape must reset search mode to Fuzzy")
+        XCTAssertEqual(search.value as? String, "gancho")
+
+        app.typeKey(.escape, modifierFlags: [])
+        let clearedQuery = NSPredicate(format: "value == '' OR value == nil")
+        XCTAssertEqual(
+            XCTWaiter().wait(
+                for: [XCTNSPredicateExpectation(predicate: clearedQuery, object: search)],
+                timeout: 3),
+            .completed, "Escape must clear the typed query before clearing filters")
+        XCTAssertTrue(search.exists)
+
+        app.typeKey(.escape, modifierFlags: [])
+        assertSelected(allFilter, timeout: 3, message: "Escape must clear active filters")
+        XCTAssertTrue(search.exists)
+
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(search.waitForNonexistence(timeout: 5))
+    }
+
+    @MainActor
+    func testReopeningAfterBoardPasteResetsToAll() throws {
+        let commandToken = UUID().uuidString
+        let app = launchSeededPanel(
+            suitePrefix: "reopen", extraArguments: ["-command-nonce", commandToken])
+        defer { app.terminate() }
+
+        let search = app.textFields["search-field"].firstMatch
+        XCTAssertTrue(search.appears(within: 15))
+
+        let boardAll = app.buttons["board-all"].firstMatch
+        let favoritesBoard = app.buttons.matching(
+            NSPredicate(
+                format: "identifier BEGINSWITH 'board-' AND label CONTAINS[c] %@", "Favorites")
+        ).firstMatch
+        let favoriteButton = app.buttons["preview-favorite"].firstMatch
+        XCTAssertTrue(boardAll.appears(within: 5))
+        XCTAssertTrue(favoritesBoard.appears(within: 5))
+        XCTAssertTrue(favoriteButton.appears(within: 5))
+
+        favoriteButton.click()
+        assertSelected(favoriteButton, timeout: 5)
+
+        favoritesBoard.click()
+        assertSelected(favoritesBoard, timeout: 5)
+
+        let pasteButton = app.buttons["preview-paste"].firstMatch
+        XCTAssertTrue(pasteButton.appears(within: 5))
+        pasteButton.click()
+        XCTAssertTrue(search.waitForNonexistence(timeout: 5), "pasting must hide the panel")
+
+        GanchoUITestCommands.post("openPanel", token: commandToken)
+        XCTAssertTrue(search.appears(within: 10))
+        assertSelected(
+            boardAll, timeout: 5,
+            message: "reopening after pasting from a board must return to All clips")
+    }
+
+    @MainActor
+    private func launchSeededPanel(
+        suitePrefix: String, extraArguments: [String] = []
+    ) -> XCUIApplication {
+        continueAfterFailure = false
+        let app = GanchoUITestApplication()
+        app.launchArguments = [
+            "-open-panel-on-launch", "-use-temp-durable-store",
+            "-seed-visual-library", "-seed-sample-boards", "-force-free-tier",
+            "-start-capture-paused", "-opaque-panel-for-ui-test",
+            "-place-panel-for-ui-test", "-ui-test-paste-sink", "pasted",
+            "-telemetry-consent", "disabled",
+            "-suppress-storage-notice-for-ui-test", "-AppleLanguages", "(en)",
+            "-ui-test-defaults-suite",
+            "com.johnny4young.gancho.uitests.\(suitePrefix).\(UUID().uuidString)"
+        ]
+        app.launchArguments += extraArguments
+        app.launch()
+        app.activate()
+        _ = app.wait(for: .runningForeground, timeout: 5)
+        return app
+    }
+
+    @MainActor
+    private func assertSelected(
+        _ element: XCUIElement, timeout: TimeInterval, message: String = ""
+    ) {
+        XCTAssertEqual(
+            XCTWaiter().wait(
+                for: [
+                    XCTNSPredicateExpectation(
+                        predicate: selectedPredicate, object: element)
+                ],
+                timeout: timeout),
+            .completed, message)
+    }
+}

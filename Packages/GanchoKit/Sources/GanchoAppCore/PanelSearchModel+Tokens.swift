@@ -1,6 +1,17 @@
 import Foundation
 import GanchoKit
 
+/// One step of progressive Escape in the macOS history panel.
+public enum PanelEscapeAction: Equatable, Sendable {
+    case dismissShortcuts
+    case closeStack
+    case exitContext
+    case clearInlineModeOrTokens
+    case clearQuery
+    case clearFilters
+    case hidePanel
+}
+
 extension PanelSearchModel {
     /// The field's four modes. Meaning is exclusive: a query in Meaning shows
     /// only the clips related by meaning.
