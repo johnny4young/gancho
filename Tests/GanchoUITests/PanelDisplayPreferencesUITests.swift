@@ -136,15 +136,12 @@ final class PanelDisplayPreferencesUITests: XCTestCase {
             listScroll.exists && !listScroll.frame.isEmpty ? listScroll.frame : panel.frame
         let standardVisible = visibleRows(rows, in: visibleBounds).count
 
-        let toggle = app.buttons["panel-density-toggle"].firstMatch
-        XCTAssertTrue(toggle.appears(within: 3))
-        XCTAssertEqual(toggle.value as? String, "Off")
-        toggle.click()
+        try focusSearch(in: app, before: "toggling compact density")
+        app.typeKey("d", modifierFlags: .command)
 
         XCTAssertTrue(
             waitUntil { self.hasCompactRowHeight(rows) },
             "compact rows must render at single-line height")
-        XCTAssertEqual(toggle.value as? String, "On")
         let compactHeight = rows.firstMatch.frame.height
         XCTAssertGreaterThan(standardHeight, compactHeight + 20)
 
@@ -165,15 +162,14 @@ final class PanelDisplayPreferencesUITests: XCTestCase {
             "arrow navigation must advance selection in compact mode")
         XCTAssertEqual(rows.allElementsBoundByIndex.filter(\.isSelected).count, 1)
 
-        toggle.click()
+        app.typeKey("d", modifierFlags: .command)
 
         XCTAssertTrue(
             waitUntil { rows.firstMatch.frame.height > compactHeight + 20 },
             "toggling density off must restore standard two-line rows")
-        XCTAssertEqual(toggle.value as? String, "Off")
 
         try assertCommandDKeepsDeepSelectionVisible(
-            in: app, rows: rows, toggle: toggle, bounds: visibleBounds)
+            in: app, rows: rows, bounds: visibleBounds)
 
         try keepRender(of: "history-panel", in: app, named: "panel-list-density-compact")
     }
@@ -182,7 +178,7 @@ final class PanelDisplayPreferencesUITests: XCTestCase {
     /// would otherwise leave it outside the kept scroll offset, then presses ⌘D.
     @MainActor
     private func assertCommandDKeepsDeepSelectionVisible(
-        in app: XCUIApplication, rows: XCUIElementQuery, toggle: XCUIElement, bounds: CGRect
+        in app: XCUIApplication, rows: XCUIElementQuery, bounds: CGRect
     ) throws {
         try focusSearch(in: app, before: "⌘D")
         for _ in 0..<40 { app.typeKey(.downArrow, modifierFlags: []) }
@@ -190,7 +186,6 @@ final class PanelDisplayPreferencesUITests: XCTestCase {
         XCTAssertTrue(
             waitUntil { self.hasCompactRowHeight(rows) },
             "⌘D must toggle back to compact single-line rows")
-        XCTAssertEqual(toggle.value as? String, "On")
         XCTAssertTrue(
             waitUntil { self.visibleRows(rows, in: bounds).contains(where: \.isSelected) },
             "switching density must keep the selected row on screen")
@@ -265,7 +260,6 @@ final class PanelDisplayPreferencesUITests: XCTestCase {
         XCTAssertTrue(
             waitUntil { self.hasCompactRowHeight(relaunchedRows) },
             "compact density must survive relaunch")
-        XCTAssertEqual(app.buttons["panel-density-toggle"].firstMatch.value as? String, "On")
     }
 
     @MainActor

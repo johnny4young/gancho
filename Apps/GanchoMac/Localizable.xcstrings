@@ -16802,6 +16802,76 @@
           }
         }
       }
+    },
+    "All types": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Todos los tipos"
+          }
+        }
+      }
+    },
+    "Filter clips": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Filtrar clips"
+          }
+        }
+      }
+    },
+    "Reset search mode": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restablecer modo de búsqueda"
+          }
+        }
+      }
+    },
+    "Search by meaning": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Buscar por significado"
+          }
+        }
+      }
+    },
+    "Cycle type filter": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cambiar filtro de tipo"
+          }
+        }
+      }
+    },
+    "Cycle search mode": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cambiar modo de búsqueda"
+          }
+        }
+      }
+    },
+    "Untitled board": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tablero sin nombre"
+          }
+        }
+      }
     }
   },
   "version": "1.1"

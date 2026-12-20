@@ -29,16 +29,7 @@ final class SourceAppFilterUITests: XCTestCase {
     /// failing where the other skips.
     @MainActor
     private func selectSafariSourceFilter(in app: XCUIApplication) throws {
-        let filter = app.descendants(matching: .any)["source-app-filter"].firstMatch
-        guard filter.appears(within: 10), filter.waitForHittable(timeout: 5) else {
-            throw XCTSkip("source-app filter is not reachable on this runner")
-        }
-        filter.click()
-
-        let safari = app.descendants(matching: .any)["Safari"].firstMatch
-        XCTAssertTrue(safari.appears(within: 4), "Safari source filter is missing")
-        XCTAssertTrue(safari.isHittable, "Safari source filter is not hittable")
-        safari.click()
+        try app.selectSourceAppFromFilterMenu("source-app-com.apple.Safari", timeout: 10)
     }
 
     /// The seeds carry a fixed date, which reads as a wrong clock until it passes.
@@ -105,7 +96,7 @@ final class SourceAppFilterUITests: XCTestCase {
             "clearing the source filter must preserve the query and reveal its matching row; "
                 + "query \(field.value ?? "nil"), rows \(rows.count), no results "
                 + "\(emptyState.exists), clear button \(clearFilters.exists), filter "
-                + "\(app.descendants(matching: .any)["source-app-filter"].firstMatch.value ?? "nil")"
+                + "\(app.descendants(matching: .any)["panel-filter-menu"].firstMatch.value ?? "nil")"
         )
     }
 
@@ -118,11 +109,7 @@ final class SourceAppFilterUITests: XCTestCase {
         let app = launchSeededPanel()
         defer { app.terminate() }
 
-        let images = app.buttons["Images"].firstMatch
-        guard images.appears(within: 10), images.waitForHittable(timeout: 5) else {
-            throw XCTSkip("kind filter pills are not reachable on this runner")
-        }
-        images.click()
+        app.selectFilterMenuItem("filter-images", timeout: 10)
 
         // The seed carries text, link, and code clips only, so Images empties
         // the list while the search field stays empty.

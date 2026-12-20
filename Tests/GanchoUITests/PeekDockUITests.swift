@@ -301,9 +301,7 @@ final class PeekDockUITests: XCTestCase {
     func testImageDockRemainsReachableInDarkCompactPanel() throws {
         let app = launchPanel(extraArguments: ["-appearance", "dark"])
         defer { app.terminate() }
-        let images = app.buttons["filter-images"].firstMatch
-        XCTAssertTrue(images.appears(within: 15))
-        images.click()
+        app.selectFilterMenuItem("filter-images", timeout: 15)
         let landscape = app.descendants(matching: .any).matching(identifier: "clip-row")
             .matching(
                 NSPredicate(format: "label BEGINSWITH 'image,' AND NOT (label CONTAINS %@)", "•••")
@@ -330,9 +328,7 @@ final class PeekDockUITests: XCTestCase {
     func testSensitiveImageDoesNotRevealItsTitleInPeek() throws {
         let app = launchPanel()
         defer { app.terminate() }
-        let images = app.buttons["filter-images"].firstMatch
-        XCTAssertTrue(images.appears(within: 15))
-        images.click()
+        app.selectFilterMenuItem("filter-images", timeout: 15)
         let masked = app.descendants(matching: .any).matching(identifier: "clip-row")
             .matching(NSPredicate(format: "label CONTAINS %@", "•••")).firstMatch
         XCTAssertTrue(masked.appears(within: 5))

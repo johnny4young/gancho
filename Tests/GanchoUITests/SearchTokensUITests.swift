@@ -67,10 +67,11 @@ final class SearchTokensUITests: XCTestCase {
         defer { app.terminate() }
         let field = app.textFields["search-field"].firstMatch
         XCTAssertTrue(field.appears(within: 15))
-        let exact = app.buttons["search-mode-exact"].firstMatch
-        XCTAssertTrue(exact.appears(within: 5))
-        exact.click()
-        XCTAssertTrue(exact.isSelected)
+        let modeChip = app.buttons["search-mode-chip"].firstMatch
+        XCTAssertFalse(modeChip.exists, "default Fuzzy mode hides the inline mode chip")
+        app.selectFilterMenuItem("search-mode-exact", timeout: 5)
+        XCTAssertTrue(modeChip.appears(within: 5))
+        XCTAssertEqual(modeChip.value as? String, "Exact")
 
         try typeTextReliably("source sample", into: field, in: app)
         XCTAssertTrue(waitForRows(1, in: app))
@@ -92,7 +93,7 @@ final class SearchTokensUITests: XCTestCase {
         defer { app.terminate() }
         let field = app.textFields["search-field"].firstMatch
         XCTAssertTrue(field.appears(within: 15))
-        app.buttons["search-mode-exact"].firstMatch.click()
+        app.selectFilterMenuItem("search-mode-exact", timeout: 5)
         try typeTextReliably("source alp", into: field, in: app)
         XCTAssertTrue(waitForRows(0, in: app), "an exact phrase needs whole words")
 
@@ -109,9 +110,8 @@ final class SearchTokensUITests: XCTestCase {
 
         field.typeKey(.downArrow, modifierFlags: [])
         XCTAssertTrue(waitForRows(1, in: app), "↓ applies the best alternative")
-        let selected = ["exact", "fuzzy", "regex", "meaning"].filter {
-            app.buttons["search-mode-\($0)"].firstMatch.isSelected
-        }
-        XCTAssertEqual(selected, ["fuzzy"])
+        XCTAssertTrue(
+            app.buttons["search-mode-chip"].firstMatch.waitForNonexistence(timeout: 3),
+            "returning to Fuzzy removes the inline mode chip")
     }
 }

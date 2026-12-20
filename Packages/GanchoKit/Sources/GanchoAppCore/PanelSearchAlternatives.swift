@@ -71,6 +71,49 @@ public enum PanelNoMatches {
     }
 }
 
+/// Decides when a sparse lexical search (1–2 results) offers a direct pivot into
+/// Meaning search at the bottom of the list. Zero results already surface the
+/// full alternatives list (including Meaning).
+public struct PanelMeaningSuggestion: Sendable {
+    public static let maxSparseResults = 2
+
+    public let resultCount: Int
+    public let query: String
+    public let mode: PanelSearchMode
+    public let meaningAvailable: Bool
+    public let isShowingContext: Bool
+    public let isSearching: Bool
+    public let hasFailure: Bool
+
+    public init(
+        resultCount: Int,
+        query: String,
+        mode: PanelSearchMode,
+        meaningAvailable: Bool,
+        isShowingContext: Bool,
+        isSearching: Bool,
+        hasFailure: Bool
+    ) {
+        self.resultCount = resultCount
+        self.query = query
+        self.mode = mode
+        self.meaningAvailable = meaningAvailable
+        self.isShowingContext = isShowingContext
+        self.isSearching = isSearching
+        self.hasFailure = hasFailure
+    }
+
+    public var isOffered: Bool {
+        meaningAvailable
+            && !isShowingContext
+            && !isSearching
+            && !hasFailure
+            && mode != .meaning
+            && !ClipListShape.isBlank(query)
+            && (1...Self.maxSparseResults).contains(resultCount)
+    }
+}
+
 extension PanelSearchModel {
     /// Runs the current query once per other mode, and outside the board when
     /// one is selected, in the panel's order. Meaning is asked only when its

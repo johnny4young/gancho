@@ -417,12 +417,14 @@ final class PanelUITests: XCTestCase {
         let search = app.textFields["search-field"].firstMatch
         XCTAssertTrue(search.appears(within: 5))
 
-        // Activating a filter marks it selected (the non-colour active cue +
-        // VoiceOver state, WCAG 1.4.1). Use the keyboard-first rail path the
-        // panel is optimized for: ↑ enters filters, → moves to Links, Space
-        // activates the focused pill.
-        let links = app.buttons["filter-links"].firstMatch
-        XCTAssertTrue(links.appears(within: 3), "the Links filter pill must exist")
+        // Activating a board tab marks it selected (the non-colour active cue +
+        // VoiceOver state, WCAG 1.4.1). Use the keyboard-first rail path: ↑
+        // enters the board rail, → moves to Favorites, Space activates it.
+        let favorites = app.buttons.matching(
+            NSPredicate(
+                format: "identifier BEGINSWITH 'board-' AND label CONTAINS[c] %@", "Favorites")
+        ).firstMatch
+        XCTAssertTrue(favorites.appears(within: 3), "the Favorites board tab must exist")
 
         try SynthesizedInput.requireForeground(app)
         // This keyboard path starts in the search field, not merely in the
@@ -437,9 +439,9 @@ final class PanelUITests: XCTestCase {
         app.typeKey(.space, modifierFlags: [])
 
         let selected = NSPredicate(format: "isSelected == true OR value == %@", "Selected")
-        let expectation = XCTNSPredicateExpectation(predicate: selected, object: links)
+        let expectation = XCTNSPredicateExpectation(predicate: selected, object: favorites)
         XCTAssertEqual(
             XCTWaiter().wait(for: [expectation], timeout: 3), .completed,
-            "the active filter pill must expose the selected accessibility state")
+            "the active board tab must expose the selected accessibility state")
     }
 }

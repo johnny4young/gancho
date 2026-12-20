@@ -6231,6 +6231,16 @@
           }
         }
       }
+    },
+    "Untitled board": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tablero sin nombre"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

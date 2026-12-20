@@ -66,6 +66,8 @@ struct PanelShortcutsOverlay: View {
             shortcutLine(["⌘", "P"], "Pin or unpin")
             shortcutLine(["⌘", "S"], "Save as snippet")
             shortcutLine(["⇧", "⌘", "S"], "Save search as a filter")
+            shortcutLine(["⇧", "⌘", "F"], "Cycle type filter")
+            shortcutLine(["⇧", "⌘", "M"], "Cycle search mode")
             shortcutLine(["⇥"], "Complete a filter")
             shortcutLine(["⌫"], "Delete (in actions)")
             shortcutLine(["⌘", "B"], "Add to board")

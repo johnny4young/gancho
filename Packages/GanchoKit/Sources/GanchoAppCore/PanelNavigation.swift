@@ -1,11 +1,10 @@
 import Foundation
 
-/// When the keyboard is "up" in the rails above the list: which rail and which
-/// chip. ↑ from the first list row enters `.filters`, ↑ again `.boards`; ←→ move
-/// within a rail, Space/Enter toggles. `nil` means the keyboard is in the list.
+/// When the keyboard is "up" in the board rail above the list: which tab is
+/// focused. ↑ from the first list row enters `.boards`, ←→ move across boards,
+/// Space/Enter toggles. `nil` means the keyboard is in the list.
 public enum RailFocus: Hashable, Sendable {
     case boards(Int)  // 0 = "All clips", 1…n = boards[i-1]
-    case filters(Int)  // index into ClipKindFilter.allCases
 }
 
 /// The mutable navigation state the reducer reads and rewrites. It spans the
@@ -95,7 +94,6 @@ public enum PanelNavigation {
             // Arrowing down toward the end pulls the next page ahead of the cursor.
             if delta > 0 { loadMoreAt = state.selectedIndex }
         }
-        let currentFilterIndex = ClipKindFilter.allCases.firstIndex(of: state.kindFilter) ?? 0
         // 0 = "All clips"; otherwise the selected board's slot (1-based).
         let currentBoardIndex: Int = {
             guard let id = state.selectedBoardID else { return 0 }
@@ -104,9 +102,9 @@ public enum PanelNavigation {
 
         switch key {
         case .up:
-            // ↑: out of the list at row 0 into the filters, then up to the boards.
+            // ↑: out of the list at row 0 straight into the board rail.
             // In the gallery a row is `columns` cards; the first row goes to the
-            // first card before leaving for the rails.
+            // first card before leaving for the rail.
             switch state.railFocus {
             case nil:
                 if state.selectedIndex >= context.columns {
@@ -114,15 +112,13 @@ public enum PanelNavigation {
                 } else if state.selectedIndex != 0 {
                     state.selectedIndex = 0
                 } else {
-                    state.railFocus = .filters(currentFilterIndex)
+                    state.railFocus = .boards(currentBoardIndex)
                 }
-            case .filters:
-                state.railFocus = .boards(currentBoardIndex)
             case .boards:
                 break  // top of the stack
             }
         case .down:
-            // ↓: boards → filters → back into the list. In the gallery ↓ moves a
+            // ↓: boards → back into the list. In the gallery ↓ moves a
             // row of cards: onto a shorter last row it lands on its last card,
             // and from the last row it wraps to the top of the same column.
             switch state.railFocus {
@@ -138,17 +134,14 @@ public enum PanelNavigation {
                     state.selectedIndex = min(
                         state.selectedIndex % context.columns, max(0, context.rowCount - 1))
                 }
-            case .filters:
+            case .boards:
                 state.railFocus = nil
                 state.selectedIndex = 0
-            case .boards:
-                state.railFocus = .filters(currentFilterIndex)
             }
         case .left:
-            // ← moves within the focused rail; in the list it is the search
+            // ← moves within the board rail; in the list it is the search
             // cursor; in the gallery it steps to the card on the left.
             switch state.railFocus {
-            case .filters(let i): state.railFocus = .filters(max(0, i - 1))
             case .boards(let i): state.railFocus = .boards(max(0, i - 1))
             case nil:
                 if context.columns > 1, state.selectedIndex % context.columns > 0 {
@@ -158,11 +151,9 @@ public enum PanelNavigation {
                 }
             }
         case .right:
-            // → moves within the focused rail; in the list it hands off to the
+            // → moves within the board rail; in the list it hands off to the
             // peek; in the gallery it steps right until the row ends, then the peek.
             switch state.railFocus {
-            case .filters(let i):
-                state.railFocus = .filters(min(ClipKindFilter.allCases.count - 1, i + 1))
             case .boards(let i):
                 state.railFocus = .boards(min(context.boardIDs.count, i + 1))
             case nil:
@@ -178,13 +169,9 @@ public enum PanelNavigation {
                 }
             }
         case .toggle:
-            // Space / Enter on a focused chip: select it, or deselect (back to
-            // All) if it is already active. Not in a rail → not handled.
+            // Space / Enter on a focused board tab: select it, or deselect (back
+            // to All) if it is already active. Not in a rail → not handled.
             switch state.railFocus {
-            case .filters(let i):
-                let filter = ClipKindFilter.allCases[i]
-                state.kindFilter = (state.kindFilter == filter) ? .all : filter
-                state.selectedIndex = 0
             case .boards(let i):
                 if i == 0 {
                     state.selectedBoardID = nil
