@@ -80,6 +80,15 @@ struct LibraryClipCard: View {
                 }
                 .truncationMode(.middle)
                 .padding([.top, .horizontal], Self.inset)
+            case .path(let parent, let filename):
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(verbatim: filename).panelFont(size: 18, .semibold)
+                        .foregroundStyle(GanchoTokens.Palette.ink).lineLimit(1)
+                    Text(verbatim: parent).panelFont(.caption)
+                        .foregroundStyle(GanchoTokens.Palette.ink3).lineLimit(2)
+                }
+                .truncationMode(.middle)
+                .padding([.top, .horizontal], Self.inset)
             case .code:
                 Text(GanchoTokens.Syntax.tonal(String(clip.preview.prefix(480))))
                     .panelFont(.caption, design: .monospaced)
@@ -263,6 +272,8 @@ struct LibraryClipCard: View {
         var parts = [footerTitle ?? Text(clip.kind.cardName)]
         switch content.headline {
         case .link(let host, let path): parts.append(Text(verbatim: host + (path ?? "")))
+        case .path(let parent, let filename):
+            parts.append(Text(verbatim: parent == "/" ? "/\(filename)" : "\(parent)/\(filename)"))
         case .value(let text), .code(let text): parts.append(Text(verbatim: text))
         case .text(let text): parts.append(Text(verbatim: isProse && !masked ? bodyText : text))
         case .kindName: break

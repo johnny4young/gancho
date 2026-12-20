@@ -321,14 +321,7 @@ struct ClipPeek: View {
                     .disabled(isSavingTitle)
                     .accessibilityIdentifier("preview-cancel-title")
             } else {
-                (presentedTitle.isEmpty ? Text("Untitled") : Text(verbatim: presentedTitle))
-                    .panelFont(size: 27, design: .serif)
-                    .foregroundStyle(
-                        presentedTitle.isEmpty
-                            ? GanchoTokens.Palette.ink3 : GanchoTokens.Palette.ink
-                    )
-                    .lineLimit(1)
-                    .accessibilityIdentifier("preview-title")
+                peekTitleView
                 Spacer(minLength: GanchoTokens.Spacing.xs)
                 Button {
                     beginTitleEditing()
@@ -354,6 +347,50 @@ struct ClipPeek: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .clipDragSource(item)
+    }
+
+    private var firstBodyLine: String {
+        presentedText.split(whereSeparator: \.isNewline)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .first(where: { !$0.isEmpty }) ?? ""
+    }
+
+    /// Suppresses auto-generated titles that duplicate the clip body; keeps paths,
+    /// URLs, and code out of the display serif face.
+    @ViewBuilder private var peekTitleView: some View {
+        let trimmed = presentedTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        let redundant =
+            !trimmed.isEmpty
+            && ClipTitlePresentation.isRedundant(
+                title: trimmed, with: firstBodyLine, kind: item.kind)
+        if redundant {
+            if let path = ClipPathParts(text: firstBodyLine) {
+                Text(verbatim: path.filename)
+                    .panelFont(size: 18, .semibold)
+                    .foregroundStyle(GanchoTokens.Palette.ink)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .accessibilityIdentifier("preview-title")
+            }
+        } else if !trimmed.isEmpty,
+            item.kind == .code || item.kind == .json || item.kind == .url
+                || ClipPathParts(text: trimmed) != nil
+        {
+            Text(verbatim: trimmed)
+                .panelFont(size: 19, .semibold)
+                .foregroundStyle(GanchoTokens.Palette.ink)
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .accessibilityIdentifier("preview-title")
+        } else {
+            (trimmed.isEmpty ? Text("Untitled") : Text(verbatim: trimmed))
+                .panelFont(size: 27, design: .serif)
+                .foregroundStyle(
+                    trimmed.isEmpty ? GanchoTokens.Palette.ink3 : GanchoTokens.Palette.ink
+                )
+                .lineLimit(1)
+                .accessibilityIdentifier("preview-title")
+        }
     }
 }
 

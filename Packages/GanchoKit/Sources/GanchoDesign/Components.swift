@@ -204,7 +204,7 @@ public struct ClipCard: View {
     #else
         static let isTouchRow = false
     #endif
-    static let tileBase: CGFloat = isTouchRow ? 40 : 34
+    static let tileBase: CGFloat = isTouchRow ? 40 : 28
     static let compactTileBase: CGFloat = 16
     @Environment(\.panelTypeScale) var typeScale
     var compactContentHeight: CGFloat { Self.compactTileBase * typeScale }
@@ -361,9 +361,8 @@ public struct ClipCard: View {
             trailingMeta
         }
         #if os(macOS)
-            // With the tile, a row is 50 pt at the standard text size; on iOS
-            // the List row's insets space it.
-            .padding(.vertical, GanchoTokens.Spacing.xs)
+            // Single-line rows sit at 40 pt and two-line rows stay compact at standard scale.
+            .padding(.vertical, 6)
             .padding(.horizontal, GanchoTokens.Spacing.xs + 1)
         #endif
     }
@@ -393,6 +392,10 @@ public struct ClipCard: View {
         case .link(let host, let path):
             linkHeadline(host: host, path: path ?? "")
                 .panelFont(textStyle, .medium)
+                .truncationMode(.middle)
+        case .path(_, let filename):
+            marked(filename)
+                .panelFont(textStyle, .semibold)
                 .truncationMode(.middle)
         }
     }
@@ -440,6 +443,12 @@ public struct ClipCard: View {
             .panelFont(style, digits: true)
             .foregroundStyle(GanchoTokens.Palette.ink3)
             .lineLimit(1)
+            .truncationMode(isPathHeadline ? .middle : .tail)
+    }
+
+    private var isPathHeadline: Bool {
+        if case .path = content.headline { return true }
+        return false
     }
 
     private func text(for detail: ClipRowContent.Detail) -> Text {
@@ -552,37 +561,66 @@ public struct ClipCard: View {
             sensitiveLifetime: sensitiveLifetime, dense: density == .compact)
     }
 
-    /// "Safari · 12 minutes ago" ("Safari · 12 min" on iOS), hidden in private mode.
-    /// Minute-granular: it sits beside the preview, and a per-second timer would
-    /// resize it every tick.
+    /// Source app icon (local NSWorkspace lookup) + short age on macOS;
+    /// compact app name + short age on iOS. Hidden in private mode.
     @ViewBuilder private var sourceTimeLine: some View {
         if masking != .hidden, showsSourceAndTime {
-            HStack(spacing: 3) {
+            HStack(spacing: 4) {
                 if let bundleID = item.sourceAppBundleID, !bundleID.isEmpty {
-                    Text(SourceApp.fallbackName(forBundleID: bundleID))
-                    Text(verbatim: "·")
+                    #if canImport(AppKit)
+                        if let icon = SourceApp.icon(forBundleID: bundleID) {
+                            Image(nsImage: icon)
+                                .resizable()
+                                .frame(width: 13 * typeScale, height: 13 * typeScale)
+                                .accessibilityHidden(true)
+                        } else {
+                            Text(SourceApp.fallbackName(forBundleID: bundleID))
+                                .frame(maxWidth: 72 * typeScale, alignment: .trailing)
+                        }
+                    #else
+                        Text(SourceApp.fallbackName(forBundleID: bundleID))
+                        Text(verbatim: "·")
+                    #endif
                 }
                 age
             }
-            .panelFont(.caption2)
+            .panelFont(.caption2, digits: true)
             .foregroundStyle(GanchoTokens.Palette.ink3)
             .lineLimit(1)
         }
     }
 
     @ViewBuilder private var age: some View {
-        #if os(iOS)
-            TimelineView(.everyMinute) { context in
+        TimelineView(.everyMinute) { context in
+            #if os(iOS)
                 Text(
                     verbatim: Self.shortAge(
                         since: item.createdAt, now: context.date, locale: locale))
-            }
-            // Short enough to never truncate; a long app name gives way instead.
-            .fixedSize()
-        #else
-            Text(.currentDate, format: .reference(to: item.createdAt, maxFieldCount: 1))
-        #endif
+            #else
+                Text(
+                    verbatim: Self.rowAge(
+                        since: item.createdAt, now: context.date, locale: locale))
+            #endif
+        }
+        // Short enough to never truncate; a long fallback name gives way instead.
+        .fixedSize()
     }
+
+    /// "1m", "14h", "3d", or "Nov 3" for clips a week old or more.
+    nonisolated public static func rowAge(
+        since date: Date, now: Date, locale: Locale = .autoupdatingCurrent
+    ) -> String {
+        let elapsed = now.timeIntervalSince(date)
+        if elapsed >= 7 * 86_400 {
+            return date.formatted(Date.FormatStyle(locale: locale).month(.abbreviated).day())
+        }
+        let seconds = max(60, Int(elapsed))
+        return Duration.seconds(seconds).formatted(narrowAgeStyle.locale(locale))
+    }
+
+    nonisolated private static let narrowAgeStyle = Duration.UnitsFormatStyle(
+        allowedUnits: [.days, .hours, .minutes], width: .narrow,
+        maximumUnitCount: 1, fractionalPart: .hide(rounded: .down))
 
     /// "6 min", "1 h", "2 days": the phone row's age in its largest whole
     /// unit, never under a minute so it doesn't need a per-second tick.
@@ -629,10 +667,10 @@ public struct ClipShortcutBadge: View {
         self.size = size
     }
 
-    /// Return on the selected row, numbered or not; ⌘1–⌘9 elsewhere.
+    /// ⌘1–⌘9 stay continuous across the first nine rows, including the selected row
+    /// (Return already lives on the peek dock's primary action).
     nonisolated public static func key(number: Int?, isSelected: Bool) -> Key? {
-        if isSelected { return .returnKey }
-        return number.flatMap { (1...9).contains($0) ? .number($0) : nil }
+        number.flatMap { (1...9).contains($0) ? .number($0) : nil }
     }
 
     public var body: some View {

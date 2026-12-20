@@ -345,6 +345,8 @@ extension ClipRowContent.Headline {
         switch self {
         case .text(let text), .value(let text), .code(let text): text
         case .link(let host, let path): host + (path ?? "")
+        case .path(let parent, let filename):
+            parent == "/" ? "/\(filename)" : "\(parent)/\(filename)"
         case .kindName(let kind): kind.localizedName
         }
     }

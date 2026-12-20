@@ -106,7 +106,7 @@ extension ClipCard {
                 }
                 TimelineView(.everyMinute) { context in
                     Text(
-                        verbatim: Self.shortAge(
+                        verbatim: Self.rowAge(
                             since: item.createdAt, now: context.date, locale: locale))
                 }
                 .panelFont(.caption2, digits: true)

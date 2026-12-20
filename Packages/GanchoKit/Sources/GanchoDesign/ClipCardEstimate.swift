@@ -46,6 +46,7 @@ public enum ClipCardEstimate {
         }
         switch ClipRowContent(item: item).headline {
         case .link(_, let path): return path == nil ? 36 : 60
+        case .path: return 60
         case .code:
             let lines = item.preview.split(
                 omittingEmptySubsequences: false, whereSeparator: \.isNewline
