@@ -1,4 +1,5 @@
 import AppKit
+import ApplicationServices
 import XCTest
 
 /// Keyboard-first panel smoke (XCTest lives ONLY in this UI target; unit
@@ -443,5 +444,40 @@ final class PanelUITests: XCTestCase {
         XCTAssertEqual(
             XCTWaiter().wait(for: [expectation], timeout: 3), .completed,
             "the active board tab must expose the selected accessibility state")
+    }
+
+    @MainActor
+    func testFilterMenuMarksTheActiveType() throws {
+        let app = launchWithPanel(extraArguments: ["-use-temp-durable-store", "-seed-panel-repro"])
+        defer { app.terminate() }
+        XCTAssertTrue(app.textFields["search-field"].firstMatch.appears(within: 15))
+
+        app.selectFilterMenuItem("filter-links", timeout: 10)
+        app.descendants(matching: .any)["panel-filter-menu"].firstMatch.click()
+        let links = app.menuItems["filter-links"].firstMatch
+        let code = app.menuItems["filter-code"].firstMatch
+        XCTAssertTrue(links.appears(within: 5))
+        XCTAssertTrue(code.exists)
+        XCTAssertEqual(menuItemMark(at: links), "\u{2713}", "the active type must be checked")
+        XCTAssertNil(menuItemMark(at: code), "an inactive type must not be checked")
+        app.typeKey(.escape, modifierFlags: [])
+    }
+
+    /// The check mark AppKit reports for an open menu item, read through AX at
+    /// its position: XCUI does not surface `NSMenuItem.state`.
+    @MainActor
+    private func menuItemMark(at item: XCUIElement) -> String? {
+        var element: AXUIElement?
+        guard
+            AXUIElementCopyElementAtPosition(
+                AXUIElementCreateSystemWide(), Float(item.frame.midX), Float(item.frame.midY),
+                &element) == .success, let element
+        else { return nil }
+        var mark: CFTypeRef?
+        guard
+            AXUIElementCopyAttributeValue(element, kAXMenuItemMarkCharAttribute as CFString, &mark)
+                == .success
+        else { return nil }
+        return mark as? String
     }
 }

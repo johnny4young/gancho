@@ -135,25 +135,32 @@ struct PanelFilterMenu: View {
         return Text("All types")
     }
 
+    // Toggles become native checkmarked menu items; a custom HStack label
+    // collapses to one image and one title, dropping a trailing checkmark.
+    private func choice<Value: Equatable>(
+        _ value: Value, of current: Value, select: @escaping (Value) -> Void
+    ) -> Binding<Bool> {
+        Binding(get: { current == value }, set: { if $0 { select(value) } })
+    }
+
     @ViewBuilder private var typeItems: some View {
         let perKind = scopeCounts.kinds(in: search.selectedBoardID)
         ForEach(ClipKindFilter.allCases) { filter in
-            let isSelected = search.kindFilter == filter
-            let count = perKind.map(filter.count(in:))
-            Button {
-                search.kindFilter = filter
-                search.selectedIndex = 0
-            } label: {
-                HStack {
+            let title = Text(filter == .all ? LocalizedStringKey("All types") : filter.title)
+            Toggle(
+                isOn: choice(filter, of: search.kindFilter) {
+                    search.kindFilter = $0
+                    search.selectedIndex = 0
+                }
+            ) {
+                Label {
+                    if let count = perKind.map(filter.count(in:)) {
+                        Text("\(title) · \(count)")
+                    } else {
+                        title
+                    }
+                } icon: {
                     Image(systemName: filter.symbolName)
-                    Text(filter == .all ? LocalizedStringKey("All types") : filter.title)
-                    Spacer()
-                    if let count {
-                        Text(verbatim: "\(count)")
-                    }
-                    if isSelected {
-                        Image(systemName: "checkmark")
-                    }
                 }
             }
             .accessibilityIdentifier("filter-\(filter.rawValue)")
@@ -161,32 +168,16 @@ struct PanelFilterMenu: View {
     }
 
     @ViewBuilder private var sourceAppItems: some View {
-        let selectedBundleID = search.selectedSourceAppBundleID
-        Button {
-            search.selectedSourceAppBundleID = nil
-        } label: {
-            HStack {
-                Image(systemName: "app.dashed")
-                Text("All apps")
-                Spacer()
-                if selectedBundleID == nil {
-                    Image(systemName: "checkmark")
-                }
-            }
+        let selected = search.selectedSourceAppBundleID
+        Toggle(isOn: choice(nil, of: selected) { search.selectedSourceAppBundleID = $0 }) {
+            Label("All apps", systemImage: "app.dashed")
         }
         .accessibilityIdentifier("source-app-all")
         ForEach(search.sourceApps) { app in
-            Button {
-                search.selectedSourceAppBundleID = app.bundleID
-            } label: {
-                HStack {
-                    Text(verbatim: SourceApp.displayName(forBundleID: app.bundleID))
-                    Spacer()
-                    Text(verbatim: "\(app.clipCount)")
-                    if selectedBundleID == app.bundleID {
-                        Image(systemName: "checkmark")
-                    }
-                }
+            Toggle(
+                isOn: choice(app.bundleID, of: selected) { search.selectedSourceAppBundleID = $0 }
+            ) {
+                Text("\(SourceApp.displayName(forBundleID: app.bundleID)) · \(app.clipCount)")
             }
             .accessibilityIdentifier("source-app-\(app.bundleID)")
         }
@@ -194,17 +185,8 @@ struct PanelFilterMenu: View {
 
     @ViewBuilder private var searchModeItems: some View {
         ForEach(modes, id: \.self) { mode in
-            let isSelected = search.searchMode == mode
-            Button {
-                search.searchMode = mode
-            } label: {
-                HStack {
-                    Text(mode.title)
-                    Spacer()
-                    if isSelected {
-                        Image(systemName: "checkmark")
-                    }
-                }
+            Toggle(isOn: choice(mode, of: search.searchMode) { search.searchMode = $0 }) {
+                Text(mode.title)
             }
             .accessibilityIdentifier("search-mode-\(mode.rawValue)")
         }

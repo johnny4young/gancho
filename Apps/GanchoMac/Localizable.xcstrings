@@ -516,16 +516,6 @@
         }
       }
     },
-    "Filter by app": {
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Filtrar por aplicación"
-          }
-        }
-      }
-    },
     "Those settings couldn’t be exported.": {
       "localizations": {
         "es": {
@@ -7779,26 +7769,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Densidad de la lista"
-          }
-        }
-      }
-    },
-    "Compact rows": {
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Filas compactas"
-          }
-        }
-      }
-    },
-    "Compact rows (⌘D)": {
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Filas compactas (⌘D)"
           }
         }
       }
