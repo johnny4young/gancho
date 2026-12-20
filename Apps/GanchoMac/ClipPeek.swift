@@ -349,29 +349,20 @@ struct ClipPeek: View {
         .clipDragSource(item)
     }
 
-    private var firstBodyLine: String {
-        presentedText.split(whereSeparator: \.isNewline)
-            .map { $0.trimmingCharacters(in: .whitespaces) }
-            .first(where: { !$0.isEmpty }) ?? ""
-    }
-
-    /// Suppresses auto-generated titles that duplicate the clip body; keeps paths,
-    /// URLs, and code out of the display serif face.
+    /// A title that repeats the body gives way to the body's first line (a path's
+    /// filename); paths, URLs and code stay out of the display serif face.
     @ViewBuilder private var peekTitleView: some View {
         let trimmed = presentedTitle.trimmingCharacters(in: .whitespacesAndNewlines)
-        let redundant =
-            !trimmed.isEmpty
-            && ClipTitlePresentation.isRedundant(
-                title: trimmed, with: firstBodyLine, kind: item.kind)
-        if redundant {
-            if let path = ClipPathParts(text: firstBodyLine) {
-                Text(verbatim: path.filename)
-                    .panelFont(size: 18, .semibold)
-                    .foregroundStyle(GanchoTokens.Palette.ink)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                    .accessibilityIdentifier("preview-title")
-            }
+        if let standIn = ClipTitlePresentation.standIn(
+            forTitle: trimmed, firstLine: ClipTitlePresentation.firstLine(of: presentedText),
+            kind: item.kind)
+        {
+            Text(verbatim: standIn)
+                .panelFont(size: 18, .semibold)
+                .foregroundStyle(GanchoTokens.Palette.ink)
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .accessibilityIdentifier("preview-title")
         } else if !trimmed.isEmpty,
             item.kind == .code || item.kind == .json || item.kind == .url
                 || ClipPathParts(text: trimmed) != nil

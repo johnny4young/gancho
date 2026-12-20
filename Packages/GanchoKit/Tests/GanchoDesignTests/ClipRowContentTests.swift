@@ -186,6 +186,46 @@ struct ClipRowContentTests {
         #expect(json.details.isEmpty)
     }
 
+    @Test("A title only repeats the headline on word boundaries, short ones only when equal")
+    func redundancyNeedsWholeWords() {
+        func redundant(_ title: String, _ headline: String) -> Bool {
+            ClipTitlePresentation.isRedundant(title: title, with: headline, kind: .text)
+        }
+        #expect(!redundant("Hiring plan for Q3", "Hi"))
+        #expect(!redundant("Plan", "Explanation of the budget"))
+        #expect(!redundant("PR", "PR review today"))
+        #expect(redundant("PR", "pr"))
+        #expect(redundant("Meeting notes", "Meeting notes for Monday"))
+        #expect(redundant("Meeting no…", "Meeting notes for Monday"))
+    }
+
+    @Test("A cut preview never claims its cut tail as the filename")
+    func truncatedPathStaysText() {
+        let full = "/Users/me/" + String(repeating: "deep-folder/", count: 12) + "report.md"
+        let stored = String(full.prefix(ClipRowContent.storedPreviewLimit))
+        #expect(row(.text, stored).headline == .text(stored))
+        #expect(row(.fileReference, stored).headline == .text(stored))
+    }
+
+    @Test("The first line skips blank lines and reads only a bounded prefix")
+    func firstLine() {
+        #expect(ClipTitlePresentation.firstLine(of: "\n  \n  Hello  \nWorld") == "Hello")
+        #expect(ClipTitlePresentation.firstLine(of: "").isEmpty)
+        let huge = String(repeating: "a", count: 1_000_000)
+        #expect(ClipTitlePresentation.firstLine(of: huge).count < huge.count)
+    }
+
+    @Test("A header never goes blank: a repeated title gives way to the first line")
+    func headerStandIn() {
+        func standIn(_ title: String, _ line: String) -> String? {
+            ClipTitlePresentation.standIn(forTitle: title, firstLine: line, kind: .text)
+        }
+        #expect(standIn("First line of note…", "First line of note") == "First line of note")
+        #expect(standIn("/Users/me/a/plan.md", "/Users/me/a/plan.md") == "plan.md")
+        #expect(standIn("Groceries", "Milk and eggs") == nil)
+        #expect(standIn("", "Milk and eggs") == nil)
+    }
+
     @Test("File paths lead with filename and dim parent; slash commands stay plain text")
     func pathHeadlineAndGuardrails() {
         let full = "/Users/johnny4young/.gemini/antigravity/brain/6bd2d46e/plan-issue-519.md"

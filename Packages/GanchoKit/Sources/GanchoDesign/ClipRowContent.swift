@@ -65,6 +65,8 @@ public struct ClipRowContent: Equatable, Sendable {
         let first = lines.first ?? ""
         let title = item.title.trimmingCharacters(in: .whitespacesAndNewlines)
         let counted = lineCount(of: item.preview).map { [Detail.lines($0)] } ?? []
+        // A cut preview would hand its cut tail to the path as the filename.
+        let wholePath = item.preview.count < storedPreviewLimit
 
         switch item.kind {
         case .url:
@@ -90,9 +92,11 @@ public struct ClipRowContent: Equatable, Sendable {
             let facts = imageFacts(for: item).map(Detail.verbatim)
             return (title.isEmpty ? .kindName(.image) : .text(title), facts)
         case .fileReference:
-            return plainFileReference(first: first, title: title)
+            return plainFileReference(first: first, title: title, wholePath: wholePath)
         case .text, .richText:
-            return plainText(lines: lines, title: title, kind: item.kind, counted: counted)
+            return plainText(
+                lines: lines, title: title, kind: item.kind, counted: counted,
+                wholePath: wholePath)
         case .uuid:
             let titled = nonRedundantTitle(title, headline: first, kind: .uuid)
             return (.value(first), titled.isEmpty ? [.kindName(item.kind)] : titled)
@@ -102,8 +106,10 @@ public struct ClipRowContent: Equatable, Sendable {
         }
     }
 
-    private static func plainFileReference(first: String, title: String) -> (Headline, [Detail]) {
-        if let path = ClipPathParts(text: first) {
+    private static func plainFileReference(
+        first: String, title: String, wholePath: Bool
+    ) -> (Headline, [Detail]) {
+        if wholePath, let path = ClipPathParts(text: first) {
             let titled = nonRedundantTitle(title, headline: first, kind: .fileReference)
             let parentDetail = titled.isEmpty ? [Detail.verbatim(path.parent)] : titled
             return (
@@ -120,13 +126,14 @@ public struct ClipRowContent: Equatable, Sendable {
     }
 
     private static func plainText(
-        lines: [String], title: String, kind: ClipContentKind, counted: [Detail]
+        lines: [String], title: String, kind: ClipContentKind, counted: [Detail],
+        wholePath: Bool
     ) -> (Headline, [Detail]) {
         let first = lines.first ?? ""
         if !ClipTitlePresentation.isRedundant(title: title, with: first, kind: kind) {
             return (.text(title), [lines.first].compactMap(\.self).map(Detail.verbatim) + counted)
         }
-        if lines.count == 1, let path = ClipPathParts(text: first) {
+        if wholePath, lines.count == 1, let path = ClipPathParts(text: first) {
             return (.path(parent: path.parent, filename: path.filename), [.verbatim(path.parent)])
         }
         return (
