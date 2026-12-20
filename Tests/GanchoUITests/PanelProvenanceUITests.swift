@@ -40,7 +40,9 @@ final class PanelProvenanceUITests: XCTestCase {
         XCTAssertTrue(header.descendants(matching: .any)["peek-age"].firstMatch.exists)
         // Sync is off in UI tests, so the chip says nothing rather than guess.
         XCTAssertFalse(header.descendants(matching: .any)["peek-sync-state"].firstMatch.exists)
-        XCTAssertTrue(app.staticTexts["preview-title"].firstMatch.exists)
+        XCTAssertFalse(
+            app.staticTexts["Untitled"].firstMatch.exists,
+            "untitled clips must not render an Untitled placeholder")
         // The headline carries the decoded path; each parameter decodes in its own chip.
         let headline = app.staticTexts["peek-link-headline"].firstMatch
         XCTAssertTrue(headline.exists)

@@ -9,45 +9,130 @@ struct PeekSyncStateKey: Equatable {
     let status: SyncStatus
 }
 
-/// The provenance caption: kind, source app, age, boards, sync state and
-/// expiry on one line. A masked clip shows only its kind and expiry, like its
-/// row; with previews hidden it says the kind is all there is.
+/// Compact Gancho-styled key-value Information block shown below the Peek
+/// preview: Source (with local app icon), Type, Copied, Length / Dimensions,
+/// Boards, Sync, and Expiry. Masked clips disclose only Type and Expiry;
+/// hidden-preview mode discloses only Type ("Kind only").
 struct PeekProvenanceHeader: View {
     enum Disclosure {
         case full, masked, kindOnly
     }
 
     let item: ClipItem
+    /// Counted by the peek once per body change, never per render.
+    let textCounts: ClipPeekMetrics.TextCounts?
     let boards: [Pinboard]
     let syncState: ClipUploadState?
     let disclosure: Disclosure
     /// Off when the peek's own countdown already shows the expiry.
     var showsExpiry = true
 
+    @Environment(\.panelTypeScale) private var typeScale
     /// A label that changes while a context menu is open re-lays out the panel
     /// and closes the submenu, so the labels hold this date until it ends.
     @State private var menuTrackingDepth = 0
     @State private var frozenMenuDate: Date?
 
-    private struct Fact: Identifiable {
-        let id: String
-        let text: Text
-        var ink = AnyShapeStyle(GanchoTokens.Palette.ink3)
-    }
-
     var body: some View {
-        FlowLayout(spacing: 6) {
-            ForEach(Array(facts.enumerated()), id: \.element.id) { index, fact in
-                HStack(spacing: 6) {
-                    if index > 0 { Text(verbatim: "·").accessibilityHidden(true) }
-                    fact.text
-                        .foregroundStyle(fact.ink)
-                        .lineLimit(1)
-                        .accessibilityIdentifier(fact.id)
+        VStack(alignment: .leading, spacing: GanchoTokens.Spacing.xs) {
+            Rectangle()
+                .fill(GanchoTokens.Palette.hairline)
+                .frame(height: GanchoTokens.Stroke.hairline)
+                .padding(.top, GanchoTokens.Spacing.xxs)
+
+            Text("Information")
+                .panelFont(.caption, .semibold)
+                .foregroundStyle(GanchoTokens.Palette.ink3)
+
+            VStack(alignment: .leading, spacing: 6) {
+                if disclosure == .full, let bundleID = item.sourceAppBundleID {
+                    infoRow("Source") {
+                        HStack(spacing: 5) {
+                            if let icon = SourceApp.icon(forBundleID: bundleID) {
+                                Image(nsImage: icon)
+                                    .resizable()
+                                    .interpolation(.high)
+                                    .frame(width: 13 * typeScale, height: 13 * typeScale)
+                                    .clipShape(
+                                        RoundedRectangle(cornerRadius: 3, style: .continuous)
+                                    )
+                                    .accessibilityHidden(true)
+                            }
+                            Text(verbatim: SourceApp.displayName(forBundleID: bundleID))
+                                .lineLimit(1)
+                                .truncationMode(.tail)
+                        }
+                        .accessibilityElement(children: .combine)
+                        .accessibilityIdentifier("peek-source-app")
+                    }
+                }
+
+                infoRow("Type") {
+                    HStack(spacing: 5) {
+                        Text(item.kind.cardName)
+                            .accessibilityIdentifier("peek-kind")
+                        if disclosure == .kindOnly {
+                            Text(verbatim: "·")
+                                .foregroundStyle(GanchoTokens.Palette.ink3)
+                                .accessibilityHidden(true)
+                            Text("Kind only")
+                                .foregroundStyle(GanchoTokens.Palette.ink3)
+                                .accessibilityIdentifier("peek-kind-only")
+                        }
+                    }
+                }
+
+                if disclosure == .full {
+                    infoRow("Copied") {
+                        ageText
+                            .accessibilityIdentifier("peek-age")
+                    }
+
+                    if let dimensions = ClipPeekMetrics.imageDimensions(for: item) {
+                        infoRow("Dimensions") {
+                            Text(verbatim: dimensions)
+                                .panelFont(.caption, .medium, digits: true)
+                                .accessibilityIdentifier("peek-dimensions")
+                        }
+                    } else if let counts = textCounts {
+                        infoRow("Length") {
+                            lengthValue(counts)
+                                .accessibilityIdentifier("peek-length")
+                        }
+                    }
+
+                    if !boards.isEmpty {
+                        infoRow(boards.count == 1 ? "Board" : "Boards", labelID: "peek-boards") {
+                            HStack(spacing: 8) {
+                                ForEach(boards) { board in
+                                    HStack(spacing: 4) {
+                                        BoardIdentityMark(board: board, size: 10)
+                                        board.displayTitle.lineLimit(1)
+                                    }
+                                    .accessibilityElement(children: .combine)
+                                    .accessibilityIdentifier("peek-board-\(board.id.uuidString)")
+                                }
+                            }
+                        }
+                    }
+
+                    if let syncState {
+                        infoRow("Sync") {
+                            syncStateText(syncState)
+                                .accessibilityIdentifier("peek-sync-state")
+                        }
+                    }
+                }
+
+                if disclosure != .kindOnly, showsExpiry, let expiresAt = item.expiresAt {
+                    infoRow("Expires") {
+                        expiryText(expiresAt)
+                            .foregroundStyle(GanchoTokens.Palette.warningInk)
+                            .accessibilityIdentifier("peek-expiry")
+                    }
                 }
             }
         }
-        .peekCaps()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("peek-provenance")
         .onReceive(NotificationCenter.default.publisher(for: NSMenu.didBeginTrackingNotification)) {
@@ -66,46 +151,56 @@ struct PeekProvenanceHeader: View {
         }
     }
 
-    private var facts: [Fact] {
-        var facts = [Fact(id: "peek-kind", text: Text(item.kind.cardName))]
-        if disclosure == .kindOnly {
-            return facts + [Fact(id: "peek-kind-only", text: Text("Kind only"))]
+    private func infoRow<Value: View>(
+        _ label: LocalizedStringKey,
+        labelID: String? = nil,
+        @ViewBuilder value: () -> Value
+    ) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: GanchoTokens.Spacing.sm) {
+            if let labelID {
+                Text(label)
+                    .panelFont(.caption)
+                    .foregroundStyle(GanchoTokens.Palette.ink3)
+                    .accessibilityIdentifier(labelID)
+            } else {
+                Text(label)
+                    .panelFont(.caption)
+                    .foregroundStyle(GanchoTokens.Palette.ink3)
+            }
+            Spacer(minLength: GanchoTokens.Spacing.sm)
+            value()
+                .panelFont(.caption, .medium)
+                .foregroundStyle(GanchoTokens.Palette.ink2)
+                .lineLimit(1)
         }
-        if disclosure == .full {
-            if let bundleID = item.sourceAppBundleID {
-                facts.append(
-                    Fact(
-                        id: "peek-source-app",
-                        text: Text(verbatim: SourceApp.displayName(forBundleID: bundleID))))
+    }
+
+    @ViewBuilder
+    private func lengthValue(_ counts: ClipPeekMetrics.TextCounts) -> some View {
+        if counts.lines > 1 {
+            HStack(spacing: 4) {
+                Text("\(counts.characters) characters")
+                Text(verbatim: "·")
+                    .foregroundStyle(GanchoTokens.Palette.ink3)
+                    .accessibilityHidden(true)
+                Text("\(counts.lines) lines")
             }
-            facts.append(Fact(id: "peek-age", text: ageText))
-            if !boards.isEmpty {
-                facts.append(
-                    Fact(
-                        id: "peek-boards", text: boards.count == 1 ? Text("Board") : Text("Boards"))
-                )
-            }
-            facts += boards.map {
-                Fact(id: "peek-board-\($0.id.uuidString)", text: $0.displayTitle)
-            }
-            switch syncState {
-            case .synced: facts.append(Fact(id: "peek-sync-state", text: Text("Synced")))
-            case .waiting: facts.append(Fact(id: "peek-sync-state", text: Text("Waiting to sync")))
-            case .localOnly:
-                facts.append(Fact(id: "peek-sync-state", text: Text("Too large to sync")))
-            case nil: break
-            }
+        } else {
+            Text("\(counts.characters) characters")
         }
-        if showsExpiry, let expiresAt = item.expiresAt {
-            let text =
-                expiresAt <= frozenMenuDate ?? .now
-                ? Text("Expired") : Text("Expires \(relativeText(to: expiresAt))")
-            facts.append(
-                Fact(
-                    id: "peek-expiry", text: text,
-                    ink: AnyShapeStyle(GanchoTokens.Palette.warningInk)))
+    }
+
+    private func syncStateText(_ state: ClipUploadState) -> Text {
+        switch state {
+        case .synced: Text("Synced")
+        case .waiting: Text("Waiting to sync")
+        case .localOnly: Text("Too large to sync")
         }
-        return facts
+    }
+
+    private func expiryText(_ expiresAt: Date) -> Text {
+        expiresAt <= frozenMenuDate ?? .now
+            ? Text("Expired") : relativeText(to: expiresAt)
     }
 
     private var ageText: Text {

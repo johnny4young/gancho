@@ -152,9 +152,14 @@ public struct ClipRowContent: Equatable, Sendable {
     /// The number of lines, from two up, when the preview is the whole clip.
     static func lineCount(of preview: String) -> Int? {
         guard preview.count < storedPreviewLimit else { return nil }
-        let count = preview.trimmingCharacters(in: .whitespacesAndNewlines)
-            .split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).count
+        let count = trimmedLineCount(of: preview)
         return count > 1 ? count : nil
+    }
+
+    /// Lines once outer whitespace is trimmed, so the row and the peek agree.
+    static func trimmedLineCount(of text: String) -> Int {
+        text.trimmingCharacters(in: .whitespacesAndNewlines)
+            .split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).count
     }
 
     /// "rgb 255 107 74" under a hex value; the hex under any other notation.
