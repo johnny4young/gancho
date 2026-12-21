@@ -229,14 +229,15 @@ extension GRDBClipboardStore {
     }
 
     /// Records one successful reuse and resolves a one-shot promotion candidate
-    /// in the same write transaction. The query returns metadata only; content
-    /// is neither loaded nor logged. Exact equality makes the nudge one-shot:
-    /// the next use advances past the threshold. A dismissed clip counts from
+    /// in the same write transaction. Only a paste stamps `lastPastedAt`. The
+    /// query returns metadata only; content is neither loaded nor logged. Exact
+    /// equality makes the nudge one-shot: the next use advances past the threshold. A dismissed clip counts from
     /// its uses when dismissed, and a clip turned down for good never returns.
     @discardableResult
     public func recordUseAndSnippetSuggestion(
         id: UUID, now: Date = .now,
-        requiredUses: Int = SnippetLimits.promotionSuggestionUseThreshold
+        requiredUses: Int = SnippetLimits.promotionSuggestionUseThreshold,
+        isPaste: Bool
     ) async throws -> ClipItem? {
         // The candidate rule never nudges the user to permanently retain and
         // sync a masked-preview kind (secret/card/JWT): promotion would outlive
@@ -245,6 +246,11 @@ extension GRDBClipboardStore {
             try db.execute(
                 sql: "UPDATE clip SET uses = uses + 1, lastUsedAt = ? WHERE id = ?",
                 arguments: [now, id.uuidString])
+            if isPaste {
+                try db.execute(
+                    sql: "UPDATE clip SET lastPastedAt = ? WHERE id = ?",
+                    arguments: [now, id.uuidString])
+            }
             return try ClipRow.filter(
                 sql: "id = ? AND " + Self.snippetCandidateSQL(usesComparison: "="),
                 arguments: [id.uuidString, requiredUses]

@@ -46,9 +46,10 @@ struct DatabaseMigrationTests {
                 "v29-paste-events",
                 "v30-clip-parts",
                 "v31-mcp-access-context",
-                "v32-snippet-suggestions"
+                "v32-snippet-suggestions",
+                "v33-last-pasted"
             ])
-        #expect(Set(GanchoDatabaseMigrator.identifiers).count == 32)
+        #expect(Set(GanchoDatabaseMigrator.identifiers).count == 33)
     }
 
     @Test(
@@ -111,6 +112,32 @@ struct DatabaseMigrationTests {
         #expect(try await store.content(for: secret) == .text("body \(secret.uuidString)"))
         #expect(try await store.systemFields(for: plain) == Data([2]))
         #expect(try await store.pendingUploadIDs() == [plain])
+    }
+
+    @Test("v33 adds an empty paste time, leaves last use alone, and indexes the paste order")
+    func lastPastedMigration() async throws {
+        let (store, directory) = try makeStore()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try store.migrate(upTo: GanchoDatabaseMigrator.Identifier.snippetSuggestions.rawValue)
+        let clipID = UUID()
+        let usedAt = Date(timeIntervalSince1970: 1_800_000_500)
+        try await store.writer.write { db in
+            try Self.insertLegacyClip(id: clipID, marker: "v32", in: db)
+            try db.execute(
+                sql: "UPDATE clip SET lastUsedAt = ? WHERE id = ?",
+                arguments: [usedAt, clipID.uuidString])
+        }
+
+        try store.migrate()
+
+        let item = try #require(try await store.item(id: clipID))
+        #expect(item.lastUsedAt == usedAt)
+        #expect(item.lastPastedAt == nil, "drags and other devices' uses are not pastes")
+        let indexSQL = try await store.writer.read { db in
+            try String.fetchOne(
+                db, sql: "SELECT sql FROM sqlite_master WHERE name = 'idx_clip_recent_paste'")
+        }
+        #expect(indexSQL?.contains("WHERE isArchived = 0") == true)
     }
 
     /// A store carrying enough rows AND statistics for the planner to make a

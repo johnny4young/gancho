@@ -439,10 +439,10 @@ struct GRDBClipboardStoreTests {
 
         let candidate = try await store.recordUseAndSnippetSuggestion(
             id: item.id, now: Date(timeIntervalSince1970: 1_800_000_000),
-            requiredUses: SnippetLimits.promotionSuggestionUseThreshold)
+            requiredUses: SnippetLimits.promotionSuggestionUseThreshold, isPaste: true)
         let afterThreshold = try await store.recordUseAndSnippetSuggestion(
             id: item.id, now: Date(timeIntervalSince1970: 1_800_000_060),
-            requiredUses: SnippetLimits.promotionSuggestionUseThreshold)
+            requiredUses: SnippetLimits.promotionSuggestionUseThreshold, isPaste: true)
 
         #expect(candidate?.id == item.id)
         #expect(candidate?.uses == SnippetLimits.promotionSuggestionUseThreshold)
@@ -471,13 +471,13 @@ struct GRDBClipboardStoreTests {
 
         let sensitiveCandidate = try await store.recordUseAndSnippetSuggestion(
             id: sensitive.id, now: .now,
-            requiredUses: SnippetLimits.promotionSuggestionUseThreshold)
+            requiredUses: SnippetLimits.promotionSuggestionUseThreshold, isPaste: true)
         let archivedCandidate = try await store.recordUseAndSnippetSuggestion(
             id: archived.id, now: .now,
-            requiredUses: SnippetLimits.promotionSuggestionUseThreshold)
+            requiredUses: SnippetLimits.promotionSuggestionUseThreshold, isPaste: true)
         let snippetCandidate = try await store.recordUseAndSnippetSuggestion(
             id: snippet.id, now: .now,
-            requiredUses: SnippetLimits.promotionSuggestionUseThreshold)
+            requiredUses: SnippetLimits.promotionSuggestionUseThreshold, isPaste: true)
 
         #expect(sensitiveCandidate == nil)
         #expect(archivedCandidate == nil)
@@ -523,7 +523,7 @@ struct GRDBClipboardStoreTests {
 }
 
 extension GRDBClipboardStoreTests {
-    @Test("Last-use recents move a pasted clip up but keep pins in capture order")
+    @Test("Paste recents move a pasted clip up, ignore drags, and keep pins in capture order")
     func lastUseRecentsKeepPinOrder() async throws {
         let (store, dir) = try makeStore()
         defer { try? FileManager.default.removeItem(at: dir) }
@@ -537,29 +537,65 @@ extension GRDBClipboardStoreTests {
             createdAt: now.addingTimeInterval(-120), preview: "pinned new",
             contentHash: "h-pin-new", isPinned: true)
         let pasted = ClipItem(createdAt: oldCreatedAt, preview: "pasted", contentHash: "h-pasted")
+        let dragged = ClipItem(
+            createdAt: oldCreatedAt.addingTimeInterval(-60), preview: "dragged",
+            contentHash: "h-dragged")
         let newest = ClipItem(
             createdAt: now.addingTimeInterval(-60), preview: "newest", contentHash: "h-newest")
-        for item in [pinnedOld, pinnedNew, pasted, newest] {
+        // Pasted before it was copied again: the newer capture wins.
+        let recopied = ClipItem(
+            createdAt: now.addingTimeInterval(-30),
+            lastPastedAt: now.addingTimeInterval(-2 * 86_400), preview: "recopied",
+            contentHash: "h-recopied")
+        for item in [pinnedOld, pinnedNew, pasted, dragged, newest, recopied] {
             try await store.insert(item, content: .text(item.preview))
         }
 
-        try await store.recordUse(id: pinnedOld.id, now: now)
-        try await store.recordUse(id: pasted.id, now: now)
+        try await store.recordUseAndSnippetSuggestion(id: pinnedOld.id, now: now, isPaste: true)
+        try await store.recordUseAndSnippetSuggestion(id: pasted.id, now: now, isPaste: true)
+        try await store.recordUseAndSnippetSuggestion(
+            id: dragged.id, now: now.addingTimeInterval(1), isPaste: false)
 
         let byLastUse = try await store.recentByLastUse(offset: 0, limit: 10).map(\.id)
         let byCapture = try await store.recentForBrowse(offset: 0, limit: 10).map(\.id)
-        #expect(byLastUse == [pinnedNew.id, pinnedOld.id, pasted.id, newest.id])
-        #expect(byCapture == [pinnedNew.id, pinnedOld.id, newest.id, pasted.id])
+        #expect(
+            byLastUse == [pinnedNew.id, pinnedOld.id, pasted.id, recopied.id, newest.id, dragged.id]
+        )
+        #expect(
+            byCapture == [pinnedNew.id, pinnedOld.id, recopied.id, newest.id, pasted.id, dragged.id]
+        )
         // Pages stitch across the pinned/unpinned boundary.
         #expect(
             try await store.recentByLastUse(offset: 1, limit: 2).map(\.id)
                 == [pinnedOld.id, pasted.id])
-        #expect(try await store.recentByLastUse(offset: 3, limit: 5).map(\.id) == [newest.id])
+        #expect(
+            try await store.recentByLastUse(offset: 3, limit: 5).map(\.id)
+                == [recopied.id, newest.id, dragged.id])
         let fetched = try #require(try await store.items().first { $0.id == pasted.id })
         #expect(abs(fetched.createdAt.timeIntervalSince(oldCreatedAt)) < 0.01)
     }
 
-    @Test("Both halves of the last-use recents walk an index without a sort")
+    @Test("Only a paste stamps the paste time; every use still bumps last use")
+    func onlyPasteStampsPasteTime() async throws {
+        let (store, dir) = try makeStore()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let pasted = ClipItem(preview: "pasted", contentHash: "h-paste")
+        let dragged = ClipItem(preview: "dragged", contentHash: "h-drag")
+        for item in [pasted, dragged] { try await store.insert(item, content: .text(item.preview)) }
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+
+        try await store.recordUseAndSnippetSuggestion(id: pasted.id, now: now, isPaste: true)
+        try await store.recordUseAndSnippetSuggestion(id: dragged.id, now: now, isPaste: false)
+
+        let pastedRow = try #require(try await store.item(id: pasted.id))
+        let draggedRow = try #require(try await store.item(id: dragged.id))
+        #expect(pastedRow.lastPastedAt == now)
+        #expect(draggedRow.lastPastedAt == nil)
+        #expect(pastedRow.lastUsedAt == now && draggedRow.lastUsedAt == now)
+        #expect(pastedRow.uses == 1 && draggedRow.uses == 1)
+    }
+
+    @Test("Both halves of the paste recents walk an index without a sort")
     func lastUseRecentsUseIndexes() async throws {
         let (store, dir) = try makeStore()
         defer { try? FileManager.default.removeItem(at: dir) }
@@ -567,7 +603,7 @@ extension GRDBClipboardStoreTests {
         let plans = try await store.writer.read { db in
             try [
                 GRDBClipboardStore.pinnedByCapture(now: .now),
-                GRDBClipboardStore.unpinnedByActivity(now: .now)
+                GRDBClipboardStore.unpinnedByPaste(now: .now)
             ].map { request in
                 let statement = try request.limit(100).makePreparedRequest(db).statement
                 return try Row.fetchAll(
@@ -577,7 +613,7 @@ extension GRDBClipboardStoreTests {
             }
         }
         #expect(plans[0].contains("idx_clip_browse"), "\(plans[0])")
-        #expect(plans[1].contains("idx_clip_recent_activity"), "\(plans[1])")
+        #expect(plans[1].contains("idx_clip_recent_paste"), "\(plans[1])")
         #expect(plans.allSatisfy { !$0.contains("TEMP B-TREE") }, "\(plans)")
     }
 }

@@ -37,6 +37,7 @@ enum GanchoDatabaseMigrator {
         case clipParts = "v30-clip-parts"
         case mcpAccessContext = "v31-mcp-access-context"
         case snippetSuggestions = "v32-snippet-suggestions"
+        case lastPasted = "v33-last-pasted"
     }
 
     static var identifiers: [String] {
@@ -107,8 +108,24 @@ enum GanchoDatabaseMigrator {
             try db.alter(table: "clip") { table in table.add(column: "parts", .text) }
         }
         GRDBClipboardStore.registerMCPAccessContextMigration(in: &migrator)
-        GRDBClipboardStore.registerSnippetSuggestionMigration(in: &migrator)
+        registerReuseMigrations(in: &migrator)
         return migrator
+    }
+
+    /// v32 snippet suggestions, then v33: the local paste time for "Move pasted
+    /// item to top". No backfill: `lastUsedAt` also counts drags and other
+    /// devices' uses.
+    private static func registerReuseMigrations(in migrator: inout DatabaseMigrator) {
+        GRDBClipboardStore.registerSnippetSuggestionMigration(in: &migrator)
+        migrator.registerMigration(Identifier.lastPasted.rawValue) { db in
+            try db.alter(table: "clip") { table in table.add(column: "lastPastedAt", .datetime) }
+            // The expression must match `GRDBClipboardStore.pasteOrCaptureSQL`
+            // textually, or the planner falls back to a full sort.
+            try db.execute(
+                sql: "CREATE INDEX IF NOT EXISTS idx_clip_recent_paste ON clip "
+                    + "(isPinned DESC, IFNULL(MAX(lastPastedAt, createdAt), createdAt) DESC) "
+                    + "WHERE isArchived = 0")
+        }
     }
 
     /// Registered after v27 in `make()`; GRDB applies migrations in registration order.

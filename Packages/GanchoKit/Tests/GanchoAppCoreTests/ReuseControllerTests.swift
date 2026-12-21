@@ -17,6 +17,7 @@ private actor ReuseStoreSpy: ClipboardStore, ReuseUsageStoring {
     func eventLog() -> [String] { events }
     func storedIDs() -> [UUID] { storage.map(\.id) }
     func deletionCount() -> Int { deleteCount }
+    func lastPastedAt(of id: UUID) -> Date? { storage.first { $0.id == id }?.lastPastedAt }
 
     @discardableResult
     func insert(_ item: ClipItem, content: ClipContent?) async throws -> ClipItem {
@@ -55,7 +56,7 @@ private actor ReuseStoreSpy: ClipboardStore, ReuseUsageStoring {
     func exportCSV() async throws -> Data { Data() }
 
     func recordUseAndSnippetSuggestion(
-        id: UUID, now: Date, requiredUses: Int
+        id: UUID, now: Date, requiredUses: Int, isPaste: Bool
     ) async throws -> ClipItem? {
         guard let index = storage.firstIndex(where: { $0.id == id }) else {
             events.append("use:missing")
@@ -65,6 +66,7 @@ private actor ReuseStoreSpy: ClipboardStore, ReuseUsageStoring {
         events.append("use:\(preview)")
         storage[index].uses += 1
         storage[index].lastUsedAt = now
+        if isPaste { storage[index].lastPastedAt = now }
         let updated = storage[index]
         guard updated.uses == requiredUses, !updated.isSensitive else { return nil }
         return updated
@@ -173,6 +175,19 @@ struct ReuseControllerTests {
         #expect(controller.activeSearchQuery.isEmpty)
         #expect(controller.recentItems.map(\.id) == [second.id, first.id])
         #expect(await controller.recentSearches() == ["invoice"])
+        #expect(await store.lastPastedAt(of: second.id) == Date(timeIntervalSince1970: 100))
+    }
+
+    @Test("A snippet insertion is a paste and stamps the paste time")
+    func recordSnippetPasteStampsPasteTime() async {
+        let store = ReuseStoreSpy()
+        let snippet = clip("signature")
+        await store.seed([snippet])
+        let controller = makeController(store: store)
+
+        await controller.recordSnippetPaste(of: snippet, now: Date(timeIntervalSince1970: 300))
+
+        #expect(await store.lastPastedAt(of: snippet.id) == Date(timeIntervalSince1970: 300))
     }
 
     @Test("A successful third use returns one non-sensitive snippet candidate")
@@ -219,6 +234,7 @@ struct ReuseControllerTests {
         #expect(await store.eventLog() == ["use:second", "search:reference"])
         #expect(controller.recentItems.map(\.id) == [first.id, second.id])
         #expect(controller.activeSearchQuery.isEmpty)
+        #expect(await store.lastPastedAt(of: second.id) == nil, "a drag is not a paste")
     }
 
     @Test("Disabling search memory persists the choice, clears history, and blocks new queries")

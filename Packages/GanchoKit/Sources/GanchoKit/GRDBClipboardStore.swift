@@ -452,9 +452,9 @@ public final class GRDBClipboardStore: ClipboardStore, ClipImporting {
         }
     }
 
-    /// Recents by last use for the panel: pins keep their capture order and
-    /// only unpinned rows order by `lastUsedAt ?? createdAt`. Two reads so each
-    /// half walks its own index (`idx_clip_browse`, `idx_clip_recent_activity`).
+    /// Recents for "Move pasted item to top": pins keep their capture order and
+    /// unpinned rows order by `ClipItem.lastPastedOrCapturedAt`. Two reads so
+    /// each half walks its own index (`idx_clip_browse`, `idx_clip_recent_paste`).
     public func recentByLastUse(offset: Int, limit: Int) async throws -> [ClipItem] {
         guard limit > 0 else { return [] }
         let now = Date.now
@@ -466,7 +466,7 @@ public final class GRDBClipboardStore: ClipboardStore, ClipImporting {
             }
             let remaining = limit - rows.count
             if remaining > 0 {
-                rows += try Self.unpinnedByActivity(now: now)
+                rows += try Self.unpinnedByPaste(now: now)
                     .limit(remaining, offset: max(0, offset - pinnedCount))
                     .fetchAll(db)
             }
@@ -483,13 +483,17 @@ public final class GRDBClipboardStore: ClipboardStore, ClipImporting {
             .order(Column("isPinned").desc, Column("createdAt").desc)
     }
 
-    static func unpinnedByActivity(now: Date) -> QueryInterfaceRequest<ClipRow> {
+    /// `ClipItem.lastPastedOrCapturedAt` in SQL; multi-argument MAX is NULL
+    /// when a clip was never pasted.
+    static let pasteOrCaptureSQL = "IFNULL(MAX(lastPastedAt, createdAt), createdAt)"
+
+    static func unpinnedByPaste(now: Date) -> QueryInterfaceRequest<ClipRow> {
         ClipRow
             .select(ClipRow.metadataColumns)
             .filter(Column("isArchived") == false)
             .filter(sql: Self.unexpiredPredicate, arguments: [now])
             .filter(Column("isPinned") == false)
-            .order(Column("isPinned").desc, (Column("lastUsedAt") ?? Column("createdAt")).desc)
+            .order(Column("isPinned").desc, SQL(sql: Self.pasteOrCaptureSQL).sqlExpression.desc)
     }
 
     /// Visible (non-archived) items — matches what lists show.

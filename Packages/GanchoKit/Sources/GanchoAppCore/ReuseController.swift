@@ -108,12 +108,12 @@ public final class ReuseController {
                 ? items.filter { !deletionCoordinator.isPending($0.id) } : items)
     }
 
-    /// Records the local ranking/search signals after a paste succeeds (the use
-    /// bumps `lastUsedAt`, which moves the clip to the top) and reconciles the
-    /// visible page from the store of record.
+    /// Records the local ranking/search signals after a paste succeeds (the
+    /// paste time is what "Move pasted item to top" orders by) and reconciles
+    /// the visible page from the store of record.
     @discardableResult
     public func recordPaste(of item: ClipItem, now: Date = .now) async -> ClipItem? {
-        let suggestion = await recordUseAndSnippetSuggestion(for: item, now: now)
+        let suggestion = await recordUseAndSnippetSuggestion(for: item, now: now, isPaste: true)
         await rememberActiveSearch(now: now)
         await refreshRecents()
         return suggestion
@@ -123,7 +123,7 @@ public final class ReuseController {
     /// the pointer, so it records usage/search without refreshing the page.
     @discardableResult
     public func recordDragDelivery(of item: ClipItem, now: Date = .now) async -> ClipItem? {
-        let suggestion = await recordUseAndSnippetSuggestion(for: item, now: now)
+        let suggestion = await recordUseAndSnippetSuggestion(for: item, now: now, isPaste: false)
         await rememberActiveSearch(now: now)
         return suggestion
     }
@@ -131,7 +131,7 @@ public final class ReuseController {
     /// Snippet insertion bumps frecency and refreshes, but it does not consume
     /// the panel's search query.
     public func recordSnippetPaste(of item: ClipItem, now: Date = .now) async {
-        _ = await recordUseAndSnippetSuggestion(for: item, now: now)
+        _ = await recordUseAndSnippetSuggestion(for: item, now: now, isPaste: true)
         await refreshRecents()
     }
 
@@ -291,11 +291,11 @@ public final class ReuseController {
     }
 
     private func recordUseAndSnippetSuggestion(
-        for item: ClipItem, now: Date
+        for item: ClipItem, now: Date, isPaste: Bool
     ) async -> ClipItem? {
         try? await usageStore?.recordUseAndSnippetSuggestion(
             id: item.id, now: now,
-            requiredUses: SnippetLimits.promotionSuggestionUseThreshold)
+            requiredUses: SnippetLimits.promotionSuggestionUseThreshold, isPaste: isPaste)
     }
 
     private func updateRecentItems(_ items: [ClipItem]) {

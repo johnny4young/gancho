@@ -17,13 +17,15 @@ struct PanelSearchOrderingTests {
         let oldest = calendar.date(byAdding: .day, value: -1, to: older) ?? now
 
         let pinned = ClipItem(createdAt: oldest, preview: "Pinned", isPinned: true)
-        let promotedOld = ClipItem(createdAt: older, lastUsedAt: now, preview: "Reused old clip")
+        let promotedOld = ClipItem(createdAt: older, lastPastedAt: now, preview: "Reused old clip")
         let freshToday = ClipItem(createdAt: earlierToday, preview: "Fresh today clip")
         let untouchedOld = ClipItem(createdAt: oldest, preview: "Older clip")
+        // Dragged out today but never pasted: it keeps its capture bucket.
+        let draggedOld = ClipItem(createdAt: older, lastUsedAt: now, preview: "Dragged old clip")
 
         let source = PanelSearchFakeSource()
-        source.recent = [pinned, freshToday, promotedOld, untouchedOld]
-        source.activity = [pinned, promotedOld, freshToday, untouchedOld]
+        source.recent = [pinned, freshToday, promotedOld, draggedOld, untouchedOld]
+        source.activity = [pinned, promotedOld, freshToday, draggedOld, untouchedOld]
 
         let model = PanelSearchModel(source: source, ordersByLastUsed: true)
         await model.refresh()
@@ -32,7 +34,7 @@ struct PanelSearchOrderingTests {
         #expect(initialIDs.first == .pinned)
         #expect(model.groups[1].section == .date(.today))
         #expect(model.groups[1].rows.map(\.id) == [promotedOld.id, freshToday.id])
-        #expect(model.groups.last?.rows.map(\.id) == [untouchedOld.id])
+        #expect(model.groups.last?.rows.map(\.id) == [draggedOld.id, untouchedOld.id])
 
         // Switching off regroups the capture-ordered rows by createdAt.
         model.ordersByLastUsed = false
@@ -41,7 +43,8 @@ struct PanelSearchOrderingTests {
         #expect(Set(captureIDs).count == captureIDs.count)
         #expect(model.groups[1].section == .date(.today))
         #expect(model.groups[1].rows.map(\.id) == [freshToday.id])
-        #expect(model.groups.last?.rows.map(\.id) == [promotedOld.id, untouchedOld.id])
+        #expect(
+            model.groups.last?.rows.map(\.id) == [promotedOld.id, draggedOld.id, untouchedOld.id])
     }
 
     @Test("Rows keep the grouping of the ordering they were loaded with until the refresh")
@@ -55,7 +58,7 @@ struct PanelSearchOrderingTests {
         let freshToday = ClipItem(createdAt: earlierToday, preview: "Fresh today clip")
         let fromYesterday = ClipItem(createdAt: yesterday, preview: "Yesterday clip")
         let promotedOld = ClipItem(
-            createdAt: yearsAgo, lastUsedAt: now, preview: "Reused old clip")
+            createdAt: yearsAgo, lastPastedAt: now, preview: "Reused old clip")
 
         let source = PanelSearchFakeSource()
         source.recent = [freshToday, fromYesterday, promotedOld]
@@ -80,7 +83,7 @@ struct PanelSearchOrderingTests {
         let pinned = ClipItem(
             createdAt: now.addingTimeInterval(-300), preview: "Pin", isPinned: true)
         let first = ClipItem(
-            createdAt: now.addingTimeInterval(-60), lastUsedAt: now, preview: "One")
+            createdAt: now.addingTimeInterval(-60), lastPastedAt: now, preview: "One")
         let second = ClipItem(createdAt: now, preview: "Two")
         // A full first page, so a stale loadMore would really fetch the next one.
         let older = (0..<ClipListCore.pageSize).map {
@@ -136,6 +139,44 @@ struct PanelSearchOrderingTests {
         #expect(model.selectedItem?.id == top.id, "a filter keeps its own order")
     }
 
+    @Test("A recopy after a paste groups and ages by the newer capture")
+    func recopyAfterPasteUsesCaptureTime() {
+        let now = Date()
+        let pasted = ClipItem(createdAt: now.addingTimeInterval(-60), lastPastedAt: now)
+        let recopied = ClipItem(createdAt: now, lastPastedAt: now.addingTimeInterval(-86_400))
+        #expect(pasted.lastPastedOrCapturedAt == now)
+        #expect(recopied.lastPastedOrCapturedAt == now)
+        #expect(ClipItem(createdAt: now).lastPastedOrCapturedAt == now)
+    }
+
+    @Test("Dragged rows below the newest capture don't keep the follow walk loading")
+    func draggedRowsDoNotExtendNewestCaptureWalk() async {
+        let now = Date()
+        let yearsAgo = now.addingTimeInterval(-5 * 365 * 86_400)
+        let half = ClipListCore.pageSize / 2
+        let pasted = (0..<half).map {
+            ClipItem(
+                createdAt: yearsAgo, lastPastedAt: now.addingTimeInterval(-Double($0)),
+                preview: "Pasted \($0)")
+        }
+        let newestCapture = ClipItem(createdAt: now.addingTimeInterval(-3_600), preview: "Copied")
+        // Dragged out just now, never pasted: they sit by capture time.
+        let dragged = (0..<ClipListCore.pageSize).map {
+            ClipItem(
+                createdAt: yearsAgo.addingTimeInterval(-Double($0)), lastUsedAt: now,
+                preview: "Dragged \($0)")
+        }
+        let source = PanelSearchFakeSource()
+        source.recent = [newestCapture] + pasted + dragged
+        source.activity = pasted + [newestCapture] + dragged
+
+        let model = PanelSearchModel(source: source, ordersByLastUsed: true)
+        model.followNewestClip()
+        await model.refresh()
+        #expect(model.selectedItem?.id == newestCapture.id)
+        #expect(model.results.count == ClipListCore.pageSize)
+    }
+
     @Test("Opening follows the newest capture even when it sits past the first page")
     func followsNewestCapturePastFirstPage() async {
         let now = Date()
@@ -144,7 +185,7 @@ struct PanelSearchOrderingTests {
         let used = (0..<(ClipListCore.pageSize + 20)).map {
             ClipItem(
                 createdAt: yearsAgo.addingTimeInterval(Double($0)),
-                lastUsedAt: now.addingTimeInterval(-Double($0)), preview: "Used \($0)")
+                lastPastedAt: now.addingTimeInterval(-Double($0)), preview: "Used \($0)")
         }
         let newestCapture = ClipItem(createdAt: now.addingTimeInterval(-3_600), preview: "Copied")
         let source = PanelSearchFakeSource()

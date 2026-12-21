@@ -778,6 +778,28 @@ extension SyncLocalStoreTests {
         #expect(try await store.pendingUploads().isEmpty)
     }
 
+    @Test("A remote update keeps the local paste time")
+    func remoteKeepsLocalPasteTime() async throws {
+        let store = try makeStore()
+        let base = Date(timeIntervalSince1970: 1_700_000_000)
+        let item = ClipItem(createdAt: base, updatedAt: base, preview: "hi", contentHash: "h")
+        try await store.insert(item, content: .text("hi"))
+        try await store.markUploaded(id: item.id, systemFields: Data([1]))
+        let pastedAt = base.addingTimeInterval(10)
+        try await store.recordUseAndSnippetSuggestion(id: item.id, now: pastedAt, isPaste: true)
+
+        var remote = item
+        remote.updatedAt = base.addingTimeInterval(20)
+        remote.title = "Remote"
+        #expect(
+            try await store.applyRemoteUpsert(
+                remote, content: .text("hi"), systemFields: Data([2])))
+
+        let local = try #require(try await store.item(id: item.id))
+        #expect(local.title == "Remote")
+        #expect(local.lastPastedAt == pastedAt)
+    }
+
     @Test("A remote last-use time fills a clip never used on this device")
     func remoteLastUsedFillsNil() async throws {
         let store = try makeStore()

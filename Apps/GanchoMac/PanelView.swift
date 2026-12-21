@@ -1673,7 +1673,7 @@ struct PanelView: View {
             density: listDensity,
             displayTimestamp: (search.rowsOrderedByLastUsed && search.isGroupedView
                 && !item.isPinned)
-                ? (item.lastUsedAt ?? item.createdAt) : nil)
+                ? item.lastPastedOrCapturedAt : nil)
     }
 
     /// A row's context menu: context, pin and board assignment, and the rest.

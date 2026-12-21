@@ -3,7 +3,7 @@ import GanchoKit
 
 extension AppModel {
     /// UI-test hook: one today clip and one older clip to verify capture vs.
-    /// last-used ordering when "Move pasted item to top" is toggled.
+    /// last-paste ordering when "Move pasted item to top" is toggled.
     func seedMovePastedClipsIfRequested() -> Task<Void, Never>? {
         #if DEBUG
             guard CommandLine.arguments.contains("-seed-move-pasted-clips"),

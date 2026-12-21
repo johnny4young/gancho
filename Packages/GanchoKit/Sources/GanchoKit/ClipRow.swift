@@ -44,7 +44,7 @@ struct ClipRow: Codable, FetchableRecord, PersistableRecord, Sendable {
         Column("isSensitive"), Column("expiresAt"), Column("tags"), Column("isArchived"),
         Column("isSnippet"), Column("keyword"), Column("uses"),
         Column("contentTypeIdentifier"), Column("imageWidth"), Column("imageHeight"),
-        Column("parts")
+        Column("parts"), Column("lastPastedAt")
     ]
 
     /// The same projection for raw SQL, qualified so it can sit beside a join.
@@ -75,6 +75,7 @@ struct ClipRow: Codable, FetchableRecord, PersistableRecord, Sendable {
     var imageWidth: Int?
     var imageHeight: Int?
     var parts: String?
+    var lastPastedAt: Date?
 
     init(item: ClipItem) {
         id = item.id.uuidString
@@ -101,6 +102,7 @@ struct ClipRow: Codable, FetchableRecord, PersistableRecord, Sendable {
         imageWidth = item.imageInfo?.width
         imageHeight = item.imageInfo?.height
         parts = item.parts?.encoded
+        lastPastedAt = item.lastPastedAt
     }
 
     var item: ClipItem {
@@ -109,6 +111,7 @@ struct ClipRow: Codable, FetchableRecord, PersistableRecord, Sendable {
             createdAt: createdAt,
             updatedAt: updatedAt,
             lastUsedAt: lastUsedAt,
+            lastPastedAt: lastPastedAt,
             kind: ClipContentKind(rawValue: kind) ?? .text,
             title: title,
             preview: preview,

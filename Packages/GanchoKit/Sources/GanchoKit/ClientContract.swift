@@ -56,8 +56,9 @@ public protocol ClipReading: Sendable {
     /// Non-archived only; paginates like `items(offset:limit:)`.
     func recentForBrowse(offset: Int, limit: Int) async throws -> [ClipItem]
 
-    /// Recents by last use: pinned first in capture order, then the rest by
-    /// `lastUsedAt ?? createdAt`. Non-archived only; paginates like the others.
+    /// Recents by last paste: pinned first in capture order, then the rest by
+    /// `ClipItem.lastPastedOrCapturedAt`. Non-archived only; paginates like the
+    /// others.
     func recentByLastUse(offset: Int, limit: Int) async throws -> [ClipItem]
 
     /// Single-clip metadata fetch (membership/sensitive checks, deep links)
@@ -185,9 +186,10 @@ public protocol ReuseSuggestionProviding: Sendable {
     /// Records one successful reuse and returns the clip only when the updated
     /// counter equals `requiredUses` and the row is eligible for promotion.
     /// Sensitive, archived, and existing-snippet rows always return nil.
+    /// `isPaste` also stamps the local paste time; drags and copies pass false.
     @discardableResult
     func recordUseAndSnippetSuggestion(
-        id: UUID, now: Date, requiredUses: Int
+        id: UUID, now: Date, requiredUses: Int, isPaste: Bool
     ) async throws -> ClipItem?
 }
 

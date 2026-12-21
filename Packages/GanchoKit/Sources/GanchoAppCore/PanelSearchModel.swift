@@ -67,8 +67,8 @@ public struct PanelDateGroup: Identifiable, Sendable {
     public var createdBefore: Date? {
         didSet { if oldValue != createdBefore { invalidateRequests() } }
     }
-    /// Whether recents are requested by last use (`lastUsedAt ?? createdAt`)
-    /// instead of capture time (`createdAt`).
+    /// Whether recents are requested by last paste
+    /// (`ClipItem.lastPastedOrCapturedAt`) instead of capture time (`createdAt`).
     public var ordersByLastUsed = false {
         didSet { if oldValue != ordersByLastUsed { invalidateRequests() } }
     }
@@ -624,7 +624,7 @@ extension PanelSearchModel {
 
     static let newestCapturePageLimit = 5
 
-    /// Every row above the newest capture was used after it was captured, so
+    /// Every row above the newest capture was pasted after it was captured, so
     /// once the last row's activity predates the newest loaded capture, no
     /// newer capture can sit further down.
     private var newestCaptureIsLoaded: Bool {
@@ -632,7 +632,7 @@ extension PanelSearchModel {
         guard let last = unpinned.last, let newest = unpinned.map(\.createdAt).max() else {
             return true
         }
-        return (last.lastUsedAt ?? last.createdAt) < newest
+        return last.lastPastedOrCapturedAt < newest
     }
 
     /// Recompute the sections for the recent list — pinned first, then date
@@ -652,7 +652,7 @@ extension PanelSearchModel {
         var rows: [ClipItem] = []
         let byLastUse = rowsOrderedByLastUsed
         for item in filtered {
-            let groupDate = byLastUse ? (item.lastUsedAt ?? item.createdAt) : item.createdAt
+            let groupDate = byLastUse ? item.lastPastedOrCapturedAt : item.createdAt
             let itemSection: ClipSection =
                 item.isPinned ? .pinned : .date(DateBucket.of(groupDate, now: now))
             if itemSection != section {

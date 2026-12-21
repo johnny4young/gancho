@@ -31,7 +31,8 @@ struct SnippetSuggestionsTests {
     }
 
     private func use(_ store: GRDBClipboardStore, _ item: ClipItem) async throws -> ClipItem? {
-        try await store.recordUseAndSnippetSuggestion(id: item.id, requiredUses: threshold)
+        try await store.recordUseAndSnippetSuggestion(
+            id: item.id, requiredUses: threshold, isPaste: true)
     }
 
     @Test("From the threshold up, most used first, with the total past the limit")
