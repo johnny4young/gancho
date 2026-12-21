@@ -44,8 +44,7 @@ struct PanelFreshOpenAndEscapeTests {
         let source = PanelSearchFakeSource()
         let pinned = ClipItem(preview: "Pinned clip", isPinned: true)
         let newest = ClipItem(preview: "Newest unpinned")
-        let older = ClipItem(
-            createdAt: newest.createdAt.addingTimeInterval(-60), preview: "Older unpinned")
+        let older = ClipItem(preview: "Older unpinned")
         source.recent = [pinned, newest, older]
         source.board = [older]
 

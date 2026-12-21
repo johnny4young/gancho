@@ -12,14 +12,14 @@ struct PanelSearchOrderingTests {
         let now = Date()
         let calendar = Calendar.current
         let earlierToday = calendar.startOfDay(for: now)
-        let twoDaysAgo = calendar.date(byAdding: .day, value: -2, to: earlierToday) ?? now
-        let threeDaysAgo = calendar.date(byAdding: .day, value: -3, to: earlierToday) ?? now
+        // Years back, so both old clips share `.older` whatever today's date is.
+        let older = calendar.date(byAdding: .year, value: -5, to: earlierToday) ?? now
+        let oldest = calendar.date(byAdding: .day, value: -1, to: older) ?? now
 
-        let pinned = ClipItem(createdAt: threeDaysAgo, preview: "Pinned", isPinned: true)
-        let promotedOld = ClipItem(
-            createdAt: twoDaysAgo, lastUsedAt: now, preview: "Reused old clip")
+        let pinned = ClipItem(createdAt: oldest, preview: "Pinned", isPinned: true)
+        let promotedOld = ClipItem(createdAt: older, lastUsedAt: now, preview: "Reused old clip")
         let freshToday = ClipItem(createdAt: earlierToday, preview: "Fresh today clip")
-        let untouchedOld = ClipItem(createdAt: threeDaysAgo, preview: "Older clip")
+        let untouchedOld = ClipItem(createdAt: oldest, preview: "Older clip")
 
         let source = PanelSearchFakeSource()
         source.recent = [pinned, freshToday, promotedOld, untouchedOld]
@@ -50,12 +50,12 @@ struct PanelSearchOrderingTests {
         let calendar = Calendar.current
         let earlierToday = calendar.startOfDay(for: now)
         let yesterday = calendar.date(byAdding: .day, value: -1, to: earlierToday) ?? now
-        let threeDaysAgo = calendar.date(byAdding: .day, value: -3, to: earlierToday) ?? now
+        let yearsAgo = calendar.date(byAdding: .year, value: -5, to: earlierToday) ?? now
 
         let freshToday = ClipItem(createdAt: earlierToday, preview: "Fresh today clip")
         let fromYesterday = ClipItem(createdAt: yesterday, preview: "Yesterday clip")
         let promotedOld = ClipItem(
-            createdAt: threeDaysAgo, lastUsedAt: now, preview: "Reused old clip")
+            createdAt: yearsAgo, lastUsedAt: now, preview: "Reused old clip")
 
         let source = PanelSearchFakeSource()
         source.recent = [freshToday, fromYesterday, promotedOld]
@@ -110,5 +110,29 @@ struct PanelSearchOrderingTests {
         await model.loadMore()
         #expect(
             model.results.count == ClipListCore.pageSize + 3, "the next page reads activity order")
+    }
+
+    @Test("A board or filter still follows its top unpinned row under last-use ordering")
+    func boardAndFilterFollowTopUnpinnedRow() async {
+        let now = Date()
+        let top = ClipItem(createdAt: now.addingTimeInterval(-3_600), preview: "Top")
+        let newerBelow = ClipItem(createdAt: now, preview: "Newer below")
+        let source = PanelSearchFakeSource()
+        source.board = [top, newerBelow]
+        source.searchResults = [top, newerBelow]
+
+        let model = PanelSearchModel(source: source, ordersByLastUsed: true)
+        model.selectedBoardID = UUID()
+        await model.refresh()
+        model.followNewestClip()
+        await model.refresh()
+        #expect(model.selectedItem?.id == top.id, "a board keeps its own order")
+
+        model.selectedBoardID = nil
+        model.selectedSourceAppBundleID = "com.apple.Safari"
+        await model.refresh()
+        model.followNewestClip()
+        await model.refresh()
+        #expect(model.selectedItem?.id == top.id, "a filter keeps its own order")
     }
 }

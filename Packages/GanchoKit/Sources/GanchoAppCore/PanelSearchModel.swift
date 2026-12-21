@@ -461,6 +461,8 @@ public struct PanelDateGroup: Identifiable, Sendable {
         if relatedSelection != nil, meaningIntent == intent {
             selectionModel.preserveEmptySelection()
         }
+        selectionModel.followsNewestCapture =
+            requestedContext.isAllClips && requestedContext.ordersByLastUsed
         results = page.items
         reachedEnd = page.reachedEnd
         snippetMatch = snippet

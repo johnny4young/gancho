@@ -15,6 +15,8 @@ import Observation
     private var newestFollow: NewestFollow?
 
     private enum NewestFollow { case anyRow, skippingPinned }
+    /// All clips in last-use order: follow the newest capture, not the top row.
+    var followsNewestCapture = false
 
     var snapshot: PanelSelectionState { state }
     var selectedIndex: Int { state.cursorIndex }
@@ -73,7 +75,10 @@ import Observation
         guard state.cursorIndex >= 0 else { return }
         if let newestFollow {
             let newest =
-                newestFollow == .skippingPinned ? Self.newestUnpinnedIndex(in: rows) ?? 0 : 0
+                newestFollow == .skippingPinned
+                ? (followsNewestCapture
+                    ? Self.newestUnpinnedIndex(in: rows)
+                    : rows.firstIndex(where: { !$0.isPinned })) ?? 0 : 0
             cursorID = nil
             apply(.replace(index: newest), in: rows)
             return

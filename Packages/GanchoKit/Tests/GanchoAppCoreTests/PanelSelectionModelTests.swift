@@ -1,4 +1,3 @@
-import Foundation
 import GanchoKit
 import Testing
 
@@ -7,10 +6,7 @@ import Testing
 @MainActor
 @Suite("Panel selection model")
 struct PanelSelectionModelTests {
-    /// Newest first, like the recent list.
-    private let rows = (0..<6).map {
-        ClipItem(createdAt: Date(timeIntervalSinceNow: -60 * Double($0 + 1)), preview: "item \($0)")
-    }
+    private let rows = (0..<6).map { ClipItem(preview: "item \($0)") }
 
     @Test("Visible selection stays ordered and follows the cursor")
     func visibleSelectionFollowsCursor() {
