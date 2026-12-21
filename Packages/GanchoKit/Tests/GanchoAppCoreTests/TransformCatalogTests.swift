@@ -101,6 +101,21 @@ struct TransformCatalogTests {
             panelHosted.rows == [.verb(.paste), .verb(.popOut), .verb(.shortcuts), .verb(.delete)])
         #expect(TransformRow.verb(.shortcuts).panelIdentifier == "action-row-shortcuts")
         #expect(ClipVerb.shortcuts.dockID == nil)
+
+        let quickURL = TransformCatalog.clipGroup(
+            dockIDs: ["preview-paste"], markdownLink: true, openURL: true)
+        #expect(
+            quickURL.rows == [
+                .verb(.paste), .verb(.openURL), .verb(.markdownLink), .verb(.delete)
+            ])
+        #expect(TransformRow.verb(.openURL).panelIdentifier == "action-row-open-url")
+        #expect(ClipVerb.openURL.dockID == nil)
+
+        let quickFile = TransformCatalog.clipGroup(
+            dockIDs: ["preview-paste"], markdownLink: false, revealInFinder: true)
+        #expect(quickFile.rows == [.verb(.paste), .verb(.revealInFinder), .verb(.delete)])
+        #expect(TransformRow.verb(.revealInFinder).panelIdentifier == "action-row-reveal-in-finder")
+        #expect(ClipVerb.revealInFinder.dockID == nil)
     }
 
     @Test("↑ and ↓ stop at the ends of the list instead of wrapping")
@@ -160,6 +175,24 @@ struct TransformCatalogTests {
                 row == .verb(.popOut) ? "Pop out" : ""
             }
             #expect(matches.flatMap(\.rows) == [.verb(.popOut)], "\(query)")
+        }
+
+        let quickOpenGroups = [
+            TransformCatalog.clipGroup(
+                dockIDs: ["preview-paste"], markdownLink: false, openURL: true,
+                revealInFinder: true)
+        ]
+        for query in ["browser", "navegador"] {
+            let matches = TransformCatalog.matching(quickOpenGroups, query: query) { row in
+                row == .verb(.openURL) ? "Open in browser" : ""
+            }
+            #expect(matches.flatMap(\.rows) == [.verb(.openURL)], "\(query)")
+        }
+        for query in ["finder", "carpeta"] {
+            let matches = TransformCatalog.matching(quickOpenGroups, query: query) { row in
+                row == .verb(.revealInFinder) ? "Reveal in Finder" : ""
+            }
+            #expect(matches.flatMap(\.rows) == [.verb(.revealInFinder)], "\(query)")
         }
     }
 

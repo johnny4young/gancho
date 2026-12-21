@@ -281,6 +281,22 @@ struct DetachedPeekView: View {
                     .keyboardShortcut("b", modifiers: [.command, .shift])
                 Button("") { model.copyImageText(item, surface: .peek) }
                     .keyboardShortcut("c", modifiers: [.command, .shift])
+                Button("") {
+                    if ClipQuickOpenTarget.canOfferOpenURL(
+                        item: item, previewsHidden: model.previewsHidden)
+                    {
+                        model.openInBrowser(item, dismissesMainPanel: false)
+                    }
+                }
+                .keyboardShortcut("o", modifiers: [.command, .shift])
+                Button("") {
+                    if ClipQuickOpenTarget.canOfferRevealInFinder(
+                        item: item, previewsHidden: model.previewsHidden)
+                    {
+                        model.revealInFinder(item, dismissesMainPanel: false)
+                    }
+                }
+                .keyboardShortcut("r", modifiers: [.command, .shift])
             }
             .disabled(commandsDisabled)
         }
