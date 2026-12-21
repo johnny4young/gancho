@@ -484,6 +484,7 @@ public struct PanelDateGroup: Identifiable, Sendable {
             loadMoreDeferred = false
             await loadMore()
         }
+        await loadUntilNewestCapture(request: request)
     }
 
     private func failSearch(_ failure: ClipSearchError, for requestedContext: Context) {
@@ -608,6 +609,32 @@ public struct PanelDateGroup: Identifiable, Sendable {
 }
 
 extension PanelSearchModel {
+    /// In last-use order the newest capture sits below every clip used since,
+    /// so page on (a bounded number of times) until it is loaded to follow it.
+    private func loadUntilNewestCapture(request: UUID) async {
+        for _ in 0..<Self.newestCapturePageLimit {
+            guard refreshID == request, selectionModel.isFollowingNewest,
+                selectionModel.followsNewestCapture, !reachedEnd, !newestCaptureIsLoaded
+            else { return }
+            let loaded = results.count
+            await loadMore()
+            guard results.count > loaded else { return }
+        }
+    }
+
+    static let newestCapturePageLimit = 5
+
+    /// Every row above the newest capture was used after it was captured, so
+    /// once the last row's activity predates the newest loaded capture, no
+    /// newer capture can sit further down.
+    private var newestCaptureIsLoaded: Bool {
+        let unpinned = filtered.filter { !$0.isPinned }
+        guard let last = unpinned.last, let newest = unpinned.map(\.createdAt).max() else {
+            return true
+        }
+        return (last.lastUsedAt ?? last.createdAt) < newest
+    }
+
     /// Recompute the sections for the recent list — pinned first, then date
     /// buckets. Called when the data or the kind filter changes (NOT per render),
     /// so the Calendar math over thousands of rows never lands on the scroll

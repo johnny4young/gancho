@@ -135,4 +135,26 @@ struct PanelSearchOrderingTests {
         await model.refresh()
         #expect(model.selectedItem?.id == top.id, "a filter keeps its own order")
     }
+
+    @Test("Opening follows the newest capture even when it sits past the first page")
+    func followsNewestCapturePastFirstPage() async {
+        let now = Date()
+        let yearsAgo = now.addingTimeInterval(-5 * 365 * 86_400)
+        // More clips used since the last copy than one page holds.
+        let used = (0..<(ClipListCore.pageSize + 20)).map {
+            ClipItem(
+                createdAt: yearsAgo.addingTimeInterval(Double($0)),
+                lastUsedAt: now.addingTimeInterval(-Double($0)), preview: "Used \($0)")
+        }
+        let newestCapture = ClipItem(createdAt: now.addingTimeInterval(-3_600), preview: "Copied")
+        let source = PanelSearchFakeSource()
+        source.recent = [newestCapture] + used
+        source.activity = used + [newestCapture]
+
+        let model = PanelSearchModel(source: source, ordersByLastUsed: true)
+        model.followNewestClip()
+        await model.refresh()
+        #expect(model.selectedItem?.id == newestCapture.id)
+        #expect(model.results.count == used.count + 1)
+    }
 }
