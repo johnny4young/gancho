@@ -129,6 +129,13 @@ final class PanelController: NSObject, NSWindowDelegate {
         set { defaults.set(newValue.rawValue, forKey: PanelListDensity.storageKey) }
     }
 
+    /// Whether the recent browse list orders by last use, so a reused clip
+    /// floats to the top. Off by default; the view reads the same key through `@AppStorage`.
+    var movePastedToTop: Bool {
+        get { PanelPasteBehavior.isEnabled(in: defaults) }
+        set { defaults.set(newValue, forKey: PanelPasteBehavior.storageKey) }
+    }
+
     var preferredContentSize: CGSize {
         let width = defaults.double(forKey: PreferenceKey.contentWidth)
         let height = defaults.double(forKey: PreferenceKey.contentHeight)

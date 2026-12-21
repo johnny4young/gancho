@@ -18,6 +18,7 @@ struct GeneralSettingsTab: View {
     @State private var textSize: PanelTextSize = .standard
     @State private var contentFont: PanelContentFont = .geist
     @State private var listDensity: PanelListDensity = .standard
+    @State private var movePastedToTop = false
     @State private var shortcutWarning: String?
     @State private var loginNote: String?
     @State private var transferNote: String?
@@ -153,6 +154,8 @@ struct GeneralSettingsTab: View {
                 Text("A faint wash of the selected clip’s color behind the list and the peek.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
+                Toggle("Move pasted item to top", isOn: movePastedToTopBinding)
+                    .accessibilityIdentifier("panel-move-pasted-to-top")
             }
             .onAppear { syncPanelDisplay() }
             .onReceive(
@@ -259,6 +262,7 @@ struct GeneralSettingsTab: View {
         if textSize != panel.textSize { textSize = panel.textSize }
         if contentFont != panel.contentFont { contentFont = panel.contentFont }
         if listDensity != panel.listDensity { listDensity = panel.listDensity }
+        if movePastedToTop != panel.movePastedToTop { movePastedToTop = panel.movePastedToTop }
     }
 
     private var textSizeBinding: Binding<PanelTextSize> {
@@ -285,6 +289,15 @@ struct GeneralSettingsTab: View {
             set: {
                 listDensity = $0
                 model.panel.listDensity = $0
+            })
+    }
+
+    private var movePastedToTopBinding: Binding<Bool> {
+        Binding(
+            get: { movePastedToTop },
+            set: {
+                movePastedToTop = $0
+                model.panel.movePastedToTop = $0
             })
     }
 

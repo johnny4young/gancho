@@ -104,7 +104,7 @@ extension ClipCard {
                 TimelineView(.everyMinute) { context in
                     Text(
                         verbatim: Self.rowAge(
-                            since: item.createdAt, now: context.date, locale: locale))
+                            since: ageTimestamp, now: context.date, locale: locale))
                 }
                 .panelFont(.caption2, digits: true)
                 .foregroundStyle(GanchoTokens.Palette.ink3)

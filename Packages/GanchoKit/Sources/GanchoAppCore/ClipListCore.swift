@@ -17,6 +17,9 @@ import GanchoKit
     /// The recent list ordered for browsing (pins first, then capture time), so
     /// the date buckets stay contiguous and any cursor matches visual order.
     func recentBrowse(offset: Int, limit: Int) async -> [ClipItem]
+    /// The recent list by last use: pins in capture order, then the rest by
+    /// `lastUsedAt ?? createdAt`.
+    func recentByLastUse(offset: Int, limit: Int) async -> [ClipItem]
     /// The protocol store ordering — the in-memory fallback path and the source
     /// of the client-side `contains` search when no durable store is present.
     func items(offset: Int, limit: Int) async -> [ClipItem]
@@ -145,7 +148,7 @@ public enum ClipListShape {
     /// page that may hold none of that kind.
     public func firstPage(
         query: String, boardID: UUID?, sourceAppBundleID: String?,
-        kinds: Set<ClipContentKind>? = nil
+        kinds: Set<ClipContentKind>? = nil, ordersByLastUsed: Bool = false
     ) async -> ClipListPage {
         let filtersByKind = kinds?.isEmpty == false
         let query = ClipListShape.isBlank(query) ? "" : query
@@ -158,7 +161,7 @@ public enum ClipListShape {
                 return ClipListPage(
                     items: items, reachedEnd: items.count < Self.pageSize)
             }
-            let items = await recentPage(offset: 0)
+            let items = await recentPage(offset: 0, ordersByLastUsed: ordersByLastUsed)
             return ClipListPage(items: items, reachedEnd: items.count < Self.pageSize)
         }
 
@@ -205,13 +208,18 @@ public enum ClipListShape {
 
     /// The leading `count` rows of a paginated list (at least one page) in a
     /// single read, for refreshing a window the user has already scrolled.
-    public func leadingWindow(count: Int, boardID: UUID?) async -> ClipListPage {
+    public func leadingWindow(
+        count: Int, boardID: UUID?, ordersByLastUsed: Bool = false
+    ) async -> ClipListPage {
         let limit = max(count, Self.pageSize)
         let items: [ClipItem]
         if let boardID, source.isDurable {
             items = await source.boardItems(boardID, offset: 0, limit: limit)
         } else if source.isDurable {
-            items = await source.recentBrowse(offset: 0, limit: limit)
+            items =
+                ordersByLastUsed
+                ? await source.recentByLastUse(offset: 0, limit: limit)
+                : await source.recentBrowse(offset: 0, limit: limit)
         } else {
             items = await source.items(offset: 0, limit: limit)
         }
@@ -223,12 +231,14 @@ public enum ClipListShape {
     /// The caller re-checks its own state after this returns — the view can
     /// change during the await — so this deliberately reports only what the
     /// store said.
-    public func nextPage(after offset: Int, boardID: UUID?) async -> ClipListPage {
+    public func nextPage(
+        after offset: Int, boardID: UUID?, ordersByLastUsed: Bool = false
+    ) async -> ClipListPage {
         let items: [ClipItem]
         if let boardID, source.isDurable {
             items = await source.boardItems(boardID, offset: offset, limit: Self.pageSize)
         } else {
-            items = await recentPage(offset: offset)
+            items = await recentPage(offset: offset, ordersByLastUsed: ordersByLastUsed)
         }
         return ClipListPage(items: items, reachedEnd: items.count < Self.pageSize)
     }
@@ -237,11 +247,13 @@ public enum ClipListShape {
         try await source.recentSourceApps(limit: limit)
     }
 
-    /// Pinned-first then capture time, so the date buckets stay contiguous.
-    /// Falls back to the protocol ordering with no durable store.
-    private func recentPage(offset: Int) async -> [ClipItem] {
+    /// Pinned-first then capture time (or last use), so the date buckets stay
+    /// contiguous. Falls back to the protocol ordering with no durable store.
+    private func recentPage(offset: Int, ordersByLastUsed: Bool) async -> [ClipItem] {
         if source.isDurable {
-            return await source.recentBrowse(offset: offset, limit: Self.pageSize)
+            return ordersByLastUsed
+                ? await source.recentByLastUse(offset: offset, limit: Self.pageSize)
+                : await source.recentBrowse(offset: offset, limit: Self.pageSize)
         }
         return await source.items(offset: offset, limit: Self.pageSize)
     }

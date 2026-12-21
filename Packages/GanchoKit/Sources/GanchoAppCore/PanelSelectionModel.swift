@@ -15,6 +15,8 @@ import Observation
     private var newestFollow: NewestFollow?
 
     private enum NewestFollow { case anyRow, skippingPinned }
+    /// All clips in last-use order: follow the newest capture, not the top row.
+    var followsNewestCapture = false
 
     var snapshot: PanelSelectionState { state }
     var selectedIndex: Int { state.cursorIndex }
@@ -74,12 +76,25 @@ import Observation
         if let newestFollow {
             let newest =
                 newestFollow == .skippingPinned
-                ? rows.firstIndex(where: { !$0.isPinned }) ?? 0 : 0
+                ? (followsNewestCapture
+                    ? Self.newestUnpinnedIndex(in: rows)
+                    : rows.firstIndex(where: { !$0.isPinned })) ?? 0 : 0
             cursorID = nil
             apply(.replace(index: newest), in: rows)
             return
         }
         apply(.reconcile, in: rows)
+    }
+
+    /// The newest capture rather than the top row: last-use ordering puts the
+    /// clip just pasted first, and Return on open should not paste it again.
+    private static func newestUnpinnedIndex(in rows: [ClipItem]) -> Int? {
+        var newest: Int?
+        for (index, row) in rows.enumerated() where !row.isPinned {
+            if let current = newest, rows[current].createdAt >= row.createdAt { continue }
+            newest = index
+        }
+        return newest
     }
 
     func clear(in rows: [ClipItem]) {
