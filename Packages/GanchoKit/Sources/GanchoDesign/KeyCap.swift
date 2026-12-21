@@ -40,7 +40,7 @@ public struct KeyCap: View {
         }
         var fontSize: CGFloat {
             switch self {
-            case .regular: 10.5
+            case .regular: 11
             case .compact: 9.5
             case .tile: 13
             }

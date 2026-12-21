@@ -97,7 +97,7 @@ struct SearchTokenPopover: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Text("Add a filter · Tab")
-                .panelFont(size: 10, .bold)
+                .panelFont(size: 11, .bold)
                 .textCase(.uppercase)
                 .foregroundStyle(.secondary)
                 .padding(.horizontal, GanchoTokens.Spacing.xs)

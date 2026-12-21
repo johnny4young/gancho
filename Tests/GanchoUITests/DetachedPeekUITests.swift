@@ -91,6 +91,32 @@ final class DetachedPeekUITests: XCTestCase {
     }
 
     @MainActor
+    func testDetachedWindowFollowsThePanelTextSize() throws {
+        let small = try poppedOutKindLabelSize(zoomKey: "-", steps: 1, textSize: "small")
+        let large = try poppedOutKindLabelSize(zoomKey: "=", steps: 2, textSize: "large")
+        XCTAssertGreaterThan(
+            large.height, small.height, "the detached peek reads the panel's own store")
+    }
+
+    /// Zooms the panel, which writes its launch suite, then pops out the peek.
+    @MainActor
+    private func poppedOutKindLabelSize(
+        zoomKey: String, steps: Int, textSize: String
+    ) throws -> CGSize {
+        let app = launchPanel(nonce: UUID().uuidString)
+        defer { app.terminate() }
+        let panel = app.dialogs["history-panel"].firstMatch
+        XCTAssertTrue(panel.buttons["peek-pop-out"].firstMatch.appears(within: 15))
+        try SynthesizedInput.requireForeground(app)
+        for _ in 0..<steps { app.typeKey(zoomKey, modifierFlags: .command) }
+        XCTAssertTrue(waitForValue(textSize, of: panel))
+        app.typeKey("o", modifierFlags: .command)
+        let kind = detachedWindow(in: app).descendants(matching: .any)["peek-kind"].firstMatch
+        XCTAssertTrue(kind.appears(within: 5))
+        return kind.frame.size
+    }
+
+    @MainActor
     func testPopOutViaShortcutAndCloseWithCmdW() throws {
         let app = launchPanel(nonce: UUID().uuidString)
 

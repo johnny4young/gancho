@@ -1,4 +1,5 @@
 import CoreGraphics
+import GanchoKit
 import SwiftUI
 import Testing
 
@@ -15,19 +16,153 @@ struct PanelDisplayPreferencesTests {
         #expect(PanelTextSize.resolved(nil) == .standard)
         #expect(PanelTextSize.resolved("future-value") == .standard)
         #expect(PanelTextSize.resolved("small") == .small)
+        #expect(PanelTextSize.resolved("standard") == .standard)
+        #expect(PanelTextSize.resolved("comfortable") == .comfortable)
         #expect(PanelTextSize.resolved("large") == .large)
     }
 
-    @Test("Text size is a scale around the standard styles")
+    @Test("Text size scales monotonically across all four steps")
     func textScaleOrdering() {
-        #expect(PanelTextSize.small.scale < 1)
+        #expect(PanelTextSize.allCases == [.small, .standard, .comfortable, .large])
+        #expect(PanelTextSize.small.scale == 0.9)
         #expect(PanelTextSize.standard.scale == 1)
-        #expect(PanelTextSize.large.scale > 1)
+        #expect(PanelTextSize.comfortable.scale == 1.1)
+        #expect(PanelTextSize.large.scale == 1.25)
+    }
+
+    @Test("Zoom stepping clamps at the ends and reset returns to Standard")
+    func textSizeZoomStepping() {
+        #expect(PanelTextSize.small.zoomedOut == .small)
+        #expect(PanelTextSize.small.zoomedIn == .standard)
+        #expect(PanelTextSize.standard.zoomedOut == .small)
+        #expect(PanelTextSize.standard.zoomedIn == .comfortable)
+        #expect(PanelTextSize.comfortable.zoomedOut == .standard)
+        #expect(PanelTextSize.comfortable.zoomedIn == .large)
+        #expect(PanelTextSize.large.zoomedOut == .comfortable)
+        #expect(PanelTextSize.large.zoomedIn == .large)
+        for size in PanelTextSize.allCases {
+            #expect(size.applying(.reset) == .standard)
+            #expect(size.applying(.zoomIn) == size.zoomedIn)
+            #expect(size.applying(.zoomOut) == size.zoomedOut)
+        }
+    }
+
+    @Test("Zoom shortcuts follow the typed character on any keyboard layout")
+    func zoomCommandMatching() {
+        func zoom(
+            _ chars: String, command: Bool = true, option: Bool = false, control: Bool = false
+        ) -> PanelZoomCommand? {
+            PanelZoomCommand.matching(
+                charactersIgnoringModifiers: chars, command: command, option: option,
+                control: control)
+        }
+        // Shift is not an input: AZERTY types 0 and - with it, US types + with it.
+        #expect(zoom("=") == .zoomIn)
+        #expect(zoom("+") == .zoomIn)
+        #expect(zoom("-") == .zoomOut)
+        #expect(zoom("0") == .reset)
+        // US ⌘⇧- and ⌘⇧0 type "_" and ")", so they never zoom.
+        #expect(zoom("_") == nil)
+        #expect(zoom(")") == nil)
+        #expect(zoom("a") == nil)
+        #expect(zoom("=", command: false) == nil)
+        #expect(zoom("=", option: true) == nil)
+        #expect(zoom("-", control: true) == nil)
+    }
+
+    @Test("A zoom key is consumed only when the panel accepts it, and a held key steps once")
+    @MainActor
+    func zoomRequestHandling() {
+        let declined = PanelZoomRequest(command: .zoomIn, isRepeat: true)
+        #expect(!declined.handled, "a declined held key must reach the editor or sheet")
+
+        let press = PanelZoomRequest(command: .zoomOut, isRepeat: false)
+        #expect(press.accept() == .zoomOut)
+        #expect(press.handled)
+
+        let held = PanelZoomRequest(command: .zoomOut, isRepeat: true)
+        #expect(held.accept() == nil)
+        #expect(held.handled)
+    }
+
+    @Test("Display settings survive a settings export and import")
+    func displaySettingsRoundTripThroughSnapshot() throws {
+        let exported = PanelDisplaySettings(
+            textSize: .comfortable, contentFont: .monospace, listDensity: .compact)
+        let snapshot = SettingsSnapshot(
+            retention: RetentionPolicy(), capturePreferencesJSON: Data(),
+            appSettings: exported.appSettings)
+        let imported = try SettingsSnapshot.decode(snapshot.encoded())
+
+        let fresh = PanelDisplaySettings(
+            textSize: .standard, contentFont: .geist, listDensity: .standard)
+        #expect(fresh.merging(imported.appSettings) == exported)
+        #expect(exported.merging([:]) == exported, "a missing key keeps the current value")
+    }
+
+    @Test("A Large saved under the old scale becomes Comfortable once; a later Large stays")
+    func legacyLargeMigratesOnce() throws {
+        let suite = "panel-text-size-migration-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        defaults.set(PanelTextSize.large.rawValue, forKey: PanelTextSize.storageKey)
+        PanelTextSize.migrateLegacyLarge(in: defaults)
+        #expect(defaults.string(forKey: PanelTextSize.storageKey) == "comfortable")
+
+        defaults.set(PanelTextSize.large.rawValue, forKey: PanelTextSize.storageKey)
+        PanelTextSize.migrateLegacyLarge(in: defaults)
+        #expect(defaults.string(forKey: PanelTextSize.storageKey) == "large")
+    }
+
+    @Test("A fresh install never gains a text size from the migration")
+    func migrationLeavesUnsetSizeAlone() throws {
+        let suite = "panel-text-size-fresh-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        PanelTextSize.migrateLegacyLarge(in: defaults)
+        #expect(defaults.string(forKey: PanelTextSize.storageKey) == nil)
+        #expect(defaults.bool(forKey: PanelTextSize.largeRescaleKey))
+    }
+
+    @Test("Importing a pre-rescale export maps Large to Comfortable; a current export keeps Large")
+    func importMigratesLegacyLarge() {
+        let current = PanelDisplaySettings(
+            textSize: .standard, contentFont: .geist, listDensity: .standard)
+        let legacy = [PanelTextSize.storageKey: PanelTextSize.large.rawValue]
+        #expect(current.merging(legacy).textSize == .comfortable)
+
+        let exported = PanelDisplaySettings(
+            textSize: .large, contentFont: .geist, listDensity: .standard)
+        #expect(current.merging(exported.appSettings).textSize == .large)
+    }
+
+    @Test("Content font resolves unknown or missing values to Geist and persists")
+    func contentFontResolutionAndPersistence() throws {
+        #expect(PanelContentFont.resolved(nil) == .geist)
+        #expect(PanelContentFont.resolved("unknown") == .geist)
+        #expect(PanelContentFont.resolved("geist") == .geist)
+        #expect(PanelContentFont.resolved("system") == .system)
+        #expect(PanelContentFont.resolved("monospace") == .monospace)
+
+        let suite = "panel-content-font-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        #expect(PanelContentFont.storageKey == "panel-content-font")
+        #expect(
+            PanelContentFont.resolved(defaults.string(forKey: PanelContentFont.storageKey))
+                == .geist)
+        defaults.set(PanelContentFont.system.rawValue, forKey: PanelContentFont.storageKey)
+        #expect(
+            PanelContentFont.resolved(defaults.string(forKey: PanelContentFont.storageKey))
+                == .system)
     }
 
     #if canImport(AppKit)
         @Test(
-            "Panel text styles start from the system's own sizes",
+            "Panel text styles floor macOS system sizes at 11 pt for readability",
             arguments: [
                 (PanelTextStyle.title2, NSFont.TextStyle.title2), (.title3, .title3),
                 (.headline, .headline), (.body, .body), (.callout, .callout),
@@ -35,7 +170,11 @@ struct PanelDisplayPreferencesTests {
                 (.caption2, .caption2)
             ])
         func textStyleBases(style: PanelTextStyle, system: NSFont.TextStyle) {
-            #expect(style.baseSize == NSFont.preferredFont(forTextStyle: system).pointSize)
+            let expected = max(
+                PanelTextStyle.minimumBaseSize,
+                NSFont.preferredFont(forTextStyle: system).pointSize)
+            #expect(style.baseSize == expected)
+            #expect(style.baseSize >= 11)
         }
     #endif
 

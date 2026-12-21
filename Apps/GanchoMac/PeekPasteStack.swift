@@ -290,13 +290,13 @@ private struct PasteStackRow: View {
     }
 
     private var number: some View {
-        Text(verbatim: "\(row.number)").panelFont(size: 10.5, .semibold, design: .monospaced)
+        Text(verbatim: "\(row.number)").panelFont(size: 11, .semibold, design: .monospaced)
     }
 
     @ViewBuilder private var accessory: some View {
         switch row.state {
         case .pasted:
-            Text("Pasted").peekCaps(size: 9).accessibilityHidden(true)
+            Text("Pasted").peekCaps().accessibilityHidden(true)
         case .next:
             Text("next")
                 .panelFont(.caption2, .medium)

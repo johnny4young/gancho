@@ -143,7 +143,8 @@ final class DetachedPeekWindowController: NSObject, NSWindowDelegate {
             onClose: { [weak self] in self?.close(clipID: item.id) },
             onTogglePinnedOnTop: { [weak self] in
                 self?.togglePinnedOnTop(for: item.id)
-            }
+            },
+            displayDefaults: model.defaults
         )
         .environment(model)
         .ganchoTinted()

@@ -77,6 +77,22 @@
             #expect(zip(heights, heights.dropFirst()).allSatisfy { $0 < $1 }, "\(heights)")
         }
 
+        @Test("The row's second line keeps the interface face whatever the content font")
+        func descriptionLineIgnoresContentFont() throws {
+            let card = ClipCard(
+                item: ClipItem(kind: .text, preview: "one\ntwo\nthree", contentHash: "lines"))
+            func pixels(_ view: some View, _ font: PanelContentFont) throws -> Data {
+                let image = try #require(
+                    render(view.environment(\.panelContentFont, font), dark: false))
+                #expect(hasInk(image))
+                return try #require(image.dataProvider?.data as Data?)
+            }
+            let headline = card.headlineView(textStyle: .body)
+            #expect(try pixels(headline, .geist) != pixels(headline, .monospace))
+            let details = card.descriptionLine(timeLeft: nil)
+            #expect(try pixels(details, .geist) == pixels(details, .monospace))
+        }
+
         @Test("Masked previews never expose content in the rendered tree")
         func maskedCard() {
             let secret = ClipItem(

@@ -92,7 +92,7 @@ struct PeekLinkHero: View {
                                 .frame(height: 5)
                                 .padding(.horizontal, 1.5)
                         }
-                    label(for: segment.part, in: anatomy).peekCaps(size: 9).fixedSize()
+                    label(for: segment.part, in: anatomy).peekCaps().fixedSize()
                         .padding(.trailing, GanchoTokens.Spacing.xs)
                 }
                 .layoutPriority(segment.part.widthPriority)

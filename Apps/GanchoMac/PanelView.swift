@@ -124,6 +124,7 @@ struct PanelView: View {
     @State private var uiTestPreparedFileCount = 0
     @State private var uiTestStartedFileCount = 0
     @AppStorage private var panelTextSizeRaw: String
+    @AppStorage private var panelContentFontRaw: String
     /// One selection highlight shared by every row (see `ClipCard`).
     @Namespace private var selectionNamespace
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -150,6 +151,10 @@ struct PanelView: View {
         _panelTextSizeRaw = AppStorage(
             wrappedValue: PanelTextSize.standard.rawValue,
             PanelTextSize.storageKey,
+            store: displayDefaults)
+        _panelContentFontRaw = AppStorage(
+            wrappedValue: PanelContentFont.geist.rawValue,
+            PanelContentFont.storageKey,
             store: displayDefaults)
         _ambientTintEnabled = AppStorage(
             wrappedValue: false, PanelAmbientTint.storageKey, store: displayDefaults)
@@ -253,6 +258,7 @@ struct PanelView: View {
         // so the panel type-checks in reasonable time.
         panelContent
             .environment(\.panelTypeScale, PanelTextSize.resolved(panelTextSizeRaw).scale)
+            .environment(\.panelContentFont, PanelContentFont.resolved(panelContentFontRaw))
             // A capture must not swap the peek, an inline edit or the board picker's
             // target out from under the user once they leave the search field.
             .onChange(of: peekIsEditingInline) { _, editing in
@@ -366,6 +372,25 @@ struct PanelView: View {
                 (notification.userInfo?[KeyPanel.toggleRequestKey] as? ShortcutsToggleRequest)?
                     .handled = true
             }
+            .onReceive(NotificationCenter.default.publisher(for: .ganchoZoomTextSize)) {
+                notification in
+                guard let window = notification.object as? NSWindow,
+                    model.panel.isPanelWindow(window), model.panel.isVisible,
+                    !peekIsEditingInline, !showBoardPicker, !showShortcuts,
+                    presentedSheet == nil, boardSheet == nil, boardPendingDeletion == nil,
+                    let request = notification.userInfo?[KeyPanel.zoomRequestKey]
+                        as? PanelZoomRequest
+                else { return }
+                if let command = request.accept() { applyPanelZoom(command) }
+            }
+    }
+
+    private func applyPanelZoom(_ command: PanelZoomCommand) {
+        let current = PanelTextSize.resolved(panelTextSizeRaw)
+        let next = current.applying(command)
+        guard next != current else { return }
+        model.panel.textSize = next
+        panelTextSizeRaw = next.rawValue
     }
 
     @ViewBuilder private var panelSurface: some View {
@@ -1208,7 +1233,7 @@ struct PanelView: View {
                     .frame(maxWidth: 120, alignment: .leading)
                 if let count {
                     Text(verbatim: "\(count)")
-                        .panelFont(size: 10.5, design: .monospaced)
+                        .panelFont(size: 11, design: .monospaced)
                         .foregroundStyle(
                             isActive ? GanchoTokens.Palette.ink2 : GanchoTokens.Palette.ink3
                         )

@@ -94,7 +94,7 @@ struct PeekSecretHero<Actions: View>: View {
                             .foregroundStyle(
                                 countdown.isUrgent(at: context.date)
                                     ? GanchoTokens.Palette.danger : GanchoTokens.Palette.ink)
-                        Text("Self-destructs").peekCaps(size: 8.5)
+                        Text("Self-destructs").peekCaps()
                             .lineLimit(1)
                             .minimumScaleFactor(0.7)
                     }

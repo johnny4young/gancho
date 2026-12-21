@@ -101,6 +101,12 @@ final class PanelController: NSObject, NSWindowDelegate {
         }
     }
 
+    /// Clip content font family for the history list and peek preview.
+    var contentFont: PanelContentFont {
+        get { PanelContentFont.resolved(defaults.string(forKey: PanelContentFont.storageKey)) }
+        set { defaults.set(newValue.rawValue, forKey: PanelContentFont.storageKey) }
+    }
+
     /// The ambient wash toggle; the view reads the same key through `@AppStorage`.
     var ambientTint: Bool {
         get { defaults.bool(forKey: PanelAmbientTint.storageKey) }
@@ -558,6 +564,7 @@ extension NSRect {
 /// search field needs it for type-to-search.
 final class KeyPanel: NSPanel {
     static let toggleRequestKey = "request"
+    static let zoomRequestKey = "zoomRequest"
 
     override var canBecomeKey: Bool { true }
 
@@ -619,6 +626,18 @@ final class KeyPanel: NSPanel {
                 userInfo: [Self.toggleRequestKey: request])
             if request.handled { return true }
         }
+        if let zoom = PanelZoomCommand.matching(
+            charactersIgnoringModifiers: event.charactersIgnoringModifiers,
+            command: flags.contains(.command),
+            option: flags.contains(.option),
+            control: flags.contains(.control)
+        ) {
+            let request = PanelZoomRequest(command: zoom, isRepeat: event.isARepeat)
+            NotificationCenter.default.post(
+                name: .ganchoZoomTextSize, object: self,
+                userInfo: [Self.zoomRequestKey: request])
+            if request.handled { return true }
+        }
         return super.performKeyEquivalent(with: event)
     }
 }
@@ -634,4 +653,6 @@ extension Notification.Name {
     static let ganchoPanelDidShow = Notification.Name("com.johnny4young.gancho.panel-did-show")
     static let ganchoToggleShortcuts = Notification.Name(
         "com.johnny4young.gancho.panel-toggle-shortcuts")
+    static let ganchoZoomTextSize = Notification.Name(
+        "com.johnny4young.gancho.panel-zoom-text-size")
 }

@@ -15,8 +15,8 @@ struct DetachedPeekView: View {
 
     @Environment(AppModel.self) private var model
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @AppStorage(PanelTextSize.storageKey) private var panelTextSizeRaw = PanelTextSize.standard
-        .rawValue
+    @AppStorage private var panelTextSizeRaw: String
+    @AppStorage private var panelContentFontRaw: String
 
     @State private var item: ClipItem
     @State private var text: String
@@ -40,9 +40,17 @@ struct DetachedPeekView: View {
         initialIsTextEditable: Bool,
         coordinator: DetachedPeekCoordinator,
         onClose: @escaping () -> Void,
-        onTogglePinnedOnTop: @escaping () -> Void
+        onTogglePinnedOnTop: @escaping () -> Void,
+        displayDefaults: UserDefaults
     ) {
         self.clipID = initialItem.id
+        // The panel's store, so isolated and UI-test launches read their own suite.
+        _panelTextSizeRaw = AppStorage(
+            wrappedValue: PanelTextSize.standard.rawValue, PanelTextSize.storageKey,
+            store: displayDefaults)
+        _panelContentFontRaw = AppStorage(
+            wrappedValue: PanelContentFont.geist.rawValue, PanelContentFont.storageKey,
+            store: displayDefaults)
         self.coordinator = coordinator
         self.onClose = onClose
         self.onTogglePinnedOnTop = onTogglePinnedOnTop
@@ -70,6 +78,7 @@ struct DetachedPeekView: View {
             content
         }
         .environment(\.panelTypeScale, PanelTextSize.resolved(panelTextSizeRaw).scale)
+        .environment(\.panelContentFont, PanelContentFont.resolved(panelContentFontRaw))
         .environment(\.ganchoOpaqueSurfaces, true)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(GanchoTokens.Palette.surface(.panel))

@@ -34,7 +34,7 @@ public struct MarkdownPreviewView: View {
                 switch block {
                 case .text(let prose):
                     Text(verbatim: prose)
-                        .panelFont(textStyle)
+                        .panelContentFont(textStyle)
                         .foregroundStyle(GanchoTokens.Palette.ink)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 case .table(let table):

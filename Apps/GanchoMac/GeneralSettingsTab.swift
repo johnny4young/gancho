@@ -15,6 +15,8 @@ struct GeneralSettingsTab: View {
     @State private var ambientTint = false
     @State private var translucentBackground = false
     @State private var panelSize: PanelSizePreset?
+    @State private var textSize: PanelTextSize = .standard
+    @State private var contentFont: PanelContentFont = .geist
     @State private var listDensity: PanelListDensity = .standard
     @State private var shortcutWarning: String?
     @State private var loginNote: String?
@@ -93,26 +95,25 @@ struct GeneralSettingsTab: View {
                 Picker("Text size", selection: textSizeBinding) {
                     Text("Small").tag(PanelTextSize.small)
                     Text("Standard").tag(PanelTextSize.standard)
+                    Text("Comfortable").tag(PanelTextSize.comfortable)
                     Text("Large").tag(PanelTextSize.large)
                 }
                 .ganchoSegmented()
                 .accessibilityIdentifier("panel-text-size")
+
+                Picker("Content font", selection: contentFontBinding) {
+                    Text("Geist").tag(PanelContentFont.geist)
+                    Text("System").tag(PanelContentFont.system)
+                    Text("Monospace").tag(PanelContentFont.monospace)
+                }
+                .ganchoSegmented()
+                .accessibilityIdentifier("panel-content-font")
 
                 Picker("List density", selection: listDensityBinding) {
                     Text("Standard").tag(PanelListDensity.standard)
                     Text("Compact").tag(PanelListDensity.compact)
                 }
                 .ganchoSegmented()
-                .onAppear { listDensity = model.panel.listDensity }
-                .onReceive(
-                    NotificationCenter.default.publisher(
-                        for: UserDefaults.didChangeNotification, object: model.defaults
-                    )
-                    .receive(on: DispatchQueue.main)
-                ) { _ in
-                    let current = model.panel.listDensity
-                    if listDensity != current { listDensity = current }
-                }
                 .accessibilityIdentifier("panel-list-density")
 
                 Picker("Panel size", selection: panelSizeSelection) {
@@ -152,6 +153,15 @@ struct GeneralSettingsTab: View {
                 Text("A faint wash of the selected clip’s color behind the list and the peek.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
+            }
+            .onAppear { syncPanelDisplay() }
+            .onReceive(
+                NotificationCenter.default.publisher(
+                    for: UserDefaults.didChangeNotification, object: model.defaults
+                )
+                .receive(on: DispatchQueue.main)
+            ) { _ in
+                syncPanelDisplay()
             }
 
             Picker("Appearance", selection: $model.appearance) {
@@ -243,10 +253,30 @@ struct GeneralSettingsTab: View {
         if launchAtLogin { loginNote = nil }
     }
 
+    /// Mirrors display preferences that zoom keys and imports change outside this form.
+    private func syncPanelDisplay() {
+        let panel = model.panel
+        if textSize != panel.textSize { textSize = panel.textSize }
+        if contentFont != panel.contentFont { contentFont = panel.contentFont }
+        if listDensity != panel.listDensity { listDensity = panel.listDensity }
+    }
+
     private var textSizeBinding: Binding<PanelTextSize> {
         Binding(
-            get: { model.panel.textSize },
-            set: { model.panel.textSize = $0 })
+            get: { textSize },
+            set: {
+                textSize = $0
+                model.panel.textSize = $0
+            })
+    }
+
+    private var contentFontBinding: Binding<PanelContentFont> {
+        Binding(
+            get: { contentFont },
+            set: {
+                contentFont = $0
+                model.panel.contentFont = $0
+            })
     }
 
     private var listDensityBinding: Binding<PanelListDensity> {
@@ -356,7 +386,7 @@ struct GeneralSettingsTab: View {
         }
         model.apply(snapshot)
         panelSize = PanelSizePreset.matching(model.panel.preferredContentSize)
-        listDensity = model.panel.listDensity
+        syncPanelDisplay()
         transferNote = String(localized: "Settings imported.")
     }
 }
