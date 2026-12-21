@@ -47,7 +47,11 @@ extension AppModel {
                     FileManager.default.fileExists(atPath: $0.path(percentEncoded: false))
                 }
             }.value
-            guard !previewsHidden, !pendingDeletionIDs.contains(item.id) else { return }
+            guard !previewsHidden, !pendingDeletionIDs.contains(item.id),
+                let latest = try? await visibleItem(id: item.id),
+                ClipSafeDelivery.isEligible(latest),
+                !previewsHidden, !pendingDeletionIDs.contains(item.id)
+            else { return }
             guard !existing.isEmpty else {
                 toasts.show(GanchoToast(message: "File no longer exists", style: .warning))
                 return
@@ -61,14 +65,12 @@ extension AppModel {
     }
 
     private func resolveQuickOpenTarget(for item: ClipItem) async -> ClipQuickOpenTarget? {
-        guard !previewsHidden, !pendingDeletionIDs.contains(item.id),
-            let current = try? await visibleItem(id: item.id),
-            !ClipSafePresentation.requiresMasking(current),
-            let content = try? await store.content(for: item.id),
-            !previewsHidden, !pendingDeletionIDs.contains(item.id)
-        else { return nil }
-        return ClipQuickOpenTarget.resolve(
-            item: current, content: content, previewsHidden: previewsHidden)
+        guard !previewsHidden, !pendingDeletionIDs.contains(item.id) else { return nil }
+        let target = await ClipQuickOpenTarget.load(
+            id: item.id, metadata: { try await self.visibleItem(id: $0) },
+            content: { try await self.store.content(for: $0) })
+        guard !previewsHidden, !pendingDeletionIDs.contains(item.id) else { return nil }
+        return target
     }
 
     private func performBrowserOpen(_ url: URL) -> Bool {

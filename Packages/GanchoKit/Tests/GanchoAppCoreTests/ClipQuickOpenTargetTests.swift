@@ -4,6 +4,22 @@ import Testing
 
 @testable import GanchoAppCore
 
+private actor QuickOpenReader {
+    var snapshots: [ClipItem?]
+    let body: ClipContent
+
+    init(_ snapshots: [ClipItem?], body: ClipContent) {
+        self.snapshots = snapshots
+        self.body = body
+    }
+
+    func metadata(_ id: UUID) -> ClipItem? {
+        snapshots.isEmpty ? nil : snapshots.removeFirst()
+    }
+
+    func content(_ id: UUID) -> ClipContent? { body }
+}
+
 @Suite("Clip quick-open target resolution")
 struct ClipQuickOpenTargetTests {
     private let home = "/Users/tester"
@@ -182,5 +198,40 @@ struct ClipQuickOpenTargetTests {
             ClipQuickOpenTarget.resolve(
                 item: fileRef, content: .fileReferences(["/tmp/doc.pdf"]), previewsHidden: false,
                 homeDirectory: home) == nil)
+    }
+
+    @Test("Load rejects a clip that turns sensitive or changes while its content is read")
+    func loadRechecksTheClipAfterTheContentRead() async {
+        let item = ClipItem(kind: .url, preview: "https://example.com/a", contentHash: "u1")
+        var nowSensitive = item
+        nowSensitive.isSensitive = true
+        var edited = item
+        edited.updatedAt = item.updatedAt.addingTimeInterval(1)
+        let body = ClipContent.text("https://example.com/a")
+
+        for after in [nowSensitive, edited] {
+            let reader = QuickOpenReader([item, after], body: body)
+            let target = await ClipQuickOpenTarget.load(
+                id: item.id, metadata: { await reader.metadata($0) },
+                content: { await reader.content($0) }, homeDirectory: home)
+            #expect(target == nil)
+        }
+        let reader = QuickOpenReader([item, item], body: body)
+        let target = await ClipQuickOpenTarget.load(
+            id: item.id, metadata: { await reader.metadata($0) },
+            content: { await reader.content($0) }, homeDirectory: home)
+        #expect(target == .url(URL(string: "https://example.com/a")!))
+    }
+
+    @Test("Percent-encoded NUL or newline in a file URL never yields a path")
+    func rejectsDecodedControlCharacters() {
+        let item = ClipItem(kind: .fileReference, preview: "a.txt", contentHash: "f9")
+        for raw in ["file:///tmp/a%0Ab.txt", "file:///tmp/a%00b.txt", "file:///tmp/a%0Db.txt"] {
+            #expect(ClipQuickOpenTarget.localPathURL(from: raw, homeDirectory: home) == nil)
+            #expect(
+                ClipQuickOpenTarget.resolve(
+                    item: item, content: .fileReferences([raw]), previewsHidden: false,
+                    homeDirectory: home) == nil)
+        }
     }
 }

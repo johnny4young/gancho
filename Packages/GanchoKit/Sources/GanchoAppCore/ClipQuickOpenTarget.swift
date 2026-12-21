@@ -48,6 +48,23 @@ public enum ClipQuickOpenTarget: Equatable, Sendable {
         }
     }
 
+    /// Reads the clip through `ClipSafeDelivery`, so a clip edited, deleted or
+    /// made sensitive during the content read resolves to nil, then resolves the
+    /// target from the re-read item. Callers still re-check `previewsHidden`.
+    public static func load(
+        id: UUID,
+        metadata: @Sendable (UUID) async throws -> ClipItem?,
+        content: @Sendable (UUID) async throws -> ClipContent?,
+        homeDirectory: String = NSHomeDirectory()
+    ) async -> Self? {
+        guard
+            let payload = await ClipSafeDelivery.load(id: id, metadata: metadata, content: content)
+        else { return nil }
+        return resolve(
+            item: payload.item, content: payload.content, previewsHidden: false,
+            homeDirectory: homeDirectory)
+    }
+
     /// Strict `http`/`https` URL parser rejecting non-web schemes and hostless URLs.
     public static func webURL(from text: String) -> URL? {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -120,7 +137,7 @@ public enum ClipQuickOpenTarget: Equatable, Sendable {
             }
             let path = url.path(percentEncoded: false)
             guard path.hasPrefix("/"), !path.hasPrefix("//"), path != "/" else { return nil }
-            return URL(fileURLWithPath: path).standardizedFileURL
+            return standardizedLocalURL(from: path, homeDirectory: homeDirectory)
         }
         if trimmed.hasPrefix("~/") {
             guard trimmed.count > 2 else { return nil }
@@ -129,7 +146,7 @@ public enum ClipQuickOpenTarget: Equatable, Sendable {
         guard trimmed.hasPrefix("/"), !trimmed.hasPrefix("//"), trimmed != "/" else {
             return nil
         }
-        return URL(fileURLWithPath: trimmed).standardizedFileURL
+        return standardizedLocalURL(from: trimmed, homeDirectory: homeDirectory)
     }
 
     private static func standardizedLocalURL(from path: String, homeDirectory: String) -> URL? {
@@ -144,6 +161,11 @@ public enum ClipQuickOpenTarget: Equatable, Sendable {
         } else {
             return nil
         }
+        // Checked after percent-decoding: `file:///a%0Ab` decodes to a newline.
+        guard
+            !expanded.unicodeScalars.contains(where: { $0.properties.generalCategory == .control }),
+            !expanded.contains(where: \.isNewline)
+        else { return nil }
         return URL(fileURLWithPath: expanded).standardizedFileURL
     }
 
