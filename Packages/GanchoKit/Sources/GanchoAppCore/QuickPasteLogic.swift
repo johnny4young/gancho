@@ -29,6 +29,26 @@ public enum QuickPasteSelection {
         guard count > 0 else { return 0 }
         return min(max(index, 0), count - 1)
     }
+
+    /// The row to select once the list was replaced: the same clip when it
+    /// survived, otherwise the previous position clamped into the new list.
+    public static func reconciledIndex(
+        selectedID: UUID?, previousIndex: Int, in items: [ClipItem]
+    ) -> Int {
+        if let selectedID, let index = items.firstIndex(where: { $0.id == selectedID }) {
+            return index
+        }
+        return clampedIndex(previousIndex, count: items.count)
+    }
+
+    /// The open list after a store change: rows that still exist, updated in
+    /// place, in their current order. Clips that arrived meanwhile are never
+    /// added, so a digit keeps meaning what the user just read.
+    public static func reconciledRows(current: [ClipItem], latest: [ClipItem]) -> [ClipItem] {
+        let latestByID = Dictionary(
+            latest.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        return current.compactMap { latestByID[$0.id] }
+    }
 }
 
 /// Keyboard commands supported inside the Quick Paste mini-list.
