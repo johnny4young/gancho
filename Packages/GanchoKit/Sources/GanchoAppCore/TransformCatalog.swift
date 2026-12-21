@@ -273,8 +273,9 @@ public struct TransformGroup: Equatable, Sendable, Identifiable {
 }
 
 public enum TransformCatalog {
-    /// The clip's verbs in panel order: the dock's actions on offer, a link's
-    /// Markdown copy, Pop out when detachable, the shortcuts card when the panel hosts the peek,
+    /// The clip's verbs in panel order: the dock's actions on offer, Open in browser
+    /// and Reveal in Finder when the clip resolves to one, a link's Markdown copy,
+    /// Pop out when detachable, the shortcuts card when the panel hosts the peek,
     /// then Delete unless an inline edit is open.
     public static func clipGroup(
         dockIDs: [String], markdownLink: Bool,
