@@ -1671,7 +1671,8 @@ struct PanelView: View {
             // Context rows are picked by time, not by the query.
             match: search.isShowingContext ? nil : search.searchMode.match(for: search.query),
             density: listDensity,
-            displayTimestamp: (movePastedToTop && search.isGroupedView && !item.isPinned)
+            displayTimestamp: (search.rowsOrderedByLastUsed && search.isGroupedView
+                && !item.isPinned)
                 ? (item.lastUsedAt ?? item.createdAt) : nil)
     }
 

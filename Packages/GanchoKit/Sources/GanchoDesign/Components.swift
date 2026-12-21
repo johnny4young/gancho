@@ -588,8 +588,11 @@ public struct ClipCard: View {
         }
     }
 
+    /// The time a row's age counts from in both densities.
+    var ageTimestamp: Date { displayTimestamp ?? item.createdAt }
+
     @ViewBuilder private var age: some View {
-        let timestamp = displayTimestamp ?? item.createdAt
+        let timestamp = ageTimestamp
         TimelineView(.everyMinute) { context in
             #if os(iOS)
                 Text(

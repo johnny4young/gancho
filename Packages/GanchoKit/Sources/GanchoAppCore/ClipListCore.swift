@@ -145,7 +145,7 @@ public enum ClipListShape {
     /// page that may hold none of that kind.
     public func firstPage(
         query: String, boardID: UUID?, sourceAppBundleID: String?,
-        kinds: Set<ClipContentKind>? = nil
+        kinds: Set<ClipContentKind>? = nil, ordersByLastUsed: Bool = false
     ) async -> ClipListPage {
         let filtersByKind = kinds?.isEmpty == false
         let query = ClipListShape.isBlank(query) ? "" : query
@@ -158,7 +158,7 @@ public enum ClipListShape {
                 return ClipListPage(
                     items: items, reachedEnd: items.count < Self.pageSize)
             }
-            let items = await recentPage(offset: 0)
+            let items = await recentPage(offset: 0, ordersByLastUsed: ordersByLastUsed)
             return ClipListPage(items: items, reachedEnd: items.count < Self.pageSize)
         }
 
@@ -205,12 +205,14 @@ public enum ClipListShape {
 
     /// The leading `count` rows of a paginated list (at least one page) in a
     /// single read, for refreshing a window the user has already scrolled.
-    public func leadingWindow(count: Int, boardID: UUID?) async -> ClipListPage {
+    public func leadingWindow(
+        count: Int, boardID: UUID?, ordersByLastUsed: Bool = false
+    ) async -> ClipListPage {
         let limit = max(count, Self.pageSize)
         let items: [ClipItem]
         if let boardID, source.isDurable {
             items = await source.boardItems(boardID, offset: 0, limit: limit)
-        } else if source.isDurable {
+        } else if source.isDurable, !ordersByLastUsed {
             items = await source.recentBrowse(offset: 0, limit: limit)
         } else {
             items = await source.items(offset: 0, limit: limit)
@@ -223,12 +225,14 @@ public enum ClipListShape {
     /// The caller re-checks its own state after this returns — the view can
     /// change during the await — so this deliberately reports only what the
     /// store said.
-    public func nextPage(after offset: Int, boardID: UUID?) async -> ClipListPage {
+    public func nextPage(
+        after offset: Int, boardID: UUID?, ordersByLastUsed: Bool = false
+    ) async -> ClipListPage {
         let items: [ClipItem]
         if let boardID, source.isDurable {
             items = await source.boardItems(boardID, offset: offset, limit: Self.pageSize)
         } else {
-            items = await recentPage(offset: offset)
+            items = await recentPage(offset: offset, ordersByLastUsed: ordersByLastUsed)
         }
         return ClipListPage(items: items, reachedEnd: items.count < Self.pageSize)
     }
@@ -238,9 +242,10 @@ public enum ClipListShape {
     }
 
     /// Pinned-first then capture time, so the date buckets stay contiguous.
-    /// Falls back to the protocol ordering with no durable store.
-    private func recentPage(offset: Int) async -> [ClipItem] {
-        if source.isDurable {
+    /// Last-use ordering and a store without durability read the protocol
+    /// ordering (pinned first, then `lastUsedAt ?? createdAt`).
+    private func recentPage(offset: Int, ordersByLastUsed: Bool) async -> [ClipItem] {
+        if source.isDurable, !ordersByLastUsed {
             return await source.recentBrowse(offset: offset, limit: Self.pageSize)
         }
         return await source.items(offset: offset, limit: Self.pageSize)

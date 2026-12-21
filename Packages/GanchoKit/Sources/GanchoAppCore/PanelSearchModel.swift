@@ -67,10 +67,16 @@ public struct PanelDateGroup: Identifiable, Sendable {
     public var createdBefore: Date? {
         didSet { if oldValue != createdBefore { invalidateRequests() } }
     }
-    /// Whether non-pinned recents are ordered and date-grouped by last use
-    /// (`lastUsedAt ?? createdAt`) instead of capture time (`createdAt`).
+    /// Whether recents are requested by last use (`lastUsedAt ?? createdAt`)
+    /// instead of capture time (`createdAt`).
     public var ordersByLastUsed = false {
         didSet { if oldValue != ordersByLastUsed { invalidateRequests() } }
+    }
+    /// The ordering the shown rows were loaded with, which lags
+    /// `ordersByLastUsed` until the next refresh lands. Grouping and row ages
+    /// read this so they always match the rows' order.
+    public var rowsOrderedByLastUsed: Bool {
+        displayedContext?.ordersByLastUsed ?? ordersByLastUsed
     }
 
     private var meaningIntent = UUID()
@@ -524,18 +530,22 @@ public struct PanelDateGroup: Identifiable, Sendable {
         guard displayedContext == requestedContext, isPaginatedView else {
             return await core.firstPage(
                 query: requestedContext.query, boardID: requestedContext.boardID,
-                sourceAppBundleID: requestedContext.sourceApp)
+                sourceAppBundleID: requestedContext.sourceApp,
+                ordersByLastUsed: requestedContext.ordersByLastUsed)
         }
         let previousIDs = Set(results.map(\.id))
         var page = await core.leadingWindow(
-            count: results.count, boardID: requestedContext.boardID)
+            count: results.count, boardID: requestedContext.boardID,
+            ordersByLastUsed: requestedContext.ordersByLastUsed)
         guard refreshID == request, !Task.isCancelled, !page.reachedEnd else { return page }
         let loadedIDs = Set(page.items.map(\.id))
         let shiftedSelection =
             !loadedIDs.isDisjoint(with: previousIDs)
             && !selection.selectedIDs.isSubset(of: loadedIDs)
         guard shiftedSelection else { return page }
-        let next = await core.nextPage(after: page.items.count, boardID: requestedContext.boardID)
+        let next = await core.nextPage(
+            after: page.items.count, boardID: requestedContext.boardID,
+            ordersByLastUsed: requestedContext.ordersByLastUsed)
         page.items.append(contentsOf: next.items)
         page.reachedEnd = next.reachedEnd || next.items.isEmpty
         return page
@@ -580,7 +590,8 @@ public struct PanelDateGroup: Identifiable, Sendable {
                 isLoadingMore = false
             }
         }
-        let page = await core.nextPage(after: offset, boardID: board)
+        let page = await core.nextPage(
+            after: offset, boardID: board, ordersByLastUsed: ordersByLastUsed)
         // The view may have changed during the await (query typed, board picked
         // or switched, a fresh refresh); only append if still extending the
         // same list. The guard stays here rather than in the core because it
@@ -610,8 +621,9 @@ extension PanelSearchModel {
         var built: [PanelDateGroup] = []
         var section: ClipSection?
         var rows: [ClipItem] = []
+        let byLastUse = rowsOrderedByLastUsed
         for item in filtered {
-            let groupDate = ordersByLastUsed ? (item.lastUsedAt ?? item.createdAt) : item.createdAt
+            let groupDate = byLastUse ? (item.lastUsedAt ?? item.createdAt) : item.createdAt
             let itemSection: ClipSection =
                 item.isPinned ? .pinned : .date(DateBucket.of(groupDate, now: now))
             if itemSection != section {

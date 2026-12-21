@@ -245,8 +245,8 @@ public enum PanelListDensity: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
-/// Whether pasting a clip from the history panel promotes it to the top of the
-/// recent browse list. Off by default so multi-paste flows stay in capture order.
+/// Whether the panel's recent list orders by last use, so a reused clip moves to
+/// the top. Off by default so multi-paste flows stay in capture order.
 public enum PanelPasteBehavior {
     nonisolated public static let storageKey = "panel-move-pasted-to-top"
 
