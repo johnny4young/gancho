@@ -180,6 +180,33 @@ struct DatabaseMigrationTests {
         return store
     }
 
+    @Test("Both halves of the paste recents walk an index without a sort")
+    func pasteRecentsUseIndexes() async throws {
+        let store = try await makeAnalyzedStore()
+        try await store.writer.write { db in
+            // Some pins and pastes, so the statistics see both populations.
+            try db.execute(sql: "UPDATE clip SET isPinned = 1 WHERE rowid % 50 = 0")
+            try db.execute(
+                sql: "UPDATE clip SET lastPastedAt = createdAt WHERE rowid % 7 = 0")
+            try db.execute(sql: "ANALYZE")
+        }
+        let plans = try await store.writer.read { db in
+            try [
+                GRDBClipboardStore.pinnedByCapture(now: .now),
+                GRDBClipboardStore.unpinnedByPaste(now: .now)
+            ].map { request in
+                let statement = try request.limit(100).makePreparedRequest(db).statement
+                return try Row.fetchAll(
+                    db, sql: "EXPLAIN QUERY PLAN " + statement.sql,
+                    arguments: statement.arguments
+                ).map { $0["detail"] as String }.joined(separator: " | ")
+            }
+        }
+        #expect(plans[0].contains("idx_clip_browse"), "\(plans[0])")
+        #expect(plans[1].contains("idx_clip_recent_paste"), "\(plans[1])")
+        #expect(plans.allSatisfy { !$0.contains("TEMP B-TREE") }, "\(plans)")
+    }
+
     @Test("The v21 source-app index covers discovery, and keeps covering it")
     func sourceAppIndexCoversDiscovery() async throws {
         // An index the planner declines is not free — it is write cost on every

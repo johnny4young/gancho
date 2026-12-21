@@ -139,6 +139,28 @@ struct PanelSearchOrderingTests {
         #expect(model.selectedItem?.id == top.id, "a filter keeps its own order")
     }
 
+    @Test("The in-memory fallback groups by the last-use order its rows arrive in")
+    func fallbackGroupsByItsOwnOrder() async {
+        let now = Date()
+        let today = Calendar.current.startOfDay(for: now)
+        let older = Calendar.current.date(byAdding: .year, value: -5, to: today) ?? now
+        // A recopy that kept its old capture time: `items()` lists it first.
+        let recopied = ClipItem(createdAt: older, lastUsedAt: now, preview: "Recopied")
+        let fresh = ClipItem(createdAt: today, preview: "Fresh")
+        let untouched = ClipItem(
+            createdAt: older.addingTimeInterval(-60), preview: "Untouched")
+        let source = PanelSearchFakeSource()
+        source.isDurable = false
+        source.recent = [recopied, fresh, untouched]
+
+        let model = PanelSearchModel(source: source, ordersByLastUsed: true)
+        await model.refresh()
+        let ids = model.groups.map(\.id)
+        #expect(Set(ids).count == ids.count, "section IDs must stay unique: \(ids)")
+        #expect(model.groups.first?.rows.map(\.id) == [recopied.id, fresh.id])
+        #expect(model.lastPasteOrderDate(of: recopied) == now)
+    }
+
     @Test("A recopy after a paste groups and ages by the newer capture")
     func recopyAfterPasteUsesCaptureTime() {
         let now = Date()

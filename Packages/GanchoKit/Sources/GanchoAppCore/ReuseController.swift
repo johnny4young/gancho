@@ -108,12 +108,15 @@ public final class ReuseController {
                 ? items.filter { !deletionCoordinator.isPending($0.id) } : items)
     }
 
-    /// Records the local ranking/search signals after a paste succeeds (the
-    /// paste time is what "Move pasted item to top" orders by) and reconciles
-    /// the visible page from the store of record.
+    /// Records the local ranking/search signals after a delivery succeeds and
+    /// reconciles the visible page from the store of record. `pasted` is false
+    /// when the clip was only copied (no Accessibility), so it keeps its place
+    /// under "Move pasted item to top".
     @discardableResult
-    public func recordPaste(of item: ClipItem, now: Date = .now) async -> ClipItem? {
-        let suggestion = await recordUseAndSnippetSuggestion(for: item, now: now, isPaste: true)
+    public func recordPaste(
+        of item: ClipItem, pasted: Bool, now: Date = .now
+    ) async -> ClipItem? {
+        let suggestion = await recordUseAndSnippetSuggestion(for: item, now: now, isPaste: pasted)
         await rememberActiveSearch(now: now)
         await refreshRecents()
         return suggestion
@@ -129,9 +132,9 @@ public final class ReuseController {
     }
 
     /// Snippet insertion bumps frecency and refreshes, but it does not consume
-    /// the panel's search query.
-    public func recordSnippetPaste(of item: ClipItem, now: Date = .now) async {
-        _ = await recordUseAndSnippetSuggestion(for: item, now: now, isPaste: true)
+    /// the panel's search query. `pasted` as in `recordPaste`.
+    public func recordSnippetPaste(of item: ClipItem, pasted: Bool, now: Date = .now) async {
+        _ = await recordUseAndSnippetSuggestion(for: item, now: now, isPaste: pasted)
         await refreshRecents()
     }
 

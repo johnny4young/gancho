@@ -594,26 +594,4 @@ extension GRDBClipboardStoreTests {
         #expect(pastedRow.lastUsedAt == now && draggedRow.lastUsedAt == now)
         #expect(pastedRow.uses == 1 && draggedRow.uses == 1)
     }
-
-    @Test("Both halves of the paste recents walk an index without a sort")
-    func lastUseRecentsUseIndexes() async throws {
-        let (store, dir) = try makeStore()
-        defer { try? FileManager.default.removeItem(at: dir) }
-
-        let plans = try await store.writer.read { db in
-            try [
-                GRDBClipboardStore.pinnedByCapture(now: .now),
-                GRDBClipboardStore.unpinnedByPaste(now: .now)
-            ].map { request in
-                let statement = try request.limit(100).makePreparedRequest(db).statement
-                return try Row.fetchAll(
-                    db, sql: "EXPLAIN QUERY PLAN " + statement.sql,
-                    arguments: statement.arguments
-                ).map { $0["detail"] as String }.joined(separator: " | ")
-            }
-        }
-        #expect(plans[0].contains("idx_clip_browse"), "\(plans[0])")
-        #expect(plans[1].contains("idx_clip_recent_paste"), "\(plans[1])")
-        #expect(plans.allSatisfy { !$0.contains("TEMP B-TREE") }, "\(plans)")
-    }
 }

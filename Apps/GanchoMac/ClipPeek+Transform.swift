@@ -161,7 +161,7 @@ extension ClipPeek {
             title: { localizedKey($0.title) },
             paste: { result in
                 rememberPipeline()
-                model.pasteText(result)
+                model.pasteText(result, source: item)
             },
             copy: { result in
                 rememberPipeline()
@@ -223,7 +223,7 @@ extension ClipPeek {
             result: describedChange, isThinking: isThinking,
             savedPrompts: model.savedChangePrompts,
             run: runDescribe,
-            paste: { model.pasteText($0) },
+            paste: { model.pasteText($0, source: item) },
             copy: { result in
                 model.writeTextToPasteboard(result)
                 model.toasts.show(GanchoToast(message: "Copied"))
@@ -484,7 +484,7 @@ extension ClipPeek {
             .frame(maxHeight: isDetached ? 280 : 140)
             HStack(spacing: GanchoTokens.Spacing.xxs) {
                 ActionButton("Paste", systemImage: "doc.on.clipboard", identifier: "paste-result") {
-                    model.pasteText(result)
+                    model.pasteText(result, source: item)
                 }
                 ActionButton("Copy result", systemImage: "doc.on.doc", identifier: "copy-result") {
                     model.writeTextToPasteboard(result)

@@ -632,7 +632,7 @@ extension PanelSearchModel {
         guard let last = unpinned.last, let newest = unpinned.map(\.createdAt).max() else {
             return true
         }
-        return last.lastPastedOrCapturedAt < newest
+        return lastPasteOrderDate(of: last) < newest
     }
 
     /// Recompute the sections for the recent list — pinned first, then date
@@ -652,7 +652,7 @@ extension PanelSearchModel {
         var rows: [ClipItem] = []
         let byLastUse = rowsOrderedByLastUsed
         for item in filtered {
-            let groupDate = byLastUse ? item.lastPastedOrCapturedAt : item.createdAt
+            let groupDate = byLastUse ? lastPasteOrderDate(of: item) : item.createdAt
             let itemSection: ClipSection =
                 item.isPinned ? .pinned : .date(DateBucket.of(groupDate, now: now))
             if itemSection != section {
@@ -840,5 +840,13 @@ extension PanelSearchModel {
         searchMode = .fuzzy
         deviceName = nil
         createdBefore = nil
+    }
+}
+
+extension PanelSearchModel {
+    /// The time an unpinned row sorts by under last-paste ordering. The
+    /// in-memory fallback lists every ordering through `items()`, by last use.
+    public func lastPasteOrderDate(of item: ClipItem) -> Date {
+        source.isDurable ? item.lastPastedOrCapturedAt : (item.lastUsedAt ?? item.createdAt)
     }
 }

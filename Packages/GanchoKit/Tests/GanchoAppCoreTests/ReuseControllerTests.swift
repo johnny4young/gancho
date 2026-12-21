@@ -167,7 +167,8 @@ struct ReuseControllerTests {
         let controller = makeController(store: store)
         controller.activeSearchQuery = "invoice"
 
-        await controller.recordPaste(of: second, now: Date(timeIntervalSince1970: 100))
+        await controller.recordPaste(
+            of: second, pasted: true, now: Date(timeIntervalSince1970: 100))
 
         // No metadata insert: it bumped updatedAt without queueing an upload and
         // could re-insert a deleted clip as a content-less row.
@@ -185,9 +186,26 @@ struct ReuseControllerTests {
         await store.seed([snippet])
         let controller = makeController(store: store)
 
-        await controller.recordSnippetPaste(of: snippet, now: Date(timeIntervalSince1970: 300))
+        await controller.recordSnippetPaste(
+            of: snippet, pasted: true, now: Date(timeIntervalSince1970: 300))
 
         #expect(await store.lastPastedAt(of: snippet.id) == Date(timeIntervalSince1970: 300))
+    }
+
+    @Test("A copy-only delivery records use but not a paste time")
+    func copyOnlyLeavesPasteTime() async {
+        let store = ReuseStoreSpy()
+        let clipItem = clip("copied")
+        let snippet = clip("snippet")
+        await store.seed([clipItem, snippet])
+        let controller = makeController(store: store)
+
+        await controller.recordPaste(of: clipItem, pasted: false)
+        await controller.recordSnippetPaste(of: snippet, pasted: false)
+
+        #expect(await store.eventLog() == ["use:copied", "use:snippet"])
+        #expect(await store.lastPastedAt(of: clipItem.id) == nil)
+        #expect(await store.lastPastedAt(of: snippet.id) == nil)
     }
 
     @Test("A successful third use returns one non-sensitive snippet candidate")
@@ -197,8 +215,8 @@ struct ReuseControllerTests {
         await store.seed([item])
         let controller = makeController(store: store)
 
-        let candidate = await controller.recordPaste(of: item)
-        let afterThreshold = await controller.recordPaste(of: item)
+        let candidate = await controller.recordPaste(of: item, pasted: true)
+        let afterThreshold = await controller.recordPaste(of: item, pasted: true)
 
         #expect(candidate?.id == item.id)
         #expect(candidate?.uses == SnippetLimits.promotionSuggestionUseThreshold)
@@ -213,7 +231,7 @@ struct ReuseControllerTests {
         await store.seed([item])
         let controller = makeController(store: store)
 
-        let candidate = await controller.recordPaste(of: item)
+        let candidate = await controller.recordPaste(of: item, pasted: true)
 
         #expect(candidate == nil)
     }
