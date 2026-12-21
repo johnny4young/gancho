@@ -127,6 +127,7 @@ final class AppModel {
     /// clip text, never persisted or uploaded.
     let diagnostics = DiagnosticLog()
     let panel: PanelController
+    let quickPaste: QuickPasteController
     let detachedPeekWindows: DetachedPeekWindowController
     /// Transient HUD for action feedback (copy-only paste, pin/unpin).
     let toasts: ToastPresenter
@@ -401,6 +402,7 @@ final class AppModel {
         PanelTextSize.migrateLegacyLarge(in: appDefaults)
         defaults = appDefaults
         panel = PanelController(defaults: appDefaults)
+        quickPaste = QuickPasteController(defaults: appDefaults)
         detachedPeekWindows = DetachedPeekWindowController(defaults: appDefaults)
         activationTracker = ActivationTracker(defaults: appDefaults)
         let directory = SharedStorageLocation.macAppStoreDirectory
@@ -640,6 +642,7 @@ final class AppModel {
         let launchRetentionPass = scheduleRetention(after: expiredSensitiveSeed)
         scheduleSyncPoll()
         panel.attach(model: self)
+        quickPaste.attach(model: self)
         detachedPeekWindows.attach(model: self)
         // The panel is `panel`'s to show, not AppKit's: brought back with a
         // bare order it is never key, so it can never resign key and its
@@ -854,6 +857,10 @@ final class AppModel {
     func presentLaunchWindows() {
         guard !hasPresentedLaunchWindows else { return }
         hasPresentedLaunchWindows = true
+        if CommandLine.arguments.contains("-open-quick-paste-on-launch") {
+            openUITestWindowsIfRequested(afterSeeds: uiTestSeedTasks)
+            return
+        }
         switch LaunchPresentation.decide(
             opensPanel: CommandLine.arguments.contains("-open-panel-on-launch"),
             forcesWelcome: CommandLine.arguments.contains("-open-welcome-on-launch"),
@@ -1096,17 +1103,51 @@ final class AppModel {
     /// The paste sequence every entry point below shares; see `PasteBackWorkflow`.
     private var pasteBackWorkflow: PasteBackWorkflow { pasteBackWorkflow(concealed: false) }
 
+    /// Fetches up to 9 active clips ordered purely by recency for the Quick Paste
+    /// mini-list, over-fetching to survive any clips hidden in an Undo window.
+    func quickPasteItems() async -> [ClipItem] {
+        let fetchLimit = QuickPasteSelection.fetchLimit(
+            pendingDeletionCount: pendingDeletionIDs.count)
+        let orderByLastUsed = panel.movePastedToTop
+        let fetched: [ClipItem]
+        if let fullStore {
+            fetched =
+                (try? await fullStore.recentForQuickPaste(
+                    limit: fetchLimit, orderByLastUsed: orderByLastUsed)) ?? []
+        } else {
+            let now = Date.now
+            let fallback = (try? await store.items(offset: 0, limit: max(fetchLimit * 2, 32))) ?? []
+            fetched =
+                fallback
+                .filter { $0.expiresAt.map { $0 > now } ?? true }
+                .sorted { lhs, rhs in
+                    let lhsDate = orderByLastUsed ? lhs.lastPastedOrCapturedAt : lhs.createdAt
+                    let rhsDate = orderByLastUsed ? rhs.lastPastedOrCapturedAt : rhs.createdAt
+                    return lhsDate > rhsDate
+                }
+        }
+        return QuickPasteSelection.visibleItems(
+            from: fetched, pendingDeletionIDs: pendingDeletionIDs)
+    }
+
     /// The shared paste sequence. `concealed` is set for a clip stored as a
     /// secret: the pasteboard write then carries the concealed/transient
     /// markers, stays on this Mac and is cleared after a short while.
     private func pasteBackWorkflow(concealed: Bool) -> PasteBackWorkflow {
-        PasteBackWorkflow(
+        let dismissCoordinator = PanelDismissCoordinator(
             effects: .init(
-                hidePanel: { [panel, detachedPeekWindows] in
+                hideQuickPaste: { [quickPaste] in quickPaste.hide() },
+                isMainPanelVisible: { [panel] in panel.isVisible },
+                noteMainPanelCompletedAction: { [panel] in
                     panel.noteCompletedAction(dismissesPanel: true)
-                    panel.hide()
-                    detachedPeekWindows.yieldKeyFocusIfNeeded()
                 },
+                hideMainPanel: { [panel] in panel.hide() },
+                yieldDetachedPeekFocus: { [detachedPeekWindows] in
+                    detachedPeekWindows.yieldKeyFocusIfNeeded()
+                }))
+        return PasteBackWorkflow(
+            effects: .init(
+                hidePanel: { dismissCoordinator.dismissBeforePaste() },
                 // One beat for focus to return to the app the user was in.
                 waitForFocusToReturn: {
                     try? await Task.sleep(for: .milliseconds(80))

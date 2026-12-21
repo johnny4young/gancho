@@ -64,6 +64,20 @@ extension AppModel {
                 _ = NSRunningApplication.current.activate(options: [.activateAllWindows])
             }
         }
+        if CommandLine.arguments.contains("-open-quick-paste-on-launch") {
+            NSApplication.shared.setActivationPolicy(.regular)
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                for task in seeds { await task.value }
+                guard !uiTestLaunchPresentationIsSuppressed else { return }
+                quickPaste.show(model: self)
+                _ = NSRunningApplication.current.activate(options: [.activateAllWindows])
+                try? await Task.sleep(for: .milliseconds(250))
+                guard quickPaste.isVisible, !uiTestLaunchPresentationIsSuppressed else { return }
+                quickPaste.bringShownPanelToFront()
+                _ = NSRunningApplication.current.activate(options: [.activateAllWindows])
+            }
+        }
         if CommandLine.arguments.contains("-open-mcp-access-on-launch") {
             NSApplication.shared.setActivationPolicy(.regular)
             Task { @MainActor in

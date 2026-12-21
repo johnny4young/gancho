@@ -140,6 +140,8 @@ struct ClipRowContentTests {
         #expect(ClipShortcutBadge.key(number: 9) == 9)
         #expect(ClipShortcutBadge.key(number: 12) == nil)
         #expect(ClipShortcutBadge.key(number: nil) == nil)
+        #expect(ClipShortcutBadge.label(number: 3, style: .commandNumber) == "⌘3")
+        #expect(ClipShortcutBadge.label(number: 3, style: .plainNumber) == "3")
     }
 
     @Test("Redundant auto-titles are suppressed while distinct titles remain visible")

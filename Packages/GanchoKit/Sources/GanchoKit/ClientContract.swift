@@ -61,6 +61,10 @@ public protocol ClipReading: Sendable {
     /// others.
     func recentByLastUse(offset: Int, limit: Int) async throws -> [ClipItem]
 
+    /// Most recent active clips ordered purely by recency (without floating pins),
+    /// for compact cursor-anchored quick paste.
+    func recentForQuickPaste(limit: Int, orderByLastUsed: Bool) async throws -> [ClipItem]
+
     /// Single-clip metadata fetch (membership/sensitive checks, deep links)
     /// without paging the blob. `content(for:)` remains the only blob load.
     func item(id: UUID) async throws -> ClipItem?
@@ -94,6 +98,19 @@ extension ClipReading {
     /// Activity order for stores without pins worth keeping in capture order.
     public func recentByLastUse(offset: Int, limit: Int) async throws -> [ClipItem] {
         try await items(offset: offset, limit: limit)
+    }
+
+    /// Fallback for stores without a dedicated quick-paste query: orders active
+    /// items purely by capture or last-paste timestamp without floating pins.
+    public func recentForQuickPaste(limit: Int, orderByLastUsed: Bool) async throws -> [ClipItem] {
+        guard limit > 0 else { return [] }
+        let pool = try await items(offset: 0, limit: max(limit * 2, 50))
+        let sorted = pool.sorted { lhs, rhs in
+            let left = orderByLastUsed ? lhs.lastPastedOrCapturedAt : lhs.createdAt
+            let right = orderByLastUsed ? rhs.lastPastedOrCapturedAt : rhs.createdAt
+            return left > right
+        }
+        return Array(sorted.prefix(limit))
     }
 }
 

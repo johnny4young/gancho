@@ -38,6 +38,7 @@ enum GanchoDatabaseMigrator {
         case mcpAccessContext = "v31-mcp-access-context"
         case snippetSuggestions = "v32-snippet-suggestions"
         case lastPasted = "v33-last-pasted"
+        case quickPasteIndexes = "v34-quick-paste-indexes"
     }
 
     static var identifiers: [String] {
@@ -125,6 +126,16 @@ enum GanchoDatabaseMigrator {
                 sql: "CREATE INDEX IF NOT EXISTS idx_clip_recent_paste ON clip "
                     + "(isPinned DESC, IFNULL(MAX(lastPastedAt, createdAt), createdAt) DESC) "
                     + "WHERE isArchived = 0")
+        }
+        migrator.registerMigration(Identifier.quickPasteIndexes.rawValue) { db in
+            // Quick Paste walks active clips purely by recency (without floating
+            // pins) so >= 9 pinned items never push recent copies out of the list.
+            try db.execute(
+                sql: "CREATE INDEX IF NOT EXISTS idx_clip_quick_paste_created "
+                    + "ON clip (createdAt DESC) WHERE isArchived = 0")
+            try db.execute(
+                sql: "CREATE INDEX IF NOT EXISTS idx_clip_quick_paste_paste ON clip "
+                    + "(\(GRDBClipboardStore.pasteOrCaptureSQL) DESC) WHERE isArchived = 0")
         }
     }
 

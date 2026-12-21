@@ -11,13 +11,15 @@ struct WindowActivationGuardTests {
             of: #"makeKeyAndOrderFront\("#,
             excluding: [
                 "NSWindow+BringToFront.swift", "PanelController.swift",
-                "DetachedPeekWindowController.swift"
+                "DetachedPeekWindowController.swift", "QuickPasteController.swift"
             ])
         #expect(offenders.isEmpty, "use bringToFront(): \(offenders)")
 
-        let detachedURL = LocalizationTests.repoRoot
-            .appendingPathComponent("Apps/GanchoMac/DetachedPeekWindowController.swift")
-        let detachedSource = try String(contentsOf: detachedURL, encoding: .utf8)
-        #expect(detachedSource.contains(".nonactivatingPanel"))
+        for filename in ["DetachedPeekWindowController.swift", "QuickPasteController.swift"] {
+            let url = LocalizationTests.repoRoot
+                .appendingPathComponent("Apps/GanchoMac/\(filename)")
+            let source = try String(contentsOf: url, encoding: .utf8)
+            #expect(source.contains(".nonactivatingPanel"), "\(filename) must stay nonactivating")
+        }
     }
 }

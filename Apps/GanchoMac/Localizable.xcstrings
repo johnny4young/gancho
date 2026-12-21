@@ -1550,6 +1550,16 @@
         }
       }
     },
+    "Quick paste list shortcut:": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Atajo de lista de pegado rápido:"
+          }
+        }
+      }
+    },
     "Dark": {
       "localizations": {
         "es": {
@@ -2359,6 +2369,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Aún no hay snippets"
+          }
+        }
+      }
+    },
+    "Nothing copied yet": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Todavía no hay nada copiado"
           }
         }
       }

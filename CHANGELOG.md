@@ -9,6 +9,12 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Cursor-anchored Quick Paste mini-list** (macOS, optional global shortcut in
+  `Settings` → `General`): opens a compact 1-column popover at the mouse cursor
+  listing up to 9 recent clips in pure recency order (respecting **Move pasted
+  item to top** without floating pins), with immediate keyboard selection
+  (`1`–`9`, `⌥1`–`⌥9` for plain text, `↑`/`↓`, `↩`/`⌥↩`, `Esc`) and click/Option-click
+  paste while preserving Private Mode and secret masking.
 - **Offline local domain markers for URL clips** in standard-density macOS and
   iOS history rows: replaces the generic link icon with a neutral 1-letter
   domain monogram (and a `network` glyph for `localhost` and IP addresses),
