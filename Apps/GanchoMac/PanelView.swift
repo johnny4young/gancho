@@ -1671,9 +1671,8 @@ struct PanelView: View {
             // Context rows are picked by time, not by the query.
             match: search.isShowingContext ? nil : search.searchMode.match(for: search.query),
             density: listDensity,
-            displayTimestamp: (search.rowsOrderedByLastUsed && search.isGroupedView
-                && !item.isPinned)
-                ? search.lastPasteOrderDate(of: item) : nil)
+            displayTimestamp: (search.isGroupedView && !item.isPinned)
+                ? search.orderDate(of: item) : nil)
     }
 
     /// A row's context menu: context, pin and board assignment, and the rest.

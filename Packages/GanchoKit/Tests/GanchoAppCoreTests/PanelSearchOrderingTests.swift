@@ -158,7 +158,34 @@ struct PanelSearchOrderingTests {
         let ids = model.groups.map(\.id)
         #expect(Set(ids).count == ids.count, "section IDs must stay unique: \(ids)")
         #expect(model.groups.first?.rows.map(\.id) == [recopied.id, fresh.id])
-        #expect(model.lastPasteOrderDate(of: recopied) == now)
+        #expect(model.orderDate(of: recopied) == now)
+    }
+
+    @Test(
+        "Seeded rows in last-use order keep unique sections until the first load",
+        arguments: [true, false])
+    func seededRowsGroupByTheirOwnOrder(ordersByLastUsed: Bool) async {
+        let now = Date()
+        let today = Calendar.current.startOfDay(for: now)
+        let older = Calendar.current.date(byAdding: .year, value: -5, to: today) ?? now
+        // Dragged out just now: `items()` lists it first, by last use.
+        let dragged = ClipItem(createdAt: older, lastUsedAt: now, preview: "Dragged")
+        let fresh = ClipItem(createdAt: today, preview: "Fresh")
+        let untouched = ClipItem(createdAt: older.addingTimeInterval(-60), preview: "Untouched")
+        let seed = [dragged, fresh, untouched]
+        let source = PanelSearchFakeSource()
+        source.recent = [fresh, dragged, untouched]
+
+        let model = PanelSearchModel(
+            source: source, initialResults: seed, ordersByLastUsed: ordersByLastUsed)
+        let seededIDs = model.groups.map(\.id)
+        #expect(Set(seededIDs).count == seededIDs.count, "duplicate sections: \(seededIDs)")
+        #expect(model.orderDate(of: dragged) == now)
+
+        await model.refresh()
+        let loadedIDs = model.groups.map(\.id)
+        #expect(Set(loadedIDs).count == loadedIDs.count, "duplicate sections: \(loadedIDs)")
+        #expect(model.orderDate(of: dragged) == older)
     }
 
     @Test("A recopy after a paste groups and ages by the newer capture")

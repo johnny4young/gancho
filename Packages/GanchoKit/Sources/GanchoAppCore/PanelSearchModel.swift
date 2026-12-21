@@ -72,12 +72,6 @@ public struct PanelDateGroup: Identifiable, Sendable {
     public var ordersByLastUsed = false {
         didSet { if oldValue != ordersByLastUsed { invalidateRequests() } }
     }
-    /// The ordering the shown rows were loaded with, which lags
-    /// `ordersByLastUsed` until the next refresh lands. Grouping and row ages
-    /// read this so they always match the rows' order.
-    public var rowsOrderedByLastUsed: Bool {
-        displayedContext?.ordersByLastUsed ?? ordersByLastUsed
-    }
 
     private var meaningIntent = UUID()
     private func invalidateMeaningIntent() {
@@ -91,7 +85,11 @@ public struct PanelDateGroup: Identifiable, Sendable {
     private var isRefreshing = false
     public var isSearching: Bool { isRefreshing || (searchFailure == nil && !hasCurrentResults) }
     private var loadMoreDeferred = false
-    private var displayedContext: Context?
+    private var displayedContext: Context? {
+        didSet { rowsAreSeed = false }
+    }
+    /// The shell's `items()` page shown before the first load lands.
+    @ObservationIgnored private var rowsAreSeed = false
     /// Retain context for selection and paging, but require a complete rows-and-snippet refresh.
     @ObservationIgnored private var displayedSnapshotIsValid = false
     /// Paste bookkeeping is read only by key actions, never rendered, so it
@@ -199,6 +197,7 @@ public struct PanelDateGroup: Identifiable, Sendable {
         core = ClipListCore(source: source, configuration: .macOSPanel)
         if !initialResults.isEmpty {
             results = initialResults
+            rowsAreSeed = true
             rebuildGroups()
         }
     }
@@ -624,17 +623,6 @@ extension PanelSearchModel {
 
     static let newestCapturePageLimit = 5
 
-    /// Every row above the newest capture was pasted after it was captured, so
-    /// once the last row's activity predates the newest loaded capture, no
-    /// newer capture can sit further down.
-    private var newestCaptureIsLoaded: Bool {
-        let unpinned = filtered.filter { !$0.isPinned }
-        guard let last = unpinned.last, let newest = unpinned.map(\.createdAt).max() else {
-            return true
-        }
-        return lastPasteOrderDate(of: last) < newest
-    }
-
     /// Recompute the sections for the recent list — pinned first, then date
     /// buckets. Called when the data or the kind filter changes (NOT per render),
     /// so the Calendar math over thousands of rows never lands on the scroll
@@ -650,9 +638,8 @@ extension PanelSearchModel {
         var built: [PanelDateGroup] = []
         var section: ClipSection?
         var rows: [ClipItem] = []
-        let byLastUse = rowsOrderedByLastUsed
         for item in filtered {
-            let groupDate = byLastUse ? lastPasteOrderDate(of: item) : item.createdAt
+            let groupDate = orderDate(of: item)
             let itemSection: ClipSection =
                 item.isPinned ? .pinned : .date(DateBucket.of(groupDate, now: now))
             if itemSection != section {
@@ -844,9 +831,29 @@ extension PanelSearchModel {
 }
 
 extension PanelSearchModel {
-    /// The time an unpinned row sorts by under last-paste ordering. The
-    /// in-memory fallback lists every ordering through `items()`, by last use.
-    public func lastPasteOrderDate(of item: ClipItem) -> Date {
-        source.isDurable ? item.lastPastedOrCapturedAt : (item.lastUsedAt ?? item.createdAt)
+    /// The ordering the shown rows were loaded with, which lags
+    /// `ordersByLastUsed` until the next refresh lands. Grouping and row ages
+    /// read this so they always match the rows' order.
+    public var rowsOrderedByLastUsed: Bool {
+        displayedContext?.ordersByLastUsed ?? ordersByLastUsed
+    }
+
+    /// Every row above the newest capture was pasted after it was captured, so
+    /// once the last row's activity predates the newest loaded capture, no
+    /// newer capture can sit further down.
+    private var newestCaptureIsLoaded: Bool {
+        let unpinned = filtered.filter { !$0.isPinned }
+        guard let last = unpinned.last, let newest = unpinned.map(\.createdAt).max() else {
+            return true
+        }
+        return orderDate(of: last) < newest
+    }
+
+    /// The time the shown unpinned rows are ordered by, which date groups and
+    /// row ages follow. Rows from `items()` (the seed before the first load, or
+    /// the in-memory fallback) arrive by last use.
+    public func orderDate(of item: ClipItem) -> Date {
+        if rowsAreSeed || !source.isDurable { return item.lastUsedAt ?? item.createdAt }
+        return rowsOrderedByLastUsed ? item.lastPastedOrCapturedAt : item.createdAt
     }
 }
