@@ -56,6 +56,10 @@ public protocol ClipReading: Sendable {
     /// Non-archived only; paginates like `items(offset:limit:)`.
     func recentForBrowse(offset: Int, limit: Int) async throws -> [ClipItem]
 
+    /// Recents by last use: pinned first in capture order, then the rest by
+    /// `lastUsedAt ?? createdAt`. Non-archived only; paginates like the others.
+    func recentByLastUse(offset: Int, limit: Int) async throws -> [ClipItem]
+
     /// Single-clip metadata fetch (membership/sensitive checks, deep links)
     /// without paging the blob. `content(for:)` remains the only blob load.
     func item(id: UUID) async throws -> ClipItem?
@@ -84,6 +88,11 @@ extension ClipReading {
             item.expiresAt.map({ $0 > now }) ?? true
         else { return nil }
         return item
+    }
+
+    /// Activity order for stores without pins worth keeping in capture order.
+    public func recentByLastUse(offset: Int, limit: Int) async throws -> [ClipItem] {
+        try await items(offset: offset, limit: limit)
     }
 }
 

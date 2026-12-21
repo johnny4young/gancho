@@ -245,19 +245,40 @@ public enum PanelListDensity: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
+/// Whether the panel's recent list orders by last use, so a reused clip moves to
+/// the top. Off by default so multi-paste flows stay in capture order.
+public enum PanelPasteBehavior {
+    nonisolated public static let storageKey = "panel-move-pasted-to-top"
+
+    nonisolated public static func isEnabled(in defaults: UserDefaults) -> Bool {
+        defaults.bool(forKey: storageKey)
+    }
+
+    nonisolated public static func resolved(_ rawValue: String?) -> Bool? {
+        switch rawValue?.lowercased() {
+        case "true": true
+        case "false": false
+        default: nil
+        }
+    }
+}
+
 /// The panel display preferences a settings export carries, under the same
 /// keys the app reads them from.
 public struct PanelDisplaySettings: Equatable, Sendable {
     public var textSize: PanelTextSize
     public var contentFont: PanelContentFont
     public var listDensity: PanelListDensity
+    public var movePastedToTop: Bool
 
     nonisolated public init(
-        textSize: PanelTextSize, contentFont: PanelContentFont, listDensity: PanelListDensity
+        textSize: PanelTextSize, contentFont: PanelContentFont, listDensity: PanelListDensity,
+        movePastedToTop: Bool = false
     ) {
         self.textSize = textSize
         self.contentFont = contentFont
         self.listDensity = listDensity
+        self.movePastedToTop = movePastedToTop
     }
 
     nonisolated public var appSettings: [String: String] {
@@ -265,7 +286,8 @@ public struct PanelDisplaySettings: Equatable, Sendable {
             PanelTextSize.storageKey: textSize.rawValue,
             PanelTextSize.largeRescaleKey: "true",
             PanelContentFont.storageKey: contentFont.rawValue,
-            PanelListDensity.storageKey: listDensity.rawValue
+            PanelListDensity.storageKey: listDensity.rawValue,
+            PanelPasteBehavior.storageKey: movePastedToTop ? "true" : "false"
         ]
     }
 
@@ -284,6 +306,11 @@ public struct PanelDisplaySettings: Equatable, Sendable {
         }
         if let raw = appSettings[PanelListDensity.storageKey] {
             merged.listDensity = PanelListDensity.resolved(raw)
+        }
+        if let raw = appSettings[PanelPasteBehavior.storageKey],
+            let enabled = PanelPasteBehavior.resolved(raw)
+        {
+            merged.movePastedToTop = enabled
         }
         return merged
     }

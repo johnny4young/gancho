@@ -16,6 +16,11 @@ extension AppModel: PanelSearchSource {
         return (try? await fullStore.recentForBrowse(offset: offset, limit: limit)) ?? []
     }
 
+    func recentByLastUse(offset: Int, limit: Int) async -> [ClipItem] {
+        guard let fullStore else { return await items(offset: offset, limit: limit) }
+        return (try? await fullStore.recentByLastUse(offset: offset, limit: limit)) ?? []
+    }
+
     func items(offset: Int, limit: Int) async -> [ClipItem] {
         (try? await store.items(offset: offset, limit: limit)) ?? []
     }

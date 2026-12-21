@@ -16984,6 +16984,16 @@
           }
         }
       }
+    },
+    "Move pasted item to top": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mover el clip pegado al inicio"
+          }
+        }
+      }
     }
   },
   "version": "1.1"

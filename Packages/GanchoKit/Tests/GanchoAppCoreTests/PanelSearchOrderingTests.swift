@@ -1,0 +1,160 @@
+import Foundation
+import GanchoKit
+import Testing
+
+@testable import GanchoAppCore
+
+@MainActor
+@Suite("Panel search ordering")
+struct PanelSearchOrderingTests {
+    @Test("ordersByLastUsed groups promoted old clips under Today without duplicate sections")
+    func ordersByLastUsedGroupsContiguously() async {
+        let now = Date()
+        let calendar = Calendar.current
+        let earlierToday = calendar.startOfDay(for: now)
+        // Years back, so both old clips share `.older` whatever today's date is.
+        let older = calendar.date(byAdding: .year, value: -5, to: earlierToday) ?? now
+        let oldest = calendar.date(byAdding: .day, value: -1, to: older) ?? now
+
+        let pinned = ClipItem(createdAt: oldest, preview: "Pinned", isPinned: true)
+        let promotedOld = ClipItem(createdAt: older, lastUsedAt: now, preview: "Reused old clip")
+        let freshToday = ClipItem(createdAt: earlierToday, preview: "Fresh today clip")
+        let untouchedOld = ClipItem(createdAt: oldest, preview: "Older clip")
+
+        let source = PanelSearchFakeSource()
+        source.recent = [pinned, freshToday, promotedOld, untouchedOld]
+        source.activity = [pinned, promotedOld, freshToday, untouchedOld]
+
+        let model = PanelSearchModel(source: source, ordersByLastUsed: true)
+        await model.refresh()
+        let initialIDs = model.groups.map(\.id)
+        #expect(Set(initialIDs).count == initialIDs.count, "section IDs must stay unique")
+        #expect(initialIDs.first == .pinned)
+        #expect(model.groups[1].section == .date(.today))
+        #expect(model.groups[1].rows.map(\.id) == [promotedOld.id, freshToday.id])
+        #expect(model.groups.last?.rows.map(\.id) == [untouchedOld.id])
+
+        // Switching off regroups the capture-ordered rows by createdAt.
+        model.ordersByLastUsed = false
+        await model.refresh()
+        let captureIDs = model.groups.map(\.id)
+        #expect(Set(captureIDs).count == captureIDs.count)
+        #expect(model.groups[1].section == .date(.today))
+        #expect(model.groups[1].rows.map(\.id) == [freshToday.id])
+        #expect(model.groups.last?.rows.map(\.id) == [promotedOld.id, untouchedOld.id])
+    }
+
+    @Test("Rows keep the grouping of the ordering they were loaded with until the refresh")
+    func toggleBeforeRefreshKeepsGroupingOfShownRows() async {
+        let now = Date()
+        let calendar = Calendar.current
+        let earlierToday = calendar.startOfDay(for: now)
+        let yesterday = calendar.date(byAdding: .day, value: -1, to: earlierToday) ?? now
+        let yearsAgo = calendar.date(byAdding: .year, value: -5, to: earlierToday) ?? now
+
+        let freshToday = ClipItem(createdAt: earlierToday, preview: "Fresh today clip")
+        let fromYesterday = ClipItem(createdAt: yesterday, preview: "Yesterday clip")
+        let promotedOld = ClipItem(
+            createdAt: yearsAgo, lastUsedAt: now, preview: "Reused old clip")
+
+        let source = PanelSearchFakeSource()
+        source.recent = [freshToday, fromYesterday, promotedOld]
+        source.activity = [promotedOld, freshToday, fromYesterday]
+
+        let model = PanelSearchModel(source: source)
+        await model.refresh()
+        model.ordersByLastUsed = true
+        model.rebuildGroups()
+        let ids = model.groups.map(\.id)
+        #expect(Set(ids).count == ids.count, "capture-ordered rows must not regroup by last use")
+        #expect(!model.rowsOrderedByLastUsed)
+
+        await model.refresh()
+        #expect(model.rowsOrderedByLastUsed)
+        #expect(model.results.map(\.id) == [promotedOld.id, freshToday.id, fromYesterday.id])
+    }
+
+    @Test("Toggling ordersByLastUsed drops the stale page and follows the newest capture")
+    func togglingOrdersByLastUsedDropsStalePageAndFollowsNewestCapture() async {
+        let now = Date()
+        let pinned = ClipItem(
+            createdAt: now.addingTimeInterval(-300), preview: "Pin", isPinned: true)
+        let first = ClipItem(
+            createdAt: now.addingTimeInterval(-60), lastUsedAt: now, preview: "One")
+        let second = ClipItem(createdAt: now, preview: "Two")
+        // A full first page, so a stale loadMore would really fetch the next one.
+        let older = (0..<ClipListCore.pageSize).map {
+            ClipItem(createdAt: now.addingTimeInterval(-3_600 - Double($0)), preview: "Old \($0)")
+        }
+
+        let source = PanelSearchFakeSource()
+        source.recent = [pinned, second, first] + older
+        source.activity = [pinned, first, second] + older
+
+        let model = PanelSearchModel(source: source, ordersByLastUsed: false)
+        await model.refresh()
+        #expect(model.results.prefix(3).map(\.id) == [pinned.id, second.id, first.id])
+
+        model.followNewestClip()
+        model.ordersByLastUsed = true
+        await model.loadMore()
+        #expect(
+            model.results.count == ClipListCore.pageSize,
+            "loadMore must not append a page fetched under the other ordering")
+
+        await model.refresh()
+        #expect(model.results.prefix(3).map(\.id) == [pinned.id, first.id, second.id])
+        #expect(
+            model.selectedItem?.id == second.id,
+            "fresh-open newest follow selects the newest capture, not the clip just used")
+        await model.loadMore()
+        #expect(
+            model.results.count == ClipListCore.pageSize + 3, "the next page reads activity order")
+    }
+
+    @Test("A board or filter still follows its top unpinned row under last-use ordering")
+    func boardAndFilterFollowTopUnpinnedRow() async {
+        let now = Date()
+        let top = ClipItem(createdAt: now.addingTimeInterval(-3_600), preview: "Top")
+        let newerBelow = ClipItem(createdAt: now, preview: "Newer below")
+        let source = PanelSearchFakeSource()
+        source.board = [top, newerBelow]
+        source.searchResults = [top, newerBelow]
+
+        let model = PanelSearchModel(source: source, ordersByLastUsed: true)
+        model.selectedBoardID = UUID()
+        await model.refresh()
+        model.followNewestClip()
+        await model.refresh()
+        #expect(model.selectedItem?.id == top.id, "a board keeps its own order")
+
+        model.selectedBoardID = nil
+        model.selectedSourceAppBundleID = "com.apple.Safari"
+        await model.refresh()
+        model.followNewestClip()
+        await model.refresh()
+        #expect(model.selectedItem?.id == top.id, "a filter keeps its own order")
+    }
+
+    @Test("Opening follows the newest capture even when it sits past the first page")
+    func followsNewestCapturePastFirstPage() async {
+        let now = Date()
+        let yearsAgo = now.addingTimeInterval(-5 * 365 * 86_400)
+        // More clips used since the last copy than one page holds.
+        let used = (0..<(ClipListCore.pageSize + 20)).map {
+            ClipItem(
+                createdAt: yearsAgo.addingTimeInterval(Double($0)),
+                lastUsedAt: now.addingTimeInterval(-Double($0)), preview: "Used \($0)")
+        }
+        let newestCapture = ClipItem(createdAt: now.addingTimeInterval(-3_600), preview: "Copied")
+        let source = PanelSearchFakeSource()
+        source.recent = [newestCapture] + used
+        source.activity = used + [newestCapture]
+
+        let model = PanelSearchModel(source: source, ordersByLastUsed: true)
+        model.followNewestClip()
+        await model.refresh()
+        #expect(model.selectedItem?.id == newestCapture.id)
+        #expect(model.results.count == used.count + 1)
+    }
+}
