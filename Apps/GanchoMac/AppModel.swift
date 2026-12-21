@@ -219,6 +219,7 @@ final class AppModel {
     /// One archive action (schedule, undo, cancel, delete) at a time, across
     /// every Privacy Center window this process opens.
     var archiveActionInFlight = false
+    @ObservationIgnored var quickOpenGuard = QuickOpenGuard()
 
     /// Entitlement — StoreKit is the source of truth; the persisted value is
     /// only the cached default used until StoreKit answers on launch.
