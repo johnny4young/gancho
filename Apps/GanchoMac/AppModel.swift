@@ -397,6 +397,7 @@ final class AppModel {
         // is now permanently menu-bar-only, so an existing `true` must not
         // survive as latent configuration or reappear in an exported snapshot.
         appDefaults.removeObject(forKey: "show-in-dock")
+        PanelTextSize.migrateLegacyLarge(in: appDefaults)
         defaults = appDefaults
         panel = PanelController(defaults: appDefaults)
         detachedPeekWindows = DetachedPeekWindowController(defaults: appDefaults)

@@ -100,6 +100,44 @@ struct PanelDisplayPreferencesTests {
         #expect(exported.merging([:]) == exported, "a missing key keeps the current value")
     }
 
+    @Test("A Large saved under the old scale becomes Comfortable once; a later Large stays")
+    func legacyLargeMigratesOnce() throws {
+        let suite = "panel-text-size-migration-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        defaults.set(PanelTextSize.large.rawValue, forKey: PanelTextSize.storageKey)
+        PanelTextSize.migrateLegacyLarge(in: defaults)
+        #expect(defaults.string(forKey: PanelTextSize.storageKey) == "comfortable")
+
+        defaults.set(PanelTextSize.large.rawValue, forKey: PanelTextSize.storageKey)
+        PanelTextSize.migrateLegacyLarge(in: defaults)
+        #expect(defaults.string(forKey: PanelTextSize.storageKey) == "large")
+    }
+
+    @Test("A fresh install never gains a text size from the migration")
+    func migrationLeavesUnsetSizeAlone() throws {
+        let suite = "panel-text-size-fresh-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        PanelTextSize.migrateLegacyLarge(in: defaults)
+        #expect(defaults.string(forKey: PanelTextSize.storageKey) == nil)
+        #expect(defaults.bool(forKey: PanelTextSize.largeRescaleKey))
+    }
+
+    @Test("Importing a pre-rescale export maps Large to Comfortable; a current export keeps Large")
+    func importMigratesLegacyLarge() {
+        let current = PanelDisplaySettings(
+            textSize: .standard, contentFont: .geist, listDensity: .standard)
+        let legacy = [PanelTextSize.storageKey: PanelTextSize.large.rawValue]
+        #expect(current.merging(legacy).textSize == .comfortable)
+
+        let exported = PanelDisplaySettings(
+            textSize: .large, contentFont: .geist, listDensity: .standard)
+        #expect(current.merging(exported.appSettings).textSize == .large)
+    }
+
     @Test("Content font resolves unknown or missing values to Geist and persists")
     func contentFontResolutionAndPersistence() throws {
         #expect(PanelContentFont.resolved(nil) == .geist)

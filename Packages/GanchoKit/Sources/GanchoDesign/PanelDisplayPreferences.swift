@@ -46,6 +46,21 @@ public enum PanelTextSize: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
+extension PanelTextSize {
+    /// Set once a Large saved under the old 1.15× scale has moved to Comfortable.
+    nonisolated public static let largeRescaleKey = "panel-text-size-large-rescaled"
+
+    /// Moves a Large saved before Large became 1.25× to Comfortable, once;
+    /// a Large picked afterwards stays.
+    nonisolated public static func migrateLegacyLarge(in defaults: UserDefaults) {
+        guard !defaults.bool(forKey: largeRescaleKey) else { return }
+        if defaults.string(forKey: storageKey) == large.rawValue {
+            defaults.set(comfortable.rawValue, forKey: storageKey)
+        }
+        defaults.set(true, forKey: largeRescaleKey)
+    }
+}
+
 /// In-panel text zoom actions driven by ⌘+ (⌘=), ⌘- and ⌘0.
 public enum PanelZoomCommand: Equatable, Sendable {
     case zoomIn
@@ -248,17 +263,21 @@ public struct PanelDisplaySettings: Equatable, Sendable {
     nonisolated public var appSettings: [String: String] {
         [
             PanelTextSize.storageKey: textSize.rawValue,
+            PanelTextSize.largeRescaleKey: "true",
             PanelContentFont.storageKey: contentFont.rawValue,
             PanelListDensity.storageKey: listDensity.rawValue
         ]
     }
 
     /// These settings with every value `appSettings` carries; a key the
-    /// export lacks keeps its current value.
+    /// export lacks keeps its current value. An export from before the Large
+    /// rescale lacks the marker, so its Large reads as Comfortable.
     nonisolated public func merging(_ appSettings: [String: String]) -> Self {
         var merged = self
         if let raw = appSettings[PanelTextSize.storageKey] {
-            merged.textSize = PanelTextSize.resolved(raw)
+            let size = PanelTextSize.resolved(raw)
+            let legacy = appSettings[PanelTextSize.largeRescaleKey] == nil && size == .large
+            merged.textSize = legacy ? .comfortable : size
         }
         if let raw = appSettings[PanelContentFont.storageKey] {
             merged.contentFont = PanelContentFont.resolved(raw)
