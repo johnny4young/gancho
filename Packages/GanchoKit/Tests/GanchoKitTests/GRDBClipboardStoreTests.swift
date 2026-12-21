@@ -575,6 +575,27 @@ extension GRDBClipboardStoreTests {
         #expect(abs(fetched.createdAt.timeIntervalSince(oldCreatedAt)) < 0.01)
     }
 
+    @Test("A derived paste stamps the paste time without counting a use")
+    func derivedPasteIsNotAUse() async throws {
+        let (store, dir) = try makeStore()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let threshold = SnippetLimits.promotionSuggestionUseThreshold
+        let item = ClipItem(preview: "source", contentHash: "h-source", uses: threshold - 1)
+        try await store.insert(item, content: .text(item.preview))
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+
+        try await store.recordDerivedPaste(id: item.id, now: now)
+
+        let row = try #require(try await store.item(id: item.id))
+        #expect(row.lastPastedAt == now)
+        #expect(row.uses == threshold - 1)
+        #expect(row.lastUsedAt == nil)
+        // The next real use is still the one that reaches the threshold.
+        let suggestion = try await store.recordUseAndSnippetSuggestion(
+            id: item.id, now: now, requiredUses: threshold, isPaste: true)
+        #expect(suggestion?.id == item.id)
+    }
+
     @Test("Only a paste stamps the paste time; every use still bumps last use")
     func onlyPasteStampsPasteTime() async throws {
         let (store, dir) = try makeStore()

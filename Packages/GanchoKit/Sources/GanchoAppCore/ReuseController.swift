@@ -7,6 +7,7 @@ import Observation
 /// history; implementations must never sync or log them.
 public protocol ReuseUsageStoring: ReuseSuggestionProviding {
     func recordSearch(_ query: String, now: Date) async throws
+    func recordDerivedPaste(id: UUID, now: Date) async throws
     func recentSearches(limit: Int) async throws -> [String]
     func clearSearchHistory() async throws
 }
@@ -129,6 +130,13 @@ public final class ReuseController {
         let suggestion = await recordUseAndSnippetSuggestion(for: item, now: now, isPaste: false)
         await rememberActiveSearch(now: now)
         return suggestion
+    }
+
+    /// Text derived from a clip was pasted: it moves under "Move pasted item to
+    /// top" but is not a use of the clip. Skipped while the clip awaits deletion.
+    public func recordDerivedPaste(of id: UUID, now: Date = .now) async {
+        guard !deletionCoordinator.isPending(id) else { return }
+        try? await usageStore?.recordDerivedPaste(id: id, now: now)
     }
 
     /// Snippet insertion bumps frecency and refreshes, but it does not consume

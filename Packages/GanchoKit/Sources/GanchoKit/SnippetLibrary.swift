@@ -228,6 +228,16 @@ extension GRDBClipboardStore {
         }
     }
 
+    /// Stamps only the local paste time, for text pasted from a clip's transform
+    /// or OCR result: no use, no last use, no snippet suggestion.
+    public func recordDerivedPaste(id: UUID, now: Date = .now) async throws {
+        try await writer.write { db in
+            try db.execute(
+                sql: "UPDATE clip SET lastPastedAt = ? WHERE id = ?",
+                arguments: [now, id.uuidString])
+        }
+    }
+
     /// Records one successful reuse and resolves a one-shot promotion candidate
     /// in the same write transaction. Only a paste stamps `lastPastedAt`. The
     /// query returns metadata only; content is neither loaded nor logged. Exact

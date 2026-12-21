@@ -129,7 +129,7 @@ final class PanelController: NSObject, NSWindowDelegate {
         set { defaults.set(newValue.rawValue, forKey: PanelListDensity.storageKey) }
     }
 
-    /// Whether the recent browse list orders by last use, so a reused clip
+    /// Whether the recent browse list orders by last paste, so a pasted clip
     /// floats to the top. Off by default; the view reads the same key through `@AppStorage`.
     var movePastedToTop: Bool {
         get { PanelPasteBehavior.isEnabled(in: defaults) }

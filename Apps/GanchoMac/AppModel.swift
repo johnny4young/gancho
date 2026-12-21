@@ -1653,9 +1653,9 @@ final class AppModel {
     }
 
     /// Pastes arbitrary text (a Smart Paste or filled-snippet result) into the
-    /// frontmost app via the same paste-back path as a normal paste. A result
-    /// derived from a clip passes it as `source`, like a context-menu transform.
-    func pasteText(_ text: String, concealed: Bool? = nil, source: ClipItem? = nil) {
+    /// frontmost app via the same paste-back path as a normal paste. Text derived
+    /// from a clip passes its `sourceID` so a real paste stamps the clip's paste time.
+    func pasteText(_ text: String, concealed: Bool? = nil, sourceID: UUID? = nil) {
         let intendedTarget = currentReuseTargetBundleID()
         let isConcealed = concealed ?? shouldConcealText(text)
         Task {
@@ -1667,8 +1667,8 @@ final class AppModel {
                     await recordSuccessfulReuse(
                         .smartPaste, items: [], itemCount: 1, targetBundleID: confirmedTarget)
                 })
-            guard let source, case .delivered(let outcome) = delivery else { return }
-            await recordPasteReuse(of: source, outcome: outcome)
+            guard let sourceID, case .delivered(.pasted) = delivery else { return }
+            await reuseController.recordDerivedPaste(of: sourceID)
         }
     }
 

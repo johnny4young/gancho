@@ -425,7 +425,7 @@ extension TextRecipeReview {
                     write: { text in
                         model.rememberLastTransform(steps)
                         if paste {
-                            model.pasteText(text)
+                            model.pasteText(text, sourceID: clipID)
                             return
                         }
                         model.writeTextToPasteboard(text)

@@ -72,6 +72,12 @@ private actor ReuseStoreSpy: ClipboardStore, ReuseUsageStoring {
         return updated
     }
 
+    func recordDerivedPaste(id: UUID, now: Date) async throws {
+        guard let index = storage.firstIndex(where: { $0.id == id }) else { return }
+        events.append("derived:\(storage[index].preview)")
+        storage[index].lastPastedAt = now
+    }
+
     func recordSearch(_ query: String, now _: Date) async throws {
         searches.removeAll { $0 == query }
         searches.insert(query, at: 0)
@@ -206,6 +212,25 @@ struct ReuseControllerTests {
         #expect(await store.eventLog() == ["use:copied", "use:snippet"])
         #expect(await store.lastPastedAt(of: clipItem.id) == nil)
         #expect(await store.lastPastedAt(of: snippet.id) == nil)
+    }
+
+    @Test("A derived paste stamps only the paste time and skips a clip awaiting deletion")
+    func derivedPasteStampsOnlyPasteTime() async {
+        let store = ReuseStoreSpy()
+        let source = clip("source")
+        let deleting = clip("deleting")
+        await store.seed([source, deleting])
+        let controller = makeController(store: store)
+        controller.activeSearchQuery = "kept"
+        controller.delete(deleting) { _ in }
+
+        await controller.recordDerivedPaste(of: source.id, now: Date(timeIntervalSince1970: 400))
+        await controller.recordDerivedPaste(of: deleting.id, now: Date(timeIntervalSince1970: 400))
+
+        #expect(await store.eventLog() == ["derived:source"])
+        #expect(await store.lastPastedAt(of: source.id) == Date(timeIntervalSince1970: 400))
+        #expect(await store.lastPastedAt(of: deleting.id) == nil)
+        #expect(controller.activeSearchQuery == "kept")
     }
 
     @Test("A successful third use returns one non-sensitive snippet candidate")
