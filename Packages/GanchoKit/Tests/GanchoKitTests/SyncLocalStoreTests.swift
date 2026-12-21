@@ -743,6 +743,54 @@ extension SyncLocalStoreTests {
         #expect(isSnippet == true)
         #expect(needsUpload == 0)
     }
+
+    @Test(
+        "A remote change never rolls back a later local last-use time",
+        arguments: [
+            (nil as TimeInterval?, 0.0),
+            (-60 as TimeInterval?, 0.0),
+            (60 as TimeInterval?, 60.0)
+        ])
+    func remoteKeepsLatestLastUsed(
+        remote offset: TimeInterval?, expected: TimeInterval
+    )
+        async throws
+    {
+        let store = try makeStore()
+        let base = Date(timeIntervalSince1970: 1_700_000_000)
+        let item = ClipItem(createdAt: base, updatedAt: base, preview: "hi", contentHash: "h")
+        try await store.insert(item, content: .text("hi"))
+        try await store.markUploaded(id: item.id, systemFields: Data([1]))
+        let usedAt = base.addingTimeInterval(10)
+        try await store.recordUse(id: item.id, now: usedAt)
+
+        var remote = item
+        remote.updatedAt = base.addingTimeInterval(5)
+        remote.lastUsedAt = offset.map { usedAt.addingTimeInterval($0) }
+        remote.title = "Remote"
+        #expect(
+            try await store.applyRemoteUpsert(
+                remote, content: .text("hi"), systemFields: Data([2])))
+
+        let local = try #require(try await store.item(id: item.id))
+        #expect(local.title == "Remote")
+        #expect(local.lastUsedAt == usedAt.addingTimeInterval(expected))
+        #expect(try await store.pendingUploads().isEmpty)
+    }
+
+    @Test("A remote last-use time fills a clip never used on this device")
+    func remoteLastUsedFillsNil() async throws {
+        let store = try makeStore()
+        let base = Date(timeIntervalSince1970: 1_700_000_000)
+        let item = ClipItem(createdAt: base, updatedAt: base, preview: "hi", contentHash: "h")
+        try await store.insert(item, content: .text("hi"))
+        try await store.markUploaded(id: item.id, systemFields: Data([1]))
+        var remote = item
+        remote.updatedAt = base.addingTimeInterval(5)
+        remote.lastUsedAt = base.addingTimeInterval(8)
+        try await store.applyRemoteUpsert(remote, content: .text("hi"), systemFields: Data([2]))
+        #expect(try await store.item(id: item.id)?.lastUsedAt == remote.lastUsedAt)
+    }
 }
 
 extension GRDBClipboardStore {
