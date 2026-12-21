@@ -91,16 +91,6 @@ struct QuickPasteLogicTests {
         #expect(QuickPasteSelection.reconciledRows(current: current, latest: []).isEmpty)
     }
 
-    @Test("Only batches that can change existing rows refresh the open list")
-    func refreshTriggers() {
-        #expect(!QuickPasteSelection.refreshes(on: []))
-        #expect(!QuickPasteSelection.refreshes(on: [.captured]))
-        #expect(QuickPasteSelection.refreshes(on: [.clips]))
-        #expect(QuickPasteSelection.refreshes(on: [.captured, .clips]))
-        #expect(QuickPasteSelection.refreshes(on: [.curation]))
-        #expect(QuickPasteSelection.refreshes(on: Set(StoreChange.allCases)))
-    }
-
     @Test("Digits 1-9 and Option+1-9 resolve from characters, ANSI key codes, and keypad")
     func keyCommandResolution() {
         // Direct character resolution.

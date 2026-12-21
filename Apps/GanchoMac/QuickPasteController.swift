@@ -121,8 +121,7 @@ final class QuickPasteController: NSObject, NSWindowDelegate {
         storeChangeWatch?.cancel()
         let changes = model.storeChanges.subscribe()
         storeChangeWatch = Task { [weak self, weak model] in
-            for await batch in StoreChangeCoalescer().batches(of: changes)
-            where QuickPasteSelection.refreshes(on: batch) {
+            for await _ in StoreChangeCoalescer().batches(of: changes) {
                 guard let self, let model, self.isVisible else { continue }
                 await self.session.refresh(using: model)
             }

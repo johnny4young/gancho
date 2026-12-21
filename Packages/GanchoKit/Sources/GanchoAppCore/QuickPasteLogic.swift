@@ -49,12 +49,6 @@ public enum QuickPasteSelection {
             latest.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         return current.compactMap { latestByID[$0.id] }
     }
-
-    /// Whether a store-change batch can remove or alter a visible row. A capture
-    /// alone only adds one, which an open list ignores.
-    public static func refreshes(on batch: StoreChangeBatch) -> Bool {
-        !batch.isEmpty && batch != [.captured]
-    }
 }
 
 /// Keyboard commands supported inside the Quick Paste mini-list.
