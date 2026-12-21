@@ -13,19 +13,15 @@ extension AppModel {
         else { return }
         Task { @MainActor in
             defer { quickOpenGuard.finish(ticket) }
-            switch await resolveQuickOpenTarget(for: item) {
-            case .target(.url(let url)):
+            guard let outcome = await resolveQuickOpenTarget(for: item) else { return }
+            if let toast = QuickOpenGuard.Action.openURL.toast(for: outcome) {
+                showQuickOpenToast(toast)
+            } else if case .target(.url(let url)) = outcome {
                 if performBrowserOpen(url) {
                     dismissPanelIfStillPresented(ticket, dismissesMainPanel)
                 } else {
-                    toasts.show(GanchoToast(message: "Could not open URL", style: .warning))
+                    showQuickOpenToast(.couldNotOpenURL)
                 }
-            case .unavailable:
-                toasts.show(GanchoToast(message: "Clip unavailable", style: .warning))
-            case .hidden:
-                return
-            default:
-                toasts.show(GanchoToast(message: "Could not open URL", style: .warning))
             }
         }
     }
@@ -40,8 +36,10 @@ extension AppModel {
         else { return }
         Task { @MainActor in
             defer { quickOpenGuard.finish(ticket) }
-            switch await resolveQuickOpenTarget(for: item) {
-            case .target(.localPaths(let urls)):
+            guard let outcome = await resolveQuickOpenTarget(for: item) else { return }
+            if let toast = QuickOpenGuard.Action.revealInFinder.toast(for: outcome) {
+                showQuickOpenToast(toast)
+            } else if case .target(.localPaths(let urls)) = outcome {
                 let existing = await Task.detached(priority: .userInitiated) {
                     urls.filter {
                         FileManager.default.fileExists(atPath: $0.path(percentEncoded: false))
@@ -52,7 +50,7 @@ extension AppModel {
                     ClipSafeDelivery.isEligible(latest),
                     !previewsHidden, !pendingDeletionIDs.contains(item.id)
                 else {
-                    toasts.show(GanchoToast(message: "Clip unavailable", style: .warning))
+                    showQuickOpenToast(.clipUnavailable)
                     return
                 }
                 guard !existing.isEmpty else {
@@ -61,12 +59,18 @@ extension AppModel {
                 }
                 performFinderReveal(existing)
                 dismissPanelIfStillPresented(ticket, dismissesMainPanel)
-            case .hidden:
-                return
-            default:
-                toasts.show(GanchoToast(message: "Clip unavailable", style: .warning))
             }
         }
+    }
+
+    private func showQuickOpenToast(_ toast: QuickOpenToast) {
+        let message: LocalizedStringResource
+        switch toast {
+        case .clipUnavailable: message = "Clip unavailable"
+        case .couldNotOpenURL: message = "Could not open URL"
+        case .noFileToReveal: message = "No file to reveal"
+        }
+        toasts.show(GanchoToast(message: message, style: .warning))
     }
 
     /// Hides the panel only if it is still the presentation the action started in.
@@ -80,25 +84,16 @@ extension AppModel {
         panel.hide()
     }
 
-    private enum QuickOpenResolution {
-        case target(ClipQuickOpenTarget)
-        case unavailable
-        case notActionable
-        /// Previews were hidden or the clip is pending deletion: stay silent.
-        case hidden
-    }
-
-    private func resolveQuickOpenTarget(for item: ClipItem) async -> QuickOpenResolution {
-        guard !previewsHidden, !pendingDeletionIDs.contains(item.id) else { return .hidden }
+    /// Nil when previews were hidden or the clip is pending deletion: stay silent.
+    private func resolveQuickOpenTarget(
+        for item: ClipItem
+    ) async -> ClipQuickOpenTarget.LoadOutcome? {
+        guard !previewsHidden, !pendingDeletionIDs.contains(item.id) else { return nil }
         let outcome = await ClipQuickOpenTarget.load(
             id: item.id, metadata: { try await self.visibleItem(id: $0) },
             content: { try await self.store.content(for: $0) })
-        guard !previewsHidden, !pendingDeletionIDs.contains(item.id) else { return .hidden }
-        switch outcome {
-        case .target(let target): return .target(target)
-        case .unavailable: return .unavailable
-        case .notActionable: return .notActionable
-        }
+        guard !previewsHidden, !pendingDeletionIDs.contains(item.id) else { return nil }
+        return outcome
     }
 
     private func performBrowserOpen(_ url: URL) -> Bool {

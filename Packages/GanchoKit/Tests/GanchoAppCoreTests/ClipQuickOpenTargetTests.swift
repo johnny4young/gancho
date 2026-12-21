@@ -239,6 +239,21 @@ struct ClipQuickOpenTargetTests {
         #expect(unavailable == .unavailable)
     }
 
+    @Test("A readable clip with nothing to act on never reads as unavailable")
+    func toastSeparatesUnavailableFromNothingToOpen() {
+        let url = ClipQuickOpenTarget.LoadOutcome.target(.url(URL(string: "https://example.com")!))
+        let file = ClipQuickOpenTarget.LoadOutcome.target(
+            .localPaths([URL(fileURLWithPath: "/tmp/a.txt")]))
+        #expect(QuickOpenGuard.Action.openURL.toast(for: url) == nil)
+        #expect(QuickOpenGuard.Action.revealInFinder.toast(for: file) == nil)
+        #expect(QuickOpenGuard.Action.openURL.toast(for: .unavailable) == .clipUnavailable)
+        #expect(QuickOpenGuard.Action.revealInFinder.toast(for: .unavailable) == .clipUnavailable)
+        #expect(QuickOpenGuard.Action.openURL.toast(for: .notActionable) == .couldNotOpenURL)
+        #expect(QuickOpenGuard.Action.openURL.toast(for: file) == .couldNotOpenURL)
+        #expect(QuickOpenGuard.Action.revealInFinder.toast(for: .notActionable) == .noFileToReveal)
+        #expect(QuickOpenGuard.Action.revealInFinder.toast(for: url) == .noFileToReveal)
+    }
+
     @Test("A second request for the same action is ignored while one is in flight")
     func guardIgnoresARepeatedActionUntilItFinishes() {
         var gate = QuickOpenGuard()

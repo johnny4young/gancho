@@ -32,3 +32,23 @@ public struct QuickOpenGuard: Sendable {
         ticket.presentation == presentation
     }
 }
+
+/// Which content-free toast a failed quick open shows.
+public enum QuickOpenToast: Equatable, Sendable {
+    case clipUnavailable
+    case couldNotOpenURL
+    case noFileToReveal
+}
+
+extension QuickOpenGuard.Action {
+    /// The toast for a load that did not yield this action's target; nil when it did.
+    public func toast(for outcome: ClipQuickOpenTarget.LoadOutcome) -> QuickOpenToast? {
+        switch (self, outcome) {
+        case (_, .unavailable): return .clipUnavailable
+        case (.openURL, .target(.url)), (.revealInFinder, .target(.localPaths)): return nil
+        case (.openURL, .notActionable), (.openURL, .target(.localPaths)): return .couldNotOpenURL
+        case (.revealInFinder, .notActionable), (.revealInFinder, .target(.url)):
+            return .noFileToReveal
+        }
+    }
+}
