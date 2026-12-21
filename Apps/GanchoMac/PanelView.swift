@@ -113,6 +113,9 @@ struct PanelView: View {
     /// Measured outside the peek's per-clip identity, so a new selection
     /// starts at the right density. Starts short, like the default preset.
     @State private var peekIsShort = true
+    /// Inner viewport height of the Peek scroll area, kept outside `.id(selected.id)`
+    /// so image previews never reset height when switching clips.
+    @State private var peekViewportHeight: CGFloat
     nonisolated private static let shortPeekHeight: CGFloat = 500
     /// ⌘↑/⌘↓ search recall: the loaded recall list (newest first), the
     /// cursor into it, and the entry we last applied — so `onChange` can tell
@@ -152,6 +155,8 @@ struct PanelView: View {
                 initialResults: model.recentItems,
                 ordersByLastUsed: PanelPasteBehavior.isEnabled(in: displayDefaults)))
         _preview = State(wrappedValue: PanelPreviewModel())
+        _peekViewportHeight = State(
+            initialValue: max(220, model.panel.preferredContentSize.height - 216))
         _panelTextSizeRaw = AppStorage(
             wrappedValue: PanelTextSize.standard.rawValue,
             PanelTextSize.storageKey,
@@ -1795,6 +1800,7 @@ struct PanelView: View {
                 focus: $focus,
                 isEditingInline: $peekIsEditingInline,
                 actionPanelIsOpen: $peekActionPanelIsOpen,
+                viewportHeight: $peekViewportHeight,
                 transformRequest: transformRequest,
                 revealRequest: revealRequest,
                 isShort: peekIsShort,

@@ -26,6 +26,7 @@ struct DetachedPeekView: View {
     @State private var isEditingInline = false
     @State private var actionPanelIsOpen = false
     @State private var isShort = false
+    @State private var peekViewportHeight: CGFloat = 340
     @State private var transformRequest = 0
     @State private var revealRequest = 0
     @State private var showBoardPicker = false
@@ -201,6 +202,7 @@ struct DetachedPeekView: View {
                 focus: $focus,
                 isEditingInline: $isEditingInline,
                 actionPanelIsOpen: $actionPanelIsOpen,
+                viewportHeight: $peekViewportHeight,
                 transformRequest: transformRequest,
                 revealRequest: revealRequest,
                 isShort: isShort,

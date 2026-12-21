@@ -87,4 +87,33 @@ extension ClipPeek {
         secretText = nil
         ocrRevealSecret = false
     }
+
+    func recordViewportHeight(_ height: CGFloat) {
+        guard height > 0, abs(viewportHeight - height) > 0.5 else { return }
+        viewportHeight = height
+    }
+
+    /// Room a non-preview stage keeps above the Information block, so it fills a
+    /// tall viewport while a short one scrolls.
+    var nonPreviewStageMinHeight: CGFloat {
+        max(120, viewportHeight - 104)
+    }
+
+    func nonPreviewScrollViewport<Content: View>(
+        @ViewBuilder content: () -> Content
+    ) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: GanchoTokens.Spacing.sm) {
+                content()
+                informationSection
+            }
+            .frame(maxWidth: .infinity, alignment: .topLeading)
+            .padding(.bottom, GanchoTokens.Spacing.xs)
+        }
+        .onGeometryChange(for: CGFloat.self) {
+            $0.size.height
+        } action: { height in
+            recordViewportHeight(height)
+        }
+    }
 }

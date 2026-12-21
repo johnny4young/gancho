@@ -43,6 +43,13 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Peek compact layout and image sizing** (macOS): wrapped secret, masked, and
+  Private Mode peek content with its Information block inside a scroll viewport
+  so compact (`760×480`) panels—including at Large text size—keep the search
+  bar and action dock inside the window frame; lifted measured Peek viewport
+  height outside the per-clip identity so switching to image clips no longer
+  jumps from a fallback height.
+
 - Align post-release documentation, the bilingual website, the Sparkle feed
   mirror, and Homebrew cask metadata with the published v0.14.0 DMG.
   Physical-device and macOS 15 VM acceptance remain pending; the published app,
