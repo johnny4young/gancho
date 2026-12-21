@@ -38,6 +38,59 @@ struct QuickPasteLogicTests {
         #expect(QuickPasteSelection.movedIndex(0, by: 1, count: 0) == 0)
     }
 
+    @Test("A refreshed list keeps the selection on the same clip, else clamps")
+    func reconciledSelection() {
+        let clips = (0..<5).map { ClipItem(preview: "clip-\($0)", contentHash: "hash-\($0)") }
+
+        // The selected clip moved up because rows above it disappeared.
+        let withoutFirstTwo = Array(clips.dropFirst(2))
+        #expect(
+            QuickPasteSelection.reconciledIndex(
+                selectedID: clips[3].id, previousIndex: 3, in: withoutFirstTwo) == 1)
+
+        // The selected clip itself vanished: clamp the old position into the new list.
+        let withoutLast = Array(clips.prefix(4))
+        #expect(
+            QuickPasteSelection.reconciledIndex(
+                selectedID: clips[4].id, previousIndex: 4, in: withoutLast) == 3)
+        #expect(
+            QuickPasteSelection.reconciledIndex(
+                selectedID: clips[1].id, previousIndex: 1, in: [clips[0], clips[2]]) == 1)
+
+        // Nothing selected, or nothing left.
+        #expect(
+            QuickPasteSelection.reconciledIndex(selectedID: nil, previousIndex: 2, in: clips) == 2)
+        #expect(
+            QuickPasteSelection.reconciledIndex(
+                selectedID: clips[0].id, previousIndex: 0, in: []) == 0)
+    }
+
+    @Test("A refresh drops vanished rows and never adds or reorders")
+    func reconciledRows() {
+        let clips = (0..<5).map { ClipItem(preview: "clip-\($0)", contentHash: "hash-\($0)") }
+        let current = Array(clips[0..<3])
+
+        // A sync brings a newer clip: the store now lists it first, the rows stay put.
+        let arrived = ClipItem(preview: "arrived", contentHash: "hash-arrived")
+        let afterSync = QuickPasteSelection.reconciledRows(
+            current: current, latest: [arrived] + current)
+        #expect(afterSync.map(\.id) == current.map(\.id))
+
+        // A visible clip was removed: only it goes.
+        let afterRemoval = QuickPasteSelection.reconciledRows(
+            current: current, latest: [clips[2], clips[0], clips[3]])
+        #expect(afterRemoval.map(\.id) == [clips[0].id, clips[2].id])
+
+        // A changed clip is refreshed in place.
+        var edited = clips[1]
+        edited.preview = "edited"
+        let afterEdit = QuickPasteSelection.reconciledRows(
+            current: current, latest: [edited, clips[0], clips[2]])
+        #expect(afterEdit.map(\.preview) == ["clip-0", "edited", "clip-2"])
+
+        #expect(QuickPasteSelection.reconciledRows(current: current, latest: []).isEmpty)
+    }
+
     @Test("Digits 1-9 and Option+1-9 resolve from characters, ANSI key codes, and keypad")
     func keyCommandResolution() {
         // Direct character resolution.

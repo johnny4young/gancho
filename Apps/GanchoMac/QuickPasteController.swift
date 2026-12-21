@@ -13,6 +13,7 @@ final class QuickPasteSession {
     var selectedIndex = 0
     var orderByLastUsed = false
     private var pasteInFlight = false
+    private var revision = 0
 
     var selectedItem: ClipItem? {
         items.indices.contains(selectedIndex) ? items[selectedIndex] : nil
@@ -22,6 +23,32 @@ final class QuickPasteSession {
         items = newItems
         self.orderByLastUsed = orderByLastUsed
         selectedIndex = 0
+        revision &+= 1
+    }
+
+    /// Re-checks the rows against the store: vanished clips go, changed ones
+    /// update in place, new ones never appear. The selection stays on the same
+    /// clip when it survives. A result that lost a race with a newer refresh or
+    /// open is dropped.
+    func refresh(using model: AppModel) async {
+        revision &+= 1
+        let started = revision
+        var latest: [ClipItem] = []
+        for item in items {
+            do {
+                if let current = try await model.visibleItem(id: item.id) { latest.append(current) }
+            } catch {
+                // An unreadable row stays: only a confirmed absence removes it.
+                latest.append(item)
+            }
+        }
+        guard revision == started else { return }
+        let selectedID = selectedItem?.id
+        let fresh = QuickPasteSelection.reconciledRows(current: items, latest: latest)
+            .filter { !model.pendingDeletionIDs.contains($0.id) }
+        items = fresh
+        selectedIndex = QuickPasteSelection.reconciledIndex(
+            selectedID: selectedID, previousIndex: selectedIndex, in: fresh)
     }
 
     /// Keys, Return and clicks share one paste at a time: the panel only hides
@@ -29,10 +56,12 @@ final class QuickPasteSession {
     func paste(_ item: ClipItem, asPlainText: Bool, using model: AppModel) {
         guard !pasteInFlight else { return }
         pasteInFlight = true
-        let delivery = model.paste(item, asPlainText: asPlainText)
+        let delivery = model.pasteDelivering(item, asPlainText: asPlainText)
         Task { [weak self] in
-            await delivery.value
+            let result = await delivery.value
             self?.pasteInFlight = false
+            // The clip could not be read, so the list is stale: show what is left.
+            if result == .unavailable { await self?.refresh(using: model) }
         }
     }
 
@@ -68,6 +97,7 @@ final class QuickPasteController: NSObject, NSWindowDelegate {
     private var isShowPending = false
     private var anchorCursor: CGPoint = .zero
     private var defaultsObserver: NSObjectProtocol?
+    private var storeChangeWatch: Task<Void, Never>?
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -88,6 +118,14 @@ final class QuickPasteController: NSObject, NSWindowDelegate {
 
     func attach(model: AppModel) {
         self.model = model
+        storeChangeWatch?.cancel()
+        let changes = model.storeChanges.subscribe()
+        storeChangeWatch = Task { [weak self, weak model] in
+            for await _ in StoreChangeCoalescer().batches(of: changes) {
+                guard let self, let model, self.isVisible else { continue }
+                await self.session.refresh(using: model)
+            }
+        }
         KeyboardShortcuts.onKeyDown(for: .quickPaste) { [weak self, weak model] in
             guard let self, let model else { return }
             self.toggle(model: model)

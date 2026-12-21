@@ -1246,7 +1246,17 @@ final class AppModel {
     /// Paste a stored clip into the frontmost app (panel Enter / menu click).
     @discardableResult
     func paste(_ item: ClipItem, asPlainText: Bool = false) -> Task<Void, Never> {
-        guard !pendingDeletionIDs.contains(item.id) else { return Task {} }
+        let delivery = pasteDelivering(item, asPlainText: asPlainText)
+        return Task { _ = await delivery.value }
+    }
+
+    /// `paste` that also reports whether the clip could be loaded at all.
+    func pasteDelivering(
+        _ item: ClipItem, asPlainText: Bool = false
+    ) -> Task<
+        PasteBackDelivery, Never
+    > {
+        guard !pendingDeletionIDs.contains(item.id) else { return Task { .unavailable } }
         let intendedTarget = currentReuseTargetBundleID()
         return Task {
             // Paste action → event posted. The target app's behavior and the
@@ -1265,11 +1275,12 @@ final class AppModel {
                     await recordSuccessfulReuse(
                         .paste, items: [item], targetBundleID: confirmedTarget)
                 })
-            guard case .delivered(let outcome) = delivery else { return }
+            guard case .delivered(let outcome) = delivery else { return delivery }
             if outcome == .pasted, asPlainText {
                 toasts.show(GanchoToast(message: "Pasted as plain text"))
             }
             await recordPasteReuse(of: item, delivery: delivery)
+            return delivery
         }
     }
 
