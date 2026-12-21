@@ -67,6 +67,9 @@ struct GeneralSettingsTab: View {
             }
 
             ShortcutRecorder(
+                "Quick paste list shortcut:", name: .quickPaste,
+                accessibilityIdentifier: "general-quick-paste-shortcut")
+            ShortcutRecorder(
                 "Cyclic paste shortcut:", name: .cyclicPaste,
                 accessibilityIdentifier: "general-cyclic-paste-shortcut")
             ShortcutRecorder(

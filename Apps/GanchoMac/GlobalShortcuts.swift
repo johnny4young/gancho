@@ -11,6 +11,8 @@ extension KeyboardShortcuts.Name {
         "toggle-panel", initial: .init(.v, modifiers: [.command, .shift]))
     /// No initial value: the user records it in Settings if they want it.
     static let togglePrivateMode = Self("toggle-private-mode")
+    /// Cursor-anchored Quick Paste mini-list (up to 9 recent clips). No default.
+    static let quickPaste = Self("quick-paste")
     /// Cyclic quick-paste (each press pastes the next history item).
     static let cyclicPaste = Self("cyclic-paste")
     /// Pops and pastes the front of the paste stack.

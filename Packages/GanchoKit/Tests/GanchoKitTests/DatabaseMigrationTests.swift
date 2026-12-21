@@ -47,9 +47,10 @@ struct DatabaseMigrationTests {
                 "v30-clip-parts",
                 "v31-mcp-access-context",
                 "v32-snippet-suggestions",
-                "v33-last-pasted"
+                "v33-last-pasted",
+                "v34-quick-paste-indexes"
             ])
-        #expect(Set(GanchoDatabaseMigrator.identifiers).count == 33)
+        #expect(Set(GanchoDatabaseMigrator.identifiers).count == 34)
     }
 
     @Test(
@@ -204,6 +205,32 @@ struct DatabaseMigrationTests {
         }
         #expect(plans[0].contains("idx_clip_browse"), "\(plans[0])")
         #expect(plans[1].contains("idx_clip_recent_paste"), "\(plans[1])")
+        #expect(plans.allSatisfy { !$0.contains("TEMP B-TREE") }, "\(plans)")
+    }
+
+    @Test("Both Quick Paste recents queries walk an index without a sort")
+    func quickPasteRecentsUseIndexes() async throws {
+        let store = try await makeAnalyzedStore()
+        try await store.writer.write { db in
+            try db.execute(sql: "UPDATE clip SET isPinned = 1 WHERE rowid % 50 = 0")
+            try db.execute(
+                sql: "UPDATE clip SET lastPastedAt = createdAt WHERE rowid % 7 = 0")
+            try db.execute(sql: "ANALYZE")
+        }
+        let plans = try await store.writer.read { db in
+            try [
+                GRDBClipboardStore.quickPasteByCapture(now: .now),
+                GRDBClipboardStore.quickPasteByPaste(now: .now)
+            ].map { request in
+                let statement = try request.limit(9).makePreparedRequest(db).statement
+                return try Row.fetchAll(
+                    db, sql: "EXPLAIN QUERY PLAN " + statement.sql,
+                    arguments: statement.arguments
+                ).map { $0["detail"] as String }.joined(separator: " | ")
+            }
+        }
+        #expect(plans[0].contains("clip_on_createdAt"), "\(plans[0])")
+        #expect(plans[1].contains("idx_clip_quick_paste_paste"), "\(plans[1])")
         #expect(plans.allSatisfy { !$0.contains("TEMP B-TREE") }, "\(plans)")
     }
 

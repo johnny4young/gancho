@@ -38,6 +38,7 @@ enum GanchoDatabaseMigrator {
         case mcpAccessContext = "v31-mcp-access-context"
         case snippetSuggestions = "v32-snippet-suggestions"
         case lastPasted = "v33-last-pasted"
+        case quickPasteIndexes = "v34-quick-paste-indexes"
     }
 
     static var identifiers: [String] {
@@ -124,6 +125,14 @@ enum GanchoDatabaseMigrator {
             try db.execute(
                 sql: "CREATE INDEX IF NOT EXISTS idx_clip_recent_paste ON clip "
                     + "(isPinned DESC, IFNULL(MAX(lastPastedAt, createdAt), createdAt) DESC) "
+                    + "WHERE isArchived = 0")
+        }
+        migrator.registerMigration(Identifier.quickPasteIndexes.rawValue) { db in
+            // Quick Paste orders by last paste without floating pins; the
+            // capture-ordered walk already uses the v1 `createdAt` index.
+            try db.execute(
+                sql: "CREATE INDEX IF NOT EXISTS idx_clip_quick_paste_paste ON clip "
+                    + "(IFNULL(MAX(lastPastedAt, createdAt), createdAt) DESC) "
                     + "WHERE isArchived = 0")
         }
     }

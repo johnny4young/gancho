@@ -1550,6 +1550,36 @@
         }
       }
     },
+    "Quick paste list shortcut:": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Atajo de lista de pegado rápido:"
+          }
+        }
+      }
+    },
+    "Quick Paste": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pegado rápido"
+          }
+        }
+      }
+    },
+    "Couldn’t load recent clips.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudieron cargar los clips recientes."
+          }
+        }
+      }
+    },
     "Dark": {
       "localizations": {
         "es": {
@@ -2359,6 +2389,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Aún no hay snippets"
+          }
+        }
+      }
+    },
+    "Nothing copied yet": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Todavía no hay nada copiado"
           }
         }
       }

@@ -615,4 +615,96 @@ extension GRDBClipboardStoreTests {
         #expect(pastedRow.lastUsedAt == now && draggedRow.lastUsedAt == now)
         #expect(pastedRow.uses == 1 && draggedRow.uses == 1)
     }
+
+    @Test("Quick Paste recents ignore pin float and respect orderByLastUsed")
+    func quickPasteRecentsIgnorePinFloatAndRespectLastUse() async throws {
+        let (store, dir) = try makeStore()
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let now = Date()
+        // Ten old pinned clips must never displace newly copied items from the top 9.
+        for index in 0..<10 {
+            let pinned = ClipItem(
+                createdAt: now.addingTimeInterval(TimeInterval(-86_400 - index * 60)),
+                preview: "pinned-\(index)",
+                contentHash: "h-qp-pin-\(index)",
+                isPinned: true)
+            try await store.insert(pinned, content: .text(pinned.preview))
+        }
+
+        let olderUnpinned = ClipItem(
+            createdAt: now.addingTimeInterval(-300), preview: "older", contentHash: "h-qp-older")
+        let dragged = ClipItem(
+            createdAt: now.addingTimeInterval(-200), preview: "dragged",
+            contentHash: "h-qp-dragged")
+        let newest = ClipItem(
+            createdAt: now.addingTimeInterval(-60), preview: "newest", contentHash: "h-qp-newest")
+        let expired = ClipItem(
+            createdAt: now.addingTimeInterval(-10), preview: "expired",
+            contentHash: "h-qp-expired", expiresAt: now.addingTimeInterval(-1))
+        for item in [olderUnpinned, dragged, newest, expired] {
+            try await store.insert(item, content: .text(item.preview))
+        }
+
+        try await store.recordUseAndSnippetSuggestion(
+            id: olderUnpinned.id, now: now, isPaste: true)
+        try await store.recordUseAndSnippetSuggestion(
+            id: dragged.id, now: now.addingTimeInterval(5), isPaste: false)
+
+        let byCapture = try await store.recentForQuickPaste(limit: 9, orderByLastUsed: false)
+        #expect(byCapture.count == 9)
+        #expect(byCapture.prefix(3).map(\.id) == [newest.id, dragged.id, olderUnpinned.id])
+        #expect(!byCapture.contains { $0.id == expired.id })
+
+        let byLastUsed = try await store.recentForQuickPaste(limit: 9, orderByLastUsed: true)
+        #expect(byLastUsed.count == 9)
+        #expect(byLastUsed.prefix(3).map(\.id) == [olderUnpinned.id, newest.id, dragged.id])
+        #expect(!byLastUsed.contains { $0.id == expired.id })
+    }
+
+    @Test("Default ClipReading.recentForQuickPaste fallback sorts purely by recency")
+    func clipReadingDefaultQuickPasteFallback() async throws {
+        struct StubClipReader: ClipReading {
+            let stored: [ClipItem]
+            func items(ids: [UUID]) async throws -> [ClipItem] { stored }
+            func item(id: UUID) async throws -> ClipItem? { stored.first { $0.id == id } }
+            func content(for id: UUID) async throws -> ClipContent? { nil }
+            func items(offset: Int, limit: Int) async throws -> [ClipItem] {
+                Array(stored.dropFirst(offset).prefix(limit))
+            }
+            func recentForBrowse(offset: Int, limit: Int) async throws -> [ClipItem] {
+                Array(stored.dropFirst(offset).prefix(limit))
+            }
+            func count() async throws -> Int { stored.count }
+            func thumbnailData(for id: UUID) async throws -> Data? { nil }
+        }
+
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let oldPinned = ClipItem(
+            createdAt: now.addingTimeInterval(-3_600), preview: "old pin",
+            contentHash: "h-mem-pin", isPinned: true)
+        let pasted = ClipItem(
+            createdAt: now.addingTimeInterval(-600), lastPastedAt: now,
+            preview: "pasted", contentHash: "h-mem-pasted")
+        let newest = ClipItem(
+            createdAt: now.addingTimeInterval(-60), preview: "newest",
+            contentHash: "h-mem-newest")
+        let reader = StubClipReader(stored: [oldPinned, pasted, newest])
+
+        let byCapture = try await reader.recentForQuickPaste(limit: 2, orderByLastUsed: false)
+        #expect(byCapture.map(\.id) == [newest.id, pasted.id])
+
+        let byLastUsed = try await reader.recentForQuickPaste(limit: 2, orderByLastUsed: true)
+        #expect(byLastUsed.map(\.id) == [pasted.id, newest.id])
+
+        // `items` floats pins first; sixty of them must not hide the newest clip.
+        let pins = (0..<60).map { index in
+            ClipItem(
+                createdAt: now.addingTimeInterval(TimeInterval(-7_200 - index)),
+                preview: "pin \(index)", contentHash: "h-mem-pin-\(index)", isPinned: true)
+        }
+        let pinHeavy = StubClipReader(stored: pins + [newest])
+        let top = try await pinHeavy.recentForQuickPaste(limit: 9, orderByLastUsed: false)
+        #expect(top.first?.id == newest.id)
+    }
 }

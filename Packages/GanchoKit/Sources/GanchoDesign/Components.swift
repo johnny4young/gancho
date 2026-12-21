@@ -194,6 +194,8 @@ public struct ClipCard: View {
     let showsSourceAndTime: Bool
     /// Standard two-line card or single-line high-density row.
     let density: PanelListDensity
+    /// Badge prefix style (`⌘1` in the main panel, plain `1` in Quick Paste).
+    let shortcutBadgeStyle: ClipShortcutBadge.Style
     /// Timestamp shown for the row's relative age; defaults to `item.createdAt`.
     let displayTimestamp: Date?
     // Dynamic Type grows the tile on iOS; the panel's own scale on the Mac.
@@ -228,6 +230,7 @@ public struct ClipCard: View {
         match: ClipMatch? = nil,
         showsSourceAndTime: Bool = true,
         density: PanelListDensity = .standard,
+        shortcutBadgeStyle: ClipShortcutBadge.Style = .commandNumber,
         displayTimestamp: Date? = nil,
         showsDomainBadge: Bool = false
     ) {
@@ -252,6 +255,7 @@ public struct ClipCard: View {
         self.match = Self.match(match, masking: masking)
         self.showsSourceAndTime = showsSourceAndTime
         self.density = density
+        self.shortcutBadgeStyle = shortcutBadgeStyle
         self.displayTimestamp = displayTimestamp
         self.showsDomainBadge = showsDomainBadge
     }
@@ -338,7 +342,11 @@ public struct ClipCard: View {
         // the selection state as a trait — both are otherwise invisible to
         // assistive tech and to UI tests asserting one-row-selected / distinct
         // shortcuts.
-        .accessibilityValue(shortcutNumber.map { Text(verbatim: "⌘\($0)") } ?? Text(verbatim: ""))
+        .accessibilityValue(
+            shortcutNumber.map {
+                Text(verbatim: ClipShortcutBadge.label(number: $0, style: shortcutBadgeStyle))
+            } ?? Text(verbatim: "")
+        )
         .accessibilityAddTraits(isSelected ? .isSelected : [])
         .accessibilityIdentifier("clip-row")
     }
@@ -510,7 +518,7 @@ public struct ClipCard: View {
                         .accessibilityLabel(Text("Pinned"))
                         .transition(.scale.combined(with: .opacity))
                 }
-                ClipShortcutBadge(number: shortcutNumber)
+                ClipShortcutBadge(number: shortcutNumber, style: shortcutBadgeStyle)
             }
         }
         .animation(GanchoMotion.quick(reduceMotion: reduceMotion), value: item.isPinned)
@@ -661,25 +669,41 @@ public struct ClipCard: View {
     }
 }
 
-/// A row's key: ⌘N for the first nine, selected or not, since Return already
-/// lives on the peek dock's primary verb. Hidden from VoiceOver: the row exposes
-/// the number as its accessibility value and selection as a trait.
+/// A row's key: ⌘N in the main panel or plain N in Quick Paste for the first
+/// nine rows. Hidden from VoiceOver: the row exposes the label as its
+/// accessibility value and selection as a trait.
 public struct ClipShortcutBadge: View {
+    public enum Style: Equatable, Sendable {
+        case commandNumber
+        case plainNumber
+    }
+
     let number: Int?
     let size: KeyCap.Size
+    let style: Style
 
-    public init(number: Int?, size: KeyCap.Size = .regular) {
+    public init(
+        number: Int?, size: KeyCap.Size = .regular, style: Style = .commandNumber
+    ) {
         self.number = Self.key(number: number)
         self.size = size
+        self.style = style
     }
 
     nonisolated public static func key(number: Int?) -> Int? {
         number.flatMap { (1...9).contains($0) ? $0 : nil }
     }
 
+    nonisolated public static func label(number: Int, style: Style = .commandNumber) -> String {
+        switch style {
+        case .commandNumber: "⌘\(number)"
+        case .plainNumber: "\(number)"
+        }
+    }
+
     public var body: some View {
         if let number {
-            KeyCap("⌘\(number)", size: size).accessibilityHidden(true)
+            KeyCap(Self.label(number: number, style: style), size: size).accessibilityHidden(true)
         }
     }
 }

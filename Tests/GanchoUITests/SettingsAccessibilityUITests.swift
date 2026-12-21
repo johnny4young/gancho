@@ -75,7 +75,8 @@ final class SettingsAccessibilityUITests: XCTestCase {
         }
 
         for shortcutID in [
-            "general-panel-shortcut", "general-cyclic-paste-shortcut",
+            "general-panel-shortcut", "general-quick-paste-shortcut",
+            "general-cyclic-paste-shortcut",
             "general-paste-stack-shortcut", "general-skip-stack-shortcut",
             "general-back-stack-shortcut", "general-last-transform-shortcut",
             "general-copy-screen-text-shortcut"

@@ -174,6 +174,7 @@ final class PanelController: NSObject, NSWindowDelegate {
     }
 
     func show(model: AppModel) {
+        model.quickPaste.hide()
         // Panel request → first visible frame: begin here, end at the panel's
         // first onAppear (`notePanelDidAppear`). A reopen that skips the
         // onAppear (already visible) closes the interval synchronously below.

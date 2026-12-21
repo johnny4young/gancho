@@ -127,6 +127,7 @@ final class AppModel {
     /// clip text, never persisted or uploaded.
     let diagnostics = DiagnosticLog()
     let panel: PanelController
+    let quickPaste: QuickPasteController
     let detachedPeekWindows: DetachedPeekWindowController
     /// Transient HUD for action feedback (copy-only paste, pin/unpin).
     let toasts: ToastPresenter
@@ -401,6 +402,7 @@ final class AppModel {
         PanelTextSize.migrateLegacyLarge(in: appDefaults)
         defaults = appDefaults
         panel = PanelController(defaults: appDefaults)
+        quickPaste = QuickPasteController(defaults: appDefaults)
         detachedPeekWindows = DetachedPeekWindowController(defaults: appDefaults)
         activationTracker = ActivationTracker(defaults: appDefaults)
         let directory = SharedStorageLocation.macAppStoreDirectory
@@ -640,6 +642,7 @@ final class AppModel {
         let launchRetentionPass = scheduleRetention(after: expiredSensitiveSeed)
         scheduleSyncPoll()
         panel.attach(model: self)
+        quickPaste.attach(model: self)
         detachedPeekWindows.attach(model: self)
         // The panel is `panel`'s to show, not AppKit's: brought back with a
         // bare order it is never key, so it can never resign key and its
@@ -854,6 +857,10 @@ final class AppModel {
     func presentLaunchWindows() {
         guard !hasPresentedLaunchWindows else { return }
         hasPresentedLaunchWindows = true
+        if CommandLine.arguments.contains("-open-quick-paste-on-launch") {
+            openUITestWindowsIfRequested(afterSeeds: uiTestSeedTasks)
+            return
+        }
         switch LaunchPresentation.decide(
             opensPanel: CommandLine.arguments.contains("-open-panel-on-launch"),
             forcesWelcome: CommandLine.arguments.contains("-open-welcome-on-launch"),
@@ -1096,13 +1103,41 @@ final class AppModel {
     /// The paste sequence every entry point below shares; see `PasteBackWorkflow`.
     private var pasteBackWorkflow: PasteBackWorkflow { pasteBackWorkflow(concealed: false) }
 
+    /// Fetches up to 9 active clips ordered purely by recency for the Quick Paste
+    /// mini-list, over-fetching to survive any clips hidden in an Undo window.
+    /// Nil when the store read fails, so an empty list never hides a full history.
+    func quickPasteItems() async -> [ClipItem]? {
+        let fetchLimit = QuickPasteSelection.fetchLimit(
+            pendingDeletionCount: pendingDeletionIDs.count)
+        let orderByLastUsed = panel.movePastedToTop
+        do {
+            let fetched: [ClipItem]
+            if let fullStore {
+                fetched = try await fullStore.recentForQuickPaste(
+                    limit: fetchLimit, orderByLastUsed: orderByLastUsed)
+            } else {
+                // In-memory fallback: pins float in `items`, so sort the whole history.
+                let all = try await store.items(offset: 0, limit: store.count())
+                fetched = ClipItem.quickPasteOrdered(all, orderByLastUsed: orderByLastUsed)
+            }
+            return QuickPasteSelection.visibleItems(
+                from: fetched, pendingDeletionIDs: pendingDeletionIDs)
+        } catch {
+            diagnostics.record(
+                String(localized: "Quick Paste"),
+                String(localized: "Couldn’t load recent clips."))
+            return nil
+        }
+    }
+
     /// The shared paste sequence. `concealed` is set for a clip stored as a
     /// secret: the pasteboard write then carries the concealed/transient
     /// markers, stays on this Mac and is cleared after a short while.
     private func pasteBackWorkflow(concealed: Bool) -> PasteBackWorkflow {
         PasteBackWorkflow(
             effects: .init(
-                hidePanel: { [panel, detachedPeekWindows] in
+                hidePanel: { [quickPaste, panel, detachedPeekWindows] in
+                    quickPaste.hide()
                     panel.noteCompletedAction(dismissesPanel: true)
                     panel.hide()
                     detachedPeekWindows.yieldKeyFocusIfNeeded()
@@ -1209,10 +1244,11 @@ final class AppModel {
     }
 
     /// Paste a stored clip into the frontmost app (panel Enter / menu click).
-    func paste(_ item: ClipItem, asPlainText: Bool = false) {
-        guard !pendingDeletionIDs.contains(item.id) else { return }
+    @discardableResult
+    func paste(_ item: ClipItem, asPlainText: Bool = false) -> Task<Void, Never> {
+        guard !pendingDeletionIDs.contains(item.id) else { return Task {} }
         let intendedTarget = currentReuseTargetBundleID()
-        Task {
+        return Task {
             // Paste action → event posted. The target app's behavior and the
             // reuse bookkeeping are deliberately outside the interval, and an
             // unreadable clip closes it too, so it never reads as an eternal paste.
