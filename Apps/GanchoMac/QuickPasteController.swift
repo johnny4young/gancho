@@ -135,7 +135,7 @@ final class QuickPasteController: NSObject, NSWindowDelegate {
     }
 
     func windowDidResignKey(_ notification: Notification) {
-        guard !Self.isUITestLaunch else { return }
+        guard Self.panelConfiguration.hidesOnResignKey else { return }
         hide()
     }
 
@@ -195,13 +195,10 @@ final class QuickPasteController: NSObject, NSWindowDelegate {
         // Chromeless full-size-content panel: strip the transparent titlebar safe-area
         // inset so the surface fills edge-to-edge with no top or bottom gap.
         hosting.safeAreaRegions = []
-        let styleMask: NSWindow.StyleMask =
-            Self.isUITestLaunch
-            ? [.titled, .closable, .fullSizeContentView]
-            : [.titled, .nonactivatingPanel, .fullSizeContentView]
+        let configuration = Self.panelConfiguration
         let created = QuickPastePanel(
             contentRect: NSRect(origin: .zero, size: NSSize(width: 320, height: 64)),
-            styleMask: styleMask,
+            styleMask: configuration.styleMask,
             backing: .buffered,
             defer: false)
         created.title = AppLanguage.localizedString("Quick Paste")
@@ -209,12 +206,12 @@ final class QuickPasteController: NSObject, NSWindowDelegate {
         created.titleVisibility = .hidden
         created.titlebarAppearsTransparent = true
         created.isMovableByWindowBackground = false
-        created.hidesOnDeactivate = false
+        created.hidesOnDeactivate = configuration.hidesOnDeactivate
         created.standardWindowButton(.closeButton)?.isHidden = true
         created.standardWindowButton(.miniaturizeButton)?.isHidden = true
         created.standardWindowButton(.zoomButton)?.isHidden = true
-        created.level = .floating
-        created.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
+        created.level = configuration.level
+        created.collectionBehavior = configuration.collectionBehavior
         applyBackground(to: created)
         created.contentViewController = hosting
         created.isReleasedWhenClosed = false
@@ -276,6 +273,10 @@ final class QuickPasteController: NSObject, NSWindowDelegate {
 
     private static var isUITestLaunch: Bool {
         CommandLine.arguments.contains("-open-quick-paste-on-launch")
+    }
+
+    private static var panelConfiguration: QuickPastePanelConfiguration {
+        .resolved(isUITestLaunch: isUITestLaunch)
     }
 }
 
