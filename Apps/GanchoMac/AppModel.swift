@@ -1232,11 +1232,7 @@ final class AppModel {
             if outcome == .pasted, asPlainText {
                 toasts.show(GanchoToast(message: "Pasted as plain text"))
             }
-            if let suggestion = await reuseController.recordPaste(of: item),
-                shouldPresentReuseSuggestion(after: outcome)
-            {
-                await presentReuseSuggestion(suggestion)
-            }
+            await recordPasteReuse(of: item, delivery: delivery)
         }
     }
 
@@ -1441,12 +1437,18 @@ final class AppModel {
                     await recordSuccessfulReuse(
                         .transform, items: [item], targetBundleID: confirmedTarget)
                 })
-            guard case .delivered(let outcome) = delivery else { return }
-            if let suggestion = await reuseController.recordPaste(of: item),
-                shouldPresentReuseSuggestion(after: outcome)
-            {
-                await presentReuseSuggestion(suggestion)
-            }
+            await recordPasteReuse(of: item, delivery: delivery)
+        }
+    }
+
+    /// Ranking signals for a delivered clip, including its paste time.
+    private func recordPasteReuse(of item: ClipItem, delivery: PasteBackDelivery) async {
+        guard case .delivered(let outcome) = delivery else { return }
+        if let suggestion = await reuseController.recordPaste(
+            of: item, pasted: delivery.stampsPasteTime),
+            shouldPresentReuseSuggestion(after: outcome)
+        {
+            await presentReuseSuggestion(suggestion)
         }
     }
 
@@ -1555,7 +1557,8 @@ final class AppModel {
             if case .delivered(.pasted) = delivery, let back = rendered.charactersAfterCursor {
                 await moveCaretAfterPaste(by: back, in: intendedTarget)
             }
-            await reuseController.recordSnippetPaste(of: snippet)
+            await reuseController.recordSnippetPaste(
+                of: snippet, pasted: delivery.stampsPasteTime)
         }
     }
 
@@ -1649,12 +1652,13 @@ final class AppModel {
     }
 
     /// Pastes arbitrary text (a Smart Paste or filled-snippet result) into the
-    /// frontmost app via the same paste-back path as a normal paste.
-    func pasteText(_ text: String, concealed: Bool? = nil) {
+    /// frontmost app via the same paste-back path as a normal paste. Text derived
+    /// from a clip passes its `sourceID` so a real paste stamps the clip's paste time.
+    func pasteText(_ text: String, concealed: Bool? = nil, sourceID: UUID? = nil) {
         let intendedTarget = currentReuseTargetBundleID()
         let isConcealed = concealed ?? shouldConcealText(text)
         Task {
-            await pasteBackWorkflow(concealed: isConcealed).deliver(
+            let delivery = await pasteBackWorkflow(concealed: isConcealed).deliver(
                 .text(text),
                 asPlainText: false,
                 intendedTarget: intendedTarget,
@@ -1662,6 +1666,8 @@ final class AppModel {
                     await recordSuccessfulReuse(
                         .smartPaste, items: [], itemCount: 1, targetBundleID: confirmedTarget)
                 })
+            guard let sourceID, delivery.stampsPasteTime else { return }
+            await reuseController.recordDerivedPaste(of: sourceID)
         }
     }
 

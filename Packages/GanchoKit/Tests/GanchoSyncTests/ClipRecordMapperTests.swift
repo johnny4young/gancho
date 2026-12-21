@@ -36,6 +36,19 @@ struct ClipRecordMapperTests {
         #expect(record.recordID.recordName == item.id.uuidString)
     }
 
+    @Test("The local paste time never rides a record")
+    func pasteTimeStaysLocal() throws {
+        let item = ClipItem(
+            lastPastedAt: Date(timeIntervalSince1970: 1_800_000_000), preview: "pasted",
+            contentHash: "h")
+        let record = try #require(
+            ClipRecordMapper.record(
+                for: item, content: .text("pasted"), systemFields: nil, zoneID: zoneID))
+        #expect(!record.allKeys().contains("lastPastedAt"))
+        #expect(!record.encryptedValues.allKeys().contains("lastPastedAt"))
+        #expect(try #require(ClipRecordMapper.decode(record)).item.lastPastedAt == nil)
+    }
+
     @Test("A clip's board membership rides its record")
     func clipBoardMembershipRoundTrips() throws {
         let item = ClipItem(preview: "in two boards", contentHash: "h")

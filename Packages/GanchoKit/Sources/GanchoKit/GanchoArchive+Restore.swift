@@ -223,6 +223,8 @@ extension GanchoArchive {
                     summary.skippedDuplicates += 1
                 } else {
                     var fresh = row
+                    // Paste times belong to the device that pasted.
+                    fresh.lastPastedAt = nil
                     // Every store lookup keys by the canonical UUID string, so a
                     // malformed or non-canonical id would restore unreachable.
                     fresh.id = UUID(uuidString: row.id)?.uuidString ?? UUID().uuidString

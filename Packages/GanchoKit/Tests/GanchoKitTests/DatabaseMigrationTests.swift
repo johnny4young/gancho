@@ -46,9 +46,10 @@ struct DatabaseMigrationTests {
                 "v29-paste-events",
                 "v30-clip-parts",
                 "v31-mcp-access-context",
-                "v32-snippet-suggestions"
+                "v32-snippet-suggestions",
+                "v33-last-pasted"
             ])
-        #expect(Set(GanchoDatabaseMigrator.identifiers).count == 32)
+        #expect(Set(GanchoDatabaseMigrator.identifiers).count == 33)
     }
 
     @Test(
@@ -113,6 +114,32 @@ struct DatabaseMigrationTests {
         #expect(try await store.pendingUploadIDs() == [plain])
     }
 
+    @Test("v33 adds an empty paste time, leaves last use alone, and indexes the paste order")
+    func lastPastedMigration() async throws {
+        let (store, directory) = try makeStore()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try store.migrate(upTo: GanchoDatabaseMigrator.Identifier.snippetSuggestions.rawValue)
+        let clipID = UUID()
+        let usedAt = Date(timeIntervalSince1970: 1_800_000_500)
+        try await store.writer.write { db in
+            try Self.insertLegacyClip(id: clipID, marker: "v32", in: db)
+            try db.execute(
+                sql: "UPDATE clip SET lastUsedAt = ? WHERE id = ?",
+                arguments: [usedAt, clipID.uuidString])
+        }
+
+        try store.migrate()
+
+        let item = try #require(try await store.item(id: clipID))
+        #expect(item.lastUsedAt == usedAt)
+        #expect(item.lastPastedAt == nil, "drags and other devices' uses are not pastes")
+        let indexSQL = try await store.writer.read { db in
+            try String.fetchOne(
+                db, sql: "SELECT sql FROM sqlite_master WHERE name = 'idx_clip_recent_paste'")
+        }
+        #expect(indexSQL?.contains("WHERE isArchived = 0") == true)
+    }
+
     /// A store carrying enough rows AND statistics for the planner to make a
     /// realistic choice. Both tables matter: an empty `clip_embedding` makes
     /// SQLite take any index that exists, which is how the first version of
@@ -151,6 +178,33 @@ struct DatabaseMigrationTests {
             try db.execute(sql: "ANALYZE")
         }
         return store
+    }
+
+    @Test("Both halves of the paste recents walk an index without a sort")
+    func pasteRecentsUseIndexes() async throws {
+        let store = try await makeAnalyzedStore()
+        try await store.writer.write { db in
+            // Some pins and pastes, so the statistics see both populations.
+            try db.execute(sql: "UPDATE clip SET isPinned = 1 WHERE rowid % 50 = 0")
+            try db.execute(
+                sql: "UPDATE clip SET lastPastedAt = createdAt WHERE rowid % 7 = 0")
+            try db.execute(sql: "ANALYZE")
+        }
+        let plans = try await store.writer.read { db in
+            try [
+                GRDBClipboardStore.pinnedByCapture(now: .now),
+                GRDBClipboardStore.unpinnedByPaste(now: .now)
+            ].map { request in
+                let statement = try request.limit(100).makePreparedRequest(db).statement
+                return try Row.fetchAll(
+                    db, sql: "EXPLAIN QUERY PLAN " + statement.sql,
+                    arguments: statement.arguments
+                ).map { $0["detail"] as String }.joined(separator: " | ")
+            }
+        }
+        #expect(plans[0].contains("idx_clip_browse"), "\(plans[0])")
+        #expect(plans[1].contains("idx_clip_recent_paste"), "\(plans[1])")
+        #expect(plans.allSatisfy { !$0.contains("TEMP B-TREE") }, "\(plans)")
     }
 
     @Test("The v21 source-app index covers discovery, and keeps covering it")

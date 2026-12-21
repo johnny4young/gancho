@@ -245,8 +245,9 @@ public enum PanelListDensity: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
-/// Whether the panel's recent list orders by last use, so a reused clip moves to
-/// the top. Off by default so multi-paste flows stay in capture order.
+/// Whether the panel's recent list orders by last paste on this device, so a
+/// pasted clip moves to the top; drags and double-copy merges keep their place.
+/// Off by default so multi-paste flows stay in capture order.
 public enum PanelPasteBehavior {
     nonisolated public static let storageKey = "panel-move-pasted-to-top"
 

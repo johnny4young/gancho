@@ -173,7 +173,7 @@ struct SnippetLibraryTests {
         for _ in 0..<(SnippetLimits.promotionSuggestionUseThreshold + 1) {
             suggestion = try await store.recordUseAndSnippetSuggestion(
                 id: jwt.id, now: .now,
-                requiredUses: SnippetLimits.promotionSuggestionUseThreshold)
+                requiredUses: SnippetLimits.promotionSuggestionUseThreshold, isPaste: true)
             #expect(suggestion == nil)
         }
     }

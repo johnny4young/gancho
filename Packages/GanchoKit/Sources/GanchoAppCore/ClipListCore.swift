@@ -17,8 +17,8 @@ import GanchoKit
     /// The recent list ordered for browsing (pins first, then capture time), so
     /// the date buckets stay contiguous and any cursor matches visual order.
     func recentBrowse(offset: Int, limit: Int) async -> [ClipItem]
-    /// The recent list by last use: pins in capture order, then the rest by
-    /// `lastUsedAt ?? createdAt`.
+    /// The recent list by last paste: pins in capture order, then the rest by
+    /// `ClipItem.lastPastedOrCapturedAt`.
     func recentByLastUse(offset: Int, limit: Int) async -> [ClipItem]
     /// The protocol store ordering — the in-memory fallback path and the source
     /// of the client-side `contains` search when no durable store is present.

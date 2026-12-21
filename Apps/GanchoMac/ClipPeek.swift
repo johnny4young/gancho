@@ -523,7 +523,7 @@ extension ClipPeek {
                     model.paste(item, asPlainText: true)
                 } else if press.modifiers.contains(.shift), let result = pendingResult {
                     if !transformPipeline.isEmpty { rememberPipeline() }
-                    model.pasteText(result)
+                    model.pasteText(result, sourceID: item.id)
                 } else if press.modifiers.contains(.shift), let convert = convertAction {
                     convert.run()
                 } else {
