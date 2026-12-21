@@ -67,6 +67,7 @@ extension AppModel {
             seedSnippetSuggestionsIfRequested(),
             seedPanelSectionsIfRequested(),
             seedCompactDensityClipsIfRequested(),
+            seedMovePastedClipsIfRequested(),
             seedMarketingShowcaseIfRequested()
         ].compactMap { $0 }
     }

@@ -132,6 +132,7 @@ struct PanelView: View {
     @AppStorage private var translucentBackground: Bool
     @AppStorage private var panelLayoutRaw: String
     @AppStorage private var panelListDensityRaw: String
+    @AppStorage private var movePastedToTop: Bool
     /// When the first paste-back landed; nil until then.
     @AppStorage private var firstPasteBackAt: Double?
     /// What the gallery currently fits; 1 while the list is showing.
@@ -146,7 +147,10 @@ struct PanelView: View {
 
     init(model: AppModel, displayDefaults: UserDefaults = .standard) {
         _search = State(
-            wrappedValue: PanelSearchModel(source: model, initialResults: model.recentItems))
+            wrappedValue: PanelSearchModel(
+                source: model,
+                initialResults: model.recentItems,
+                ordersByLastUsed: PanelPasteBehavior.isEnabled(in: displayDefaults)))
         _preview = State(wrappedValue: PanelPreviewModel())
         _panelTextSizeRaw = AppStorage(
             wrappedValue: PanelTextSize.standard.rawValue,
@@ -166,6 +170,8 @@ struct PanelView: View {
             wrappedValue: PanelListDensity.standard.rawValue,
             PanelListDensity.storageKey,
             store: displayDefaults)
+        _movePastedToTop = AppStorage(
+            wrappedValue: false, PanelPasteBehavior.storageKey, store: displayDefaults)
         _firstPasteBackAt = AppStorage(PanelFirstRunStage.pasteBackKey, store: displayDefaults)
     }
 
@@ -343,8 +349,10 @@ struct PanelView: View {
                         await search.refreshAfterStoreChange()
                     } else {
                         await search.refreshSourceApps()
-                        // Only a reset or Meaning search needs restarting; recents refresh on their own.
+                        // Only a reset, last-used ordering, or Meaning search needs restarting;
+                        // capture-ordered recents refresh on their own.
                         if didResetSearchState
+                            || search.ordersByLastUsed
                             || (search.meaningEnabled && !ClipListShape.isBlank(search.query))
                         {
                             await search.refresh()
@@ -560,6 +568,10 @@ struct PanelView: View {
             }
             // The kind filter narrows client-side, so regroup without a re-query.
             .onChange(of: search.kindFilter) { _, _ in Task { await search.refresh() } }
+            .onChange(of: movePastedToTop) { _, enabled in
+                search.ordersByLastUsed = enabled
+                Task { await search.refresh() }
+            }
     }
 
     private var panelContent: some View {
@@ -1658,7 +1670,9 @@ struct PanelView: View {
             sensitiveLifetime: model.retentionPolicy.sensitiveLifetime,
             // Context rows are picked by time, not by the query.
             match: search.isShowingContext ? nil : search.searchMode.match(for: search.query),
-            density: listDensity)
+            density: listDensity,
+            displayTimestamp: (movePastedToTop && search.isGroupedView && !item.isPinned)
+                ? (item.lastUsedAt ?? item.createdAt) : nil)
     }
 
     /// A row's context menu: context, pin and board assignment, and the rest.

@@ -194,6 +194,8 @@ public struct ClipCard: View {
     let showsSourceAndTime: Bool
     /// Standard two-line card or single-line high-density row.
     let density: PanelListDensity
+    /// Timestamp shown for the row's relative age; defaults to `item.createdAt`.
+    let displayTimestamp: Date?
     // Dynamic Type grows the tile on iOS; the panel's own scale on the Mac.
     @ScaledMetric(relativeTo: .body) private var baseTileSize: CGFloat = Self.tileBase
     #if os(iOS)
@@ -222,7 +224,8 @@ public struct ClipCard: View {
         currentDeviceName: String? = nil, sensitiveLifetime: TimeInterval? = nil,
         match: ClipMatch? = nil,
         showsSourceAndTime: Bool = true,
-        density: PanelListDensity = .standard
+        density: PanelListDensity = .standard,
+        displayTimestamp: Date? = nil
     ) {
         let protected = ClipSafePresentation.requiresMasking(item)
         let masking = ClipRowContent.Masking.for(item, previewsHidden: previewsHidden)
@@ -245,6 +248,7 @@ public struct ClipCard: View {
         self.match = Self.match(match, masking: masking)
         self.showsSourceAndTime = showsSourceAndTime
         self.density = density
+        self.displayTimestamp = displayTimestamp
     }
 
     /// A masked row never marks a match: the mark would say what it hides.
@@ -585,15 +589,16 @@ public struct ClipCard: View {
     }
 
     @ViewBuilder private var age: some View {
+        let timestamp = displayTimestamp ?? item.createdAt
         TimelineView(.everyMinute) { context in
             #if os(iOS)
                 Text(
                     verbatim: Self.shortAge(
-                        since: item.createdAt, now: context.date, locale: locale))
+                        since: timestamp, now: context.date, locale: locale))
             #else
                 Text(
                     verbatim: Self.rowAge(
-                        since: item.createdAt, now: context.date, locale: locale))
+                        since: timestamp, now: context.date, locale: locale))
             #endif
         }
         // Short enough to never truncate; a long fallback name gives way instead.

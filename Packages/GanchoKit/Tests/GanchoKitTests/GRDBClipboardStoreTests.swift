@@ -521,3 +521,68 @@ struct GRDBClipboardStoreTests {
         #expect(try await second.items().first?.preview == "persisted")
     }
 }
+
+extension GRDBClipboardStoreTests {
+    @Test("Read-side paste ordering preserves createdAt, retention, tier archiving, and sync state")
+    func readSidePasteOrderingPreservesInvariants() async throws {
+        let (store, dir) = try makeStore()
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let oldCreatedAt = now.addingTimeInterval(-(FreeTierLimits.historyDays + 86_400))
+        let explicitExpiry = now.addingTimeInterval(3_600)
+
+        let pinned = ClipItem(
+            createdAt: oldCreatedAt, preview: "pinned",
+            contentHash: ClipItem.hash(of: "pinned", kind: .text), isPinned: true)
+        let reusedOld = ClipItem(
+            createdAt: oldCreatedAt, preview: "reused-old",
+            contentHash: ClipItem.hash(of: "reused-old", kind: .text), expiresAt: explicitExpiry)
+        let newest = ClipItem(
+            createdAt: now.addingTimeInterval(-60), preview: "newest",
+            contentHash: ClipItem.hash(of: "newest", kind: .text))
+        let secret = ClipItem(
+            createdAt: now.addingTimeInterval(-7_200), preview: "•••",
+            contentHash: ClipItem.hash(of: "secret", kind: .secret), isSensitive: true)
+        for item in [pinned, reusedOld, newest, secret] {
+            try await store.insert(item, content: .text(item.preview))
+        }
+        let pendingBefore = try await store.pendingUploadIDs()
+
+        try await store.recordUse(id: reusedOld.id, now: now)
+        try await store.recordUse(id: secret.id, now: now.addingTimeInterval(-5))
+
+        // Move-pasted-to-top reads `items(offset:limit:)` (lastUsedAt ?? createdAt);
+        // default browse keeps `recentForBrowse(offset:limit:)` (createdAt).
+        let byActivity = try await store.items(offset: 0, limit: 10).map(\.id)
+        let byCapture = try await store.recentForBrowse(offset: 0, limit: 10).map(\.id)
+        #expect(byActivity.prefix(3) == [pinned.id, reusedOld.id, secret.id])
+        #expect(byCapture.prefix(3) == [pinned.id, newest.id, secret.id])
+
+        let fetchedOld = try #require(try await store.items().first { $0.id == reusedOld.id })
+        #expect(abs(fetchedOld.createdAt.timeIntervalSince(oldCreatedAt)) < 0.01)
+        let fetchedExpiry = try #require(fetchedOld.expiresAt)
+        #expect(abs(fetchedExpiry.timeIntervalSince(explicitExpiry)) < 0.01)
+        #expect(try await store.pendingUploadIDs() == pendingBefore)
+
+        // Secret expiry still follows createdAt, not lastUsedAt.
+        let policy = RetentionPolicy(global: .never, sensitiveLifetime: 3_600)
+        let retention = try await RetentionEngine(store: store).runPurge(policy: policy, now: now)
+        #expect(retention.sensitiveExpired == 1)
+        #expect(try await store.items().contains { $0.id == secret.id } == false)
+
+        // Free-tier archiving still follows createdAt, not lastUsedAt.
+        let tier = try await TierEnforcement(store: store).enforce(tier: .free, now: now)
+        #expect(tier.archived == 1)
+        #expect(try await store.archivedCount() == 1)
+
+        // A winning remote merge still updates the stored record cleanly.
+        var remoteWinner = newest
+        remoteWinner.title = "Remote title"
+        remoteWinner.updatedAt = now.addingTimeInterval(120)
+        _ = try await store.applyRemoteUpsert(
+            remoteWinner, content: .text("newest"), systemFields: Data([1]))
+        let merged = try #require(try await store.items().first { $0.id == newest.id })
+        #expect(merged.title == "Remote title")
+    }
+}

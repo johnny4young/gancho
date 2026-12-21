@@ -7,6 +7,13 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Move pasted item to top** preference (`Settings` → `General` → `Panel`, off
+  by default): when enabled, clips pasted from the macOS history panel float to
+  the top of the recent list ordered by last use without altering original
+  capture timestamps, secret expiry, or Free-tier archiving.
+
 ### Changed
 
 - The Large panel text size is now 1.25×. A Large saved by an earlier version,

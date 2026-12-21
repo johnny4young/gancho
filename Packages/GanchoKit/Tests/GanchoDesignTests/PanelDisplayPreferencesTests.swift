@@ -88,16 +88,21 @@ struct PanelDisplayPreferencesTests {
     @Test("Display settings survive a settings export and import")
     func displaySettingsRoundTripThroughSnapshot() throws {
         let exported = PanelDisplaySettings(
-            textSize: .comfortable, contentFont: .monospace, listDensity: .compact)
+            textSize: .comfortable, contentFont: .monospace, listDensity: .compact,
+            movePastedToTop: true)
         let snapshot = SettingsSnapshot(
             retention: RetentionPolicy(), capturePreferencesJSON: Data(),
             appSettings: exported.appSettings)
         let imported = try SettingsSnapshot.decode(snapshot.encoded())
 
         let fresh = PanelDisplaySettings(
-            textSize: .standard, contentFont: .geist, listDensity: .standard)
+            textSize: .standard, contentFont: .geist, listDensity: .standard,
+            movePastedToTop: false)
         #expect(fresh.merging(imported.appSettings) == exported)
         #expect(exported.merging([:]) == exported, "a missing key keeps the current value")
+        #expect(
+            exported.merging([PanelPasteBehavior.storageKey: "invalid"]).movePastedToTop,
+            "an invalid value keeps the current preference")
     }
 
     @Test("A Large saved under the old scale becomes Comfortable once; a later Large stays")
@@ -254,5 +259,22 @@ struct PanelDisplayPreferencesTests {
         #expect(
             PanelListDensity.resolved(defaults.string(forKey: PanelListDensity.storageKey))
                 == .compact)
+    }
+
+    @Test("Move pasted to top defaults off and resolves boolean export values")
+    func movePastedToTopResolutionAndPersistence() throws {
+        let suite = "panel-move-pasted-to-top-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        #expect(PanelPasteBehavior.storageKey == "panel-move-pasted-to-top")
+        #expect(!PanelPasteBehavior.isEnabled(in: defaults))
+        defaults.set(true, forKey: PanelPasteBehavior.storageKey)
+        #expect(PanelPasteBehavior.isEnabled(in: defaults))
+        #expect(PanelPasteBehavior.resolved("true") == true)
+        #expect(PanelPasteBehavior.resolved("TRUE") == true)
+        #expect(PanelPasteBehavior.resolved("false") == false)
+        #expect(PanelPasteBehavior.resolved("maybe") == nil)
+        #expect(PanelPasteBehavior.resolved(nil) == nil)
     }
 }

@@ -2770,7 +2770,7 @@ final class AppModel {
     private var panelDisplaySettings: PanelDisplaySettings {
         PanelDisplaySettings(
             textSize: panel.textSize, contentFont: panel.contentFont,
-            listDensity: panel.listDensity)
+            listDensity: panel.listDensity, movePastedToTop: panel.movePastedToTop)
     }
 
     func apply(_ snapshot: SettingsSnapshot) {
@@ -2794,6 +2794,7 @@ final class AppModel {
         panel.textSize = display.textSize
         panel.contentFont = display.contentFont
         panel.listDensity = display.listDensity
+        panel.movePastedToTop = display.movePastedToTop
         if let widthRaw = snapshot.appSettings["panel-content-width"],
             let heightRaw = snapshot.appSettings["panel-content-height"],
             let width = Double(widthRaw), let height = Double(heightRaw)

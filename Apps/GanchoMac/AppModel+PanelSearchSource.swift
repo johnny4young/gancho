@@ -13,6 +13,9 @@ extension AppModel: PanelSearchSource {
 
     func recentBrowse(offset: Int, limit: Int) async -> [ClipItem] {
         guard let fullStore else { return await items(offset: offset, limit: limit) }
+        if panel.movePastedToTop {
+            return (try? await fullStore.items(offset: offset, limit: limit)) ?? []
+        }
         return (try? await fullStore.recentForBrowse(offset: offset, limit: limit)) ?? []
     }
 
