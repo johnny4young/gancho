@@ -1690,7 +1690,8 @@ struct PanelView: View {
             match: search.isShowingContext ? nil : search.searchMode.match(for: search.query),
             density: listDensity,
             displayTimestamp: (search.isGroupedView && !item.isPinned)
-                ? search.orderDate(of: item) : nil)
+                ? search.orderDate(of: item) : nil,
+            showsDomainBadge: true)
     }
 
     @ViewBuilder
