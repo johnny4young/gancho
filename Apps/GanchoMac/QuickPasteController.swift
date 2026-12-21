@@ -26,12 +26,26 @@ final class QuickPasteSession {
         revision &+= 1
     }
 
-    /// Re-reads the rows from the store, keeping the selection on the same clip
-    /// when it survives. A result that lost a race with a newer open is dropped.
+    /// Re-checks the rows against the store: vanished clips go, changed ones
+    /// update in place, new ones never appear. The selection stays on the same
+    /// clip when it survives. A result that lost a race with a newer refresh or
+    /// open is dropped.
     func refresh(using model: AppModel) async {
+        revision &+= 1
         let started = revision
-        guard let fresh = await model.quickPasteItems(), revision == started else { return }
+        var latest: [ClipItem] = []
+        for item in items {
+            do {
+                if let current = try await model.visibleItem(id: item.id) { latest.append(current) }
+            } catch {
+                // An unreadable row stays: only a confirmed absence removes it.
+                latest.append(item)
+            }
+        }
+        guard revision == started else { return }
         let selectedID = selectedItem?.id
+        let fresh = QuickPasteSelection.reconciledRows(current: items, latest: latest)
+            .filter { !model.pendingDeletionIDs.contains($0.id) }
         items = fresh
         selectedIndex = QuickPasteSelection.reconciledIndex(
             selectedID: selectedID, previousIndex: selectedIndex, in: fresh)

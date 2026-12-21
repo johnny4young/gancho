@@ -41,8 +41,17 @@ public enum QuickPasteSelection {
         return clampedIndex(previousIndex, count: items.count)
     }
 
-    /// Whether a store-change batch can alter the open list. A capture alone
-    /// does not: rows stay put so a digit keeps meaning what the user just read.
+    /// The open list after a store change: rows that still exist, updated in
+    /// place, in their current order. Clips that arrived meanwhile are never
+    /// added, so a digit keeps meaning what the user just read.
+    public static func reconciledRows(current: [ClipItem], latest: [ClipItem]) -> [ClipItem] {
+        let latestByID = Dictionary(
+            latest.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        return current.compactMap { latestByID[$0.id] }
+    }
+
+    /// Whether a store-change batch can remove or alter a visible row. A capture
+    /// alone only adds one, which an open list ignores.
     public static func refreshes(on batch: StoreChangeBatch) -> Bool {
         !batch.isEmpty && batch != [.captured]
     }

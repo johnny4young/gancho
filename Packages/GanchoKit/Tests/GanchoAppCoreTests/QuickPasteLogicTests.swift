@@ -65,6 +65,32 @@ struct QuickPasteLogicTests {
                 selectedID: clips[0].id, previousIndex: 0, in: []) == 0)
     }
 
+    @Test("A refresh drops vanished rows and never adds or reorders")
+    func reconciledRows() {
+        let clips = (0..<5).map { ClipItem(preview: "clip-\($0)", contentHash: "hash-\($0)") }
+        let current = Array(clips[0..<3])
+
+        // A sync brings a newer clip: the store now lists it first, the rows stay put.
+        let arrived = ClipItem(preview: "arrived", contentHash: "hash-arrived")
+        let afterSync = QuickPasteSelection.reconciledRows(
+            current: current, latest: [arrived] + current)
+        #expect(afterSync.map(\.id) == current.map(\.id))
+
+        // A visible clip was removed: only it goes.
+        let afterRemoval = QuickPasteSelection.reconciledRows(
+            current: current, latest: [clips[2], clips[0], clips[3]])
+        #expect(afterRemoval.map(\.id) == [clips[0].id, clips[2].id])
+
+        // A changed clip is refreshed in place.
+        var edited = clips[1]
+        edited.preview = "edited"
+        let afterEdit = QuickPasteSelection.reconciledRows(
+            current: current, latest: [edited, clips[0], clips[2]])
+        #expect(afterEdit.map(\.preview) == ["clip-0", "edited", "clip-2"])
+
+        #expect(QuickPasteSelection.reconciledRows(current: current, latest: []).isEmpty)
+    }
+
     @Test("Only batches that can change existing rows refresh the open list")
     func refreshTriggers() {
         #expect(!QuickPasteSelection.refreshes(on: []))
