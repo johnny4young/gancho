@@ -15,11 +15,24 @@ struct WindowActivationGuardTests {
             ])
         #expect(offenders.isEmpty, "use bringToFront(): \(offenders)")
 
-        for filename in ["DetachedPeekWindowController.swift", "QuickPasteController.swift"] {
-            let url = LocalizationTests.repoRoot
-                .appendingPathComponent("Apps/GanchoMac/\(filename)")
-            let source = try String(contentsOf: url, encoding: .utf8)
-            #expect(source.contains(".nonactivatingPanel"), "\(filename) must stay nonactivating")
+        let macApp = LocalizationTests.repoRoot.appendingPathComponent("Apps/GanchoMac")
+        let peek = try String(
+            contentsOf: macApp.appendingPathComponent("DetachedPeekWindowController.swift"),
+            encoding: .utf8)
+        #expect(peek.contains(".nonactivatingPanel"), "peek window must stay nonactivating")
+
+        // Quick Paste's mask lives in `QuickPastePanelConfiguration` (tested in
+        // GanchoAppCoreTests); the controller must keep applying it.
+        let quickPaste = try String(
+            contentsOf: macApp.appendingPathComponent("QuickPasteController.swift"),
+            encoding: .utf8)
+        for applied in [
+            "styleMask: configuration.styleMask", "panelConfiguration.hidesOnResignKey",
+            "created.level = configuration.level"
+        ] {
+            #expect(
+                quickPaste.contains(applied), "Quick Paste must apply its configuration: \(applied)"
+            )
         }
     }
 }
