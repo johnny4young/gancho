@@ -1232,7 +1232,7 @@ final class AppModel {
             if outcome == .pasted, asPlainText {
                 toasts.show(GanchoToast(message: "Pasted as plain text"))
             }
-            await recordPasteReuse(of: item, outcome: outcome)
+            await recordPasteReuse(of: item, delivery: delivery)
         }
     }
 
@@ -1437,15 +1437,15 @@ final class AppModel {
                     await recordSuccessfulReuse(
                         .transform, items: [item], targetBundleID: confirmedTarget)
                 })
-            guard case .delivered(let outcome) = delivery else { return }
-            await recordPasteReuse(of: item, outcome: outcome)
+            await recordPasteReuse(of: item, delivery: delivery)
         }
     }
 
-    /// Ranking signals for a delivered clip; only a real paste stamps its paste time.
-    private func recordPasteReuse(of item: ClipItem, outcome: PasteBackOutcome) async {
+    /// Ranking signals for a delivered clip, including its paste time.
+    private func recordPasteReuse(of item: ClipItem, delivery: PasteBackDelivery) async {
+        guard case .delivered(let outcome) = delivery else { return }
         if let suggestion = await reuseController.recordPaste(
-            of: item, pasted: outcome == .pasted),
+            of: item, pasted: delivery.stampsPasteTime),
             shouldPresentReuseSuggestion(after: outcome)
         {
             await presentReuseSuggestion(suggestion)
@@ -1554,12 +1554,11 @@ final class AppModel {
                     await recordSuccessfulReuse(
                         .snippet, items: [snippet], targetBundleID: confirmedTarget)
                 })
-            let pasted: Bool
-            if case .delivered(.pasted) = delivery { pasted = true } else { pasted = false }
-            if pasted, let back = rendered.charactersAfterCursor {
+            if case .delivered(.pasted) = delivery, let back = rendered.charactersAfterCursor {
                 await moveCaretAfterPaste(by: back, in: intendedTarget)
             }
-            await reuseController.recordSnippetPaste(of: snippet, pasted: pasted)
+            await reuseController.recordSnippetPaste(
+                of: snippet, pasted: delivery.stampsPasteTime)
         }
     }
 
@@ -1667,7 +1666,7 @@ final class AppModel {
                     await recordSuccessfulReuse(
                         .smartPaste, items: [], itemCount: 1, targetBundleID: confirmedTarget)
                 })
-            guard let sourceID, case .delivered(.pasted) = delivery else { return }
+            guard let sourceID, delivery.stampsPasteTime else { return }
             await reuseController.recordDerivedPaste(of: sourceID)
         }
     }

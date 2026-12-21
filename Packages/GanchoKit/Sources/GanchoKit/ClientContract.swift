@@ -186,7 +186,7 @@ public protocol ReuseSuggestionProviding: Sendable {
     /// Records one successful reuse and returns the clip only when the updated
     /// counter equals `requiredUses` and the row is eligible for promotion.
     /// Sensitive, archived, and existing-snippet rows always return nil.
-    /// `isPaste` also stamps the local paste time; drags and copies pass false.
+    /// `isPaste` also stamps the local paste time; drags and iOS Copy pass false.
     @discardableResult
     func recordUseAndSnippetSuggestion(
         id: UUID, now: Date, requiredUses: Int, isPaste: Bool

@@ -11,6 +11,12 @@
         /// The content reached the pasteboard. `outcome` says whether ⌘V was
         /// posted as well, or Accessibility limited it to a copy.
         case delivered(PasteBackOutcome)
+
+        /// Whether this paste action stamps the clip's paste time: also when
+        /// Accessibility left it on the pasteboard for the user to paste.
+        public var stampsPasteTime: Bool {
+            if case .delivered = self { true } else { false }
+        }
     }
 
     /// The one sequence every macOS paste runs — a stored clip, a transformed

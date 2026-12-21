@@ -198,8 +198,8 @@ struct ReuseControllerTests {
         #expect(await store.lastPastedAt(of: snippet.id) == Date(timeIntervalSince1970: 300))
     }
 
-    @Test("A copy-only delivery records use but not a paste time")
-    func copyOnlyLeavesPasteTime() async {
+    @Test("A paste action that delivered nothing records use but not a paste time")
+    func undeliveredPasteLeavesPasteTime() async {
         let store = ReuseStoreSpy()
         let clipItem = clip("copied")
         let snippet = clip("snippet")

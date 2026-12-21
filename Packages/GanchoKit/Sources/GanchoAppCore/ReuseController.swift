@@ -110,9 +110,8 @@ public final class ReuseController {
     }
 
     /// Records the local ranking/search signals after a delivery succeeds and
-    /// reconciles the visible page from the store of record. `pasted` is false
-    /// when the clip was only copied (no Accessibility), so it keeps its place
-    /// under "Move pasted item to top".
+    /// reconciles the visible page from the store of record. `pasted` stamps
+    /// the paste time "Move pasted item to top" orders by.
     @discardableResult
     public func recordPaste(
         of item: ClipItem, pasted: Bool, now: Date = .now

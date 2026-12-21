@@ -11,8 +11,9 @@ public struct ClipItem: Identifiable, Codable, Equatable, Sendable {
     public var createdAt: Date
     public var updatedAt: Date
     public var lastUsedAt: Date?
-    /// Last paste from this device; drags and copies leave it alone. Local
-    /// only: never synced, and left out of the encoded form like `parts`.
+    /// Last paste action on this device, copy-only ones included; drags and
+    /// iOS Copy leave it alone. Local only: never synced, and left out of the
+    /// encoded form like `parts`.
     public var lastPastedAt: Date?
 
     public var kind: ClipContentKind

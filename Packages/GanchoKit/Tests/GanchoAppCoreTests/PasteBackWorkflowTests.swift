@@ -48,6 +48,13 @@
                 })
         }
 
+        @Test("A paste action stamps the paste time even when it was only copied")
+        func pasteTimeFollowsDelivery() {
+            #expect(PasteBackDelivery.delivered(.pasted).stampsPasteTime)
+            #expect(PasteBackDelivery.delivered(.copiedOnly).stampsPasteTime)
+            #expect(!PasteBackDelivery.unavailable.stampsPasteTime)
+        }
+
         @Test("A clip that could not be loaded changes nothing but closes the interval")
         func unavailableContentChangesNothing() async {
             let log = Log()
