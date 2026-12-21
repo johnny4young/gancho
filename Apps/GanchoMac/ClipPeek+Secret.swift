@@ -87,4 +87,27 @@ extension ClipPeek {
         secretText = nil
         ocrRevealSecret = false
     }
+
+    func recordViewportHeight(_ height: CGFloat) {
+        guard height > 0, abs(viewportHeight - height) > 0.5 else { return }
+        viewportHeight = height
+    }
+
+    func nonPreviewScrollViewport<Content: View>(
+        @ViewBuilder content: () -> Content
+    ) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: GanchoTokens.Spacing.sm) {
+                content()
+                informationSection
+            }
+            .frame(maxWidth: .infinity, alignment: .topLeading)
+            .padding(.bottom, GanchoTokens.Spacing.xs)
+        }
+        .onGeometryChange(for: CGFloat.self) {
+            $0.size.height
+        } action: { height in
+            recordViewportHeight(height)
+        }
+    }
 }

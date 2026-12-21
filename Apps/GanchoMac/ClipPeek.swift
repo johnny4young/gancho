@@ -28,6 +28,9 @@ struct ClipPeek: View {
     @Binding var isEditingInline: Bool
     /// The action panel is open, so the status footer shows its keys.
     @Binding var actionPanelIsOpen: Bool
+    /// Inner viewport height owned outside `.id(...)` so selection switches
+    /// keep image hero sizing steady from the first frame.
+    @Binding var viewportHeight: CGFloat
     /// Bumped by the panel's ⌘K.
     let transformRequest: Int
     /// The peek column is shorter than `PanelView.shortPeekHeight` (the Compact
@@ -119,6 +122,7 @@ struct ClipPeek: View {
         item: ClipItem, text: String, isTextEditable: Bool,
         focus: FocusState<PanelFocus?>.Binding, isEditingInline: Binding<Bool>,
         actionPanelIsOpen: Binding<Bool>,
+        viewportHeight: Binding<CGFloat> = .constant(340),
         transformRequest: Int = 0, revealRequest: Int = 0, isShort: Bool = false,
         isDetached: Bool = false, popOutRequest: Int = 0,
         externalSeed: DetachedPeekTransformSeed = DetachedPeekTransformSeed(),
@@ -135,6 +139,7 @@ struct ClipPeek: View {
         self.focus = focus
         _isEditingInline = isEditingInline
         _actionPanelIsOpen = actionPanelIsOpen
+        _viewportHeight = viewportHeight
         self.transformRequest = transformRequest
         self.revealRequest = revealRequest
         self.isShort = isShort
@@ -264,12 +269,9 @@ struct ClipPeek: View {
             .overlay { actionPanelLayer.animation(peekContentAnimation, value: showsActionPanel) }
     }
 
-    /// Measured height of the Peek scroll viewport so image previews grow to
-    /// use available panel space without hardcoded 240 pt caps.
-    @State private var peekScrollHeight: CGFloat = 340
     @State private var textCounts: ClipPeekMetrics.TextCounts?
     /// Provenance, boards, and sync facts rendered below the preview.
-    private var informationSection: some View {
+    var informationSection: some View {
         PeekProvenanceHeader(
             item: item,
             textCounts: textCounts,
@@ -409,20 +411,21 @@ extension ClipPeek {
                     .foregroundStyle(GanchoTokens.Palette.danger)
             }
             if model.preferences.isPrivateModePaused {
-                PeekPrivateModeNotice()
-                informationSection
+                nonPreviewScrollViewport {
+                    PeekPrivateModeNotice()
+                        .frame(minHeight: max(120, viewportHeight - 104))
+                }
             } else if showsSecretHero {
-                secretSection
-                informationSection
+                nonPreviewScrollViewport {
+                    secretSection
+                }
             } else if hidesPreview {
-                VStack(alignment: .leading, spacing: GanchoTokens.Spacing.sm) {
+                nonPreviewScrollViewport {
                     Text(verbatim: ClipSafePresentation.masked)
                         .panelFont(.body)
                         .frame(maxWidth: .infinity, alignment: .topLeading)
                         .accessibilityIdentifier("peek-masked")
-                    informationSection
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             } else {
                 ScrollViewReader { scroller in
                     ScrollView {
@@ -472,8 +475,7 @@ extension ClipPeek {
                     .onGeometryChange(for: CGFloat.self) {
                         $0.size.height
                     } action: { height in
-                        guard height > 0 else { return }
-                        peekScrollHeight = height
+                        recordViewportHeight(height)
                     }
                     // A gutter scroller narrows an aspect-fit image until it stops
                     // overflowing, then hides and lets it grow: a layout loop that freezes the panel.
@@ -719,7 +721,7 @@ extension ClipPeek {
                 copiedLine: $ocrCopiedLine,
                 revealSecret: isDetached ? .constant(false) : $ocrRevealSecret,
                 isPickingColor: $isPickingColor,
-                maxHeight: max(180, peekScrollHeight - 156))
+                maxHeight: max(180, viewportHeight - 156))
         } else if isTextEditable {
             ClipTextEditor(
                 text: $presentedText, kind: item.kind,
