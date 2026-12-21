@@ -74,8 +74,8 @@ struct PanelSearchOrderingTests {
         #expect(model.results.map(\.id) == [promotedOld.id, freshToday.id, fromYesterday.id])
     }
 
-    @Test("Toggling ordersByLastUsed drops the stale page and keeps newest-follow on All")
-    func togglingOrdersByLastUsedDropsStalePageAndKeepsNewestFollow() async {
+    @Test("Toggling ordersByLastUsed drops the stale page and follows the newest capture")
+    func togglingOrdersByLastUsedDropsStalePageAndFollowsNewestCapture() async {
         let now = Date()
         let pinned = ClipItem(
             createdAt: now.addingTimeInterval(-300), preview: "Pin", isPinned: true)
@@ -105,8 +105,8 @@ struct PanelSearchOrderingTests {
         await model.refresh()
         #expect(model.results.prefix(3).map(\.id) == [pinned.id, first.id, second.id])
         #expect(
-            model.selectedItem?.id == first.id,
-            "fresh-open newest follow must still skip pinned rows when ordering by last used")
+            model.selectedItem?.id == second.id,
+            "fresh-open newest follow selects the newest capture, not the clip just used")
         await model.loadMore()
         #expect(
             model.results.count == ClipListCore.pageSize + 3, "the next page reads activity order")

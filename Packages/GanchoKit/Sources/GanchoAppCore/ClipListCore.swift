@@ -17,6 +17,9 @@ import GanchoKit
     /// The recent list ordered for browsing (pins first, then capture time), so
     /// the date buckets stay contiguous and any cursor matches visual order.
     func recentBrowse(offset: Int, limit: Int) async -> [ClipItem]
+    /// The recent list by last use: pins in capture order, then the rest by
+    /// `lastUsedAt ?? createdAt`.
+    func recentByLastUse(offset: Int, limit: Int) async -> [ClipItem]
     /// The protocol store ordering — the in-memory fallback path and the source
     /// of the client-side `contains` search when no durable store is present.
     func items(offset: Int, limit: Int) async -> [ClipItem]
@@ -212,8 +215,11 @@ public enum ClipListShape {
         let items: [ClipItem]
         if let boardID, source.isDurable {
             items = await source.boardItems(boardID, offset: 0, limit: limit)
-        } else if source.isDurable, !ordersByLastUsed {
-            items = await source.recentBrowse(offset: 0, limit: limit)
+        } else if source.isDurable {
+            items =
+                ordersByLastUsed
+                ? await source.recentByLastUse(offset: 0, limit: limit)
+                : await source.recentBrowse(offset: 0, limit: limit)
         } else {
             items = await source.items(offset: 0, limit: limit)
         }
@@ -241,12 +247,13 @@ public enum ClipListShape {
         try await source.recentSourceApps(limit: limit)
     }
 
-    /// Pinned-first then capture time, so the date buckets stay contiguous.
-    /// Last-use ordering and a store without durability read the protocol
-    /// ordering (pinned first, then `lastUsedAt ?? createdAt`).
+    /// Pinned-first then capture time (or last use), so the date buckets stay
+    /// contiguous. Falls back to the protocol ordering with no durable store.
     private func recentPage(offset: Int, ordersByLastUsed: Bool) async -> [ClipItem] {
-        if source.isDurable, !ordersByLastUsed {
-            return await source.recentBrowse(offset: offset, limit: Self.pageSize)
+        if source.isDurable {
+            return ordersByLastUsed
+                ? await source.recentByLastUse(offset: offset, limit: Self.pageSize)
+                : await source.recentBrowse(offset: offset, limit: Self.pageSize)
         }
         return await source.items(offset: offset, limit: Self.pageSize)
     }

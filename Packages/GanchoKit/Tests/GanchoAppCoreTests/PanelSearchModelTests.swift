@@ -18,7 +18,7 @@ import Testing
     }
     var isDurable = true
     var recent: [ClipItem] = []
-    /// The activity order `items(offset:limit:)` returns; `recent` when nil.
+    /// The order `recentByLastUse` returns; `recent` when nil.
     var activity: [ClipItem]?
     var searchResults: [ClipItem] = []
     var board: [ClipItem] = []
@@ -35,8 +35,11 @@ import Testing
     func recentBrowse(offset: Int, limit: Int) async -> [ClipItem] {
         Array(recent.dropFirst(offset).prefix(limit))
     }
-    func items(offset: Int, limit: Int) async -> [ClipItem] {
+    func recentByLastUse(offset: Int, limit: Int) async -> [ClipItem] {
         Array((activity ?? recent).dropFirst(offset).prefix(limit))
+    }
+    func items(offset: Int, limit: Int) async -> [ClipItem] {
+        Array(recent.dropFirst(offset).prefix(limit))
     }
     func boardItems(_ boardID: UUID, offset: Int, limit: Int) async -> [ClipItem] {
         onBoardItems?()

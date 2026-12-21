@@ -452,6 +452,46 @@ public final class GRDBClipboardStore: ClipboardStore, ClipImporting {
         }
     }
 
+    /// Recents by last use for the panel: pins keep their capture order and
+    /// only unpinned rows order by `lastUsedAt ?? createdAt`. Two reads so each
+    /// half walks its own index (`idx_clip_browse`, `idx_clip_recent_activity`).
+    public func recentByLastUse(offset: Int, limit: Int) async throws -> [ClipItem] {
+        guard limit > 0 else { return [] }
+        let now = Date.now
+        return try await writer.read { db in
+            let pinnedCount = try Self.pinnedByCapture(now: now).fetchCount(db)
+            var rows: [ClipRow] = []
+            if offset < pinnedCount {
+                rows = try Self.pinnedByCapture(now: now).limit(limit, offset: offset).fetchAll(db)
+            }
+            let remaining = limit - rows.count
+            if remaining > 0 {
+                rows += try Self.unpinnedByActivity(now: now)
+                    .limit(remaining, offset: max(0, offset - pinnedCount))
+                    .fetchAll(db)
+            }
+            return rows.map(\.item)
+        }
+    }
+
+    static func pinnedByCapture(now: Date) -> QueryInterfaceRequest<ClipRow> {
+        ClipRow
+            .select(ClipRow.metadataColumns)
+            .filter(Column("isArchived") == false)
+            .filter(sql: Self.unexpiredPredicate, arguments: [now])
+            .filter(Column("isPinned") == true)
+            .order(Column("isPinned").desc, Column("createdAt").desc)
+    }
+
+    static func unpinnedByActivity(now: Date) -> QueryInterfaceRequest<ClipRow> {
+        ClipRow
+            .select(ClipRow.metadataColumns)
+            .filter(Column("isArchived") == false)
+            .filter(sql: Self.unexpiredPredicate, arguments: [now])
+            .filter(Column("isPinned") == false)
+            .order(Column("isPinned").desc, (Column("lastUsedAt") ?? Column("createdAt")).desc)
+    }
+
     /// Visible (non-archived) items — matches what lists show.
     public func count() async throws -> Int {
         try await writer.read { db in

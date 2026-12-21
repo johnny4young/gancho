@@ -523,31 +523,61 @@ struct GRDBClipboardStoreTests {
 }
 
 extension GRDBClipboardStoreTests {
-    @Test("A recorded paste reorders activity browse only and keeps createdAt")
-    func recordedPasteReordersActivityBrowseOnly() async throws {
+    @Test("Last-use recents move a pasted clip up but keep pins in capture order")
+    func lastUseRecentsKeepPinOrder() async throws {
         let (store, dir) = try makeStore()
         defer { try? FileManager.default.removeItem(at: dir) }
 
         let now = Date(timeIntervalSince1970: 1_800_000_000)
         let oldCreatedAt = now.addingTimeInterval(-3 * 86_400)
-        let pinned = ClipItem(
-            createdAt: oldCreatedAt, preview: "pinned", contentHash: "h-pinned", isPinned: true)
+        let pinnedOld = ClipItem(
+            createdAt: oldCreatedAt, preview: "pinned old", contentHash: "h-pin-old",
+            isPinned: true)
+        let pinnedNew = ClipItem(
+            createdAt: now.addingTimeInterval(-120), preview: "pinned new",
+            contentHash: "h-pin-new", isPinned: true)
         let pasted = ClipItem(createdAt: oldCreatedAt, preview: "pasted", contentHash: "h-pasted")
         let newest = ClipItem(
             createdAt: now.addingTimeInterval(-60), preview: "newest", contentHash: "h-newest")
-        for item in [pinned, pasted, newest] {
+        for item in [pinnedOld, pinnedNew, pasted, newest] {
             try await store.insert(item, content: .text(item.preview))
         }
 
+        try await store.recordUse(id: pinnedOld.id, now: now)
         try await store.recordUse(id: pasted.id, now: now)
 
-        // Move-pasted-to-top reads `items(offset:limit:)`; the default browse
-        // keeps `recentForBrowse(offset:limit:)`.
-        let byActivity = try await store.items(offset: 0, limit: 10).map(\.id)
+        let byLastUse = try await store.recentByLastUse(offset: 0, limit: 10).map(\.id)
         let byCapture = try await store.recentForBrowse(offset: 0, limit: 10).map(\.id)
-        #expect(byActivity == [pinned.id, pasted.id, newest.id])
-        #expect(byCapture == [pinned.id, newest.id, pasted.id])
+        #expect(byLastUse == [pinnedNew.id, pinnedOld.id, pasted.id, newest.id])
+        #expect(byCapture == [pinnedNew.id, pinnedOld.id, newest.id, pasted.id])
+        // Pages stitch across the pinned/unpinned boundary.
+        #expect(
+            try await store.recentByLastUse(offset: 1, limit: 2).map(\.id)
+                == [pinnedOld.id, pasted.id])
+        #expect(try await store.recentByLastUse(offset: 3, limit: 5).map(\.id) == [newest.id])
         let fetched = try #require(try await store.items().first { $0.id == pasted.id })
         #expect(abs(fetched.createdAt.timeIntervalSince(oldCreatedAt)) < 0.01)
+    }
+
+    @Test("Both halves of the last-use recents walk an index without a sort")
+    func lastUseRecentsUseIndexes() async throws {
+        let (store, dir) = try makeStore()
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let plans = try await store.writer.read { db in
+            try [
+                GRDBClipboardStore.pinnedByCapture(now: .now),
+                GRDBClipboardStore.unpinnedByActivity(now: .now)
+            ].map { request in
+                let statement = try request.limit(100).makePreparedRequest(db).statement
+                return try Row.fetchAll(
+                    db, sql: "EXPLAIN QUERY PLAN " + statement.sql,
+                    arguments: statement.arguments
+                ).map { $0["detail"] as String }.joined(separator: " | ")
+            }
+        }
+        #expect(plans[0].contains("idx_clip_browse"), "\(plans[0])")
+        #expect(plans[1].contains("idx_clip_recent_activity"), "\(plans[1])")
+        #expect(plans.allSatisfy { !$0.contains("TEMP B-TREE") }, "\(plans)")
     }
 }

@@ -73,13 +73,23 @@ import Observation
         guard state.cursorIndex >= 0 else { return }
         if let newestFollow {
             let newest =
-                newestFollow == .skippingPinned
-                ? rows.firstIndex(where: { !$0.isPinned }) ?? 0 : 0
+                newestFollow == .skippingPinned ? Self.newestUnpinnedIndex(in: rows) ?? 0 : 0
             cursorID = nil
             apply(.replace(index: newest), in: rows)
             return
         }
         apply(.reconcile, in: rows)
+    }
+
+    /// The newest capture rather than the top row: last-use ordering puts the
+    /// clip just pasted first, and Return on open should not paste it again.
+    private static func newestUnpinnedIndex(in rows: [ClipItem]) -> Int? {
+        var newest: Int?
+        for (index, row) in rows.enumerated() where !row.isPinned {
+            if let current = newest, rows[current].createdAt >= row.createdAt { continue }
+            newest = index
+        }
+        return newest
     }
 
     func clear(in rows: [ClipItem]) {

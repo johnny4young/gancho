@@ -11,8 +11,9 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Move pasted item to top** preference (`Settings` → `General` → `Panel`, off
   by default): when enabled, the macOS history panel orders recents by last use,
-  so a clip you paste or otherwise reuse floats to the top. Capture timestamps,
-  secret expiry, and Free-tier archiving are unchanged.
+  so a clip you paste or otherwise reuse floats to the top. Pinned clips keep
+  their order, and opening the panel still selects the newest copy. Capture
+  timestamps, secret expiry, and Free-tier archiving are unchanged.
 
 ### Changed
 
