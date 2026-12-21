@@ -25,7 +25,7 @@ final class MenuBarMenu: NSObject, NSMenuDelegate {
 
     let menu = NSMenu()
     private weak var model: AppModel?
-    private var pausedPanelShortcut = false
+    private var pausedPanelShortcuts: [KeyboardShortcuts.Name] = []
     private var tiles: [TileKey: NSImage] = [:]
     var onOpen: () -> Void = {}
     var onClose: () -> Void = {}
@@ -41,22 +41,20 @@ final class MenuBarMenu: NSObject, NSMenuDelegate {
         rebuild()
     }
 
-    /// Open panel carries the global panel shortcut; while the menu tracks, a
-    /// hotkey press would be buffered and toggle the panel again on close.
+    /// While the menu tracks, a panel or Quick Paste hotkey press would be
+    /// buffered and open its surface again on close.
     func menuWillOpen(_ menu: NSMenu) {
-        if KeyboardShortcuts.isEnabled(for: .togglePanel) {
-            KeyboardShortcuts.disable(.togglePanel)
-            pausedPanelShortcut = true
+        pausedPanelShortcuts = [.togglePanel, .quickPaste].filter {
+            KeyboardShortcuts.isEnabled(for: $0)
         }
+        KeyboardShortcuts.disable(pausedPanelShortcuts)
         model?.acknowledgeAgentRead()
         onOpen()
     }
 
     func menuDidClose(_ menu: NSMenu) {
-        if pausedPanelShortcut {
-            KeyboardShortcuts.enable(.togglePanel)
-            pausedPanelShortcut = false
-        }
+        KeyboardShortcuts.enable(pausedPanelShortcuts)
+        pausedPanelShortcuts = []
         onClose()
     }
 

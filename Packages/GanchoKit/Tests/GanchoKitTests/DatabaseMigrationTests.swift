@@ -208,7 +208,7 @@ struct DatabaseMigrationTests {
         #expect(plans.allSatisfy { !$0.contains("TEMP B-TREE") }, "\(plans)")
     }
 
-    @Test("Both Quick Paste recents queries walk dedicated indexes without a sort")
+    @Test("Both Quick Paste recents queries walk an index without a sort")
     func quickPasteRecentsUseIndexes() async throws {
         let store = try await makeAnalyzedStore()
         try await store.writer.write { db in
@@ -229,7 +229,7 @@ struct DatabaseMigrationTests {
                 ).map { $0["detail"] as String }.joined(separator: " | ")
             }
         }
-        #expect(plans[0].contains("idx_clip_quick_paste_created"), "\(plans[0])")
+        #expect(plans[0].contains("clip_on_createdAt"), "\(plans[0])")
         #expect(plans[1].contains("idx_clip_quick_paste_paste"), "\(plans[1])")
         #expect(plans.allSatisfy { !$0.contains("TEMP B-TREE") }, "\(plans)")
     }

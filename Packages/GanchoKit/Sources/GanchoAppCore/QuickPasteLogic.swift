@@ -84,45 +84,32 @@ public enum QuickPasteKeyCommand: Equatable, Sendable {
     }
 }
 
-/// Coordinates dismissing every floating Gancho surface before paste-back returns
-/// focus to the target app, ensuring Quick Paste closes first and `noteCompletedAction`
-/// only fires when the main history panel was actually visible.
-public struct PanelDismissCoordinator: Sendable {
-    public struct Effects: Sendable {
-        public let hideQuickPaste: @MainActor @Sendable () -> Void
-        public let isMainPanelVisible: @MainActor @Sendable () -> Bool
-        public let noteMainPanelCompletedAction: @MainActor @Sendable () -> Void
-        public let hideMainPanel: @MainActor @Sendable () -> Void
-        public let yieldDetachedPeekFocus: @MainActor @Sendable () -> Void
-
-        public init(
-            hideQuickPaste: @escaping @MainActor @Sendable () -> Void,
-            isMainPanelVisible: @escaping @MainActor @Sendable () -> Bool,
-            noteMainPanelCompletedAction: @escaping @MainActor @Sendable () -> Void,
-            hideMainPanel: @escaping @MainActor @Sendable () -> Void,
-            yieldDetachedPeekFocus: @escaping @MainActor @Sendable () -> Void
-        ) {
-            self.hideQuickPaste = hideQuickPaste
-            self.isMainPanelVisible = isMainPanelVisible
-            self.noteMainPanelCompletedAction = noteMainPanelCompletedAction
-            self.hideMainPanel = hideMainPanel
-            self.yieldDetachedPeekFocus = yieldDetachedPeekFocus
-        }
+/// Hotkey modifiers still down when the list opens. Each is ignored until it is
+/// released once, so `⌥⌘V` then `2` pastes clip 2 with formatting, not as `⌥2`.
+public struct QuickPasteHeldModifiers: Equatable, Sendable {
+    public struct Pressed: Equatable, Sendable {
+        public let option: Bool
+        public let command: Bool
+        public let control: Bool
     }
 
-    private let effects: Effects
+    private var option: Bool
+    private var command: Bool
+    private var control: Bool
 
-    public init(effects: Effects) {
-        self.effects = effects
+    public init(option: Bool = false, command: Bool = false, control: Bool = false) {
+        self.option = option
+        self.command = command
+        self.control = control
     }
 
-    @MainActor
-    public func dismissBeforePaste() {
-        effects.hideQuickPaste()
-        if effects.isMainPanelVisible() {
-            effects.noteMainPanelCompletedAction()
-        }
-        effects.hideMainPanel()
-        effects.yieldDetachedPeekFocus()
+    /// Forgets held modifiers that are now up and returns the ones pressed since.
+    public mutating func fresh(option: Bool, command: Bool, control: Bool) -> Pressed {
+        self.option = self.option && option
+        self.command = self.command && command
+        self.control = self.control && control
+        return Pressed(
+            option: option && !self.option, command: command && !self.command,
+            control: control && !self.control)
     }
 }

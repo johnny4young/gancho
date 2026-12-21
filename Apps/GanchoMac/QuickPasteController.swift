@@ -12,6 +12,7 @@ final class QuickPasteSession {
     var items: [ClipItem] = []
     var selectedIndex = 0
     var orderByLastUsed = false
+    private var pasteInFlight = false
 
     var selectedItem: ClipItem? {
         items.indices.contains(selectedIndex) ? items[selectedIndex] : nil
@@ -21,6 +22,18 @@ final class QuickPasteSession {
         items = newItems
         self.orderByLastUsed = orderByLastUsed
         selectedIndex = 0
+    }
+
+    /// Keys, Return and clicks share one paste at a time: the panel only hides
+    /// once the clip's content has loaded.
+    func paste(_ item: ClipItem, asPlainText: Bool, using model: AppModel) {
+        guard !pasteInFlight else { return }
+        pasteInFlight = true
+        let delivery = model.paste(item, asPlainText: asPlainText)
+        Task { [weak self] in
+            await delivery.value
+            self?.pasteInFlight = false
+        }
     }
 
     func moveSelection(by delta: Int) {
@@ -52,6 +65,8 @@ final class QuickPasteController: NSObject, NSWindowDelegate {
     private let defaults: UserDefaults
     private let session = QuickPasteSession()
     private var showGeneration = 0
+    private var isShowPending = false
+    private var anchorCursor: CGPoint = .zero
     private var defaultsObserver: NSObjectProtocol?
 
     init(defaults: UserDefaults = .standard) {
@@ -80,7 +95,7 @@ final class QuickPasteController: NSObject, NSWindowDelegate {
     }
 
     func toggle(model: AppModel) {
-        if isVisible {
+        if isVisible || isShowPending {
             hide()
         } else {
             show(model: model)
@@ -95,16 +110,21 @@ final class QuickPasteController: NSObject, NSWindowDelegate {
         showGeneration &+= 1
         let generation = showGeneration
         let cursor = NSEvent.mouseLocation
+        let heldModifiers = NSEvent.modifierFlags
+        isShowPending = true
         Task { @MainActor [weak self, weak model] in
             guard let self, let model else { return }
             let items = await model.quickPasteItems()
             guard self.showGeneration == generation else { return }
-            self.present(items: items, cursor: cursor, model: model)
+            self.isShowPending = false
+            guard let items else { return }
+            self.present(items: items, cursor: cursor, heldModifiers: heldModifiers, model: model)
         }
     }
 
     func hide() {
         showGeneration &+= 1
+        isShowPending = false
         panel?.orderOut(nil)
     }
 
@@ -119,9 +139,13 @@ final class QuickPasteController: NSObject, NSWindowDelegate {
         hide()
     }
 
-    private func present(items: [ClipItem], cursor: CGPoint, model: AppModel) {
+    private func present(
+        items: [ClipItem], cursor: CGPoint, heldModifiers: NSEvent.ModifierFlags, model: AppModel
+    ) {
         session.replaceItems(items, orderByLastUsed: model.panel.movePastedToTop)
         let panel = ensurePanel(model: model)
+        panel.holdHotkeyModifiers(heldModifiers)
+        anchorCursor = cursor
         applyBackground(to: panel)
         // Measure intrinsic SwiftUI height directly via `NSHostingController.sizeThatFits`
         // so `.titled` titlebar metrics never inflate the compact list height.
@@ -149,11 +173,9 @@ final class QuickPasteController: NSObject, NSWindowDelegate {
         let current = panel.frame
         guard abs(current.width - size.width) > 0.5 || abs(current.height - size.height) > 0.5
         else { return }
-        // Keep the top edge anchored where the user invoked Quick Paste.
-        let topY = current.maxY
-        let updated = NSRect(
-            x: current.origin.x, y: topY - size.height, width: size.width, height: size.height)
-        panel.setFrame(updated, display: true)
+        // Re-place at the invoking cursor so a taller list stays on screen.
+        panel.setFrame(NSRect(origin: current.origin, size: size), display: true)
+        place(panel, cursor: anchorCursor)
     }
 
     private func ensurePanel(model: AppModel) -> QuickPastePanel {
@@ -182,7 +204,7 @@ final class QuickPasteController: NSObject, NSWindowDelegate {
             styleMask: styleMask,
             backing: .buffered,
             defer: false)
-        created.title = "Quick Paste"
+        created.title = AppLanguage.localizedString("Quick Paste")
         created.setAccessibilityIdentifier("quick-paste-panel")
         created.titleVisibility = .hidden
         created.titlebarAppearsTransparent = true
@@ -217,10 +239,10 @@ final class QuickPasteController: NSObject, NSWindowDelegate {
                 hide()
                 return
             }
-            model.paste(item, asPlainText: asPlainText)
+            session.paste(item, asPlainText: asPlainText, using: model)
         case .pasteNumber(let number, let asPlainText):
             guard let item = session.item(forNumber: number) else { return }
-            model.paste(item, asPlainText: asPlainText)
+            session.paste(item, asPlainText: asPlainText, using: model)
         }
     }
 
@@ -261,6 +283,18 @@ final class QuickPasteController: NSObject, NSWindowDelegate {
 /// `KeyPanel` so it never broadcasts main-panel notifications.
 final class QuickPastePanel: NSPanel {
     var onKeyCommand: ((QuickPasteKeyCommand) -> Void)?
+    private var heldModifiers = QuickPasteHeldModifiers()
+
+    func holdHotkeyModifiers(_ flags: NSEvent.ModifierFlags) {
+        heldModifiers = QuickPasteHeldModifiers(
+            option: flags.contains(.option), command: flags.contains(.command),
+            control: flags.contains(.control))
+    }
+
+    override func flagsChanged(with event: NSEvent) {
+        _ = freshModifiers(event)
+        super.flagsChanged(with: event)
+    }
 
     override var canBecomeKey: Bool { true }
 
@@ -282,15 +316,22 @@ final class QuickPastePanel: NSPanel {
         super.keyDown(with: event)
     }
 
+    private func freshModifiers(_ event: NSEvent) -> QuickPasteHeldModifiers.Pressed {
+        let flags = event.modifierFlags
+        return heldModifiers.fresh(
+            option: flags.contains(.option), command: flags.contains(.command),
+            control: flags.contains(.control))
+    }
+
     private func handleKeyEvent(_ event: NSEvent) -> Bool {
-        let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
+        let pressed = freshModifiers(event)
         guard
             let command = QuickPasteKeyCommand.resolve(
                 charactersIgnoringModifiers: event.charactersIgnoringModifiers,
                 keyCode: event.keyCode,
-                option: flags.contains(.option),
-                command: flags.contains(.command),
-                control: flags.contains(.control)
+                option: pressed.option,
+                command: pressed.command,
+                control: pressed.control
             )
         else { return false }
         if event.isARepeat {

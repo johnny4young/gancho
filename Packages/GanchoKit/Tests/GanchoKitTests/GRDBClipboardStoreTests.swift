@@ -696,5 +696,15 @@ extension GRDBClipboardStoreTests {
 
         let byLastUsed = try await reader.recentForQuickPaste(limit: 2, orderByLastUsed: true)
         #expect(byLastUsed.map(\.id) == [pasted.id, newest.id])
+
+        // `items` floats pins first; sixty of them must not hide the newest clip.
+        let pins = (0..<60).map { index in
+            ClipItem(
+                createdAt: now.addingTimeInterval(TimeInterval(-7_200 - index)),
+                preview: "pin \(index)", contentHash: "h-mem-pin-\(index)", isPinned: true)
+        }
+        let pinHeavy = StubClipReader(stored: pins + [newest])
+        let top = try await pinHeavy.recentForQuickPaste(limit: 9, orderByLastUsed: false)
+        #expect(top.first?.id == newest.id)
     }
 }

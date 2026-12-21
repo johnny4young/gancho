@@ -3,7 +3,7 @@ import GanchoAppCore
 import GanchoKit
 import Testing
 
-@Suite("Quick Paste selection, keyboard mapping, and dismiss coordination")
+@Suite("Quick Paste selection and keyboard mapping")
 struct QuickPasteLogicTests {
     @Test("Over-fetching survives pending Undo deletions and caps at nine items")
     func selectionOverFetchAndPendingDeletions() {
@@ -122,32 +122,14 @@ struct QuickPasteLogicTests {
                 option: false, command: false, control: false) == nil)
     }
 
-    @Test("Dismiss coordinator hides Quick Paste first and only marks main panel when visible")
-    @MainActor
-    func dismissCoordinatorOrderingAndVisibilityGuard() {
-        var events: [String] = []
-        let quickPasteOnly = PanelDismissCoordinator(
-            effects: .init(
-                hideQuickPaste: { events.append("hide-quick-paste") },
-                isMainPanelVisible: { false },
-                noteMainPanelCompletedAction: { events.append("note-main-completed") },
-                hideMainPanel: { events.append("hide-main") },
-                yieldDetachedPeekFocus: { events.append("yield-detached") }))
-        quickPasteOnly.dismissBeforePaste()
-        #expect(events == ["hide-quick-paste", "hide-main", "yield-detached"])
+    @Test("Hotkey modifiers held at open are ignored until released once")
+    func heldHotkeyModifiersNeedARelease() {
+        var held = QuickPasteHeldModifiers(option: true, command: true)
+        let whileHeld = held.fresh(option: true, command: true, control: false)
+        #expect(!whileHeld.option && !whileHeld.command)
 
-        events.removeAll()
-        let mainVisible = PanelDismissCoordinator(
-            effects: .init(
-                hideQuickPaste: { events.append("hide-quick-paste") },
-                isMainPanelVisible: { true },
-                noteMainPanelCompletedAction: { events.append("note-main-completed") },
-                hideMainPanel: { events.append("hide-main") },
-                yieldDetachedPeekFocus: { events.append("yield-detached") }))
-        mainVisible.dismissBeforePaste()
-        #expect(
-            events == [
-                "hide-quick-paste", "note-main-completed", "hide-main", "yield-detached"
-            ])
+        _ = held.fresh(option: false, command: false, control: false)
+        let pressedAgain = held.fresh(option: true, command: false, control: true)
+        #expect(pressedAgain.option && pressedAgain.control && !pressedAgain.command)
     }
 }

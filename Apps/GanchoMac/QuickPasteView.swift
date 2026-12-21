@@ -126,12 +126,12 @@ struct QuickPasteView: View {
         .onTapGesture {
             let asPlainText = NSEvent.modifierFlags.contains(.option)
             session.selectedIndex = index
-            model.paste(item, asPlainText: asPlainText)
+            session.paste(item, asPlainText: asPlainText, using: model)
         }
         .accessibilityAddTraits(.isButton)
         .accessibilityAction {
             session.selectedIndex = index
-            model.paste(item)
+            session.paste(item, asPlainText: false, using: model)
         }
     }
 }

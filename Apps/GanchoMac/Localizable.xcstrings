@@ -1560,6 +1560,26 @@
         }
       }
     },
+    "Quick Paste": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pegado rápido"
+          }
+        }
+      }
+    },
+    "Couldn’t load recent clips.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudieron cargar los clips recientes."
+          }
+        }
+      }
+    },
     "Dark": {
       "localizations": {
         "es": {

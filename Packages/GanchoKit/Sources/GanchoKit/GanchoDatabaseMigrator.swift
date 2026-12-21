@@ -128,14 +128,12 @@ enum GanchoDatabaseMigrator {
                     + "WHERE isArchived = 0")
         }
         migrator.registerMigration(Identifier.quickPasteIndexes.rawValue) { db in
-            // Quick Paste walks active clips purely by recency (without floating
-            // pins) so >= 9 pinned items never push recent copies out of the list.
-            try db.execute(
-                sql: "CREATE INDEX IF NOT EXISTS idx_clip_quick_paste_created "
-                    + "ON clip (createdAt DESC) WHERE isArchived = 0")
+            // Quick Paste orders by last paste without floating pins; the
+            // capture-ordered walk already uses the v1 `createdAt` index.
             try db.execute(
                 sql: "CREATE INDEX IF NOT EXISTS idx_clip_quick_paste_paste ON clip "
-                    + "(\(GRDBClipboardStore.pasteOrCaptureSQL) DESC) WHERE isArchived = 0")
+                    + "(IFNULL(MAX(lastPastedAt, createdAt), createdAt) DESC) "
+                    + "WHERE isArchived = 0")
         }
     }
 

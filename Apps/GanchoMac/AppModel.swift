@@ -1105,49 +1105,43 @@ final class AppModel {
 
     /// Fetches up to 9 active clips ordered purely by recency for the Quick Paste
     /// mini-list, over-fetching to survive any clips hidden in an Undo window.
-    func quickPasteItems() async -> [ClipItem] {
+    /// Nil when the store read fails, so an empty list never hides a full history.
+    func quickPasteItems() async -> [ClipItem]? {
         let fetchLimit = QuickPasteSelection.fetchLimit(
             pendingDeletionCount: pendingDeletionIDs.count)
         let orderByLastUsed = panel.movePastedToTop
-        let fetched: [ClipItem]
-        if let fullStore {
-            fetched =
-                (try? await fullStore.recentForQuickPaste(
-                    limit: fetchLimit, orderByLastUsed: orderByLastUsed)) ?? []
-        } else {
-            let now = Date.now
-            let fallback = (try? await store.items(offset: 0, limit: max(fetchLimit * 2, 32))) ?? []
-            fetched =
-                fallback
-                .filter { $0.expiresAt.map { $0 > now } ?? true }
-                .sorted { lhs, rhs in
-                    let lhsDate = orderByLastUsed ? lhs.lastPastedOrCapturedAt : lhs.createdAt
-                    let rhsDate = orderByLastUsed ? rhs.lastPastedOrCapturedAt : rhs.createdAt
-                    return lhsDate > rhsDate
-                }
+        do {
+            let fetched: [ClipItem]
+            if let fullStore {
+                fetched = try await fullStore.recentForQuickPaste(
+                    limit: fetchLimit, orderByLastUsed: orderByLastUsed)
+            } else {
+                // In-memory fallback: pins float in `items`, so sort the whole history.
+                let all = try await store.items(offset: 0, limit: store.count())
+                fetched = ClipItem.quickPasteOrdered(all, orderByLastUsed: orderByLastUsed)
+            }
+            return QuickPasteSelection.visibleItems(
+                from: fetched, pendingDeletionIDs: pendingDeletionIDs)
+        } catch {
+            diagnostics.record(
+                String(localized: "Quick Paste"),
+                String(localized: "Couldn’t load recent clips."))
+            return nil
         }
-        return QuickPasteSelection.visibleItems(
-            from: fetched, pendingDeletionIDs: pendingDeletionIDs)
     }
 
     /// The shared paste sequence. `concealed` is set for a clip stored as a
     /// secret: the pasteboard write then carries the concealed/transient
     /// markers, stays on this Mac and is cleared after a short while.
     private func pasteBackWorkflow(concealed: Bool) -> PasteBackWorkflow {
-        let dismissCoordinator = PanelDismissCoordinator(
+        PasteBackWorkflow(
             effects: .init(
-                hideQuickPaste: { [quickPaste] in quickPaste.hide() },
-                isMainPanelVisible: { [panel] in panel.isVisible },
-                noteMainPanelCompletedAction: { [panel] in
+                hidePanel: { [quickPaste, panel, detachedPeekWindows] in
+                    quickPaste.hide()
                     panel.noteCompletedAction(dismissesPanel: true)
-                },
-                hideMainPanel: { [panel] in panel.hide() },
-                yieldDetachedPeekFocus: { [detachedPeekWindows] in
+                    panel.hide()
                     detachedPeekWindows.yieldKeyFocusIfNeeded()
-                }))
-        return PasteBackWorkflow(
-            effects: .init(
-                hidePanel: { dismissCoordinator.dismissBeforePaste() },
+                },
                 // One beat for focus to return to the app the user was in.
                 waitForFocusToReturn: {
                     try? await Task.sleep(for: .milliseconds(80))
@@ -1250,10 +1244,11 @@ final class AppModel {
     }
 
     /// Paste a stored clip into the frontmost app (panel Enter / menu click).
-    func paste(_ item: ClipItem, asPlainText: Bool = false) {
-        guard !pendingDeletionIDs.contains(item.id) else { return }
+    @discardableResult
+    func paste(_ item: ClipItem, asPlainText: Bool = false) -> Task<Void, Never> {
+        guard !pendingDeletionIDs.contains(item.id) else { return Task {} }
         let intendedTarget = currentReuseTargetBundleID()
-        Task {
+        return Task {
             // Paste action → event posted. The target app's behavior and the
             // reuse bookkeeping are deliberately outside the interval, and an
             // unreadable clip closes it too, so it never reads as an eternal paste.

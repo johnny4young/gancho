@@ -104,13 +104,24 @@ extension ClipReading {
     /// items purely by capture or last-paste timestamp without floating pins.
     public func recentForQuickPaste(limit: Int, orderByLastUsed: Bool) async throws -> [ClipItem] {
         guard limit > 0 else { return [] }
-        let pool = try await items(offset: 0, limit: max(limit * 2, 50))
-        let sorted = pool.sorted { lhs, rhs in
-            let left = orderByLastUsed ? lhs.lastPastedOrCapturedAt : lhs.createdAt
-            let right = orderByLastUsed ? rhs.lastPastedOrCapturedAt : rhs.createdAt
-            return left > right
+        // `items` floats pins, so any fixed window can miss the newest clips.
+        let pool = try await items(offset: 0, limit: count())
+        return Array(
+            ClipItem.quickPasteOrdered(pool, orderByLastUsed: orderByLastUsed).prefix(limit))
+    }
+}
+
+extension ClipItem {
+    /// Newest first by capture (or last paste), pins not floated: the in-memory
+    /// twin of the store's Quick Paste order. Visibility stays the source's job.
+    public static func quickPasteOrdered(
+        _ items: [ClipItem], orderByLastUsed: Bool
+    ) -> [ClipItem] {
+        items.sorted { lhs, rhs in
+            orderByLastUsed
+                ? lhs.lastPastedOrCapturedAt > rhs.lastPastedOrCapturedAt
+                : lhs.createdAt > rhs.createdAt
         }
-        return Array(sorted.prefix(limit))
     }
 }
 
