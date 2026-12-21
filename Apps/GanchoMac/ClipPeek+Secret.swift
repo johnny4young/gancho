@@ -93,6 +93,12 @@ extension ClipPeek {
         viewportHeight = height
     }
 
+    /// Room a non-preview stage keeps above the Information block, so it fills a
+    /// tall viewport while a short one scrolls.
+    var nonPreviewStageMinHeight: CGFloat {
+        max(120, viewportHeight - 104)
+    }
+
     func nonPreviewScrollViewport<Content: View>(
         @ViewBuilder content: () -> Content
     ) -> some View {

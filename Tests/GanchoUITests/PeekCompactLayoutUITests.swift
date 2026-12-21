@@ -57,8 +57,11 @@ final class PeekCompactLayoutUITests: XCTestCase {
         XCTAssertTrue(panel.appears(within: 15))
 
         selectSecretRow(in: app)
-        XCTAssertTrue(
-            app.descendants(matching: .any)["peek-secret-hero"].firstMatch.appears(within: 5))
+        let secretHero = app.descendants(matching: .any)["peek-secret-hero"].firstMatch
+        XCTAssertTrue(secretHero.appears(within: 5))
+        XCTAssertGreaterThanOrEqual(
+            secretHero.frame.height, 250,
+            "secret hero should fill the stage in a large panel, not collapse to its content")
 
         let imageRow = app.descendants(matching: .any).matching(identifier: "clip-row")
             .matching(NSPredicate(format: "label BEGINSWITH 'image,'")).firstMatch

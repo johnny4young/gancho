@@ -413,11 +413,12 @@ extension ClipPeek {
             if model.preferences.isPrivateModePaused {
                 nonPreviewScrollViewport {
                     PeekPrivateModeNotice()
-                        .frame(minHeight: max(120, viewportHeight - 104))
+                        .frame(minHeight: nonPreviewStageMinHeight)
                 }
             } else if showsSecretHero {
                 nonPreviewScrollViewport {
                     secretSection
+                        .frame(minHeight: nonPreviewStageMinHeight)
                 }
             } else if hidesPreview {
                 nonPreviewScrollViewport {
