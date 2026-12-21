@@ -217,6 +217,9 @@ public struct ClipCard: View {
     @Environment(\.listIsScrolling) private var listIsScrolling
     @State private var isHovered = false
 
+    /// Opt-in for history rows; other hosts keep the neutral link glyph.
+    let showsDomainBadge: Bool
+
     public init(
         item: ClipItem, isSelected: Bool = false, previewsHidden: Bool = false,
         shortcutNumber: Int? = nil, thumbnail: Image? = nil,
@@ -225,7 +228,8 @@ public struct ClipCard: View {
         match: ClipMatch? = nil,
         showsSourceAndTime: Bool = true,
         density: PanelListDensity = .standard,
-        displayTimestamp: Date? = nil
+        displayTimestamp: Date? = nil,
+        showsDomainBadge: Bool = false
     ) {
         let protected = ClipSafePresentation.requiresMasking(item)
         let masking = ClipRowContent.Masking.for(item, previewsHidden: previewsHidden)
@@ -249,6 +253,7 @@ public struct ClipCard: View {
         self.showsSourceAndTime = showsSourceAndTime
         self.density = density
         self.displayTimestamp = displayTimestamp
+        self.showsDomainBadge = showsDomainBadge
     }
 
     /// A masked row never marks a match: the mark would say what it hides.
@@ -553,11 +558,14 @@ public struct ClipCard: View {
         }
     }
 
+    /// Whether the leading tile may draw a domain monogram (never in compact rows).
+    var tileShowsDomainBadge: Bool { showsDomainBadge && density == .standard }
+
     var leadingTile: some View {
         ClipTile(
             item: item, size: tileSize, previewsHidden: masking == .hidden, thumbnail: thumbnail,
             sensitiveLifetime: sensitiveLifetime, dense: density == .compact,
-            showsDomainBadge: density == .standard)
+            showsDomainBadge: tileShowsDomainBadge)
     }
 
     /// Source app icon (local NSWorkspace lookup) + short age on macOS;

@@ -113,4 +113,14 @@ struct LinkDomainBadgeTests {
                 item: localURL, size: 16, masked: false, dense: true, showsDomainBadge: true)
                 == .symbol("network"))
     }
+
+    @MainActor
+    @Test("ClipCard opts into the domain badge only for standard history rows")
+    func clipCardDomainBadgeIsOptIn() {
+        let url = ClipItem(kind: .url, preview: "https://github.com", contentHash: "gh")
+        #expect(!ClipCard(item: url).tileShowsDomainBadge)
+        #expect(ClipCard(item: url, showsDomainBadge: true).tileShowsDomainBadge)
+        #expect(
+            !ClipCard(item: url, density: .compact, showsDomainBadge: true).tileShowsDomainBadge)
+    }
 }
