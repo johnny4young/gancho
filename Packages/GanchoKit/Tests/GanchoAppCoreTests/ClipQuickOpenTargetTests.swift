@@ -211,16 +211,66 @@ struct ClipQuickOpenTargetTests {
 
         for after in [nowSensitive, edited] {
             let reader = QuickOpenReader([item, after], body: body)
-            let target = await ClipQuickOpenTarget.load(
+            let outcome = await ClipQuickOpenTarget.load(
                 id: item.id, metadata: { await reader.metadata($0) },
                 content: { await reader.content($0) }, homeDirectory: home)
-            #expect(target == nil)
+            #expect(outcome == .unavailable)
         }
         let reader = QuickOpenReader([item, item], body: body)
-        let target = await ClipQuickOpenTarget.load(
+        let outcome = await ClipQuickOpenTarget.load(
             id: item.id, metadata: { await reader.metadata($0) },
             content: { await reader.content($0) }, homeDirectory: home)
-        #expect(target == .url(URL(string: "https://example.com/a")!))
+        #expect(outcome == .target(.url(URL(string: "https://example.com/a")!)))
+    }
+
+    @Test("Load tells an unreadable clip apart from one with nothing to open")
+    func loadSeparatesUnavailableFromNotActionable() async {
+        let item = ClipItem(kind: .text, preview: "plain words", contentHash: "t1")
+        let plain = QuickOpenReader([item, item], body: .text("plain words"))
+        let notActionable = await ClipQuickOpenTarget.load(
+            id: item.id, metadata: { await plain.metadata($0) },
+            content: { await plain.content($0) }, homeDirectory: home)
+        #expect(notActionable == .notActionable)
+
+        let gone = QuickOpenReader([nil], body: .text("plain words"))
+        let unavailable = await ClipQuickOpenTarget.load(
+            id: item.id, metadata: { await gone.metadata($0) },
+            content: { await gone.content($0) }, homeDirectory: home)
+        #expect(unavailable == .unavailable)
+    }
+
+    @Test("A readable clip with nothing to act on never reads as unavailable")
+    func toastSeparatesUnavailableFromNothingToOpen() {
+        let url = ClipQuickOpenTarget.LoadOutcome.target(.url(URL(string: "https://example.com")!))
+        let file = ClipQuickOpenTarget.LoadOutcome.target(
+            .localPaths([URL(fileURLWithPath: "/tmp/a.txt")]))
+        #expect(QuickOpenGuard.Action.openURL.toast(for: url) == nil)
+        #expect(QuickOpenGuard.Action.revealInFinder.toast(for: file) == nil)
+        #expect(QuickOpenGuard.Action.openURL.toast(for: .unavailable) == .clipUnavailable)
+        #expect(QuickOpenGuard.Action.revealInFinder.toast(for: .unavailable) == .clipUnavailable)
+        #expect(QuickOpenGuard.Action.openURL.toast(for: .notActionable) == .couldNotOpenURL)
+        #expect(QuickOpenGuard.Action.openURL.toast(for: file) == .couldNotOpenURL)
+        #expect(QuickOpenGuard.Action.revealInFinder.toast(for: .notActionable) == .noFileToReveal)
+        #expect(QuickOpenGuard.Action.revealInFinder.toast(for: url) == .noFileToReveal)
+    }
+
+    @Test("A second request for the same action is ignored while one is in flight")
+    func guardIgnoresARepeatedActionUntilItFinishes() {
+        var gate = QuickOpenGuard()
+        let first = gate.begin(.openURL, presentation: 1)
+        #expect(first != nil)
+        #expect(gate.begin(.openURL, presentation: 1) == nil)
+        #expect(gate.begin(.revealInFinder, presentation: 1) != nil)
+        gate.finish(first!)
+        #expect(gate.begin(.openURL, presentation: 1) != nil)
+    }
+
+    @Test("Only the presentation that started the action may dismiss the panel")
+    func guardDismissesOnlyTheStartingPresentation() {
+        var gate = QuickOpenGuard()
+        let ticket = gate.begin(.revealInFinder, presentation: 3)!
+        #expect(gate.mayDismissPanel(ticket, presentation: 3))
+        #expect(!gate.mayDismissPanel(ticket, presentation: 4))
     }
 
     @Test("Percent-encoded NUL or newline in a file URL never yields a path")

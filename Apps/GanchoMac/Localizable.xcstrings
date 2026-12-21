@@ -17025,6 +17025,16 @@
         }
       }
     },
+    "No file to reveal": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No hay archivo que mostrar"
+          }
+        }
+      }
+    },
     "File no longer exists": {
       "localizations": {
         "es": {

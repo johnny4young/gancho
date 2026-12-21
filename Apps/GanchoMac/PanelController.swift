@@ -62,6 +62,8 @@ final class PanelController: NSObject, NSWindowDelegate {
     private var storeChangeWatch: Task<Void, Never>?
     private var rejoin: Task<Void, Never>?
     var freshOpen = PanelFreshOpen()
+    /// Counts each time the panel goes from hidden to shown.
+    private(set) var presentationCount = 0
 
     func noteCompletedAction(dismissesPanel: Bool) {
         freshOpen.noteCompletedAction(panelVisible: isVisible, dismissesPanel: dismissesPanel)
@@ -180,6 +182,7 @@ final class PanelController: NSObject, NSWindowDelegate {
             firstFrameClock = ContinuousClock.now
         }
         let wasVisible = panel?.isVisible == true
+        if !wasVisible { presentationCount &+= 1 }
         let panel = ensurePanel(model: model)
         place(panel)
         panel.makeKeyAndOrderFront(nil)
