@@ -193,6 +193,8 @@ public enum ClipVerb: String, CaseIterable, Hashable, Sendable {
     case copy
     case convert, stack, pin, board, context
     case imageText = "image-copy-text"
+    case openURL = "open-url"
+    case revealInFinder = "reveal-in-finder"
     case markdownLink = "markdown-link"
     case popOut = "pop-out"
     case shortcuts
@@ -201,7 +203,7 @@ public enum ClipVerb: String, CaseIterable, Hashable, Sendable {
     /// The dock action this verb runs; nil for the verbs only the panel lists.
     public var dockID: String? {
         switch self {
-        case .markdownLink, .popOut, .shortcuts, .delete: nil
+        case .openURL, .revealInFinder, .markdownLink, .popOut, .shortcuts, .delete: nil
         case .imageText: rawValue
         default: "preview-\(rawValue)"
         }
@@ -246,6 +248,9 @@ public enum TransformRow: Hashable, Sendable, Identifiable {
     /// Words a filter matches beside the title, in every language.
     var aliases: String {
         switch self {
+        case .verb(.openURL): "browser web safari chrome link url abrir navegador"
+        case .verb(.revealInFinder):
+            "finder file folder path show revelar mostrar archivo carpeta ruta"
         case .verb(.markdownLink): "md"
         case .verb(.popOut): "detach float window separar desacoplar flotar flotante ventana"
         default: ""
@@ -272,11 +277,15 @@ public enum TransformCatalog {
     /// Markdown copy, Pop out when detachable, the shortcuts card when the panel hosts the peek,
     /// then Delete unless an inline edit is open.
     public static func clipGroup(
-        dockIDs: [String], markdownLink: Bool, popOut: Bool = false, shortcuts: Bool = false,
+        dockIDs: [String], markdownLink: Bool,
+        openURL: Bool = false, revealInFinder: Bool = false,
+        popOut: Bool = false, shortcuts: Bool = false,
         deletes: Bool = true
     ) -> TransformGroup {
         let verbs = ClipVerb.allCases.filter { verb in
             switch verb {
+            case .openURL: openURL
+            case .revealInFinder: revealInFinder
             case .markdownLink: markdownLink
             case .popOut: popOut
             case .shortcuts: shortcuts

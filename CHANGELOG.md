@@ -9,6 +9,12 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Open in browser (`⇧⌘O`) and Reveal in Finder (`⇧⌘R`)** quick actions in the
+  macOS history panel (`⌘K` Actions, row context menu, and Detached Peek): opens
+  `http`/`https` URL clips in the default browser and reveals file references or
+  single-line local paths in Finder without ever executing local files, loading
+  full stored clip content asynchronously and staying hidden for masked clips or
+  when previews are hidden.
 - **Move pasted item to top** preference (`Settings` → `General` → `Panel`, off
   by default): when enabled, the macOS history panel orders recents by when you
   last pasted them on this Mac (or Gancho copied them for you to paste), so a

@@ -203,6 +203,24 @@ struct PanelView: View {
                 }
             }
             .keyboardShortcut("o", modifiers: .command)
+            Button("") {
+                if let item = search.selectedItem,
+                    ClipQuickOpenTarget.canOfferOpenURL(
+                        item: item, previewsHidden: model.previewsHidden)
+                {
+                    model.openInBrowser(item, dismissesMainPanel: true)
+                }
+            }
+            .keyboardShortcut("o", modifiers: [.command, .shift])
+            Button("") {
+                if let item = search.selectedItem,
+                    ClipQuickOpenTarget.canOfferRevealInFinder(
+                        item: item, previewsHidden: model.previewsHidden)
+                {
+                    model.revealInFinder(item, dismissesMainPanel: true)
+                }
+            }
+            .keyboardShortcut("r", modifiers: [.command, .shift])
             // ⌘G flips list ↔ gallery. As a command it beats the field editor,
             // which would otherwise take ⌘G as "find next".
             Button("") { panelLayoutRaw = layout.toggled.rawValue }
@@ -1675,9 +1693,30 @@ struct PanelView: View {
                 ? search.orderDate(of: item) : nil)
     }
 
-    /// A row's context menu: context, pin and board assignment, and the rest.
+    @ViewBuilder
+    private func quickOpenContextMenuItems(for item: ClipItem) -> some View {
+        if ClipQuickOpenTarget.canOfferOpenURL(item: item, previewsHidden: model.previewsHidden) {
+            Button("Open in browser") {
+                model.openInBrowser(item, dismissesMainPanel: true)
+            }
+            .keyboardShortcut("o", modifiers: [.command, .shift])
+            .accessibilityIdentifier("row-open-url")
+        }
+        if ClipQuickOpenTarget.canOfferRevealInFinder(
+            item: item, previewsHidden: model.previewsHidden)
+        {
+            Button("Reveal in Finder") {
+                model.revealInFinder(item, dismissesMainPanel: true)
+            }
+            .keyboardShortcut("r", modifiers: [.command, .shift])
+            .accessibilityIdentifier("row-reveal-in-finder")
+        }
+    }
+
+    /// A row's context menu: quick-open, context, pin and board assignment, and the rest.
     @ViewBuilder
     private func contextMenu(for item: ClipItem) -> some View {
+        quickOpenContextMenuItems(for: item)
         if !search.isShowingContext {
             Button("Show context") {
                 if let index = search.visibleIndex(of: item.id) { select(index) }

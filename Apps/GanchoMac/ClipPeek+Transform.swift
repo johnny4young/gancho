@@ -268,6 +268,9 @@ extension ClipPeek {
     private func panelGroups(_ dock: [PeekAction]) -> [TransformGroup] {
         let clip = TransformCatalog.clipGroup(
             dockIDs: dock.map(\.id), markdownLink: linkParts != nil && !hidesPreview,
+            openURL: ClipQuickOpenTarget.canOfferOpenURL(item: item, previewsHidden: hidesPreview),
+            revealInFinder: ClipQuickOpenTarget.canOfferRevealInFinder(
+                item: item, previewsHidden: hidesPreview),
             popOut: canPopOut, shortcuts: !isDetached && !isInlineEditing,
             deletes: !isInlineEditing)
         return [clip] + (offersTransforms ? transformGroups : [])
@@ -328,6 +331,8 @@ extension ClipPeek {
 
     private func panelOnlyVerbTitle(_ verb: ClipVerb) -> String {
         switch verb {
+        case .openURL: localized("Open in browser")
+        case .revealInFinder: localized("Reveal in Finder")
         case .markdownLink: localized("Copy as Markdown link")
         case .popOut: localized("Pop out")
         case .shortcuts: localized("Keyboard shortcuts")
@@ -347,6 +352,8 @@ extension ClipPeek {
     /// The row's key outside the panel: its dock button's, or ⌫ for Delete.
     private func rowKey(_ row: TransformRow, dock: [PeekAction]) -> String? {
         guard case .verb(let verb) = row else { return nil }
+        if verb == .openURL { return "⇧⌘O" }
+        if verb == .revealInFinder { return "⇧⌘R" }
         if verb == .delete { return "⌫" }
         if verb == .popOut { return "⌘O" }
         if verb == .shortcuts { return "⌘/" }
@@ -385,11 +392,7 @@ extension ClipPeek {
 
     private func transformSymbol(_ row: TransformRow, dock: [PeekAction]) -> String {
         switch row {
-        case .verb(.markdownLink): "link"
-        case .verb(.popOut): "arrow.up.right.square"
-        case .verb(.shortcuts): "keyboard"
-        case .verb(.delete): "trash"
-        case .verb(let verb): dock.first { $0.id == verb.dockID }?.symbol ?? "circle"
+        case .verb(let verb): verbSymbol(verb, dock: dock)
         case .recipes: "list.bullet.rectangle"
         case .step(.text): "textformat"
         case .step(.dev): "chevron.left.forwardslash.chevron.right"
@@ -397,6 +400,18 @@ extension ClipPeek {
         case .translate: "globe"
         case .describeChange: "text.bubble"
         case .savedPrompt: "bookmark"
+        }
+    }
+
+    private func verbSymbol(_ verb: ClipVerb, dock: [PeekAction]) -> String {
+        switch verb {
+        case .openURL: "globe"
+        case .revealInFinder: "folder"
+        case .markdownLink: "link"
+        case .popOut: "arrow.up.right.square"
+        case .shortcuts: "keyboard"
+        case .delete: "trash"
+        default: dock.first { $0.id == verb.dockID }?.symbol ?? "circle"
         }
     }
 
@@ -448,6 +463,8 @@ extension ClipPeek {
 
     private func runVerb(_ verb: ClipVerb, dock: [PeekAction]) {
         switch verb {
+        case .openURL: model.openInBrowser(item, dismissesMainPanel: !isDetached)
+        case .revealInFinder: model.revealInFinder(item, dismissesMainPanel: !isDetached)
         case .markdownLink: copyMarkdownLink()
         case .popOut: popOutCurrentPeek()
         case .shortcuts: opensShortcutsWhenPanelCloses = true

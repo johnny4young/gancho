@@ -76,6 +76,8 @@ struct PanelShortcutsOverlay: View {
             shortcutLine(["⌘", "J"], "Show the clips copied around it")
             shortcutLine(["⌘", "Y"], "Preview")
             shortcutLine(["⌘", "O"], "Pop out peek window")
+            shortcutLine(["⇧", "⌘", "O"], "Open in browser")
+            shortcutLine(["⇧", "⌘", "R"], "Reveal in Finder")
             shortcutLine(["⌘", "R"], "Reveal a secret for 10 s")
             shortcutLine(["⌘", "G"], "List or gallery")
             shortcutLine(["⌘", "D"], "Compact or standard list")
