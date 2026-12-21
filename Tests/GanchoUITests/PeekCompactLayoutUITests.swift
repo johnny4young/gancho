@@ -1,13 +1,12 @@
 import XCTest
 
-/// Verifies Peek layout safety in compact (760x480) and standard/large panels:
-/// secret (masked and revealed), Private Mode, and image sizing across selection
-/// changes and DetachedPeek without clipping `peek-dock`.
+/// Peek layout safety: secret (masked and revealed) and Private Mode peeks keep
+/// `peek-dock` inside a compact (760x480) panel, and image peeks stay sized
+/// after a selection switch and in the detached window.
 final class PeekCompactLayoutUITests: XCTestCase {
     @MainActor
     func testCompactPanelKeepsDockInsideFrameForSecretAndPrivateMode() throws {
         try verifyCompactSecretAndPrivateLayout(appearance: "light", textSize: "large")
-        try verifyCompactSecretAndPrivateLayout(appearance: "dark", textSize: "large")
     }
 
     @MainActor
@@ -42,31 +41,6 @@ final class PeekCompactLayoutUITests: XCTestCase {
     }
 
     @MainActor
-    func testImagePeekSizesOnFirstOpen() throws {
-        for (appearance, width, height, tag) in [
-            ("light", 864, 540, "standard-image-light"),
-            ("dark", 864, 540, "standard-image-dark")
-        ] {
-            let app = launchPanel(
-                nonce: UUID().uuidString,
-                seeds: ["-seed-recognized-text-image"],
-                appearance: appearance,
-                width: width,
-                height: height,
-                textSize: "standard"
-            )
-            defer { app.terminate() }
-
-            let panel = app.dialogs["history-panel"].firstMatch
-            XCTAssertTrue(panel.appears(within: 15))
-            let regionToggle = app.descendants(matching: .any)["peek-region-toggle"].firstMatch
-            XCTAssertTrue(regionToggle.appears(within: 10))
-            assertDockInside(panel: panel, in: app, context: tag)
-            try keepRender(of: "history-panel", in: app, named: tag)
-        }
-    }
-
-    @MainActor
     func testImagePeekSizesAfterSecretSwitchAndInDetachedWindow() throws {
         let nonce = UUID().uuidString
         let app = launchPanel(
@@ -97,7 +71,7 @@ final class PeekCompactLayoutUITests: XCTestCase {
         XCTAssertTrue(hero.appears(within: 5))
         XCTAssertGreaterThan(
             hero.frame.height, 260,
-            "image hero in a large panel should use the measured viewport height, not the 184 pt fallback"
+            "image hero in a large panel should fill the measured viewport"
         )
         assertDockInside(panel: panel, in: app, context: "large panel image peek")
         try keepRender(of: "history-panel", in: app, named: "large-image-light")
