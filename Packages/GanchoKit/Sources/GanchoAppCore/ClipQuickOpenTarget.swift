@@ -48,21 +48,33 @@ public enum ClipQuickOpenTarget: Equatable, Sendable {
         }
     }
 
+    /// What a quick-open load found, so a caller can tell the user the truth.
+    public enum LoadOutcome: Equatable, Sendable {
+        case target(ClipQuickOpenTarget)
+        /// Unreadable, deleted, expired, edited or made sensitive during the read.
+        case unavailable
+        /// Readable, but the content holds no URL or local path to act on.
+        case notActionable
+    }
+
     /// Reads the clip through `ClipSafeDelivery`, so a clip edited, deleted or
-    /// made sensitive during the content read resolves to nil, then resolves the
-    /// target from the re-read item. Callers still re-check `previewsHidden`.
+    /// made sensitive during the content read is `.unavailable`, then resolves
+    /// the target from the re-read item. Callers still re-check `previewsHidden`.
     public static func load(
         id: UUID,
         metadata: @Sendable (UUID) async throws -> ClipItem?,
         content: @Sendable (UUID) async throws -> ClipContent?,
         homeDirectory: String = NSHomeDirectory()
-    ) async -> Self? {
+    ) async -> LoadOutcome {
         guard
             let payload = await ClipSafeDelivery.load(id: id, metadata: metadata, content: content)
-        else { return nil }
-        return resolve(
-            item: payload.item, content: payload.content, previewsHidden: false,
-            homeDirectory: homeDirectory)
+        else { return .unavailable }
+        guard
+            let target = resolve(
+                item: payload.item, content: payload.content, previewsHidden: false,
+                homeDirectory: homeDirectory)
+        else { return .notActionable }
+        return .target(target)
     }
 
     /// Strict `http`/`https` URL parser rejecting non-web schemes and hostless URLs.
