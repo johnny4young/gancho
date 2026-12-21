@@ -29,6 +29,23 @@ public enum QuickPasteSelection {
         guard count > 0 else { return 0 }
         return min(max(index, 0), count - 1)
     }
+
+    /// The row to select once the list was replaced: the same clip when it
+    /// survived, otherwise the previous position clamped into the new list.
+    public static func reconciledIndex(
+        selectedID: UUID?, previousIndex: Int, in items: [ClipItem]
+    ) -> Int {
+        if let selectedID, let index = items.firstIndex(where: { $0.id == selectedID }) {
+            return index
+        }
+        return clampedIndex(previousIndex, count: items.count)
+    }
+
+    /// Whether a store-change batch can alter the open list. A capture alone
+    /// does not: rows stay put so a digit keeps meaning what the user just read.
+    public static func refreshes(on batch: StoreChangeBatch) -> Bool {
+        !batch.isEmpty && batch != [.captured]
+    }
 }
 
 /// Keyboard commands supported inside the Quick Paste mini-list.

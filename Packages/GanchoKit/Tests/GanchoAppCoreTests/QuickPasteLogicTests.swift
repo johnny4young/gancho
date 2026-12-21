@@ -38,6 +38,43 @@ struct QuickPasteLogicTests {
         #expect(QuickPasteSelection.movedIndex(0, by: 1, count: 0) == 0)
     }
 
+    @Test("A refreshed list keeps the selection on the same clip, else clamps")
+    func reconciledSelection() {
+        let clips = (0..<5).map { ClipItem(preview: "clip-\($0)", contentHash: "hash-\($0)") }
+
+        // The selected clip moved up because rows above it disappeared.
+        let withoutFirstTwo = Array(clips.dropFirst(2))
+        #expect(
+            QuickPasteSelection.reconciledIndex(
+                selectedID: clips[3].id, previousIndex: 3, in: withoutFirstTwo) == 1)
+
+        // The selected clip itself vanished: clamp the old position into the new list.
+        let withoutLast = Array(clips.prefix(4))
+        #expect(
+            QuickPasteSelection.reconciledIndex(
+                selectedID: clips[4].id, previousIndex: 4, in: withoutLast) == 3)
+        #expect(
+            QuickPasteSelection.reconciledIndex(
+                selectedID: clips[1].id, previousIndex: 1, in: [clips[0], clips[2]]) == 1)
+
+        // Nothing selected, or nothing left.
+        #expect(
+            QuickPasteSelection.reconciledIndex(selectedID: nil, previousIndex: 2, in: clips) == 2)
+        #expect(
+            QuickPasteSelection.reconciledIndex(
+                selectedID: clips[0].id, previousIndex: 0, in: []) == 0)
+    }
+
+    @Test("Only batches that can change existing rows refresh the open list")
+    func refreshTriggers() {
+        #expect(!QuickPasteSelection.refreshes(on: []))
+        #expect(!QuickPasteSelection.refreshes(on: [.captured]))
+        #expect(QuickPasteSelection.refreshes(on: [.clips]))
+        #expect(QuickPasteSelection.refreshes(on: [.captured, .clips]))
+        #expect(QuickPasteSelection.refreshes(on: [.curation]))
+        #expect(QuickPasteSelection.refreshes(on: Set(StoreChange.allCases)))
+    }
+
     @Test("Digits 1-9 and Option+1-9 resolve from characters, ANSI key codes, and keypad")
     func keyCommandResolution() {
         // Direct character resolution.
