@@ -556,7 +556,8 @@ public struct ClipCard: View {
     var leadingTile: some View {
         ClipTile(
             item: item, size: tileSize, previewsHidden: masking == .hidden, thumbnail: thumbnail,
-            sensitiveLifetime: sensitiveLifetime, dense: density == .compact)
+            sensitiveLifetime: sensitiveLifetime, dense: density == .compact,
+            showsDomainBadge: density == .standard)
     }
 
     /// Source app icon (local NSWorkspace lookup) + short age on macOS;

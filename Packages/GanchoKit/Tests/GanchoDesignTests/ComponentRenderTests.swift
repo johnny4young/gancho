@@ -147,6 +147,30 @@
             }
         }
 
+        @Test(
+            "URL tiles render domain monograms in standard rows and symbols in compact rows",
+            arguments: [false, true])
+        func urlDomainBadgeTiles(dark: Bool) {
+            let cases = [
+                ClipItem(kind: .url, preview: "https://github.com/org/repo", contentHash: "u-gh"),
+                ClipItem(kind: .url, preview: "http://localhost:3000", contentHash: "u-local"),
+                ClipItem(kind: .url, preview: "http://127.0.0.1:8080", contentHash: "u-ip"),
+                ClipItem(
+                    kind: .url, preview: "https://secret.example.com", contentHash: "u-sec",
+                    isSensitive: true)
+            ]
+            for item in cases {
+                let standard = ClipTile(
+                    item: item, size: 28 * PanelTextSize.small.scale, previewsHidden: false,
+                    dense: false, showsDomainBadge: true)
+                #expect((render(standard, dark: dark)?.width ?? 0) > 0)
+                let compact = ClipTile(
+                    item: item, size: 16, previewsHidden: false, dense: true,
+                    showsDomainBadge: false)
+                #expect((render(compact, dark: dark)?.width ?? 0) > 0)
+            }
+        }
+
         @Test("The time ring renders fresh, in its last minute and run out")
         func timeRing() {
             for left in [600.0, 30, -5] {

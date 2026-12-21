@@ -9,6 +9,12 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Offline local domain markers for URL clips** in standard-density macOS and
+  iOS history rows: replaces the generic link icon with a neutral 1-letter
+  domain monogram (and a `network` glyph for `localhost` and IP addresses),
+  computed 100% locally with zero network requests and masked in Private Mode
+  or for sensitive clips; compact rows and secondary surfaces keep outline
+  symbols.
 - **Open in browser (`⇧⌘O`) and Reveal in Finder (`⇧⌘R`)** quick actions in the
   macOS history panel (`⌘K` Actions, row context menu, and Detached Peek): opens
   `http`/`https` URL clips in the default browser and reveals file references or
