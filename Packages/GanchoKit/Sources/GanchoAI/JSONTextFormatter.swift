@@ -1,7 +1,8 @@
 import Foundation
 
 /// Reformats JSON text without recursion or re-serialization: keys, strings and numbers are
-/// copied byte for byte. Callers validate with `JSONSerialization` first.
+/// copied byte for byte, and trailing commas are dropped. Callers validate with
+/// `JSONSerialization` first.
 enum JSONTextFormatter {
     private static let quote = UInt8(ascii: "\"")
     private static let backslash = UInt8(ascii: "\\")
@@ -13,22 +14,71 @@ enum JSONTextFormatter {
     private static let comma = UInt8(ascii: ",")
     private static let space = UInt8(ascii: " ")
     private static let newline = UInt8(ascii: "\n")
-    private static let whitespace: Set<UInt8> = [space, newline, 0x09, 0x0D]
+    private static let tab = UInt8(ascii: "\t")
+    private static let carriageReturn = UInt8(ascii: "\r")
+    private static let keyLocale = NSLocale(localeIdentifier: "")
     /// The parser accepts one leading BOM, so it is not part of the document.
     private static let utf8BOM: [UInt8] = [0xEF, 0xBB, 0xBF]
 
     static func minify(_ text: String) -> String {
+        String(bytes: compactBytes(text), encoding: .utf8) ?? text
+    }
+
+    static func prettyPrint(_ text: String) -> String {
+        String(bytes: indented(compactBytes(text)), encoding: .utf8) ?? text
+    }
+
+    /// Pretty-prints with each object's members in key order; duplicate keys keep their order.
+    static func sortKeys(_ text: String) -> String {
+        let bytes = compactBytes(text)
+        let objects = unsortedObjects(in: bytes)
+        var output: [UInt8] = []
+        output.reserveCapacity(bytes.count)
+        // Ranges of `bytes` still to write, the next one last.
+        var pending = [(range: bytes.indices, afterComma: false)]
+        while let (range, afterComma) = pending.popLast() {
+            if afterComma { output.append(comma) }
+            var index = range.lowerBound
+            while index < range.upperBound {
+                // Braces inside strings are never in `objects`.
+                guard bytes[index] == openBrace, let object = objects[index] else {
+                    output.append(bytes[index])
+                    index += 1
+                    continue
+                }
+                output.append(openBrace)
+                pending.append((object.close..<range.upperBound, false))
+                for (position, member) in object.members.enumerated().reversed() {
+                    pending.append((member, position > 0))
+                }
+                break
+            }
+        }
+        return String(bytes: indented(output), encoding: .utf8) ?? text
+    }
+
+    /// The text without insignificant whitespace, BOM or trailing commas.
+    private static func compactBytes(_ text: String) -> [UInt8] {
         var bytes = text.utf8[...]
         if bytes.starts(with: utf8BOM) { bytes = bytes.dropFirst(utf8BOM.count) }
         var output: [UInt8] = []
         output.reserveCapacity(bytes.count)
         scan(bytes) { byte, inString in
-            if inString || !whitespace.contains(byte) { output.append(byte) }
+            if !inString {
+                if byte == space || byte == newline || byte == tab || byte == carriageReturn {
+                    return
+                }
+                // The parser accepts `[1,]`; strict parsers do not.
+                if byte == closeBrace || byte == closeBracket, output.last == comma {
+                    output.removeLast()
+                }
+            }
+            output.append(byte)
         }
-        return String(bytes: output, encoding: .utf8) ?? text
+        return output
     }
 
-    static func prettyPrint(_ text: String) -> String {
+    private static func indented(_ compact: [UInt8]) -> [UInt8] {
         var output: [UInt8] = []
         var depth = 0
         var previous = space
@@ -36,7 +86,7 @@ enum JSONTextFormatter {
             output.append(newline)
             output.append(contentsOf: repeatElement(space, count: depth * 2))
         }
-        scan(minify(text).utf8) { byte, inString in
+        scan(compact) { byte, inString in
             let closes = !inString && (byte == closeBrace || byte == closeBracket)
             if closes { depth = max(0, depth - 1) }
             let opened = previous == openBrace || previous == openBracket
@@ -50,61 +100,80 @@ enum JSONTextFormatter {
             // String content never counts as structure.
             previous = inString ? quote : byte
         }
-        return String(bytes: output, encoding: .utf8) ?? text
+        return output
     }
 
-    private struct Member {
-        var key = ""
-        var bytes: [UInt8] = []
+    /// An object being read, or one whose members have to move. Members are ranges of the
+    /// compact text, so sorting copies no values.
+    private struct Object {
+        var members: [Range<Int>] = []
+        var colons: [Int] = []
+        var memberStart: Int
+        var close = 0
+
+        mutating func endMember(at index: Int) {
+            // Only objects have colons; array elements never move.
+            guard !colons.isEmpty else { return }
+            members.append(memberStart..<index)
+            memberStart = index + 1
+        }
     }
 
-    /// Pretty-prints with each object's members in key order; duplicate keys keep their order.
-    static func sortKeys(_ text: String) -> String {
-        // The members of the document and of every container still open.
-        var open = [[Member()]]
-        scan(minify(text).utf8) { byte, inString in
-            let isOpener = !inString && (byte == openBrace || byte == openBracket)
-            let isCloser = !inString && (byte == closeBrace || byte == closeBracket)
-            if isOpener {
-                open.append([Member()])
-            } else if !inString && byte == comma {
-                open[open.count - 1].append(Member())
-            } else if isCloser {
-                var members = open.removeLast()
-                if byte == closeBrace { members = sortedByKey(members) }
-                var container = [byte == closeBrace ? openBrace : openBracket]
-                container += members.map(\.bytes).joined(separator: [comma])
-                container.append(byte)
-                open[open.count - 1][open[open.count - 1].count - 1].bytes += container
-            } else {
-                let parent = open.count - 1
-                let member = open[parent].count - 1
-                if !inString && byte == colon {
-                    open[parent][member].key = decodedString(open[parent][member].bytes)
+    /// Objects with two or more members, sorted, keyed by their opening brace.
+    private static func unsortedObjects(in bytes: [UInt8]) -> [Int: Object] {
+        var objects: [Int: Object] = [:]
+        var open: [Object] = []
+        var index = 0
+        scan(bytes) { byte, inString in
+            defer { index += 1 }
+            if inString { return }
+            switch byte {
+            case openBrace, openBracket:
+                open.append(Object(memberStart: index + 1))
+            case colon:
+                open[open.count - 1].colons.append(index)
+            case comma:
+                open[open.count - 1].endMember(at: index)
+            case closeBrace, closeBracket:
+                var object = open.removeLast()
+                object.endMember(at: index)
+                if object.members.count > 1 {
+                    let start = object.members[0].lowerBound - 1
+                    object.members = sortedByKey(object, in: bytes)
+                    object.close = index
+                    objects[start] = object
                 }
-                open[parent][member].bytes.append(byte)
+            default:
+                break
             }
         }
-        let sorted = String(bytes: open[0][0].bytes, encoding: .utf8) ?? text
-        return prettyPrint(sorted)
+        return objects
     }
 
     /// The order `JSONSerialization` writes with `.sortedKeys`.
-    private static func sortedByKey(_ members: [Member]) -> [Member] {
-        var members = members
-        // The empty member after a trailing comma stays last.
-        let trailing = members.last?.bytes.isEmpty == true ? members.popLast() : nil
-        let locale = Locale(identifier: "")
-        let sorted = members.enumerated().sorted { left, right in
-            let order = left.element.key.compare(
-                right.element.key, options: [.caseInsensitive, .numeric, .forcedOrdering],
-                range: nil, locale: locale)
-            return order == .orderedSame ? left.offset < right.offset : order == .orderedAscending
-        }
-        return sorted.map(\.element) + (trailing.map { [$0] } ?? [])
+    private static func sortedByKey(_ object: Object, in bytes: [UInt8]) -> [Range<Int>] {
+        zip(object.members, object.colons)
+            .map { member, colon in
+                // Bridged once: comparing native strings converts them on every call.
+                (member: member, key: decodedString(bytes[member.lowerBound..<colon]) as NSString)
+            }
+            .sorted { left, right in
+                let order = left.key.compare(
+                    right.key as String,
+                    options: [.caseInsensitive, .numeric, .forcedOrdering],
+                    range: NSRange(location: 0, length: left.key.length), locale: keyLocale)
+                return order == .orderedSame
+                    ? left.member.lowerBound < right.member.lowerBound
+                    : order == .orderedAscending
+            }
+            .map(\.member)
     }
 
-    private static func decodedString(_ literal: [UInt8]) -> String {
+    private static func decodedString(_ literal: ArraySlice<UInt8>) -> String {
+        // Only an escape needs the parser.
+        guard literal.contains(backslash) else {
+            return String(bytes: literal.dropFirst().dropLast(), encoding: .utf8) ?? ""
+        }
         let value = try? JSONSerialization.jsonObject(
             with: Data(literal), options: .fragmentsAllowed)
         return value as? String ?? ""

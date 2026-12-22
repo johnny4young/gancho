@@ -114,13 +114,20 @@ struct DevActionsTests {
                   "b": {}
                 }
                 """)
-        let trailing = try DevActions.run(.jsonSortKeys, on: #"{"b":1,"a":2,}"#)
-        #expect(try DevActions.run(.jsonMinify, on: trailing) == #"{"a":2,"b":1,}"#)
     }
 
-    @Test("JSON pretty leaves no blank line after a trailing comma the parser accepts")
-    func jsonTrailingComma() throws {
-        #expect(try DevActions.run(.jsonPretty, on: "[1,]") == "[\n  1,\n]")
+    @Test("JSON actions drop the trailing commas the parser accepts")
+    func jsonTrailingCommas() throws {
+        let source = #"{"b":[[1,],],"a":{"s":",}",},}"#
+        let minified = try DevActions.run(.jsonMinify, on: source)
+        #expect(minified == #"{"b":[[1]],"a":{"s":",}"}}"#)
+        #expect(
+            try DevActions.run(.jsonPretty, on: source)
+                == DevActions.run(.jsonPretty, on: minified))
+        #expect(
+            try DevActions.run(.jsonSortKeys, on: source)
+                == DevActions.run(.jsonSortKeys, on: minified))
+        #expect(try DevActions.run(.jsonPretty, on: "[1 ,\n]") == "[\n  1\n]")
     }
 
     @Test(
