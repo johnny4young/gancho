@@ -53,13 +53,6 @@ enum CLIPolicy {
             localOnly: localOnly)
     }
 
-    /// Marker types stamped on the pasteboard: the self-write marker keeps the
-    /// app from re-capturing the copy, and sensitive content is concealed and
-    /// marked transient so other clipboard managers ignore it.
-    static func pasteboardMarkers(for item: ClipItem, localOnly: Bool = false) -> [String] {
-        copyWritePolicy(for: item, localOnly: localOnly).markerTypes
-    }
-
     /// Preserves the CLI's newline-joined text output for `.fileReferences` so
     /// shell pipelines (`pbpaste`, scripts) continue to receive file paths.
     static func copyContent(for content: ClipContent) -> ClipContent {
