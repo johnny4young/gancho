@@ -41,7 +41,11 @@ and remains the final release for Intel Macs.
   classification, redaction, and OCR continue running.
 - **macOS 15.4+ (`#available(macOS 15.4, *)`):**
   `NSPasteboard.general.accessBehavior` in `SystemPasteboardAccessPolicy` (earlier
-  Sequoia point releases report `.allowed`).
+  Sequoia point releases report `.allowed`). macOS 27.2 removed the
+  `EnablePasteboardPrivacyDeveloperPreview` default; in live probes on macOS
+  27.2.1 (`26B131`) default enforcement remained inactive, and `NSPasteboard.h`
+  documents `.default` transitioning to `.ask` upon the first prompt, so
+  `.default` continues mapping to `.allowed`.
 - **macOS 15.2+ (`#available(macOS 15.2, *)`):**
   `SCScreenshotManager.captureImage(in:)` in `ScreenTextCapture`; macOS
   15.0–15.1 captures the selected display region through `SCShareableContent`,

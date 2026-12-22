@@ -5,12 +5,11 @@ import Foundation
 public enum PasteboardAccessVerdict: Sendable, Equatable {
     /// Reads succeed immediately (Allow, or enforcement not active).
     case allowed
-    /// Reads block until the system resolves consent (measured ~2.2 s on
-    /// macOS 26.5 with the privacy preview flag; indefinite once the alert
-    /// UI ships). Capture keeps running — reads are off-main already.
+    /// Reads block until macOS resolves user consent (indefinite while the
+    /// prompt is open). Capture keeps running because reads run off-main.
     case ask
-    /// Reads silently return nil. Capture must pause and tell the user
-    /// instead of burning retries (decision from the privacy spike).
+    /// Reads silently return nil, so capture pauses and surfaces guidance
+    /// rather than spinning on empty reads.
     case denied
 }
 
@@ -24,14 +23,19 @@ public protocol PasteboardAccessPolicy: Sendable {
     import AppKit
 
     /// Real policy over `NSPasteboard.general.accessBehavior` (macOS 15.4+).
-    /// `.default` maps to `.allowed`: it means macOS has never shown its prompt
-    /// for this app, and the first prompt changes it to `.ask`.
+    /// `.default` stays `.allowed`: default enforcement stayed inactive on
+    /// macOS 27.2.1 (26B131); `NSPasteboard.h` documents `.default` → `.ask` on prompt.
     public struct SystemPasteboardAccessPolicy: PasteboardAccessPolicy {
         public init() {}
 
         public func currentVerdict() -> PasteboardAccessVerdict {
             guard #available(macOS 15.4, *) else { return .allowed }
-            return switch NSPasteboard.general.accessBehavior {
+            return Self.verdict(for: NSPasteboard.general.accessBehavior)
+        }
+
+        @available(macOS 15.4, *)
+        static func verdict(for behavior: NSPasteboard.AccessBehavior) -> PasteboardAccessVerdict {
+            switch behavior {
             case .alwaysDeny: .denied
             case .ask: .ask
             case .alwaysAllow, .default: .allowed

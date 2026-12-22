@@ -73,12 +73,10 @@
 
     /// Pastes a stored clip into the frontmost app: write to the pasteboard
     /// (marked as ours) and synthesize ⌘V. Requires Accessibility; degrades
-    /// to copy-only with a clear outcome when the permission is missing.
+    /// to copy-only when permission is missing.
     ///
-    /// Privacy-spike note: the synthetic ⌘V makes the TARGET app read the
-    /// pasteboard; under future OS enforcement that read is governed by the
-    /// target's own permission. The copy-only fallback is therefore also the
-    /// long-term safety net, not just the no-permission path.
+    /// Synthetic ⌘V reads are governed by the target app's pasteboard
+    /// permission, making the copy-only fallback a permanent safety net.
     @MainActor
     public final class PasteBackService {
         private let copier: SecretAwareCopier

@@ -3,20 +3,6 @@
     import Foundation
     import GanchoKit
 
-    /// macOS capture engine: polls `changeCount` with adaptive backoff and
-    /// reads content off the main thread.
-    ///
-    /// Approach (inherited from years of Maccy/community practice, MIT):
-    /// poll `changeCount` (cheap, reads no content); on change, run the
-    /// sensitive-type veto over `types` BEFORE reading anything; only then
-    /// read the payload. Our own pasteboard writes carry a private marker
-    /// type so they are never re-captured.
-    ///
-    /// Privacy-enforcement readiness (decided by the privacy spike): the full
-    /// read can block ~2.2 s under the "Ask" permission, so it runs detached
-    /// from the main actor. Rapid changes coalesce: a newer change cancels the
-    /// in-flight read because the pasteboard only ever exposes its latest
-    /// content — delivering a stale read would mislabel it.
     /// What the monitor is doing right now — surfaced so Settings and the
     /// Privacy Center can tell the user WHY capture is not running.
     public enum MonitorStatus: Sendable, Equatable {
@@ -37,6 +23,12 @@
         case waitingForSystemConsent
     }
 
+    /// Polls `changeCount` with adaptive backoff, vetoes sensitive `types`
+    /// before reading, and runs full payload reads off the main actor.
+    ///
+    /// Rapid changes coalesce without stacking reads: under `.allowed`, a newer
+    /// change cancels the in-flight read (`dropReads()`); under `.ask`, it waits
+    /// in a single slot (`queuedRead`) while macOS consent is pending.
     @MainActor
     public final class MacPasteboardMonitor: PasteboardObserving {
         /// Private marker type for Gancho's own pasteboard writes.
@@ -170,10 +162,14 @@
         /// True from `ignoreNextCopy()` until the next change is discarded.
         public var isIgnoringNextCopy: Bool { ignoreNextChange }
 
+        /// Current OS pasteboard-privacy verdict from this monitor's policy.
+        public var currentAccessVerdict: PasteboardAccessVerdict {
+            accessPolicy.currentVerdict()
+        }
+
         public func start() {
             guard pollTask == nil else { return }
-            // Privacy-spike decision: under Deny, reads return nil silently —
-            // do not poll, surface the state instead.
+            // Under Deny, reads silently return nil — surface the state instead of polling.
             guard accessPolicy.currentVerdict() != .denied else {
                 status = .deniedByPrivacySettings
                 return
