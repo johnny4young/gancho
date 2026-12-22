@@ -1,5 +1,4 @@
 import AppKit
-import ClipboardCore
 import GanchoAppCore
 import GanchoDesign
 import GanchoKit
@@ -147,15 +146,7 @@ struct CombinedTextReview: View {
                                 model.pendingDeletionIDs.contains($0.id)
                             })
                     },
-                    write: { result in
-                        #if DEBUG
-                            if !CommandLine.arguments.contains("-ui-test-paste-sink") {
-                                SystemPasteboardWriter().write(.text(result), asPlainText: true)
-                            }
-                        #else
-                            SystemPasteboardWriter().write(.text(result), asPlainText: true)
-                        #endif
-                    })
+                    write: { model.writeTextToPasteboard($0) })
                 switch outcome {
                 case .copied: dismiss()
                 case .changed(let current):

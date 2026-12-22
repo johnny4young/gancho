@@ -67,15 +67,45 @@ struct CLIPolicyTests {
         let sensitive = ClipItem(kind: .secret, contentHash: "s", isSensitive: true)
         let jwt = ClipItem(kind: .jwt, contentHash: "j", isSensitive: false)
 
-        #expect(!CLIPolicy.copyWritePolicy(for: plain, localOnly: false).localOnly)
+        let text = ClipContent.text("plain words about lunch")
+        #expect(!CLIPolicy.copyWritePolicy(for: plain, content: text, localOnly: false).localOnly)
         #expect(
-            CLIPolicy.copyWritePolicy(for: plain, localOnly: true)
+            CLIPolicy.copyWritePolicy(for: plain, content: text, localOnly: true)
                 == PasteboardWritePolicy(localOnly: true))
         for masked in [sensitive, jwt] {
             #expect(
-                CLIPolicy.copyWritePolicy(for: masked, localOnly: false)
+                CLIPolicy.copyWritePolicy(for: masked, content: text, localOnly: false)
                     == PasteboardWritePolicy(concealed: true, localOnly: true, transient: true))
         }
+    }
+
+    @Test("copy conceals a secret snippet saved with --allow-secret, which carries no flag")
+    func copyConcealsUnflaggedSecret() {
+        let snippet = ClipItem(kind: .code, preview: "db", contentHash: "c")
+        // Split so the synthetic fixture is not a contiguous credential in source.
+        let secret = ClipContent.text("db pass" + "word: hunter2-is-bad")
+
+        #expect(CLIPolicy.copyRefusal(for: snippet, reveal: false) == nil)
+        #expect(
+            CLIPolicy.copyWritePolicy(for: snippet, content: secret, localOnly: false)
+                == .explicitCopy(concealed: true))
+    }
+
+    @Test(
+        "copy refuses arguments it does not know, so a mistyped --local-only never copies",
+        arguments: [
+            ["ID", "--localonly"], ["ID", "--local"], ["ID", "--local-only=true"],
+            ["--localonly", "ID"], ["ID", "--local-only", "true"]
+        ])
+    func copyRefusesUnknownArguments(arguments: [String]) {
+        #expect(CLIPolicy.copyProblem(in: CLIOptions(arguments)) != nil)
+    }
+
+    @Test(
+        "copy accepts its id with or without its switches",
+        arguments: [["ID"], ["ID", "--local-only"], ["--local-only", "--reveal", "ID"]])
+    func copyAcceptsKnownArguments(arguments: [String]) {
+        #expect(CLIPolicy.copyProblem(in: CLIOptions(arguments)) == nil)
     }
 
     @Test("copy keeps multi-file references as newline-separated text for CLI pipelines")

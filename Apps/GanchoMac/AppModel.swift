@@ -1190,8 +1190,15 @@ final class AppModel {
                 !pendingDeletionIDs.contains(clip.id),
                 let current = try? await visibleItem(id: clip.id),
                 !ClipSafePresentation.requiresMasking(current),
-                let content = try? await store.content(for: clip.id),
-                let latest = try? await visibleItem(id: clip.id),
+                let content = try? await store.content(for: clip.id)
+            else { return }
+            let policy = intelligence.secretDetection
+            let isConcealed = await Task.detached(priority: .userInitiated) {
+                content.plainText.map {
+                    SensitiveDataDetector().shouldConceal($0, policy: policy)
+                } ?? false
+            }.value
+            guard let latest = try? await visibleItem(id: clip.id),
                 !Task.isCancelled, !preferences.isPrivateModePaused,
                 !pendingDeletionIDs.contains(clip.id),
                 !ClipSafePresentation.requiresMasking(latest),
@@ -1199,13 +1206,7 @@ final class AppModel {
                 latest.contentHash == current.contentHash,
                 revision == NSPasteboard.general.changeCount
             else { return }
-            #if DEBUG
-                if !CommandLine.arguments.contains("-ui-test-paste-sink") {
-                    SystemPasteboardWriter().write(content, asPlainText: false)
-                }
-            #else
-                SystemPasteboardWriter().write(content, asPlainText: false)
-            #endif
+            writeToPasteboard(content, asPlainText: false, concealed: isConcealed)
             panel.noteCompletedAction(dismissesPanel: false)
             toasts.show(GanchoToast(message: "Copied"))
         }
@@ -1226,17 +1227,22 @@ final class AppModel {
         }.value
     }
 
-    /// Writes plain text to the pasteboard, applying concealed/transient markers
-    /// and a timed clear when the text is or may be a secret.
+    /// Copies plain text, detecting whether it is a secret unless told.
     func writeTextToPasteboard(_ text: String, concealed: Bool? = nil) {
+        writeToPasteboard(
+            .text(text), asPlainText: true, concealed: concealed ?? shouldConcealText(text))
+    }
+
+    /// The app's only copy path outside a paste: a secret is concealed, stays on
+    /// this Mac and is cleared after a minute.
+    func writeToPasteboard(_ content: ClipContent, asPlainText: Bool, concealed: Bool) {
         #if DEBUG
             // UI automation must never replace the user's clipboard.
             if CommandLine.arguments.contains("-ui-test-paste-sink") { return }
         #endif
-        let isConcealed = concealed ?? shouldConcealText(text)
         let writer = SystemPasteboardWriter()
-        let written = writer.write(.text(text), asPlainText: true, concealed: isConcealed)
-        if isConcealed {
+        let written = writer.write(content, asPlainText: asPlainText, concealed: concealed)
+        if concealed {
             Task {
                 try? await Task.sleep(for: PasteBackService.defaultConcealedLifetime)
                 writer.clear(ifUnchangedSince: written)

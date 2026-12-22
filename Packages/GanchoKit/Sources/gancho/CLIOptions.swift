@@ -37,12 +37,14 @@ struct CLIOptions {
     }
 
     /// The first option this command doesn't know, value that is missing, or
-    /// stray word. Nil when every argument is understood.
-    func problem(values known: [String], switches: [String]) -> String? {
+    /// word past the first `positionals`. Nil when every argument is understood.
+    func problem(
+        values known: [String], switches: [String], positionals allowed: Int = 0
+    ) -> String? {
         let unknown = Set(values.keys).union(flags).subtracting(known + switches).sorted()
         if let option = unknown.first { return "Unknown option: --\(option)" }
         if let option = known.first(where: flags.contains) { return "--\(option) needs a value." }
-        return positionals.first.map { "Unexpected argument: \($0)" }
+        return positionals.dropFirst(allowed).first.map { "Unexpected argument: \($0)" }
     }
 
     func value(_ key: String) -> String? { values[key] }

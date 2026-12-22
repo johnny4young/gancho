@@ -102,7 +102,10 @@ struct GanchoCLI {
 
     private static func runCopy(_ args: [String]) async throws {
         let options = CLIOptions(args)
-        guard let raw = options.positionals.first, let id = UUID(uuidString: raw) else {
+        let problem = CLIPolicy.copyProblem(in: options)
+        guard problem == nil, let raw = options.positionals.first, let id = UUID(uuidString: raw)
+        else {
+            if let problem { printErr(problem) }
             printErr("usage: gancho copy <clip-id> [--reveal] [--local-only]")
             exit(2)
         }
@@ -121,7 +124,7 @@ struct GanchoCLI {
         }
         #if os(macOS)
             let policy = CLIPolicy.copyWritePolicy(
-                for: item, localOnly: options.flag("local-only"))
+                for: item, content: content, localOnly: options.flag("local-only"))
             let payload = CLIPolicy.copyContent(for: content)
             SystemPasteboardWriter().write(payload, asPlainText: false, policy: policy)
             printRow("Copied clip \(raw) to the clipboard.")

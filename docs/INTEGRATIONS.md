@@ -29,7 +29,7 @@ swift build -c release --package-path Packages/GanchoKit --product gancho
 | Command | What it does |
 | --- | --- |
 | `gancho search <query> [--limit N] [--mode exact\|fuzzy\|regex] [--json]` | Search history; prints `id⇥kind⇥title` (or JSON with `--json`). |
-| `gancho copy <clip-id> [--reveal] [--local-only]` | Put a clip's content back on the system pasteboard. Sensitive clips need `--reveal` and are always marked concealed, transient, and local-only (off Universal Clipboard); pass `--local-only` to keep ordinary clips on this Mac too. Expired clips are refused. |
+| `gancho copy <clip-id> [--reveal] [--local-only]` | Put a clip's content back on the system pasteboard. Sensitive clips need `--reveal`. They, and any text that reads as a secret, are always marked concealed, transient, and local-only (off Universal Clipboard); pass `--local-only` to keep ordinary clips on this Mac too. Expired clips are refused. |
 | `gancho save [--title <t>] [--language <id>] [--content-base64 <b64>] [--allow-secret]` | Save a snippet into the Library (or pipe raw text on stdin). Detected secrets are refused unless `--allow-secret` is passed. |
 | `gancho export [--csv] [--out <path>]` | Export the whole history as JSON (default) or CSV; `--out` files are owner-only. Gancho's CSV can be imported back. |
 | `gancho boards [--json]` | List board identifiers used to create explicit MCP contexts. |

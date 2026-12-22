@@ -44,12 +44,22 @@ enum CLIPolicy {
         return nil
     }
 
-    /// Pasteboard write policy for `gancho copy`: sensitive clips are always
-    /// concealed, transient, and local-only; ordinary clips stay Handoff-capable
-    /// unless `--local-only` is passed.
-    static func copyWritePolicy(for item: ClipItem, localOnly: Bool) -> PasteboardWritePolicy {
-        .explicitCopy(
-            concealed: ClipSafePresentation.requiresMasking(item),
+    /// Why `gancho copy` refuses its arguments: a misspelled `--local-only`
+    /// must stop the copy, not send it to other devices.
+    static func copyProblem(in options: CLIOptions) -> String? {
+        options.problem(values: [], switches: ["local-only", "reveal"], positionals: 1)
+    }
+
+    /// Pasteboard write policy for `gancho copy`: secrets are always concealed,
+    /// transient, and local-only; ordinary clips stay Handoff-capable unless
+    /// `--local-only` is passed. The text is checked too, because a snippet
+    /// saved with `--allow-secret` is not flagged as sensitive.
+    static func copyWritePolicy(
+        for item: ClipItem, content: ClipContent, localOnly: Bool
+    ) -> PasteboardWritePolicy {
+        let hasSecret = content.plainText.map { SensitiveDataDetector().shouldConceal($0) } ?? false
+        return .explicitCopy(
+            concealed: ClipSafePresentation.requiresMasking(item) || hasSecret,
             localOnly: localOnly)
     }
 

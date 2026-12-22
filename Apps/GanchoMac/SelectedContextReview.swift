@@ -1,5 +1,4 @@
 import AppKit
-import ClipboardCore
 import Combine
 import GanchoAppCore
 import GanchoDesign
@@ -206,7 +205,7 @@ struct SelectedContextReview: View {
                             guard prepared.isCopyable else {
                                 throw SelectedContextError.incompatibleSelection
                             }
-                            writePlainText(prepared.markdown)
+                            model.writeTextToPasteboard(prepared.markdown)
                         }
                     })
                 guard !Task.isCancelled, generation == request else { return }
@@ -232,18 +231,11 @@ struct SelectedContextReview: View {
             let grant,
             model.mcpConfig.grants.first(where: { $0.id == grant.id })?.state() == .active
         else { return }
-        writePlainText(connectionCommand(for: grant.id))
+        model.writeTextToPasteboard(connectionCommand(for: grant.id), concealed: false)
     }
 
     private func connectionCommand(for id: UUID) -> String {
         "gancho mcp --grant \(id.uuidString)"
-    }
-
-    private func writePlainText(_ text: String) {
-        #if DEBUG
-            guard !CommandLine.arguments.contains("-ui-test-paste-sink") else { return }
-        #endif
-        SystemPasteboardWriter().write(.text(text), asPlainText: true)
     }
 
     private func invalidate() {
