@@ -48,9 +48,9 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Paste-backs and CLI secrets stay off Universal Clipboard** (macOS): pasting
   a clip or a transform into an app no longer replaces the clipboard on your
   other devices or shows up in other clipboard managers. Copy still reaches your
-  other devices, except for text that reads as a secret, which stays on this Mac.
-  `gancho copy` treats secrets the same way, keeps any clip on this Mac with
-  `--local-only`, and refuses options it does not know.
+  other devices. `gancho copy` and a snippet's Copy button now keep text that
+  reads as a secret on this Mac. `gancho copy --local-only` does so for any clip,
+  and the command refuses options it does not know.
 - **Peek compact layout and image sizing** (macOS): wrapped secret, masked, and
   Private Mode peek content with its Information block inside a scroll viewport
   so compact (`760×480`) panels—including at Large text size—keep the search

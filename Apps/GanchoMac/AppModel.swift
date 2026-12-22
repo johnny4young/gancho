@@ -133,7 +133,6 @@ final class AppModel {
     /// Transient HUD for action feedback (copy-only paste, pin/unpin).
     let toasts: ToastPresenter
     let copyHUD: CopyHUDPresenter
-    let checkedCopy = CheckedCopy { NSPasteboard.general.changeCount }
     let notchShelf = NotchShelfController()
     /// The menu-bar dot after an agent read, until it fades or the menu opens.
     var agentReadDotVisible = false
@@ -1185,44 +1184,31 @@ final class AppModel {
     /// Writes a clip's stored content to the system pasteboard after re-checking
     /// that it is still non-sensitive, unpaused, and unedited during the read.
     func copyClip(_ clip: ClipItem) {
-        checkedCopy.start(
-            check: { () -> (ClipContent, Bool)? in
-                guard !self.preferences.isPrivateModePaused,
-                    !self.pendingDeletionIDs.contains(clip.id),
-                    let current = try? await self.visibleItem(id: clip.id),
-                    !ClipSafePresentation.requiresMasking(current),
-                    let content = try? await self.store.content(for: clip.id)
-                else { return nil }
-                let isConcealed = await self.readsAsSecret(content)
-                guard let latest = try? await self.visibleItem(id: clip.id),
-                    !self.preferences.isPrivateModePaused,
-                    !self.pendingDeletionIDs.contains(clip.id),
-                    !ClipSafePresentation.requiresMasking(latest),
-                    latest.updatedAt == current.updatedAt, latest.kind == current.kind,
-                    latest.contentHash == current.contentHash
-                else { return nil }
-                return (content, isConcealed)
-            },
-            write: { content, isConcealed in
-                self.writeToPasteboard(content, asPlainText: false, concealed: isConcealed)
-                self.panel.noteCompletedAction(dismissesPanel: false)
-                self.toasts.show(GanchoToast(message: "Copied"))
-            })
-    }
-
-    /// Copies text of any size, saying so only once it is on the pasteboard.
-    func copyText(_ text: String) {
-        checkedCopy.start(
-            check: { await self.readsAsSecret(.text(text)) },
-            write: { isConcealed in
-                self.writeTextToPasteboard(text, concealed: isConcealed)
-                self.toasts.show(GanchoToast(message: "Copied"))
-            })
-    }
-
-    /// `shouldConcealText` off the main actor, for content of any size.
-    func readsAsSecret(_ content: ClipContent) async -> Bool {
-        await SensitiveDataDetector().conceals(content, policy: intelligence.secretDetection)
+        let revision = NSPasteboard.general.changeCount
+        Task {
+            guard !preferences.isPrivateModePaused,
+                !pendingDeletionIDs.contains(clip.id),
+                let current = try? await visibleItem(id: clip.id),
+                !ClipSafePresentation.requiresMasking(current),
+                let content = try? await store.content(for: clip.id),
+                let latest = try? await visibleItem(id: clip.id),
+                !Task.isCancelled, !preferences.isPrivateModePaused,
+                !pendingDeletionIDs.contains(clip.id),
+                !ClipSafePresentation.requiresMasking(latest),
+                latest.updatedAt == current.updatedAt, latest.kind == current.kind,
+                latest.contentHash == current.contentHash,
+                revision == NSPasteboard.general.changeCount
+            else { return }
+            #if DEBUG
+                if !CommandLine.arguments.contains("-ui-test-paste-sink") {
+                    SystemPasteboardWriter().write(content, asPlainText: false)
+                }
+            #else
+                SystemPasteboardWriter().write(content, asPlainText: false)
+            #endif
+            panel.noteCompletedAction(dismissesPanel: false)
+            toasts.show(GanchoToast(message: "Copied"))
+        }
     }
 
     /// True when text matches secret detection or an always-masked kind.
@@ -1240,22 +1226,17 @@ final class AppModel {
         }.value
     }
 
-    /// Copies plain text, detecting whether it is a secret unless told.
+    /// Writes plain text to the pasteboard, applying concealed/transient markers
+    /// and a timed clear when the text is or may be a secret.
     func writeTextToPasteboard(_ text: String, concealed: Bool? = nil) {
-        writeToPasteboard(
-            .text(text), asPlainText: true, concealed: concealed ?? shouldConcealText(text))
-    }
-
-    /// The app's only copy path outside a paste: a secret is concealed, stays on
-    /// this Mac and is cleared after a minute.
-    func writeToPasteboard(_ content: ClipContent, asPlainText: Bool, concealed: Bool) {
         #if DEBUG
             // UI automation must never replace the user's clipboard.
             if CommandLine.arguments.contains("-ui-test-paste-sink") { return }
         #endif
+        let isConcealed = concealed ?? shouldConcealText(text)
         let writer = SystemPasteboardWriter()
-        let written = writer.write(content, asPlainText: asPlainText, concealed: concealed)
-        if concealed {
+        let written = writer.write(.text(text), asPlainText: true, concealed: isConcealed)
+        if isConcealed {
             Task {
                 try? await Task.sleep(for: PasteBackService.defaultConcealedLifetime)
                 writer.clear(ifUnchangedSince: written)

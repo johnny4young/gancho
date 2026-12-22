@@ -1,4 +1,5 @@
 import AppKit
+import ClipboardCore
 import GanchoDesign
 import GanchoKit
 import SwiftUI
@@ -169,8 +170,8 @@ struct MCPAccessView: View {
                 Spacer()
                 if state == .active {
                     Button("Copy server command") {
-                        model.writeTextToPasteboard(
-                            connectionCommand(for: grant), concealed: false)
+                        SystemPasteboardWriter().write(
+                            .text(connectionCommand(for: grant)), asPlainText: true)
                         model.toasts.show(GanchoToast(message: "Copied"))
                     }
                     .controlSize(.small)

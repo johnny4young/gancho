@@ -104,36 +104,6 @@ struct SelectedContextDeliveryTests {
         #expect(probe.delivered.isEmpty)
     }
 
-    @Test("A copy carries what the check found, and is concealed when nothing checked it")
-    func concealsWhatTheCheckFound() async throws {
-        let reader = ContextDeliveryReader()
-        let probe = ContextDeliveryProbe()
-        let expected = try await expectedParts(reader)
-        var checked: [String] = []
-        _ = try await perform(expected, reader, probe)
-        for secret in [true, false] {
-            _ = try await perform(expected, reader, probe) {
-                checked.append($0)
-                return secret
-            }
-        }
-        #expect(probe.delivered.map(\.isConcealed) == [true, true, false])
-        #expect(checked == probe.delivered.dropFirst().map(\.markdown))
-    }
-
-    @Test("A copy made during the secret check wins")
-    func copyDuringCheckWins() async throws {
-        let reader = ContextDeliveryReader()
-        let probe = ContextDeliveryProbe()
-        let expected = try await expectedParts(reader)
-        let outcome = try await perform(expected, reader, probe) { _ in
-            probe.revision += 1
-            return false
-        }
-        #expect(outcome == .changed(expected))
-        #expect(probe.delivered.isEmpty)
-    }
-
     private func expectedParts(_ reader: ContextDeliveryReader) async throws -> [CombinedTextPart] {
         let id = try #require(try await reader.items(offset: 0, limit: 1).first?.id)
         return [CombinedTextPart(id: id, content: .text("Synthetic selected context"))]
@@ -141,10 +111,10 @@ struct SelectedContextDeliveryTests {
 
     private func perform(
         _ expected: [CombinedTextPart], _ reader: ContextDeliveryReader,
-        _ probe: ContextDeliveryProbe, conceals: ((String) async -> Bool)? = nil
+        _ probe: ContextDeliveryProbe
     ) async throws -> SelectedContextDelivery.Outcome {
         try await SelectedContextDelivery.perform(
-            expected: expected, from: reader, conceals: conceals, isAllowed: { probe.allowed },
+            expected: expected, from: reader, isAllowed: { probe.allowed },
             destinationUnchanged: { probe.revision == 1 }, deliver: { probe.delivered.append($0) })
     }
 }

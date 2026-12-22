@@ -1,3 +1,4 @@
+import ClipboardCore
 import GanchoDesign
 import GanchoKit
 import SwiftUI
@@ -179,7 +180,8 @@ struct NewMCPGrantView: View {
                     client: client, board: board, scope: scope, accessMode: accessMode,
                     timeScope: timeScope, lifetime: duration.interval))
             if client.configURL() == nil {
-                model.writeTextToPasteboard(result.entry.claudeCodeCommand, concealed: false)
+                SystemPasteboardWriter().write(
+                    .text(result.entry.claudeCodeCommand), asPlainText: true)
                 model.toasts.show(GanchoToast(message: "Copied"))
             } else {
                 model.toasts.show(

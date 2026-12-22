@@ -63,6 +63,12 @@ enum CLIPolicy {
             localOnly: localOnly)
     }
 
+    /// Says a copy was kept on this Mac. The app's "Not a secret" exceptions are
+    /// not on the stored clip, so the check can conceal one the user allowed.
+    static func copyNote(for policy: PasteboardWritePolicy) -> String? {
+        policy.concealed ? "It reads as a secret, so it stays on this Mac only." : nil
+    }
+
     /// Preserves the CLI's newline-joined text output for `.fileReferences` so
     /// shell pipelines (`pbpaste`, scripts) continue to receive file paths.
     static func copyContent(for content: ClipContent) -> ClipContent {

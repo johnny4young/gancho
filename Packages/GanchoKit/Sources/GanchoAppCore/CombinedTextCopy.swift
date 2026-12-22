@@ -12,16 +12,11 @@ import GanchoKit
 
     public static func perform(
         expected: [CombinedTextPart], separator: String, from store: any ClipReading,
-        conceals: (String) async -> Bool = { _ in true }, clipboardUnchanged: () -> Bool,
-        isAllowed: () -> Bool, write: (_ text: String, _ concealed: Bool) -> Void
+        clipboardUnchanged: () -> Bool,
+        isAllowed: () -> Bool, write: (String) -> Void
     ) async throws -> Outcome {
         try Task.checkCancellation()
         let service = CombinedTextService()
-        // Checked first, so nothing suspends between the validation and the write.
-        var concealed = true
-        if let reviewed = try? service.compose(expected, separator: separator) {
-            concealed = await conceals(reviewed)
-        }
         let current = try await service.load(ids: expected.map(\.id), from: store)
         try Task.checkCancellation()
         guard isAllowed() else { return .blocked }
@@ -31,7 +26,7 @@ import GanchoKit
         }
         try Task.checkCancellation()
         guard clipboardUnchanged() else { return .changed(current) }
-        write(result, concealed)
+        write(result)
         return .copied
     }
 }

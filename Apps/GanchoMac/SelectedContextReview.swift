@@ -1,4 +1,5 @@
 import AppKit
+import ClipboardCore
 import Combine
 import GanchoAppCore
 import GanchoDesign
@@ -181,8 +182,7 @@ struct SelectedContextReview: View {
         let approved = approvedRecognizedText
         let images = sharedImages
         let name = clientName
-        // Only a copy writes the clipboard; a grant never depends on it.
-        let isCurrent = asGrant ? { true } : model.checkedCopy.begin()
+        let revision = NSPasteboard.general.changeCount
         let request = generation
         operation = Task {
             defer { if generation == request { operation = nil } }
@@ -191,12 +191,14 @@ struct SelectedContextReview: View {
                     expected: expected, approvedRecognizedText: approved,
                     reviewedImages: images, from: store,
                     recognizedText: model.storedImageTextReader,
-                    conceals: asGrant ? nil : { await model.readsAsSecret(.text($0)) },
                     isAllowed: {
                         generation == request && !model.preferences.isPrivateModePaused
                             && model.pendingDeletionIDs.isDisjoint(with: expected.map(\.id))
                     },
-                    destinationUnchanged: isCurrent,
+                    // Only a copy writes the clipboard; a grant never depends on it.
+                    destinationUnchanged: {
+                        asGrant || revision == NSPasteboard.general.changeCount
+                    },
                     deliver: { prepared in
                         if asGrant {
                             grant = try model.createSelectedContextGrant(prepared, clientName: name)
@@ -204,8 +206,7 @@ struct SelectedContextReview: View {
                             guard prepared.isCopyable else {
                                 throw SelectedContextError.incompatibleSelection
                             }
-                            model.writeTextToPasteboard(
-                                prepared.markdown, concealed: prepared.isConcealed)
+                            writePlainText(prepared.markdown)
                         }
                     })
                 guard !Task.isCancelled, generation == request else { return }
@@ -231,11 +232,18 @@ struct SelectedContextReview: View {
             let grant,
             model.mcpConfig.grants.first(where: { $0.id == grant.id })?.state() == .active
         else { return }
-        model.writeTextToPasteboard(connectionCommand(for: grant.id), concealed: false)
+        writePlainText(connectionCommand(for: grant.id))
     }
 
     private func connectionCommand(for id: UUID) -> String {
         "gancho mcp --grant \(id.uuidString)"
+    }
+
+    private func writePlainText(_ text: String) {
+        #if DEBUG
+            guard !CommandLine.arguments.contains("-ui-test-paste-sink") else { return }
+        #endif
+        SystemPasteboardWriter().write(.text(text), asPlainText: true)
     }
 
     private func invalidate() {

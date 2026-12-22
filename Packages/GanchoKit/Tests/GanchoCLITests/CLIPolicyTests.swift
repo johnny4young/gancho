@@ -91,6 +91,20 @@ struct CLIPolicyTests {
                 == .explicitCopy(concealed: true))
     }
 
+    @Test("copy says when it kept a clip on this Mac without being asked")
+    func copyNotesConcealment() {
+        let clip = ClipItem(preview: "clip", contentHash: "n")
+        let secret = ClipContent.text("db pass" + "word: hunter2-is-bad")
+        func note(_ content: ClipContent, localOnly: Bool) -> String? {
+            CLIPolicy.copyNote(
+                for: CLIPolicy.copyWritePolicy(for: clip, content: content, localOnly: localOnly))
+        }
+
+        #expect(note(secret, localOnly: false)?.contains("this Mac only") == true)
+        #expect(note(.text("lunch at noon"), localOnly: false) == nil)
+        #expect(note(.text("lunch at noon"), localOnly: true) == nil)
+    }
+
     @Test(
         "copy refuses arguments it does not know, so a mistyped --local-only never copies",
         arguments: [

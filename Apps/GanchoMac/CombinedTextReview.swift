@@ -1,4 +1,5 @@
 import AppKit
+import ClipboardCore
 import GanchoAppCore
 import GanchoDesign
 import GanchoKit
@@ -133,21 +134,28 @@ struct CombinedTextReview: View {
         changed = false
         let expected = parts
         let separator = separator
-        let isCurrent = model.checkedCopy.begin()
+        let revision = NSPasteboard.general.changeCount
         copyTask = Task {
             defer { copyTask = nil }
             do {
                 let outcome = try await CombinedTextCopy.perform(
                     expected: expected, separator: separator, from: store,
-                    conceals: { await model.readsAsSecret(.text($0)) },
-                    clipboardUnchanged: isCurrent,
+                    clipboardUnchanged: { revision == NSPasteboard.general.changeCount },
                     isAllowed: {
                         !model.preferences.isPrivateModePaused
                             && !expected.contains(where: {
                                 model.pendingDeletionIDs.contains($0.id)
                             })
                     },
-                    write: { model.writeTextToPasteboard($0, concealed: $1) })
+                    write: { result in
+                        #if DEBUG
+                            if !CommandLine.arguments.contains("-ui-test-paste-sink") {
+                                SystemPasteboardWriter().write(.text(result), asPlainText: true)
+                            }
+                        #else
+                            SystemPasteboardWriter().write(.text(result), asPlainText: true)
+                        #endif
+                    })
                 switch outcome {
                 case .copied: dismiss()
                 case .changed(let current):

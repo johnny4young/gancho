@@ -128,6 +128,7 @@ struct GanchoCLI {
             let payload = CLIPolicy.copyContent(for: content)
             SystemPasteboardWriter().write(payload, asPlainText: false, policy: policy)
             printRow("Copied clip \(raw) to the clipboard.")
+            if let note = CLIPolicy.copyNote(for: policy) { printErr(note) }
         #else
             printErr("copy is only supported on macOS.")
             exit(1)

@@ -192,9 +192,16 @@ extension AppModel {
         guard let saved = await saveCapture(capture) else { return }
         enrich(saved)
         guard shelfMayWrite else { return }
-        writeToPasteboard(
-            .binary(data: result.data, typeIdentifier: result.type), asPlainText: false,
-            concealed: false)
+        #if DEBUG
+            // UI automation must never replace the user's clipboard.
+            let writes = !CommandLine.arguments.contains("-ui-test-paste-sink")
+        #else
+            let writes = true
+        #endif
+        if writes {
+            SystemPasteboardWriter().write(
+                .binary(data: result.data, typeIdentifier: result.type), asPlainText: false)
+        }
         copyHUD.show(CopyHUD(tile: .symbol(symbol), title: title))
     }
 }
