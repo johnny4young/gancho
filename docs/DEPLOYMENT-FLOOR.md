@@ -42,10 +42,10 @@ and remains the final release for Intel Macs.
 - **macOS 15.4+ (`#available(macOS 15.4, *)`):**
   `NSPasteboard.general.accessBehavior` in `SystemPasteboardAccessPolicy` (earlier
   Sequoia point releases report `.allowed`). macOS 27.2 removed the
-  `EnablePasteboardPrivacyDeveloperPreview` default; in live probes on macOS
-  27.2.1 (`26B131`) default enforcement remained inactive, and `NSPasteboard.h`
-  documents `.default` transitioning to `.ask` upon the first prompt, so
-  `.default` continues mapping to `.allowed`.
+  `EnablePasteboardPrivacyDeveloperPreview` default. In live probes on macOS
+  27.2.1 (`26B131`), fresh apps reported `.alwaysAllow` (never `.default`) and
+  saw no prompt, so enforcement appears inactive. `.default` keeps mapping to
+  `.allowed`: `NSPasteboard.h` documents it as the state before the first prompt.
 - **macOS 15.2+ (`#available(macOS 15.2, *)`):**
   `SCScreenshotManager.captureImage(in:)` in `ScreenTextCapture`; macOS
   15.0–15.1 captures the selected display region through `SCShareableContent`,

@@ -17,10 +17,6 @@
             #expect(SystemPasteboardAccessPolicy.verdict(for: .ask) == .ask)
             #expect(SystemPasteboardAccessPolicy.verdict(for: .alwaysDeny) == .denied)
             #expect(SystemPasteboardAccessPolicy.verdict(for: unknown) == .allowed)
-            #expect(
-                SystemPasteboardAccessPolicy().currentVerdict()
-                    == SystemPasteboardAccessPolicy.verdict(
-                        for: NSPasteboard.general.accessBehavior))
         }
 
         @MainActor

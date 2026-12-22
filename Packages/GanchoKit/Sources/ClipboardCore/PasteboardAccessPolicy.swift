@@ -5,8 +5,8 @@ import Foundation
 public enum PasteboardAccessVerdict: Sendable, Equatable {
     /// Reads succeed immediately (Allow, or enforcement not active).
     case allowed
-    /// Reads block until macOS resolves user consent (indefinite while the
-    /// prompt is open). Capture keeps running because reads run off-main.
+    /// Reads may block until the user answers the system prompt, so they run
+    /// off-main. No prompt could be reproduced on macOS 27.2.1 (26B131).
     case ask
     /// Reads silently return nil, so capture pauses and surfaces guidance
     /// rather than spinning on empty reads.
@@ -23,8 +23,9 @@ public protocol PasteboardAccessPolicy: Sendable {
     import AppKit
 
     /// Real policy over `NSPasteboard.general.accessBehavior` (macOS 15.4+).
-    /// `.default` stays `.allowed`: default enforcement stayed inactive on
-    /// macOS 27.2.1 (26B131); `NSPasteboard.h` documents `.default` → `.ask` on prompt.
+    /// `.default` stays `.allowed`: no prompt has been shown yet, and the first
+    /// one turns it into `.ask`. On macOS 27.2.1 (26B131) fresh apps reported
+    /// `.alwaysAllow` and saw no prompt.
     public struct SystemPasteboardAccessPolicy: PasteboardAccessPolicy {
         public init() {}
 
