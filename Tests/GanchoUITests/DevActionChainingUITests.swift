@@ -20,14 +20,24 @@ final class DevActionChainingUITests: XCTestCase {
         let chips = app.descendants(matching: .any).matching(identifier: "transform-step-chip")
         XCTAssertEqual(chips.count, 1)
 
-        // ⌘K appends to the chain; Pretty-print JSON is offered for the decoded output.
-        runTransform("transform-row-dev-jsonPretty", in: app)
+        // ⌘K appends to the chain; Pretty-print JSON and Sort JSON keys are offered for the decoded output.
+        let transform = app.buttons["transform-button"].firstMatch
+        XCTAssertTrue(transform.appears(within: 5))
+        transform.click()
+        let filter = app.textFields["transform-filter"].firstMatch
+        XCTAssertTrue(filter.appears(within: 5))
+        try typeTextReliably("json", into: filter, in: app)
+        XCTAssertTrue(app.buttons["transform-row-dev-jsonSortKeys"].firstMatch.appears(within: 5))
+        let prettyRow = app.buttons["transform-row-dev-jsonPretty"].firstMatch
+        XCTAssertTrue(prettyRow.appears(within: 5))
+        prettyRow.click()
         XCTAssertTrue(chips.element(boundBy: 1).appears(within: 5))
         XCTAssertEqual(chips.count, 2)
 
         let afterBox = app.descendants(matching: .any)["transform-after"].firstMatch
+        let expectedPretty = "\"b\": 2,\n  \"a\": 1"
         let prettyPredicate = NSPredicate(
-            format: "value CONTAINS %@ OR label CONTAINS %@", "\"a\" : 1", "\"a\" : 1")
+            format: "value CONTAINS %@ OR label CONTAINS %@", expectedPretty, expectedPretty)
         XCTAssertTrue(
             afterBox.staticTexts.matching(prettyPredicate).firstMatch.appears(within: 5))
 

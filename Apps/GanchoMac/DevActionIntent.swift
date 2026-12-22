@@ -24,7 +24,7 @@ struct DevActionIntent: AppIntent {
 
 /// AppEnum bridge over the action catalog.
 enum DevActionChoice: String, AppEnum {
-    case decodeJWT, jsonPretty, jsonMinify, base64Encode, base64Decode
+    case decodeJWT, jsonPretty, jsonMinify, jsonSortKeys, base64Encode, base64Decode
     case parseURL, convertColor, uuidFormats
     case sha256Hex, sha1Hex, md5Hex, urlEncode, urlDecode, caseConvert
     case epochToDate, dateToEpoch, sortLines, dedupeLines, reverseLines
@@ -36,6 +36,7 @@ enum DevActionChoice: String, AppEnum {
         .decodeJWT: "Decode JWT",
         .jsonPretty: "Pretty-print JSON",
         .jsonMinify: "Minify JSON",
+        .jsonSortKeys: "Sort JSON keys",
         .base64Encode: "Base64 encode",
         .base64Decode: "Base64 decode",
         .parseURL: "Parse URL",

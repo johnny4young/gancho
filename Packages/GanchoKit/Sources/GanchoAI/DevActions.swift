@@ -16,6 +16,7 @@ public enum DevActions {
         case decodeJWT
         case jsonPretty
         case jsonMinify
+        case jsonSortKeys
         case base64Encode
         case base64Decode
         case parseURL
@@ -59,8 +60,8 @@ public enum DevActions {
             [action(.decodeJWT)]
         case .json:
             [
-                action(.jsonPretty), action(.jsonMinify), action(.jsonEscape),
-                action(.base64Encode)
+                action(.jsonPretty), action(.jsonMinify), action(.jsonSortKeys),
+                action(.jsonEscape), action(.base64Encode)
             ]
         case .url:
             [
@@ -107,6 +108,8 @@ public enum DevActions {
             Action(id: id, title: "Pretty-print JSON", transform: jsonPretty)
         case .jsonMinify:
             Action(id: id, title: "Minify JSON", transform: jsonMinify)
+        case .jsonSortKeys:
+            Action(id: id, title: "Sort JSON keys", transform: jsonSortKeys)
         case .base64Encode:
             Action(id: id, title: "Base64 encode", transform: base64Encode)
         case .base64Decode:
@@ -190,21 +193,26 @@ public enum DevActions {
     ]
 
     static func jsonPretty(_ text: String) throws -> String {
-        guard let object = jsonObject(text),
-            let data = try? JSONSerialization.data(
-                withJSONObject: object, options: Self.prettyJSON),
-            let pretty = String(data: data, encoding: .utf8)
-        else { throw ActionError.notApplicable("not valid JSON") }
-        return pretty
+        guard jsonObject(text) != nil else {
+            throw ActionError.notApplicable("not valid JSON")
+        }
+        return JSONWhitespaceFormatter.prettyPrint(text)
     }
 
     static func jsonMinify(_ text: String) throws -> String {
+        guard jsonObject(text) != nil else {
+            throw ActionError.notApplicable("not valid JSON")
+        }
+        return JSONWhitespaceFormatter.minify(text)
+    }
+
+    static func jsonSortKeys(_ text: String) throws -> String {
         guard let object = jsonObject(text),
             let data = try? JSONSerialization.data(
-                withJSONObject: object, options: [.sortedKeys, .withoutEscapingSlashes]),
-            let minified = String(data: data, encoding: .utf8)
+                withJSONObject: object, options: Self.prettyJSON),
+            let sorted = String(data: data, encoding: .utf8)
         else { throw ActionError.notApplicable("not valid JSON") }
-        return minified
+        return sorted
     }
 
     static func base64Encode(_ text: String) throws -> String {

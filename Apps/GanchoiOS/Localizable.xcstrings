@@ -263,6 +263,16 @@
         }
       }
     },
+    "Sort JSON keys": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ordenar claves JSON"
+          }
+        }
+      }
+    },
     "Sort lines": {
       "localizations": {
         "es": {
