@@ -26,7 +26,8 @@ import SwiftUI
     /// developer's desktop without replacing their clipboard. Opted in by launch
     /// argument only (see `AppModel.makePasteBackService`).
     private struct UITestDiscardingPasteboardWriter: PasteboardWriting {
-        func write(_ content: ClipContent, asPlainText: Bool, concealed: Bool) -> Int { 0 }
+        func write(_ content: ClipContent, asPlainText: Bool, policy: PasteboardWritePolicy) -> Int
+        { 0 }
         func currentText() -> String? { nil }
         func clear(ifUnchangedSince changeCount: Int) {}
     }

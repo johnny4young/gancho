@@ -43,7 +43,7 @@
         /// Nonisolated: an immutable constant the (nonisolated) paste-back
         /// writer also stamps onto every write.
         nonisolated public static let selfWriteMarker = NSPasteboard.PasteboardType(
-            "com.johnny4young.gancho.self-write")
+            SensitivePasteboardTypes.selfWrite)
 
         public var onCapture: ((PasteboardCapture) -> Void)?
 

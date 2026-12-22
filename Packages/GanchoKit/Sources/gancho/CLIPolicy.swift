@@ -44,19 +44,31 @@ enum CLIPolicy {
         return nil
     }
 
+    /// Pasteboard write policy for `gancho copy`: sensitive clips are always
+    /// concealed, transient, and local-only; ordinary clips stay Handoff-capable
+    /// unless `--local-only` is passed.
+    static func copyWritePolicy(for item: ClipItem, localOnly: Bool) -> PasteboardWritePolicy {
+        .explicitCopy(
+            concealed: ClipSafePresentation.requiresMasking(item),
+            localOnly: localOnly)
+    }
+
     /// Marker types stamped on the pasteboard: the self-write marker keeps the
-    /// app from re-capturing the copy, and sensitive content is concealed from
-    /// other clipboard managers.
-    static func pasteboardMarkers(for item: ClipItem) -> [String] {
-        #if os(macOS)
-            var markers = [MacPasteboardMonitor.selfWriteMarker.rawValue]
-        #else
-            var markers: [String] = []
-        #endif
-        if ClipSafePresentation.requiresMasking(item) {
-            markers.append(SensitivePasteboardTypes.concealed)
+    /// app from re-capturing the copy, and sensitive content is concealed and
+    /// marked transient so other clipboard managers ignore it.
+    static func pasteboardMarkers(for item: ClipItem, localOnly: Bool = false) -> [String] {
+        copyWritePolicy(for: item, localOnly: localOnly).markerTypes
+    }
+
+    /// Preserves the CLI's newline-joined text output for `.fileReferences` so
+    /// shell pipelines (`pbpaste`, scripts) continue to receive file paths.
+    static func copyContent(for content: ClipContent) -> ClipContent {
+        switch content {
+        case .fileReferences(let paths):
+            .text(paths.joined(separator: "\n"))
+        case .text, .binary:
+            content
         }
-        return markers
     }
 
     /// Writes `data` readable by the owner only, also when `url` already exists.

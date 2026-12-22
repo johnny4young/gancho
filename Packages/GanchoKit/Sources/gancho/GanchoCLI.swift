@@ -1,3 +1,4 @@
+import ClipboardCore
 import Foundation
 import GanchoKit
 import GanchoMCP
@@ -11,7 +12,7 @@ import GanchoMCP
 /// resolves identically) and offers the DevEx Maccy/Raycast users expect:
 ///
 ///   gancho search <query> [--limit N] [--mode exact|fuzzy|regex] [--json]
-///   gancho copy <clip-id> [--reveal]
+///   gancho copy <clip-id> [--reveal] [--local-only]
 ///   gancho save [--title <t>] [--language <id>] [--content-base64 <b64>] [--allow-secret]
 ///   gancho export [--csv] [--include-sensitive] [--out <path>]
 ///   gancho boards [--json]
@@ -102,7 +103,7 @@ struct GanchoCLI {
     private static func runCopy(_ args: [String]) async throws {
         let options = CLIOptions(args)
         guard let raw = options.positionals.first, let id = UUID(uuidString: raw) else {
-            printErr("usage: gancho copy <clip-id> [--reveal]")
+            printErr("usage: gancho copy <clip-id> [--reveal] [--local-only]")
             exit(2)
         }
         let store = try openStore()
@@ -118,20 +119,11 @@ struct GanchoCLI {
             printErr("No clip with id \(raw).")
             exit(1)
         }
-        #if canImport(AppKit)
-            let pasteboard = NSPasteboard.general
-            pasteboard.clearContents()
-            for marker in CLIPolicy.pasteboardMarkers(for: item) {
-                pasteboard.setString("1", forType: NSPasteboard.PasteboardType(marker))
-            }
-            switch content {
-            case .text(let text):
-                pasteboard.setString(text, forType: .string)
-            case .fileReferences(let paths):
-                pasteboard.setString(paths.joined(separator: "\n"), forType: .string)
-            case .binary(let data, let type):
-                pasteboard.setData(data, forType: NSPasteboard.PasteboardType(type))
-            }
+        #if os(macOS)
+            let policy = CLIPolicy.copyWritePolicy(
+                for: item, localOnly: options.flag("local-only"))
+            let payload = CLIPolicy.copyContent(for: content)
+            SystemPasteboardWriter().write(payload, asPlainText: false, policy: policy)
             printRow("Copied clip \(raw) to the clipboard.")
         #else
             printErr("copy is only supported on macOS.")
@@ -487,7 +479,7 @@ extension GanchoCLI {
                 USAGE:
                   gancho search <query> [--limit N] [--mode exact|fuzzy|regex]
                                 [--include-sensitive] [--json]
-                  gancho copy <clip-id> [--reveal]
+                  gancho copy <clip-id> [--reveal] [--local-only]
                   gancho save [--title <t>] [--language <id>] [--content-base64 <b64>]
                               [--allow-secret]
                   gancho export [--csv] [--include-sensitive] [--out <path>]
