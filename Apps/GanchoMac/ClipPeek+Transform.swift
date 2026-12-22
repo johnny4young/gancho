@@ -161,11 +161,12 @@ extension ClipPeek {
             title: { localizedKey($0.title) },
             paste: { result in
                 rememberPipeline()
-                model.pasteText(result, sourceID: item.id)
+                model.pasteText(
+                    result, parts: checkedParts(in: result), sourceID: item.id)
             },
             copy: { result in
                 rememberPipeline()
-                model.copyText(result)
+                model.copyText(result, parts: checkedParts(in: result))
             },
             saveRecipe: { saveRecipe(named: $0) },
             close: closeTransform, isEditing: $isEditingTransformField,
@@ -181,6 +182,14 @@ extension ClipPeek {
         if let result = transformChain.result { return result }
         guard let actionResult, !actionResult.isEmpty else { return nil }
         return actionResult
+    }
+
+    /// The pieces of a merged clip to check in `result`: as they were, and as
+    /// the pipeline left them.
+    func checkedParts(in result: String) -> [String] {
+        let parts = item.parts?.split(presentedText) ?? []
+        return ClipParts.kept(
+            parts + parts.map { transformPipeline.evaluate(on: $0).lastValidOutput }, in: result)
     }
 
     /// The pipeline that just delivered is what ⌃⌘V repeats.
@@ -222,9 +231,12 @@ extension ClipPeek {
             result: describedChange, isThinking: isThinking,
             savedPrompts: model.savedChangePrompts,
             run: runDescribe,
-            paste: { model.pasteText($0, sourceID: item.id) },
+            paste: { result in
+                model.pasteText(
+                    result, parts: checkedParts(in: result), sourceID: item.id)
+            },
             copy: { result in
-                model.copyText(result)
+                model.copyText(result, parts: checkedParts(in: result))
             },
             savePrompt: { prompt in
                 if model.saveChangePrompt(prompt) {
@@ -499,10 +511,11 @@ extension ClipPeek {
             .frame(maxHeight: isDetached ? 280 : 140)
             HStack(spacing: GanchoTokens.Spacing.xxs) {
                 ActionButton("Paste", systemImage: "doc.on.clipboard", identifier: "paste-result") {
-                    model.pasteText(result, sourceID: item.id)
+                    model.pasteText(
+                        result, parts: checkedParts(in: result), sourceID: item.id)
                 }
                 ActionButton("Copy result", systemImage: "doc.on.doc", identifier: "copy-result") {
-                    model.copyText(result)
+                    model.copyText(result, parts: checkedParts(in: result))
                 }
             }
         }

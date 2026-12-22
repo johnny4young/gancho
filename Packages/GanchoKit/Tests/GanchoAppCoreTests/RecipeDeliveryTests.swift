@@ -20,15 +20,17 @@ struct RecipeDeliveryTests {
 
     @Test("A history clip for a snippet meets the live clipboard's bar, whatever its flags")
     func historyValueIsChecked() {
-        #expect(ClipboardTransformInput.historyValue("plain text") == "plain text")
-        #expect(ClipboardTransformInput.historyValue(nil) == nil)
-        #expect(ClipboardTransformInput.historyValue("") == nil)
+        #expect(ClipboardTransformInput.historyValue("plain text", parts: nil) == "plain text")
+        #expect(ClipboardTransformInput.historyValue(nil, parts: nil) == nil)
+        #expect(ClipboardTransformInput.historyValue("", parts: nil) == nil)
         #expect(
-            ClipboardTransformInput.historyValue("token ghp_" + String(repeating: "a", count: 36))
+            ClipboardTransformInput.historyValue(
+                "token ghp_" + String(repeating: "a", count: 36), parts: nil)
                 == nil)
         #expect(
             ClipboardTransformInput.historyValue(
-                String(repeating: "a", count: TextRecipeExecutor.maximumUTF8Bytes + 1)) == nil)
+                String(repeating: "a", count: TextRecipeExecutor.maximumUTF8Bytes + 1), parts: nil)
+                == nil)
     }
 
     @Test("The transform gate honors Not a secret, never a disabled category")
@@ -38,11 +40,12 @@ struct RecipeDeliveryTests {
         var policy = SecretDetectionPolicy(exceptionKey: key)
         policy.setGroup(.passwords, enabled: false)
         policy.setGroup(.creditCards, enabled: false)
-        #expect(ClipboardTransformInput.historyValue(text, exceptions: policy) == nil)
+        #expect(ClipboardTransformInput.historyValue(text, parts: nil, exceptions: policy) == nil)
         #expect(
-            ClipboardTransformInput.historyValue("4111 1111 1111 1111", exceptions: policy) == nil)
+            ClipboardTransformInput.historyValue(
+                "4111 1111 1111 1111", parts: nil, exceptions: policy) == nil)
         policy.allow(fullText: text)
-        #expect(ClipboardTransformInput.historyValue(text, exceptions: policy) == text)
+        #expect(ClipboardTransformInput.historyValue(text, parts: nil, exceptions: policy) == text)
     }
 
     @Test("A saved pipeline is a valid recipe that runs the same steps")

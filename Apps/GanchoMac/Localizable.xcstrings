@@ -13503,6 +13503,16 @@
         }
       }
     },
+    "You switched apps, so nothing was pasted.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cambiaste de app, así que no se pegó nada."
+          }
+        }
+      }
+    },
     "Local recipes. Originals stay unchanged; copying and pasting are explicit.": {
       "localizations": {
         "es": {

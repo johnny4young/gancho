@@ -31,7 +31,18 @@
         private let concealedLifetime: Duration
         private var latestCopy = 0
         private var publishedChanges = 0
-        private(set) var check: Task<Void, Never>?
+        private var pending: PendingCheck?
+        /// The change count of the last secret written, until it is cleared.
+        private var secretChange: Int?
+
+        /// A copy written concealed whose check has not ended.
+        private struct PendingCheck {
+            let written: Int
+            let bytes: Int
+            let task: Task<Void, Never>
+        }
+
+        var check: Task<Void, Never>? { pending?.task }
 
         /// The app uses the initializer in GanchoAppCore, which brings the detector.
         /// - Parameters:
@@ -76,13 +87,14 @@
             concealed: Bool = false, insteadOfPaste: Bool = false
         ) -> Notice {
             latestCopy += 1
-            check?.cancel()
-            check = nil
+            pending?.task.cancel()
+            pending = nil
             let conceals = conceals()
+            let bytes = Self.checkedBytes(content, parts)
             let isSecret: Bool? =
                 if concealed {
                     true
-                } else if Self.checkedBytes(content, parts) <= Self.immediateCheckLimit {
+                } else if bytes <= Self.immediateCheckLimit {
                     Self.isSecret(content, parts, conceals)
                 } else {
                     nil
@@ -96,21 +108,53 @@
                 return .secret
             case false?: break
             case nil:
-                check = Task {
+                let task = Task {
                     let isSecret = await Self.checkInBackground(content, parts, conceals)
-                    guard !Task.isCancelled, writer.changeCount == written else { return }
+                    guard !Task.isCancelled else { return }
+                    pending = nil
+                    guard writer.changeCount == written else { return }
                     if isSecret {
                         keepSecret(written, insteadOfPaste)
                     } else {
                         publish(content, asPlainText: asPlainText, replacing: written)
                     }
                 }
+                pending = PendingCheck(written: written, bytes: bytes, task: task)
             }
             return .copied
         }
 
+        /// Waits until a copy of up to `maximumBytes` that is still on the
+        /// pasteboard has been checked: until then it reads as a secret.
+        /// - Returns: false when that copy is longer, which would take too long.
+        package func waitForCheck(maximumBytes: Int) async -> Bool {
+            guard let pending, writer.changeCount == pending.written else { return true }
+            guard pending.bytes <= maximumBytes else { return false }
+            await pending.task.value
+            return true
+        }
+
+        /// Call when the app quits, since no later clear will run. A copy whose
+        /// check has not ended stays concealed and on this Mac: it may be clean,
+        /// so it is neither thrown away nor made an ordinary copy.
+        public func clearSecretBeforeQuitting() {
+            guard let secretChange else { return }
+            writer.clear(ifUnchangedSince: secretChange)
+        }
+
+        /// Clears a secret after `lifetime`, unless something else was copied.
+        /// It runs on the main actor, like every copy, so none can start between
+        /// the change-count check and the clear.
+        func scheduleClear(ofSecretWrittenAt change: Int, after lifetime: Duration) {
+            secretChange = change
+            Task {
+                try? await Task.sleep(for: lifetime)
+                writer.clear(ifUnchangedSince: change)
+            }
+        }
+
         private func keepSecret(_ written: Int, _ insteadOfPaste: Bool) {
-            writer.scheduleClear(ifUnchangedSince: written, after: concealedLifetime)
+            scheduleClear(ofSecretWrittenAt: written, after: concealedLifetime)
             onSecret(insteadOfPaste)
         }
 
@@ -147,15 +191,6 @@
         ) async -> Bool {
             // A canceled check never reads as clean.
             isSecret(content, parts) { Task.isCancelled || conceals($0) }
-        }
-    }
-
-    extension PasteboardWriting {
-        func scheduleClear(ifUnchangedSince changeCount: Int, after lifetime: Duration) {
-            Task {
-                try? await Task.sleep(for: lifetime)
-                clear(ifUnchangedSince: changeCount)
-            }
         }
     }
 #endif

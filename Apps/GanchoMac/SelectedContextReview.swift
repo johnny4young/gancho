@@ -231,7 +231,7 @@ struct SelectedContextReview: View {
             let grant,
             model.mcpConfig.grants.first(where: { $0.id == grant.id })?.state() == .active
         else { return }
-        model.writeTextToPasteboard(connectionCommand(for: grant.id))
+        model.writeTextToPasteboard(connectionCommand(for: grant.id), parts: [])
     }
 
     private func connectionCommand(for id: UUID) -> String {

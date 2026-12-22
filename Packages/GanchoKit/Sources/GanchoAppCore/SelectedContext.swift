@@ -29,7 +29,8 @@ public struct SelectedContextManifest: Codable, Sendable, Equatable {
 public struct PreparedSelectedContext: Sendable, Equatable {
     public let manifest: SelectedContextManifest
     public let markdown: String
-    /// The shared texts without the Markdown around them.
+    /// The shared texts, and the parts of merged ones, without the Markdown
+    /// around them.
     let texts: [String]
     /// Clips delivered as something other than their own content: an image's
     /// reviewed OCR text, its reviewed pixels, or both. A grant authorizes
@@ -71,7 +72,7 @@ public enum SelectedContextFormatter {
             let heading = "## Clip \(index + 1)" + share.headingSuffix
             var section = heading
             if let text = share.text {
-                texts.append(text)
+                texts += part.text == nil ? [text] : part.checkedTexts
                 guard text.utf8.count <= maximumUTF8Bytes else {
                     throw SelectedContextError.tooLarge
                 }

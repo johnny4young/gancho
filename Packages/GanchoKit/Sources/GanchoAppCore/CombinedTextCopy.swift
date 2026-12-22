@@ -28,7 +28,7 @@
             }
             try Task.checkCancellation()
             guard copier.isCurrent(ticket) else { return .changed(current) }
-            copier.copy(.text(result), parts: current.compactMap(\.text), asPlainText: true)
+            copier.copy(.text(result), parts: current.flatMap(\.checkedTexts), asPlainText: true)
             return .copied
         }
     }

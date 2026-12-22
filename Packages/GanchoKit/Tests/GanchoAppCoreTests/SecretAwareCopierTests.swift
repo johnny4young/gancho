@@ -16,7 +16,7 @@
             "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9" + ".eyJzdWIiOiIxMjM0NTY3ODkwIn0"
             + ".c2lnbmF0dXJl"
         /// Recognized only when it is the whole text.
-        static let password = "Xk7#mQ9$" + "vL2@pR4w"
+        static let password = "Synthetic-4Q2vT9!"
         static let line = "pass" + "word: hunter2-is-bad"
         static let long = longText + line
         static let longText = String(
@@ -36,8 +36,12 @@
         }
 
         private let state = Mutex(State())
-        let clears: AsyncStream<Int>
-        private let cleared: AsyncStream<Int>.Continuation
+        struct Clear: Equatable {
+            let change: Int
+            let onMain: Bool
+        }
+        let clears: AsyncStream<Clear>
+        private let cleared: AsyncStream<Clear>.Continuation
 
         init() { (clears, cleared) = AsyncStream.makeStream() }
 
@@ -45,6 +49,7 @@
         var policies: [PasteboardWritePolicy] { writes.map(\.policy) }
         var changeCount: Int { state.withLock(\.changeCount) }
 
+        func finish() { cleared.finish() }
         func copyElsewhere() { state.withLock { $0.changeCount += 1 } }
 
         func write(
@@ -66,7 +71,10 @@
         }
 
         func currentText() -> String? { nil }
-        func clear(ifUnchangedSince changeCount: Int) { cleared.yield(changeCount) }
+        func clear(ifUnchangedSince changeCount: Int) {
+            guard self.changeCount == changeCount else { return }
+            cleared.yield(Clear(change: changeCount, onMain: pthread_main_np() != 0))
+        }
     }
 
     @MainActor final class SecretNotices {
@@ -245,7 +253,8 @@
 
         /// The notice says a minute.
         @Test(
-            "Every secret is cleared after a minute", .timeLimit(.minutes(1)),
+            "Every secret is cleared after a minute, on the main thread, where copies run",
+            .timeLimit(.minutes(1)),
             arguments: [FakeSecret.jwt, FakeSecret.long])
         func secretIsCleared(secret: String) async {
             #expect(PasteBackService.defaultConcealedLifetime == .seconds(60))
@@ -255,7 +264,129 @@
             copier.copy(.text(secret), asPlainText: true)
 
             var clears = board.clears.makeAsyncIterator()
-            #expect(await clears.next() == 1)
+            #expect(await clears.next() == .init(change: 1, onMain: true))
+        }
+
+        @Test("Quitting clears a secret at once, never a newer or an unchecked copy")
+        func quitting() async {
+            func clears(after act: (SecretAwareCopier, FakePasteboard) async -> Void) async -> Int {
+                let board = FakePasteboard()
+                let copier = SecretAwareCopier(
+                    writer: board, policy: { .default }, onSecret: { _ in })
+                await act(copier, board)
+                copier.clearSecretBeforeQuitting()
+                board.finish()
+                var count = 0
+                for await _ in board.clears { count += 1 }
+                return count
+            }
+            let short = await clears { copier, _ in
+                copier.copy(.text(FakeSecret.jwt), asPlainText: true)
+            }
+            let long = await clears { copier, _ in
+                copier.copy(.text(FakeSecret.long), asPlainText: true)
+                await copier.check?.value
+            }
+            let pasted = await clears { copier, _ in
+                let service = PasteBackService(
+                    copier: copier, poster: SilentPoster(), keyCodeForV: { 9 },
+                    isAccessibilityTrusted: { true })
+                service.paste(.text(FakeSecret.jwt), concealed: true)
+            }
+            let secrets: [Int] = [short, long, pasted]
+            #expect(secrets == [1, 1, 1])
+
+            let newer = await clears { copier, board in
+                copier.copy(.text(FakeSecret.jwt), asPlainText: true)
+                board.copyElsewhere()
+            }
+            let clean = await clears { copier, _ in
+                copier.copy(.text("lunch at noon"), asPlainText: true)
+            }
+            let unchecked = await clears { copier, board in
+                copier.copy(.text(FakeSecret.long), asPlainText: true)
+                #expect(board.policies == [.explicitCopy(concealed: true)])
+            }
+            let others: [Int] = [newer, clean, unchecked]
+            #expect(others == [0, 0, 0])
+        }
+
+        /// Reads the pasteboard the way a transform or a snippet does.
+        private func readText(
+            _ copier: SecretAwareCopier
+        ) async -> ClipboardTransformInput.Outcome {
+            await copier.readText(
+                types: { [board] in Set(board.policies.last?.markerTypes ?? []) },
+                readString: { [board] in board.writes.last?.content.plainText },
+                exceptions: .default)
+        }
+
+        @Test("Reading a long copy waits for its check, which still refuses a secret")
+        func readingDuringCheck() async {
+            let copier = makeCopier()
+            copier.copy(.text(FakeSecret.longText), asPlainText: true)
+            #expect(await readText(copier) == .text(FakeSecret.longText))
+
+            copier.copy(.text(FakeSecret.long), asPlainText: true)
+            #expect(await readText(copier) == .refused(.protectedType))
+        }
+
+        @Test("Reading does not wait for text too large to use")
+        func readingHugeText() async {
+            let copier = makeCopier()
+            let huge = String(repeating: "word ", count: TextRecipeExecutor.maximumUTF8Bytes / 4)
+            copier.copy(.text(huge), asPlainText: true)
+            #expect(await readText(copier) == .refused(.tooLarge))
+            #expect(board.writes.count == 1, "still being checked")
+            copier.copy(.text("later"), asPlainText: true)
+        }
+
+        @Test("Something copied while a read waits is not read in its place")
+        func clipboardChangedDuringRead() async {
+            let copier = SecretAwareCopier(
+                writer: board,
+                conceals: { [board] in
+                    { _ in
+                        board.copyElsewhere()
+                        return false
+                    }
+                }, onSecret: { _ in })
+            copier.copy(.text(FakeSecret.longText), asPlainText: true)
+            #expect(await readText(copier) == .refused(.changed))
+        }
+
+        @Test("A copy from another app during a write is never taken for Gancho's own")
+        func anotherAppDuringWrite() {
+            let pasteboard = NSPasteboard.withUniqueName()
+            defer { pasteboard.releaseGlobally() }
+            let writer = SystemPasteboardWriter(
+                pasteboardName: pasteboard.name,
+                prepare: { board, options in
+                    let written = board.prepareForNewContents(with: options)
+                    board.clearContents()
+                    return written
+                })
+            let written = writer.write(.text("mine"), asPlainText: true)
+            #expect(written != pasteboard.changeCount)
+            pasteboard.clearContents()
+            pasteboard.setString("theirs", forType: .string)
+            writer.clear(ifUnchangedSince: written)
+            #expect(pasteboard.string(forType: .string) == "theirs")
+        }
+
+        @Test(
+            "Filling the pasteboard is one change, so the write's own count stays current",
+            arguments: [
+                ClipContent.text("note"), .binary(data: Data([1]), typeIdentifier: "public.png"),
+                .fileReferences(["/tmp/a", "/tmp/b"])
+            ])
+        func writeIsOneChange(content: ClipContent) {
+            let pasteboard = NSPasteboard.withUniqueName()
+            defer { pasteboard.releaseGlobally() }
+            let writer = SystemPasteboardWriter(pasteboardName: pasteboard.name)
+            let written = writer.write(
+                content, asPlainText: false, policy: .explicitCopy(concealed: true))
+            #expect(written == pasteboard.changeCount)
         }
 
         @Test("On a real pasteboard, only checked text loses the marker and the host-only scope")
@@ -268,7 +399,7 @@
                     pasteboardName: pasteboard.name,
                     prepare: { board, options in
                         scopes.withLock { $0.append(options) }
-                        board.prepareForNewContents(with: options)
+                        return board.prepareForNewContents(with: options)
                     }),
                 policy: { .default }, onSecret: { _ in })
             let concealed = NSPasteboard.PasteboardType(SensitivePasteboardTypes.concealed)
@@ -393,9 +524,94 @@
             #expect(board.policies == [.explicitCopy(concealed: true)])
         }
 
-        private struct SilentPoster: KeyEventPosting {
-            func postCommandKey(keyCode: CGKeyCode) {}
-            func postKey(keyCode: CGKeyCode) {}
+        // MARK: Merged clips
+
+        /// Two copies merged the way the app does it; only the second part, on
+        /// its own, reads as a secret.
+        private func merge() async throws -> (item: ClipItem, text: String) {
+            let target = try await save("Deploy notes")
+            let outcome = await ClipMergeWorkflow().merge(
+                FakeSecret.password, into: target.id, discarding: nil, store: store,
+                deletion: { _ in }, engine: NoopSyncEngine())
+            guard case .merged(let item, let text, _) = outcome else {
+                throw MergeRefused()
+            }
+            #expect(!SensitiveDataDetector().shouldConceal(text), "only the part shows it")
+            return (item, text)
         }
+        private struct MergeRefused: Error {}
+
+        @Test("A merged clip from history fills a snippet only if none of its parts is a secret")
+        func mergedHistoryPlaceholder() async throws {
+            _ = try await merge()
+            let clip = try #require(try await store.historyTextForSnippet(offset: 0))
+            #expect(clip.parts != nil)
+            #expect(ClipboardTransformInput.historyValue(clip.text, parts: clip.parts) == nil)
+
+            let (text, parts) = try #require(
+                ClipParts.join(["Deploy notes", "lunch at noon"], separator: .newline))
+            #expect(ClipboardTransformInput.historyValue(text, parts: parts) == text)
+        }
+
+        @Test("Copying a merged clip")
+        func mergedCopy() async throws {
+            #expect(await copyClip(try merge().item) == .secret)
+        }
+
+        @Test("Combining a merged clip with another")
+        func mergedCombinedText() async throws {
+            let ids = [try await merge().item.id, try await save("lunch at noon").id]
+            let parts = try await CombinedTextService().load(ids: ids, from: store)
+            let outcome = try await CombinedTextCopy.perform(
+                expected: parts, separator: "\n\n", from: store, copier: copier,
+                isAllowed: { true })
+            #expect(outcome == .copied)
+            #expect(board.policies == [.explicitCopy(concealed: true)])
+        }
+
+        @Test("Sharing a merged clip as selected context")
+        func mergedSelectedContext() async throws {
+            let parts = try await CombinedTextService().load(
+                ids: [merge().item.id], from: store)
+            let outcome = try await SelectedContextDelivery.copy(
+                expected: parts, from: store, copier: copier, isAllowed: { true })
+            #expect(outcome == .delivered)
+            #expect(board.policies == [.explicitCopy(concealed: true)])
+        }
+
+        @Test("A merged clip's part is found in what a transform made of the clip")
+        func mergedTransforms() async throws {
+            let (item, text) = try await merge()
+            let parts = try #require(item.parts?.split(text))
+            for transform in [PasteTransform.plainText, .singleLine, .sortLines, .trimmed] {
+                let kept = ClipParts.kept(parts, in: transform.apply(to: text))
+                #expect(kept == parts, "\(transform)")
+            }
+            #expect(
+                ClipParts.kept([" padded ", "gone", " "], in: "[padded]") == ["padded"])
+            #expect(ClipParts.kept(parts, in: PasteTransform.sha256Hex.apply(to: text)).isEmpty)
+        }
+
+        @Test("A recipe's result is checked for the parts, as they were and as it left them")
+        func mergedRecipe() async throws {
+            let (item, _) = try await merge()
+            let part = try #require(
+                try await CombinedTextService().load(ids: [item.id], from: store).first)
+            let text = try #require(part.text)
+            for (transform, expected) in [
+                (PasteTransform.singleLine, ["Deploy notes", FakeSecret.password]),
+                (.uppercase, ["DEPLOY NOTES", FakeSecret.password.uppercased()])
+            ] {
+                let recipe = TextRecipe(
+                    name: "r", steps: [TextActionStep(actionID: "transform.\(transform.rawValue)")])
+                let result = try await TextRecipeExecutor().run(recipe, on: text)
+                #expect(Set(await part.keptTexts(in: result, by: recipe)) == Set(expected))
+            }
+        }
+    }
+
+    private struct SilentPoster: KeyEventPosting {
+        func postCommandKey(keyCode: CGKeyCode) {}
+        func postKey(keyCode: CGKeyCode) {}
     }
 #endif

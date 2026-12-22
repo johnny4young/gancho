@@ -25,22 +25,28 @@
             _ content: ClipContent?,
             answering outcome: PasteBackOutcome,
             asPlainText: Bool = false,
+            intendedTarget target: String? = "com.example.editor",
+            inFront front: String? = "com.example.editor",
+            onlyIntoIntended: Bool = false,
             into log: Log
         ) async -> PasteBackDelivery {
             let workflow = PasteBackWorkflow(
                 effects: .init(
                     hidePanel: { log.steps.append("hide") },
                     waitForFocusToReturn: { log.steps.append("wait") },
+                    currentTarget: { log.steps.contains("wait") ? front : nil },
                     paste: { _, plain in
                         log.steps.append("paste")
                         log.pastedPlainText = plain
                         return outcome
                     },
-                    noticeCopyOnly: { log.steps.append("notice") }))
+                    noticeCopyOnly: { log.steps.append("notice") },
+                    noticeSwitchedApps: { log.steps.append("switched") }))
             return await workflow.deliver(
                 content,
                 asPlainText: asPlainText,
                 intendedTarget: target,
+                onlyIntoIntended: onlyIntoIntended,
                 endInterval: { log.steps.append("end") },
                 recordReuse: { confirmed in
                     log.steps.append("record")
@@ -71,6 +77,37 @@
             _ = await deliver(.text("hello"), answering: .pasted, into: log)
 
             #expect(log.steps == ["hide", "wait", "paste", "end", "record"])
+        }
+
+        struct Switch {
+            var intended: String? = "com.example.editor"
+            var front: String? = "com.example.editor"
+            var onlyIntoIntended = true
+            var isRefused = false
+        }
+
+        @Test(
+            "Text that took a while is not pasted into another app",
+            arguments: [
+                Switch(front: "com.example.chat", isRefused: true),
+                Switch(front: nil, isRefused: true),
+                Switch(),
+                // Gancho itself was in front, so the app behind it was unknown.
+                Switch(intended: nil),
+                Switch(front: "com.example.chat", onlyIntoIntended: false)
+            ])
+        func switchedApps(_ apps: Switch) async {
+            let log = Log()
+            let delivery = await deliver(
+                .text("hello"), answering: .pasted, intendedTarget: apps.intended,
+                inFront: apps.front, onlyIntoIntended: apps.onlyIntoIntended, into: log)
+
+            #expect(delivery == (apps.isRefused ? .switchedApps : .delivered(.pasted)))
+            #expect(
+                log.steps
+                    == (apps.isRefused
+                        ? ["hide", "wait", "end", "switched"]
+                        : ["hide", "wait", "paste", "end", "record"]))
         }
 
         @Test("A posted paste credits the app it was meant for")

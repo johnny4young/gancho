@@ -46,15 +46,7 @@ final class CopiedSecretUITests: XCTestCase {
 
     @MainActor func testPasteWithoutAccessibilityKeepsItsNotice() throws {
         continueAfterFailure = false
-        let app = GanchoUITestApplication()
-        app.launchArguments = [
-            "-open-panel-on-launch", "-use-temp-durable-store",
-            "-seed-unflagged-secret", "-start-capture-paused",
-            "-suppress-storage-notice-for-ui-test", "-ui-test-paste-sink", "copy-only",
-            "-opaque-panel-for-ui-test", "-place-panel-for-ui-test",
-            "-hold-toasts-for-ui-test", "-appearance", "light", "-telemetry-consent", "disabled"
-        ]
-        app.launch()
+        let app = launchPanel()
         defer { app.terminate() }
         let search = app.textFields["search-field"].firstMatch
         XCTAssertTrue(search.appears(within: 15))
@@ -71,5 +63,64 @@ final class CopiedSecretUITests: XCTestCase {
             app.staticTexts["Copied — enable Accessibility to paste directly"].firstMatch.exists)
         XCTAssertTrue(app.buttons["toast-action"].firstMatch.exists)
         try keepRender(of: "gancho-toast-panel", in: app, named: "paste-en-light")
+    }
+
+    @MainActor func testPasteAsFindsTheSecretInAMergedClip() throws {
+        continueAfterFailure = false
+        let app = launchPanel()
+        defer { app.terminate() }
+        try mergedRow(in: app).rightClick()
+        let menu = app.menuItems["Paste as"].firstMatch
+        XCTAssertTrue(menu.appears(within: 3))
+        menu.hover()
+        let plain = app.menuItems["Plain text"].firstMatch
+        XCTAssertTrue(plain.waitForHittable(timeout: 5))
+        plain.click()
+        XCTAssertTrue(
+            app.staticTexts[try XCTUnwrap(Self.details["en"])].firstMatch.appears(within: 5))
+    }
+
+    @MainActor func testTransformResultFindsTheSecretInAMergedClip() throws {
+        continueAfterFailure = false
+        let app = launchPanel()
+        defer { app.terminate() }
+        try mergedRow(in: app).click()
+        let transform = app.buttons["transform-button"].firstMatch
+        XCTAssertTrue(transform.waitForHittable(timeout: 5))
+        transform.click()
+        let filter = app.textFields["transform-filter"].firstMatch
+        XCTAssertTrue(filter.appears(within: 5))
+        try typeTextReliably("single line", into: filter, in: app)
+        let step = app.buttons["transform-row-text-singleLine"].firstMatch
+        XCTAssertTrue(step.waitForHittable(timeout: 5))
+        step.click()
+        let copy = app.buttons["transform-copy-result"].firstMatch
+        XCTAssertTrue(copy.waitForHittable(timeout: 5))
+        copy.click()
+        XCTAssertTrue(
+            app.staticTexts[try XCTUnwrap(Self.details["en"])].firstMatch.appears(within: 5))
+    }
+
+    @MainActor private func launchPanel() -> XCUIApplication {
+        let app = GanchoUITestApplication()
+        app.launchArguments = [
+            "-open-panel-on-launch", "-use-temp-durable-store",
+            "-seed-unflagged-secret", "-start-capture-paused",
+            "-suppress-storage-notice-for-ui-test", "-ui-test-paste-sink", "copy-only",
+            "-opaque-panel-for-ui-test", "-place-panel-for-ui-test",
+            "-hold-toasts-for-ui-test", "-appearance", "light", "-telemetry-consent", "disabled"
+        ]
+        app.launch()
+        app.activate()
+        return app
+    }
+
+    @MainActor private func mergedRow(in app: XCUIApplication) throws -> XCUIElement {
+        let row = app.descendants(matching: .any).matching(
+            NSPredicate(format: "identifier == 'clip-row' AND label CONTAINS 'Deploy notes'")
+        ).firstMatch
+        XCTAssertTrue(row.waitForHittable(timeout: 15))
+        try SynthesizedInput.requireForeground(app)
+        return row
     }
 }

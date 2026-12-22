@@ -40,5 +40,21 @@
                 payload.content, parts: payload.item.parts?.split(payload.content) ?? [],
                 asPlainText: false)
         }
+
+        /// The clipboard's text for a transform or a snippet, as
+        /// `ClipboardTransformInput.readText` allows. Waits for the check of a
+        /// long copy of Gancho's own, which reads as a secret until it ends.
+        public func readText(
+            types: () -> Set<String>, readString: () -> String?,
+            exceptions: SecretDetectionPolicy
+        ) async -> ClipboardTransformInput.Outcome {
+            let before = revision
+            guard await waitForCheck(maximumBytes: TextRecipeExecutor.maximumUTF8Bytes)
+            else { return .refused(.tooLarge) }
+            guard revision == before else { return .refused(.changed) }
+            return ClipboardTransformInput.readText(
+                changeCount: { revision }, types: types, readString: readString,
+                exceptions: exceptions)
+        }
     }
 #endif

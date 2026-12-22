@@ -24,6 +24,8 @@ struct TextRecipeReview: View {
     @State private var pendingSelection: String?
     @State private var actionID = TextActionCatalog.normalizeNewlines
     @State private var part: CombinedTextPart?
+    /// What a merged clip's parts became in `result`.
+    @State private var resultParts: [String] = []
     @State private var result: String?
     @State private var revision = 0
     @State private var operation: Task<Void, Never>?
@@ -397,8 +399,10 @@ extension TextRecipeReview {
         operation = Task {
             do {
                 let output = try await TextRecipeExecutor().run(draft, on: input)
+                let kept = await part?.keptTexts(in: output, by: draft) ?? []
                 guard !Task.isCancelled, generation == request else { return }
                 result = output
+                resultParts = kept
                 operation = nil
             } catch {
                 guard !Task.isCancelled, generation == request else { return }
@@ -425,10 +429,10 @@ extension TextRecipeReview {
                     write: { text in
                         model.rememberLastTransform(steps)
                         if paste {
-                            model.pasteText(text, sourceID: clipID)
+                            model.pasteText(text, parts: resultParts, sourceID: clipID)
                             return
                         }
-                        model.writeTextToPasteboard(text)
+                        model.writeTextToPasteboard(text, parts: resultParts)
                     })
                 try Task.checkCancellation()
                 operation = nil

@@ -35,6 +35,13 @@ public struct ClipParts: Codable, Sendable, Equatable {
         )
     }
 
+    /// The `texts` that `result` still holds, without the space around them. A
+    /// secret recognized only on its own is looked for in these.
+    public static func kept(_ texts: [String], in result: String) -> [String] {
+        texts.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty && result.contains($0) }
+    }
+
     /// The parts of `text`, or nil when it no longer matches these boundaries.
     public func split(_ text: String) -> [String]? {
         guard (2...Self.maximumParts).contains(lengths.count), lengths.allSatisfy({ $0 >= 0 })

@@ -268,10 +268,12 @@ extension GRDBClipboardStore {
         }
     }
 
-    /// The text of the clip `offset` places back in history, for a clipboard
+    /// The text, and any merged parts, of the clip `offset` places back in history, for a clipboard
     /// placeholder. Pins sit at their own time and snippets don't count. Nil
     /// past the end, for non-text clips, and for anything shown masked.
-    public func historyTextForSnippet(offset: Int, now: Date = .now) async throws -> String? {
+    public func historyTextForSnippet(
+        offset: Int, now: Date = .now
+    ) async throws -> (text: String, parts: ClipParts?)? {
         guard offset >= 0 else { return nil }
         let item = try await writer.read { db in
             try ClipRow
@@ -286,7 +288,7 @@ extension GRDBClipboardStore {
         guard let item, !ClipSafePresentation.requiresMasking(item),
             case .text(let text)? = try await content(for: item.id)
         else { return nil }
-        return text
+        return (text, item.parts)
     }
 
     /// The snippet invoked by an exact keyword (case-insensitive), if any — the

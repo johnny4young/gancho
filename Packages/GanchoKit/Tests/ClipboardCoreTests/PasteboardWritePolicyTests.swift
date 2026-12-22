@@ -29,7 +29,7 @@ import Testing
                 pasteboardName: pasteboard.name,
                 prepare: { [prepared] board, options in
                     prepared.append(options)
-                    board.prepareForNewContents(with: options)
+                    return board.prepareForNewContents(with: options)
                 })
         }
 

@@ -1167,13 +1167,19 @@ final class AppModel {
                 waitForFocusToReturn: {
                     try? await Task.sleep(for: .milliseconds(80))
                 },
+                currentTarget: { [weak self] in self?.currentReuseTargetBundleID() },
                 // Read after the focus hand-back: ⌘V goes to the app in front now.
                 paste: { [pasteBack, weak self] content, asPlainText in
                     pasteBack.paste(
                         content, asPlainText: asPlainText, concealed: concealed, parts: parts,
                         into: self?.currentReuseTargetBundleID())
                 },
-                noticeCopyOnly: { [weak self] in self?.showCopyOnlyToast() }))
+                noticeCopyOnly: { [weak self] in self?.showCopyOnlyToast() },
+                noticeSwitchedApps: { [toasts] in
+                    toasts.show(
+                        GanchoToast(
+                            message: "You switched apps, so nothing was pasted.", style: .warning))
+                }))
     }
 
     func detachPeek(
@@ -1235,16 +1241,17 @@ final class AppModel {
         }.value
     }
 
-    /// Copies plain text; a secret is concealed, and the user is told.
+    /// Copies plain text; a secret is concealed, and the user is told. `parts`
+    /// are the pieces of a merged clip that `text` holds, checked one by one too.
     @discardableResult
     func writeTextToPasteboard(
-        _ text: String, parts: [String] = [], concealed: Bool = false
+        _ text: String, parts: [String], concealed: Bool = false
     ) -> SecretAwareCopier.Notice {
         copier.copy(.text(text), parts: parts, asPlainText: true, concealed: concealed)
     }
 
-    func copyText(_ text: String) {
-        confirmCopy(writeTextToPasteboard(text))
+    func copyText(_ text: String, parts: [String]) {
+        confirmCopy(writeTextToPasteboard(text, parts: parts))
     }
 
     /// Shows "Copied", unless the user was already told the copy is a secret.
@@ -1485,8 +1492,11 @@ final class AppModel {
                 return
             }
             let transformed = transform.apply(to: text)
+            let parts = item.parts?.split(text) ?? []
+            let kept = ClipParts.kept(parts + parts.map(transform.apply), in: transformed)
             let isConcealed =
-                ClipSafePresentation.requiresMasking(item) || shouldConcealText(transformed)
+                ClipSafePresentation.requiresMasking(item)
+                || ([transformed] + kept).contains(where: shouldConcealText)
             let delivery = await pasteBackWorkflow(concealed: isConcealed).deliver(
                 .text(transformed),
                 asPlainText: true,
@@ -1610,16 +1620,19 @@ final class AppModel {
             let clipboard = await clipboardPlaceholderValues(in: body)
             let rendered = SnippetTemplate.render(
                 body, values: values, dates: dates, clipboard: clipboard)
+            let kept = ClipParts.kept(snippet.parts?.split(body) ?? [], in: rendered.text)
             let delivery = await pasteBackWorkflow(
-                concealed: shouldConcealText(rendered.text)
+                concealed: ([rendered.text] + kept).contains(where: shouldConcealText)
             ).deliver(
                 .text(rendered.text),
                 asPlainText: false,
                 intendedTarget: intendedTarget,
+                onlyIntoIntended: true,
                 recordReuse: { confirmedTarget in
                     await recordSuccessfulReuse(
                         .snippet, items: [snippet], targetBundleID: confirmedTarget)
                 })
+            guard delivery != .switchedApps else { return }
             if case .delivered(.pasted) = delivery, let back = rendered.charactersAfterCursor {
                 await moveCaretAfterPaste(by: back, in: intendedTarget)
             }
@@ -1719,15 +1732,21 @@ final class AppModel {
 
     /// Pastes arbitrary text (a Smart Paste or filled-snippet result) into the
     /// frontmost app via the same paste-back path as a normal paste. Text derived
-    /// from a clip passes its `sourceID` so a real paste stamps the clip's paste time.
-    func pasteText(_ text: String, concealed: Bool? = nil, sourceID: UUID? = nil) {
-        let intendedTarget = currentReuseTargetBundleID()
-        let isConcealed = concealed ?? shouldConcealText(text)
+    /// from a clip passes its `sourceID` so a real paste stamps the clip's paste
+    /// time, and the `parts` of a merged clip it holds, checked one by one too.
+    /// Text that took a while to prepare passes the app it was asked for in, as
+    /// `onlyInto`, and is not pasted into another one.
+    func pasteText(
+        _ text: String, parts: [String], sourceID: UUID? = nil, onlyInto target: String? = nil
+    ) {
+        let intendedTarget = target ?? currentReuseTargetBundleID()
+        let isConcealed = ([text] + parts).contains(where: shouldConcealText)
         Task {
             let delivery = await pasteBackWorkflow(concealed: isConcealed).deliver(
                 .text(text),
                 asPlainText: false,
                 intendedTarget: intendedTarget,
+                onlyIntoIntended: target != nil,
                 recordReuse: { confirmedTarget in
                     await recordSuccessfulReuse(
                         .smartPaste, items: [], itemCount: 1, targetBundleID: confirmedTarget)

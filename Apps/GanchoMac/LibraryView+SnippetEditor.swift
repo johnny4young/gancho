@@ -194,7 +194,8 @@ extension LibraryView {
                 .disabled(draft.isMissing)
                 Spacer(minLength: 0)
                 ActionButton("Copy", systemImage: "doc.on.doc", identifier: "snippet-copy") {
-                    model.copyText(draft.edited.body)
+                    let body = draft.edited.body
+                    model.copyText(body, parts: snippet.parts?.split(body) ?? [])
                 }
                 ActionButton("Save", systemImage: "checkmark", identifier: "snippet-save") {
                     save()

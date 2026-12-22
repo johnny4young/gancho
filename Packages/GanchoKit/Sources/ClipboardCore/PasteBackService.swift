@@ -23,7 +23,8 @@
         var changeCount: Int { get }
         /// Writes content with Gancho's self-write marker and the scope/markers
         /// described by `policy`.
-        /// - Returns: the pasteboard change count right after the write.
+        /// - Returns: the pasteboard change count this write made. It is not the
+        ///   current one if another app copied before the write ended.
         @discardableResult
         func write(_ content: ClipContent, asPlainText: Bool, policy: PasteboardWritePolicy) -> Int
         /// Writes content only while the pasteboard's change count is still
@@ -149,7 +150,7 @@
             // A restore replaces the secret anyway; otherwise it must not
             // outlive its lifetime.
             if concealed, previous == nil {
-                writer.scheduleClear(ifUnchangedSince: written, after: concealedLifetime)
+                copier.scheduleClear(ofSecretWrittenAt: written, after: concealedLifetime)
             }
             poster.postCommandKey(keyCode: keyCodeForV())
 
@@ -181,7 +182,7 @@
     /// Real pasteboard writer. Every write carries the self-write marker so
     /// the capture monitor never re-captures Gancho's own paste-backs.
     public struct SystemPasteboardWriter: PasteboardWriting {
-        typealias Prepare = @Sendable (NSPasteboard, NSPasteboard.ContentsOptions) -> Void
+        typealias Prepare = @Sendable (NSPasteboard, NSPasteboard.ContentsOptions) -> Int
 
         private let pasteboardName: NSPasteboard.Name
         private let prepare: Prepare
@@ -197,7 +198,7 @@
         /// AppKit offers no way to read the host-only option back.
         init(
             pasteboardName: NSPasteboard.Name,
-            prepare: @escaping Prepare = { _ = $0.prepareForNewContents(with: $1) }
+            prepare: @escaping Prepare = { $0.prepareForNewContents(with: $1) }
         ) {
             self.pasteboardName = pasteboardName
             self.prepare = prepare
@@ -208,7 +209,7 @@
             _ content: ClipContent, asPlainText: Bool, policy: PasteboardWritePolicy
         ) -> Int {
             let pasteboard = self.pasteboard
-            prepare(pasteboard, policy.localOnly ? .currentHostOnly : [])
+            let written = prepare(pasteboard, policy.localOnly ? .currentHostOnly : [])
             // Markers go on before the content, so no reader — Gancho's own
             // monitor or another app's — ever sees the content without them.
             writeMarkers(for: policy, to: pasteboard)
@@ -231,7 +232,7 @@
                 // writeObjects adds new items; mark the result again.
                 writeMarkers(for: policy, to: pasteboard)
             }
-            return pasteboard.changeCount
+            return written
         }
 
         private func writeMarkers(for policy: PasteboardWritePolicy, to pasteboard: NSPasteboard) {
@@ -243,7 +244,7 @@
         public func clear(ifUnchangedSince changeCount: Int) {
             let pasteboard = self.pasteboard
             guard pasteboard.changeCount == changeCount else { return }
-            prepare(pasteboard, .currentHostOnly)
+            _ = prepare(pasteboard, .currentHostOnly)
             // The emptied board stays local-only and self-marked.
             pasteboard.setString("1", forType: MacPasteboardMonitor.selfWriteMarker)
             pasteboard.setString(

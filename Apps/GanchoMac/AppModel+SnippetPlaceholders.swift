@@ -15,8 +15,10 @@ extension AppModel {
         if !preferences.isPrivateModePaused {
             for offset in offsets {
                 values[offset] =
-                    offset == 0 ? liveClipboardText() : await historyText(offset: offset)
+                    offset == 0 ? await liveClipboardText() : await historyText(offset: offset)
             }
+            // Turned on while a long copy was being checked.
+            if preferences.isPrivateModePaused { values = [:] }
         }
         if values.count < offsets.count {
             toasts.show(
@@ -25,21 +27,15 @@ extension AppModel {
         return values
     }
 
-    private func liveClipboardText() -> String? {
-        let pasteboard = NSPasteboard.general
-        guard
-            case .text(let input) = ClipboardTransformInput.readText(
-                changeCount: { pasteboard.changeCount },
-                types: { NSPasteboardReader.allTypes(on: pasteboard) },
-                readString: { pasteboard.string(forType: .string) },
-                exceptions: intelligence.secretDetection.exceptionsOnly)
-        else { return nil }
+    private func liveClipboardText() async -> String? {
+        guard case .text(let input) = await clipboardText() else { return nil }
         return input
     }
 
     private func historyText(offset: Int) async -> String? {
-        ClipboardTransformInput.historyValue(
-            try? await grdbForEngines?.historyTextForSnippet(offset: offset),
+        let clip = try? await grdbForEngines?.historyTextForSnippet(offset: offset)
+        return ClipboardTransformInput.historyValue(
+            clip?.text, parts: clip?.parts,
             exceptions: intelligence.secretDetection.exceptionsOnly)
     }
 

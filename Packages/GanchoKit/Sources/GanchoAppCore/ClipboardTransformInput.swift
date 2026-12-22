@@ -62,12 +62,17 @@ public enum ClipboardTransformInput {
 
     /// A clip's text for a snippet's clipboard placeholder, held to the live
     /// clipboard's bar: a stored flag can be stale after sync or an older version.
+    /// A merged clip is refused when any of its `parts` would be.
     public static func historyValue(
-        _ text: String?, exceptions: SecretDetectionPolicy = .default
+        _ text: String?, parts: ClipParts?, exceptions: SecretDetectionPolicy = .default
     ) -> String? {
         guard case .text(let value) = evaluate(types: [], text: text, exceptions: exceptions)
         else { return nil }
-        return value
+        let detector = SensitiveDataDetector()
+        let holdsSecret = (parts?.split(value) ?? []).contains {
+            detector.shouldConceal($0, policy: exceptions.exceptionsOnly)
+        }
+        return holdsSecret ? nil : value
     }
 }
 

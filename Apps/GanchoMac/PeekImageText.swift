@@ -519,7 +519,7 @@ extension PeekImageTextSection {
                     ) {
                         Task {
                             guard let validated = await session.reviewedText(text) else { return }
-                            model.pasteText(validated, sourceID: item.id)
+                            model.pasteText(validated, parts: [], sourceID: item.id)
                         }
                     }
                 }
