@@ -37,6 +37,8 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Upgraded the direct-download Sparkle auto-updater framework from `2.10.1` to
+  `2.11.0` and set `SUAllowsPackageUpdates = false` in `Info.plist`.
 - The Large panel text size is now 1.25×. A Large saved by an earlier version,
   or in an older settings export, opens once as Comfortable (1.1×); choosing
   Large again keeps it.

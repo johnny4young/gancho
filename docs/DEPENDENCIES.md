@@ -215,6 +215,30 @@ interface uses resolves its own instance.
 
 ## December 2026 storage stack refresh
 
+### Sparkle 2.10.1 → 2.11.0
+
+[The release](https://github.com/sparkle-project/Sparkle/releases/tag/2.11.0)
+hardens release-notes link handling (verifying links are user-initiated),
+adds `SUAllowsPackageUpdates` to disable `.pkg` installer updates when an app
+ships `.dmg`/`.zip` archives only, and introduces signed-appcast bundle
+identifier validation (`<sparkle:bundleIdentifier>` with `SURequireSignedFeed`).
+`GHSA-rw5q-p75w-q253` applies to sandboxed apps with
+`SUEnableInstallerLauncherService` enabled (the direct-download channel is
+unsandboxed and does not enable that service), so this update is adopted as
+preventive hardening alongside setting `SUAllowsPackageUpdates = false` in
+`project.yml` (`Apps/GanchoMac/Info.plist`). Signed appcast rollout
+(`SURequireSignedFeed` / `SURequireFeedBundleIdentifier`) stays deferred until
+an explicit migration strategy for clients on `≤ 2.10.1` is planned.
+
+The download pin, published SHA-256 digest, and canary pin moved together in
+`scripts/fetch-sparkle.sh` and `scripts/upstream-pins.env`. Nested helpers
+remain the same four binaries (`Downloader.xpc`, `Installer.xpc`, `Autoupdate`,
+`Updater.app`). The [Sparkle](#sparkle) merge gate passed on December 21, 2026:
+a Developer ID-signed direct-download DMG built from this change, with all
+nested helpers re-signed, passed `codesign --verify --deep --strict` (not
+notarized). Before the next release, run the signed updater smoke check and
+inspect the first `generate_appcast` output against `site/appcast.xml`.
+
 - **GRDB fork `7.11.1` → `7.12.1`.** Rebased `johnny4young/GRDB.swift` onto
   upstream `v7.12.1` on branch `sqlcipher-7.12.1`
   (`55926b2ec8768c085ce14e18741c4fc61a0766f0`), leaving `sqlcipher-7.11.1`
