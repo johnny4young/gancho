@@ -392,7 +392,7 @@ extension TextRecipeReview {
         guard let draft, let input else { return }
         cancel()
         failed = false
-        revision = NSPasteboard.general.changeCount
+        revision = model.copier.revision
         let request = generation
         operation = Task {
             do {
@@ -418,7 +418,7 @@ extension TextRecipeReview {
             do {
                 let outcome = try await TextRecipeDelivery.copy(
                     result: result, expected: part, from: reader,
-                    clipboardUnchanged: { NSPasteboard.general.changeCount == revision },
+                    clipboardUnchanged: { model.copier.revision == revision },
                     isAllowed: {
                         !model.preferences.isPrivateModePaused && !model.isDeletionPending(clipID)
                     },
@@ -436,7 +436,7 @@ extension TextRecipeReview {
                 case .copied: dismiss()
                 case .clipboardChanged:
                     clipboardChanged = true
-                    revision = NSPasteboard.general.changeCount
+                    revision = model.copier.revision
                 case .selectionChanged, .blocked:
                     cancel()
                     failed = true

@@ -22,6 +22,10 @@ public struct CombinedTextPart: Identifiable, Sendable, Equatable {
         }
     }
 
+    var text: String? {
+        if case .text(let text) = content { text } else { nil }
+    }
+
     public let id: UUID
     public let content: Content
     public init(id: UUID, content: Content) {

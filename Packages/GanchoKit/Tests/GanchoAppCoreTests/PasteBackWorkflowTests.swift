@@ -96,9 +96,18 @@
             #expect(log.recordedTargets == [nil])
         }
 
+        @Test("A copied secret was already announced, so there is no second notice")
+        func copiedSecretIsNotNoticedAgain() async {
+            let log = Log()
+            _ = await deliver(.text("hello"), answering: .copiedSecret, into: log)
+
+            #expect(log.steps == ["hide", "wait", "paste", "end", "record"])
+            #expect(log.recordedTargets == [nil])
+        }
+
         @Test(
             "The timing interval closes once, before the reuse bookkeeping",
-            arguments: [PasteBackOutcome.pasted, .copiedOnly])
+            arguments: [PasteBackOutcome.pasted, .copiedOnly, .copiedSecret])
         func intervalClosesOnceBeforeBookkeeping(outcome: PasteBackOutcome) async throws {
             let log = Log()
             _ = await deliver(.text("hello"), answering: outcome, into: log)

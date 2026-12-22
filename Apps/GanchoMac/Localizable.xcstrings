@@ -4258,6 +4258,16 @@
         }
       }
     },
+    "Secret — stays on this Mac and clears in a minute": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Secreto — se queda en esta Mac y se borra en un minuto"
+          }
+        }
+      }
+    },
     "Enable": {
       "localizations": {
         "es": {

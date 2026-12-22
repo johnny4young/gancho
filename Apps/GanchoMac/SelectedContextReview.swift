@@ -182,33 +182,32 @@ struct SelectedContextReview: View {
         let approved = approvedRecognizedText
         let images = sharedImages
         let name = clientName
-        let revision = NSPasteboard.general.changeCount
         let request = generation
         operation = Task {
             defer { if generation == request { operation = nil } }
             do {
-                let outcome = try await SelectedContextDelivery.perform(
-                    expected: expected, approvedRecognizedText: approved,
-                    reviewedImages: images, from: store,
-                    recognizedText: model.storedImageTextReader,
-                    isAllowed: {
-                        generation == request && !model.preferences.isPrivateModePaused
-                            && model.pendingDeletionIDs.isDisjoint(with: expected.map(\.id))
-                    },
-                    // Only a copy writes the clipboard; a grant never depends on it.
-                    destinationUnchanged: {
-                        asGrant || revision == NSPasteboard.general.changeCount
-                    },
-                    deliver: { prepared in
-                        if asGrant {
-                            grant = try model.createSelectedContextGrant(prepared, clientName: name)
-                        } else {
-                            guard prepared.isCopyable else {
-                                throw SelectedContextError.incompatibleSelection
-                            }
-                            writePlainText(prepared.markdown)
-                        }
-                    })
+                let isAllowed = {
+                    generation == request && !model.preferences.isPrivateModePaused
+                        && model.pendingDeletionIDs.isDisjoint(with: expected.map(\.id))
+                }
+                let outcome =
+                    if asGrant {
+                        // Only a copy writes the clipboard; a grant never depends on it.
+                        try await SelectedContextDelivery.perform(
+                            expected: expected, approvedRecognizedText: approved,
+                            reviewedImages: images, from: store,
+                            recognizedText: model.storedImageTextReader,
+                            isAllowed: isAllowed, destinationUnchanged: { true },
+                            deliver: {
+                                grant = try model.createSelectedContextGrant($0, clientName: name)
+                            })
+                    } else {
+                        try await SelectedContextDelivery.copy(
+                            expected: expected, approvedRecognizedText: approved,
+                            reviewedImages: images, from: store,
+                            recognizedText: model.storedImageTextReader,
+                            copier: model.copier, isAllowed: isAllowed)
+                    }
                 guard !Task.isCancelled, generation == request else { return }
                 switch outcome {
                 case .delivered: if !asGrant { dismiss() }
@@ -232,18 +231,11 @@ struct SelectedContextReview: View {
             let grant,
             model.mcpConfig.grants.first(where: { $0.id == grant.id })?.state() == .active
         else { return }
-        writePlainText(connectionCommand(for: grant.id))
+        model.writeTextToPasteboard(connectionCommand(for: grant.id))
     }
 
     private func connectionCommand(for id: UUID) -> String {
         "gancho mcp --grant \(id.uuidString)"
-    }
-
-    private func writePlainText(_ text: String) {
-        #if DEBUG
-            guard !CommandLine.arguments.contains("-ui-test-paste-sink") else { return }
-        #endif
-        SystemPasteboardWriter().write(.text(text), asPlainText: true)
     }
 
     private func invalidate() {

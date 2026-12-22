@@ -59,6 +59,10 @@
             }
         }
 
+        var changeCount: Int {
+            lock.withLock { _changeCount }
+        }
+
         func currentText() -> String? {
             lock.withLock { current }
         }
@@ -88,10 +92,15 @@
     @MainActor
     private func makeService(
         writer: SpyWriter, poster: SpyPoster, trusted: Bool, keyCode: CGKeyCode = 9,
-        concealedLifetime: Duration = PasteBackService.defaultConcealedLifetime
+        concealedLifetime: Duration = PasteBackService.defaultConcealedLifetime,
+        conceals: @escaping @Sendable (String) -> Bool = { _ in false },
+        onSecret: @escaping @MainActor (Bool) -> Void = { _ in }
     ) -> PasteBackService {
         PasteBackService(
-            writer: writer, poster: poster,
+            copier: SecretAwareCopier(
+                writer: writer, concealedLifetime: concealedLifetime,
+                conceals: { conceals }, onSecret: onSecret),
+            poster: poster,
             keyCodeForV: { keyCode },
             isAccessibilityTrusted: { trusted },
             concealedLifetime: concealedLifetime)
@@ -129,6 +138,20 @@
                 writer.writes.map(\.policy) == [.explicitCopy()],
                 "a copy the user pastes by hand still reaches their other devices")
             #expect(poster.posted.isEmpty)
+        }
+
+        @Test("A paste is posted without waiting for a check; a copy instead of it is checked")
+        func onlyTheCopyIsChecked() {
+            let writer = SpyWriter()
+            var notices: [Bool] = []
+            for (trusted, outcome) in [(true, PasteBackOutcome.pasted), (false, .copiedSecret)] {
+                let service = makeService(
+                    writer: writer, poster: SpyPoster(), trusted: trusted,
+                    conceals: { _ in true }, onSecret: { notices.append($0) })
+                #expect(service.paste(.text("unflagged")) == outcome)
+            }
+            #expect(writer.writes.map(\.policy) == [.pasteBack(), .explicitCopy(concealed: true)])
+            #expect(notices == [true])
         }
 
         @Test(

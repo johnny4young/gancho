@@ -53,6 +53,12 @@ public struct ClipParts: Codable, Sendable, Equatable {
         return rest.isEmpty ? parts : nil
     }
 
+    /// `split` for a clip's content; empty when it holds no matching text.
+    public func split(_ content: ClipContent) -> [String] {
+        guard case .text(let text) = content else { return [] }
+        return split(text) ?? []
+    }
+
     /// The same parts under another separator.
     public func rejoined(_ text: String, with separator: Separator) -> (String, ClipParts)? {
         split(text).flatMap { Self.join($0, separator: separator) }

@@ -165,8 +165,7 @@ extension ClipPeek {
             },
             copy: { result in
                 rememberPipeline()
-                model.writeTextToPasteboard(result)
-                model.toasts.show(GanchoToast(message: "Copied"))
+                model.copyText(result)
             },
             saveRecipe: { saveRecipe(named: $0) },
             close: closeTransform, isEditing: $isEditingTransformField,
@@ -225,8 +224,7 @@ extension ClipPeek {
             run: runDescribe,
             paste: { model.pasteText($0, sourceID: item.id) },
             copy: { result in
-                model.writeTextToPasteboard(result)
-                model.toasts.show(GanchoToast(message: "Copied"))
+                model.copyText(result)
             },
             savePrompt: { prompt in
                 if model.saveChangePrompt(prompt) {
@@ -504,8 +502,7 @@ extension ClipPeek {
                     model.pasteText(result, sourceID: item.id)
                 }
                 ActionButton("Copy result", systemImage: "doc.on.doc", identifier: "copy-result") {
-                    model.writeTextToPasteboard(result)
-                    model.toasts.show(GanchoToast(message: "Copied"))
+                    model.copyText(result)
                 }
             }
         }

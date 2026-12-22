@@ -680,8 +680,7 @@ extension ClipPeek {
     /// The link peek's Markdown row and the action panel's verb copy the same text.
     func copyMarkdownLink() {
         guard let markdown = linkParts?.markdownLink(title: presentedTitle) else { return }
-        model.writeManualText(markdown)
-        model.toasts.show(GanchoToast(message: "Copied"))
+        model.confirmCopy(model.writeManualText(markdown))
     }
 
     /// The parts of a merged clip while its text still matches them.

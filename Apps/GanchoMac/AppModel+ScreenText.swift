@@ -73,7 +73,7 @@ extension AppModel {
                 await MainActor.run { self?.preferences.isPrivateModePaused == false }
             },
             isSensitive: { detector.shouldConceal($0, policy: policy) },
-            clipboardRevision: { NSPasteboard.general.changeCount },
+            clipboardRevision: { [copier] in copier.revision },
             copy: { [weak self] in self?.writeManualText($0) },
             didFinish: { [weak self] state in
                 // Reached before `recognize` runs when the session's own

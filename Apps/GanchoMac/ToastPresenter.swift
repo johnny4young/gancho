@@ -40,6 +40,8 @@ struct GanchoToast {
     // A resource (not a bare LocalizedStringKey) so the presenter can resolve the
     // localized string to a VoiceOver announcement, not just render it.
     let message: LocalizedStringResource
+    /// What happens next, under the message.
+    var detail: LocalizedStringResource?
     var style: Style = .success
     /// Optional one-tap follow-up (e.g. "Enable" → open Accessibility).
     var action: ToastAction?
@@ -70,9 +72,16 @@ private struct ToastView: View {
             Image(systemName: toast.style.symbol)
                 .foregroundStyle(ReadableInk(base: toast.style.tint))
                 .accessibilityHidden(true)
-            Text(toast.message)
-                .font(.body.weight(.medium))
-                .fixedSize(horizontal: false, vertical: true)
+            VStack(alignment: .leading, spacing: GanchoTokens.Spacing.xxs) {
+                Text(toast.message)
+                    .font(.body.weight(.medium))
+                if let detail = toast.detail {
+                    Text(detail)
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .fixedSize(horizontal: false, vertical: true)
             if let action = toast.action {
                 Button {
                     action.handler()
@@ -175,7 +184,8 @@ final class ToastPresenter {
             element: NSApp as Any,
             notification: .announcementRequested,
             userInfo: [
-                .announcement: String(localized: toast.message),
+                .announcement: [toast.message, toast.detail].compactMap(\.self)
+                    .map { String(localized: $0) }.formatted(.list(type: .and, width: .narrow)),
                 .priority: NSAccessibilityPriorityLevel.high.rawValue
             ])
 
