@@ -23,14 +23,14 @@ extension AppModel {
         let outcome = await ClipMergeWorkflow(exceptions: intelligence.secretDetection).merge(
             text, into: target, discarding: discard, store: fullStore, deletion: deletion,
             engine: syncController.engine)
-        guard case .merged(_, let merged, let partCount) = outcome else { return false }
+        guard case .merged(let item, let merged, let partCount) = outcome else { return false }
         copyMerger.didMerge(into: target)
         // ⌘V pastes what the history now holds, unless a newer copy landed or
         // the screen became private meanwhile.
         if NSPasteboard.general.changeCount == capture.change?.count,
             !preferences.isPrivateModePaused, sharingAppName == nil
         {
-            writeManualText(merged)
+            writeManualText(merged, parts: item.parts?.split(merged) ?? [])
         }
         confirmMerge(partCount: partCount)
         await refreshRecents()

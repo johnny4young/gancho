@@ -11,14 +11,20 @@
         /// Content written, but Accessibility permission is missing — the
         /// user pastes manually ("copied, paste with ⌘V").
         case copiedOnly
+        /// Like `copiedOnly`, but the content is a secret: it stays on this Mac,
+        /// is cleared soon, and the user was already told so.
+        case copiedSecret
     }
 
     /// Seams injected for tests: writing the pasteboard, posting the key
     /// event, resolving the layout-aware keycode, and the permission check.
     public protocol PasteboardWriting: Sendable {
+        /// Grows with every change to the pasteboard, whoever makes it.
+        var changeCount: Int { get }
         /// Writes content with Gancho's self-write marker and the scope/markers
         /// described by `policy`.
-        /// - Returns: the pasteboard change count right after the write.
+        /// - Returns: the pasteboard change count this write made. It is not the
+        ///   current one if another app copied before the write ended.
         @discardableResult
         func write(_ content: ClipContent, asPlainText: Bool, policy: PasteboardWritePolicy) -> Int
         /// Writes content only while the pasteboard's change count is still
@@ -75,7 +81,7 @@
     /// long-term safety net, not just the no-permission path.
     @MainActor
     public final class PasteBackService {
-        private let writer: any PasteboardWriting
+        private let copier: SecretAwareCopier
         private let poster: any KeyEventPosting
         private let keyCodeForV: () -> CGKeyCode
         private let isAccessibilityTrusted: () -> Bool
@@ -85,8 +91,10 @@
         /// cleared — long enough to paste by hand after a copy-only outcome.
         nonisolated public static let defaultConcealedLifetime: Duration = .seconds(60)
 
+        /// - Parameter copier: makes the copy that replaces a paste when
+        ///   Accessibility is missing. Pastes use its writer too.
         public init(
-            writer: any PasteboardWriting = SystemPasteboardWriter(),
+            copier: SecretAwareCopier,
             poster: any KeyEventPosting = SessionTapKeyEventPoster(),
             keyCodeForV: @escaping () -> CGKeyCode = {
                 // Layout-aware: "V" is not at the QWERTY position on Dvorak;
@@ -96,7 +104,7 @@
             isAccessibilityTrusted: @escaping () -> Bool = { AXIsProcessTrusted() },
             concealedLifetime: Duration = PasteBackService.defaultConcealedLifetime
         ) {
-            self.writer = writer
+            self.copier = copier
             self.poster = poster
             self.keyCodeForV = keyCodeForV
             self.isAccessibilityTrusted = isAccessibilityTrusted
@@ -115,6 +123,8 @@
         ///     concealed/transient markers, kept to this Mac, and cleared after
         ///     ``defaultConcealedLifetime`` unless something else was copied
         ///     meanwhile (or the previous content is restored first).
+        ///   - parts: a merged clip's boundaries, so the copy that replaces a
+        ///     paste checks each part too.
         ///   - target: bundle ID of the app that receives ⌘V, nil when unknown.
         @discardableResult
         public func paste(
@@ -122,31 +132,31 @@
             asPlainText: Bool = false,
             restorePrevious: Bool = false,
             concealed: Bool = false,
+            parts: ClipParts? = nil,
             into target: String? = nil
         ) -> PasteBackOutcome {
-            let previous = restorePrevious ? writer.currentText() : nil
-            let trusted = isAccessibilityTrusted()
             // Without Accessibility the UI offers "Copy", so the write is one.
+            guard isAccessibilityTrusted() else {
+                let notice = copier.copy(
+                    content, parts: parts?.split(content) ?? [], asPlainText: asPlainText,
+                    concealed: concealed, insteadOfPaste: true)
+                return notice == .secret ? .copiedSecret : .copiedOnly
+            }
+            let writer = copier.writer
+            let previous = restorePrevious ? writer.currentText() : nil
             let written = writer.write(
                 content, asPlainText: asPlainText,
-                policy: trusted
-                    ? .paste(into: target, concealed: concealed)
-                    : .explicitCopy(concealed: concealed))
-            // A restore (which only follows a posted ⌘V) replaces the secret
-            // anyway; otherwise it must not outlive its lifetime.
-            if concealed, previous == nil || !trusted {
-                scheduleClear(ifUnchangedSince: written)
-            }
-
-            guard trusted else {
-                return .copiedOnly
+                policy: .paste(into: target, concealed: concealed))
+            // A restore replaces the secret anyway; otherwise it must not
+            // outlive its lifetime.
+            if concealed, previous == nil {
+                copier.scheduleClear(ofSecretWrittenAt: written, after: concealedLifetime)
             }
             poster.postCommandKey(keyCode: keyCodeForV())
 
             if let previous {
                 // Give the target app one beat to consume the paste before
                 // restoring (300ms covers slow electron apps comfortably).
-                let writer = self.writer
                 Task {
                     try? await Task.sleep(for: .milliseconds(300))
                     writer.writeIfUnchanged(
@@ -154,15 +164,6 @@
                 }
             }
             return .pasted
-        }
-
-        private func scheduleClear(ifUnchangedSince changeCount: Int) {
-            let writer = self.writer
-            let lifetime = concealedLifetime
-            Task {
-                try? await Task.sleep(for: lifetime)
-                writer.clear(ifUnchangedSince: changeCount)
-            }
         }
 
         /// Longer than this, the caret stays at the end: a burst of synthetic
@@ -181,12 +182,13 @@
     /// Real pasteboard writer. Every write carries the self-write marker so
     /// the capture monitor never re-captures Gancho's own paste-backs.
     public struct SystemPasteboardWriter: PasteboardWriting {
-        typealias Prepare = @Sendable (NSPasteboard, NSPasteboard.ContentsOptions) -> Void
+        typealias Prepare = @Sendable (NSPasteboard, NSPasteboard.ContentsOptions) -> Int
 
         private let pasteboardName: NSPasteboard.Name
         private let prepare: Prepare
 
         private var pasteboard: NSPasteboard { NSPasteboard(name: pasteboardName) }
+        public var changeCount: Int { pasteboard.changeCount }
 
         public init() {
             self.init(pasteboardName: .general)
@@ -196,7 +198,7 @@
         /// AppKit offers no way to read the host-only option back.
         init(
             pasteboardName: NSPasteboard.Name,
-            prepare: @escaping Prepare = { _ = $0.prepareForNewContents(with: $1) }
+            prepare: @escaping Prepare = { $0.prepareForNewContents(with: $1) }
         ) {
             self.pasteboardName = pasteboardName
             self.prepare = prepare
@@ -207,7 +209,7 @@
             _ content: ClipContent, asPlainText: Bool, policy: PasteboardWritePolicy
         ) -> Int {
             let pasteboard = self.pasteboard
-            prepare(pasteboard, policy.localOnly ? .currentHostOnly : [])
+            let written = prepare(pasteboard, policy.localOnly ? .currentHostOnly : [])
             // Markers go on before the content, so no reader — Gancho's own
             // monitor or another app's — ever sees the content without them.
             writeMarkers(for: policy, to: pasteboard)
@@ -230,7 +232,7 @@
                 // writeObjects adds new items; mark the result again.
                 writeMarkers(for: policy, to: pasteboard)
             }
-            return pasteboard.changeCount
+            return written
         }
 
         private func writeMarkers(for policy: PasteboardWritePolicy, to pasteboard: NSPasteboard) {
@@ -242,7 +244,7 @@
         public func clear(ifUnchangedSince changeCount: Int) {
             let pasteboard = self.pasteboard
             guard pasteboard.changeCount == changeCount else { return }
-            prepare(pasteboard, .currentHostOnly)
+            _ = prepare(pasteboard, .currentHostOnly)
             // The emptied board stays local-only and self-marked.
             pasteboard.setString("1", forType: MacPasteboardMonitor.selfWriteMarker)
             pasteboard.setString(

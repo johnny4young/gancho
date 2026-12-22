@@ -26,6 +26,7 @@ import SwiftUI
     /// developer's desktop without replacing their clipboard. Opted in by launch
     /// argument only (see `AppModel.makePasteBackService`).
     private struct UITestDiscardingPasteboardWriter: PasteboardWriting {
+        var changeCount: Int { 0 }
         func write(_ content: ClipContent, asPlainText: Bool, policy: PasteboardWritePolicy) -> Int
         { 0 }
         func currentText() -> String? { nil }
@@ -121,7 +122,9 @@ final class AppModel {
     var revealedScreenShareSession: Int?
     /// Visible clips for the menu-bar header; the count query is async.
     var menuBarClipCount: Int?
-    let pasteBack = AppModel.makePasteBackService()
+    @ObservationIgnored private(set) lazy var copier = makeCopier()
+    @ObservationIgnored private(set) lazy var pasteBack = makePasteBackService()
+    @ObservationIgnored let clipboardPastes = ClipboardPasteGate()
     let privacyEvents = InMemoryPrivacyEventRecorder()
     /// Content-free log of recent operational issues (storage that wouldn't
     /// open, a sync that failed) for the Privacy Center and support — never any
@@ -1086,19 +1089,35 @@ final class AppModel {
     /// side effect that would leave the test process is behind it.
     /// It fails safe: a mistyped value still never reaches the real pasteboard
     /// or types ⌘V into whatever app is frontmost.
-    private static func makePasteBackService() -> PasteBackService {
+    private func makePasteBackService() -> PasteBackService {
         #if DEBUG
             if let index = CommandLine.arguments.firstIndex(of: "-ui-test-paste-sink") {
                 let answersPasted =
                     CommandLine.arguments.indices.contains(index + 1)
                     && CommandLine.arguments[index + 1] == "pasted"
                 return PasteBackService(
-                    writer: UITestDiscardingPasteboardWriter(),
+                    copier: copier,
                     poster: UITestDiscardingKeyEventPoster(),
                     isAccessibilityTrusted: { answersPasted })
             }
         #endif
-        return PasteBackService()
+        return PasteBackService(copier: copier)
+    }
+
+    private func makeCopier() -> SecretAwareCopier {
+        var writer: any PasteboardWriting = SystemPasteboardWriter()
+        #if DEBUG
+            // UI automation must never replace the user's clipboard.
+            if CommandLine.arguments.contains("-ui-test-paste-sink") {
+                writer = UITestDiscardingPasteboardWriter()
+            }
+        #endif
+        return SecretAwareCopier(
+            writer: writer,
+            policy: { [weak self] in self?.intelligence.secretDetection ?? .default },
+            onSecret: { [weak self] insteadOfPaste in
+                self?.showCopiedSecretToast(insteadOfPaste: insteadOfPaste)
+            })
     }
 
     /// The paste sequence every entry point below shares; see `PasteBackWorkflow`.
@@ -1134,7 +1153,9 @@ final class AppModel {
     /// The shared paste sequence. `concealed` is set for a clip stored as a
     /// secret: the pasteboard write then carries the concealed/transient
     /// markers, stays on this Mac and is cleared after a short while.
-    private func pasteBackWorkflow(concealed: Bool) -> PasteBackWorkflow {
+    private func pasteBackWorkflow(
+        concealed: Bool, parts: ClipParts? = nil
+    ) -> PasteBackWorkflow {
         PasteBackWorkflow(
             effects: .init(
                 hidePanel: { [quickPaste, panel, detachedPeekWindows] in
@@ -1147,13 +1168,19 @@ final class AppModel {
                 waitForFocusToReturn: {
                     try? await Task.sleep(for: .milliseconds(80))
                 },
+                currentTarget: { [weak self] in self?.currentReuseTargetBundleID() },
                 // Read after the focus hand-back: ⌘V goes to the app in front now.
                 paste: { [pasteBack, weak self] content, asPlainText in
                     pasteBack.paste(
-                        content, asPlainText: asPlainText, concealed: concealed,
+                        content, asPlainText: asPlainText, concealed: concealed, parts: parts,
                         into: self?.currentReuseTargetBundleID())
                 },
-                noticeCopyOnly: { [weak self] in self?.showCopyOnlyToast() }))
+                noticeCopyOnly: { [weak self] in self?.showCopyOnlyToast() },
+                noticeSwitchedApps: { [toasts] in
+                    toasts.show(
+                        GanchoToast(
+                            message: "You switched apps, so nothing was pasted.", style: .warning))
+                }))
     }
 
     func detachPeek(
@@ -1187,30 +1214,16 @@ final class AppModel {
     /// Writes a clip's stored content to the system pasteboard after re-checking
     /// that it is still non-sensitive, unpaused, and unedited during the read.
     func copyClip(_ clip: ClipItem) {
-        let revision = NSPasteboard.general.changeCount
         Task {
-            guard !preferences.isPrivateModePaused,
-                !pendingDeletionIDs.contains(clip.id),
-                let current = try? await visibleItem(id: clip.id),
-                !ClipSafePresentation.requiresMasking(current),
-                let content = try? await store.content(for: clip.id),
-                let latest = try? await visibleItem(id: clip.id),
-                !Task.isCancelled, !preferences.isPrivateModePaused,
-                !pendingDeletionIDs.contains(clip.id),
-                !ClipSafePresentation.requiresMasking(latest),
-                latest.updatedAt == current.updatedAt, latest.kind == current.kind,
-                latest.contentHash == current.contentHash,
-                revision == NSPasteboard.general.changeCount
-            else { return }
-            #if DEBUG
-                if !CommandLine.arguments.contains("-ui-test-paste-sink") {
-                    SystemPasteboardWriter().write(content, asPlainText: false)
-                }
-            #else
-                SystemPasteboardWriter().write(content, asPlainText: false)
-            #endif
+            let notice = await copier.copyClip(
+                id: clip.id, metadata: { try await self.visibleItem(id: $0) },
+                content: { try await self.store.content(for: $0) },
+                isAllowed: {
+                    !preferences.isPrivateModePaused && !pendingDeletionIDs.contains(clip.id)
+                })
+            guard let notice else { return }
             panel.noteCompletedAction(dismissesPanel: false)
-            toasts.show(GanchoToast(message: "Copied"))
+            confirmCopy(notice)
         }
     }
 
@@ -1229,22 +1242,23 @@ final class AppModel {
         }.value
     }
 
-    /// Writes plain text to the pasteboard, applying concealed/transient markers
-    /// and a timed clear when the text is or may be a secret.
-    func writeTextToPasteboard(_ text: String, concealed: Bool? = nil) {
-        #if DEBUG
-            // UI automation must never replace the user's clipboard.
-            if CommandLine.arguments.contains("-ui-test-paste-sink") { return }
-        #endif
-        let isConcealed = concealed ?? shouldConcealText(text)
-        let writer = SystemPasteboardWriter()
-        let written = writer.write(.text(text), asPlainText: true, concealed: isConcealed)
-        if isConcealed {
-            Task {
-                try? await Task.sleep(for: PasteBackService.defaultConcealedLifetime)
-                writer.clear(ifUnchangedSince: written)
-            }
-        }
+    /// Copies plain text; a secret is concealed, and the user is told. `parts`
+    /// are the pieces of a merged clip that `text` holds, checked one by one too.
+    @discardableResult
+    func writeTextToPasteboard(
+        _ text: String, parts: [String], concealed: Bool = false
+    ) -> SecretAwareCopier.Notice {
+        copier.copy(.text(text), parts: parts, asPlainText: true, concealed: concealed)
+    }
+
+    func copyText(_ text: String, parts: [String]) {
+        confirmCopy(writeTextToPasteboard(text, parts: parts))
+    }
+
+    /// Shows "Copied", unless the user was already told the copy is a secret.
+    func confirmCopy(_ notice: SecretAwareCopier.Notice) {
+        guard notice == .copied else { return }
+        toasts.show(GanchoToast(message: "Copied"))
     }
 
     /// Paste a stored clip into the frontmost app (panel Enter / menu click).
@@ -1269,7 +1283,7 @@ final class AppModel {
             let interval = Signpost.pasteDispatch.begin()
             let content = try? await store.content(for: item.id)
             let delivery = await pasteBackWorkflow(
-                concealed: ClipSafePresentation.requiresMasking(item)
+                concealed: ClipSafePresentation.requiresMasking(item), parts: item.parts
             ).deliver(
                 content,
                 asPlainText: asPlainText,
@@ -1479,8 +1493,11 @@ final class AppModel {
                 return
             }
             let transformed = transform.apply(to: text)
+            let parts = item.parts?.split(text) ?? []
+            let kept = ClipParts.kept(parts + parts.map(transform.apply), in: transformed)
             let isConcealed =
-                ClipSafePresentation.requiresMasking(item) || shouldConcealText(transformed)
+                ClipSafePresentation.requiresMasking(item)
+                || ([transformed] + kept).contains(where: shouldConcealText)
             let delivery = await pasteBackWorkflow(concealed: isConcealed).deliver(
                 .text(transformed),
                 asPlainText: true,
@@ -1545,14 +1562,22 @@ final class AppModel {
     /// Paste-back degraded to copy-only (Accessibility off): tell the user and
     /// offer a one-tap path to enable it.
     private func showCopyOnlyToast() {
-        toasts.show(
-            GanchoToast(
-                message: "Copied — enable Accessibility to paste directly",
-                style: .warning,
-                action: ToastAction(title: "Enable") { [weak self] in
-                    self?.requestAccessibilityPrompt()
-                }),
-            duration: .seconds(5))
+        toasts.show(copyOnlyToast, duration: .seconds(5))
+    }
+
+    private var copyOnlyToast: GanchoToast {
+        GanchoToast(
+            message: "Copied — enable Accessibility to paste directly",
+            style: .warning,
+            action: ToastAction(title: "Enable") { [weak self] in
+                self?.requestAccessibilityPrompt()
+            })
+    }
+
+    private func showCopiedSecretToast(insteadOfPaste: Bool) {
+        var toast = insteadOfPaste ? copyOnlyToast : GanchoToast(message: "Copied")
+        toast.detail = "Secret — stays on this Mac and clears in a minute"
+        toasts.show(toast, duration: .seconds(5))
     }
 
     /// One-time conversion nudge the moment the free AI-title taste runs out.
@@ -1592,26 +1617,44 @@ final class AppModel {
         let intendedTarget = currentReuseTargetBundleID()
         Task {
             guard let body = await snippetBody(for: snippet), !Task.isCancelled else { return }
-            // Read first: delivering overwrites the clipboard.
-            let clipboard = await clipboardPlaceholderValues(in: body)
-            let rendered = SnippetTemplate.render(
-                body, values: values, dates: dates, clipboard: clipboard)
-            let delivery = await pasteBackWorkflow(
-                concealed: shouldConcealText(rendered.text)
-            ).deliver(
-                .text(rendered.text),
-                asPlainText: false,
-                intendedTarget: intendedTarget,
-                recordReuse: { confirmedTarget in
-                    await recordSuccessfulReuse(
-                        .snippet, items: [snippet], targetBundleID: confirmedTarget)
-                })
-            if case .delivered(.pasted) = delivery, let back = rendered.charactersAfterCursor {
-                await moveCaretAfterPaste(by: back, in: intendedTarget)
+            let paste: @MainActor @Sendable () async -> Void = { [self] in
+                await deliverSnippet(
+                    snippet, body: body, values: values, dates: dates, into: intendedTarget)
             }
-            await reuseController.recordSnippetPaste(
-                of: snippet, pasted: delivery.stampsPasteTime)
+            guard SnippetTemplate.clipboardOffsets(in: body).contains(0) else {
+                return await paste()
+            }
+            clipboardPastes.run(endsWithPanel: true, paste)
         }
+    }
+
+    private func deliverSnippet(
+        _ snippet: ClipItem, body: String, values: [String: String], dates: [Int: Date],
+        into intendedTarget: String?
+    ) async {
+        // Read first: delivering overwrites the clipboard.
+        let clipboard = await clipboardPlaceholderValues(in: body)
+        guard !Task.isCancelled else { return }
+        let rendered = SnippetTemplate.render(
+            body, values: values, dates: dates, clipboard: clipboard)
+        let kept = ClipParts.kept(snippet.parts?.split(body) ?? [], in: rendered.text)
+        let delivery = await pasteBackWorkflow(
+            concealed: ([rendered.text] + kept).contains(where: shouldConcealText)
+        ).deliver(
+            .text(rendered.text),
+            asPlainText: false,
+            intendedTarget: intendedTarget,
+            onlyIntoIntended: true,
+            recordReuse: { confirmedTarget in
+                await recordSuccessfulReuse(
+                    .snippet, items: [snippet], targetBundleID: confirmedTarget)
+            })
+        guard delivery != .switchedApps else { return }
+        if case .delivered(.pasted) = delivery, let back = rendered.charactersAfterCursor {
+            await moveCaretAfterPaste(by: back, in: intendedTarget)
+        }
+        await reuseController.recordSnippetPaste(
+            of: snippet, pasted: delivery.stampsPasteTime)
     }
 
     /// The snippet invoked by an exact keyword, if any (the panel's expansion).
@@ -1705,15 +1748,22 @@ final class AppModel {
 
     /// Pastes arbitrary text (a Smart Paste or filled-snippet result) into the
     /// frontmost app via the same paste-back path as a normal paste. Text derived
-    /// from a clip passes its `sourceID` so a real paste stamps the clip's paste time.
-    func pasteText(_ text: String, concealed: Bool? = nil, sourceID: UUID? = nil) {
-        let intendedTarget = currentReuseTargetBundleID()
-        let isConcealed = concealed ?? shouldConcealText(text)
-        Task {
+    /// from a clip passes its `sourceID` so a real paste stamps the clip's paste
+    /// time, and the `parts` of a merged clip it holds, checked one by one too.
+    /// Text that took a while to prepare passes the app it was asked for in, as
+    /// `onlyInto`, and is not pasted into another one.
+    @discardableResult
+    func pasteText(
+        _ text: String, parts: [String], sourceID: UUID? = nil, onlyInto target: String? = nil
+    ) -> Task<Void, Never> {
+        let intendedTarget = target ?? currentReuseTargetBundleID()
+        let isConcealed = ([text] + parts).contains(where: shouldConcealText)
+        return Task {
             let delivery = await pasteBackWorkflow(concealed: isConcealed).deliver(
                 .text(text),
                 asPlainText: false,
                 intendedTarget: intendedTarget,
+                onlyIntoIntended: target != nil,
                 recordReuse: { confirmedTarget in
                     await recordSuccessfulReuse(
                         .smartPaste, items: [], itemCount: 1, targetBundleID: confirmedTarget)

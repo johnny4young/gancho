@@ -1,3 +1,4 @@
+import ClipboardCore
 import Foundation
 import GanchoKit
 import Testing
@@ -22,9 +23,9 @@ private struct CopyGateReader: ClipReading {
 }
 
 @MainActor private final class CombinedClipboardProbe {
-    var revision = 1
     var allowed = true
-    var writes: [String] = []
+    let board = FakePasteboard()
+    var writes: [ClipContent] { board.writes.map(\.content) }
 }
 
 @Suite("Combined text copy boundary") @MainActor
@@ -38,7 +39,7 @@ struct CombinedTextCopyTests {
         let expected = [CombinedTextPart(id: reader.item.id, content: .text(reader.text))]
         let result = try await perform(expected, reader: reader, probe: probe)
         #expect(result == .copied)
-        #expect(probe.writes == [reader.text])
+        #expect(probe.writes == [.text(reader.text)])
     }
 
     @Test(
@@ -48,7 +49,7 @@ struct CombinedTextCopyTests {
         let probe = CombinedClipboardProbe()
         let reader = CopyGateReader(beforeContent: {
             switch race {
-            case .clipboard: await MainActor.run { probe.revision += 1 }
+            case .clipboard: await MainActor.run { probe.board.copyElsewhere() }
             case .notAllowed: await MainActor.run { probe.allowed = false }
             case .cancellation: withUnsafeCurrentTask { $0?.cancel() }
             }
@@ -92,7 +93,8 @@ struct CombinedTextCopyTests {
     ) async throws -> CombinedTextCopy.Outcome {
         try await CombinedTextCopy.perform(
             expected: expected, separator: "\n\n", from: reader,
-            clipboardUnchanged: { probe.revision == 1 }, isAllowed: { probe.allowed },
-            write: { probe.writes.append($0) })
+            copier: SecretAwareCopier(
+                writer: probe.board, policy: { .default }, onSecret: { _ in }),
+            isAllowed: { probe.allowed })
     }
 }

@@ -467,6 +467,7 @@ final class GanchoAppDelegate: NSObject, NSApplicationDelegate {
         #if DEBUG
             DistributedNotificationCenter.default().removeObserver(self)
         #endif
+        GanchoRuntime.model?.copier.clearSecretBeforeQuitting()
         GanchoRuntime.model?.stopStoreKeyBroker()
         GanchoRuntime.menuBarLifecycleGuard.stop()
     }

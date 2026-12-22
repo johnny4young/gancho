@@ -31,29 +31,46 @@ extension AppModel {
             toasts.show(GanchoToast(message: "Private Mode is on, so nothing was transformed."))
             return
         }
-        let pasteboard = NSPasteboard.general
-        let input: String
-        switch ClipboardTransformInput.readText(
-            changeCount: { pasteboard.changeCount },
-            types: { NSPasteboardReader.allTypes(on: pasteboard) },
-            readString: { pasteboard.string(forType: .string) },
-            exceptions: intelligence.secretDetection.exceptionsOnly)
-        {
-        case .text(let text): input = text
-        case .refused(let refusal):
-            toasts.show(GanchoToast(message: Self.message(for: refusal), style: .warning))
-            return
-        }
-        Task {
+        let target = currentReuseTargetBundleID()
+        clipboardPastes.run(endsWithPanel: false) { [self] in
+            let input: String
+            switch await clipboardText() {
+            case .text(let text): input = text
+            case .refused(let refusal):
+                toasts.show(GanchoToast(message: Self.message(for: refusal), style: .warning))
+                return
+            }
             do {
                 let output = try await TextRecipeExecutor().run(recipe, on: input)
                 guard !preferences.isPrivateModePaused else { return }
                 rememberLastTransform(recipe.steps.map(\.actionID))
-                pasteText(output)
+                await pasteText(output, parts: [], onlyInto: target).value
             } catch {
                 toasts.show(
                     GanchoToast(message: "That transform can’t change this text.", style: .warning))
             }
+        }
+    }
+
+    /// The clipboard's plain text, unless it is protected or holds a secret.
+    func clipboardText() async -> ClipboardTransformInput.Outcome {
+        let notice = Task {
+            guard (try? await Task.sleep(for: .milliseconds(300))) != nil else { return }
+            let lifetime = Duration.seconds(30)
+            let toast = toasts.show(
+                GanchoToast(message: "Checking the clipboard…", style: .pending),
+                duration: lifetime)
+            try? await Task.sleep(for: lifetime)
+            toasts.dismiss(toast)
+        }
+        defer { notice.cancel() }
+        return await withTaskCancellationHandler {
+            await copier.readText(
+                types: { NSPasteboardReader.allTypes(on: .general) },
+                readString: { NSPasteboard.general.string(forType: .string) },
+                exceptions: intelligence.secretDetection.exceptionsOnly)
+        } onCancel: {
+            notice.cancel()
         }
     }
 

@@ -35,6 +35,18 @@ public struct ClipParts: Codable, Sendable, Equatable {
         )
     }
 
+    /// The `texts` that `result` still holds, without the space around them. A
+    /// secret recognized only on its own is looked for in these.
+    public static func kept(_ texts: [String], in result: String) -> [String] {
+        texts.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty && result.contains($0) }
+    }
+
+    /// The parts of `original` that `edited`, a changed copy of it, still holds.
+    public func kept(from original: String, in edited: String) -> [String] {
+        Self.kept(split(original) ?? [], in: edited)
+    }
+
     /// The parts of `text`, or nil when it no longer matches these boundaries.
     public func split(_ text: String) -> [String]? {
         guard (2...Self.maximumParts).contains(lengths.count), lengths.allSatisfy({ $0 >= 0 })
@@ -51,6 +63,12 @@ public struct ClipParts: Codable, Sendable, Equatable {
             }
         }
         return rest.isEmpty ? parts : nil
+    }
+
+    /// `split` for a clip's content; empty when it holds no matching text.
+    public func split(_ content: ClipContent) -> [String] {
+        guard case .text(let text) = content else { return [] }
+        return split(text) ?? []
     }
 
     /// The same parts under another separator.

@@ -52,6 +52,17 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
   `gancho copy` and a snippet's Copy button now keep text that reads as a secret
   on this Mac. `gancho copy --local-only` does so for any clip, and the command
   refuses options it does not know.
+- **Copied secrets stay on this Mac even when Gancho had not flagged them**
+  (macOS): copying a clip, combined text, selected context or a transform result,
+  and pasting while Accessibility is off, now check the text itself. If it reads
+  as a secret, or any clip joined into it does, the copy is hidden from other
+  clipboard managers and your other devices, and the confirmation says so. It is
+  cleared after a minute, or when you quit Gancho. "Not a secret" still applies.
+  Long text is on the clipboard at once and reaches your other devices a moment
+  later, once it is checked; a recipe shortcut or a snippet's `{clipboard}` used
+  meanwhile waits for that check, and pastes nothing if you switched apps. A
+  snippet's history placeholder is left empty when any part of a merged clip is a
+  secret.
 - **Peek compact layout and image sizing** (macOS): wrapped secret, masked, and
   Private Mode peek content with its Information block inside a scroll viewport
   so compact (`760×480`) panels—including at Large text size—keep the search

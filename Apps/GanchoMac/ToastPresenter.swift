@@ -40,6 +40,8 @@ struct GanchoToast {
     // A resource (not a bare LocalizedStringKey) so the presenter can resolve the
     // localized string to a VoiceOver announcement, not just render it.
     let message: LocalizedStringResource
+    /// What happens next, under the message.
+    var detail: LocalizedStringResource?
     var style: Style = .success
     /// Optional one-tap follow-up (e.g. "Enable" → open Accessibility).
     var action: ToastAction?
@@ -70,9 +72,16 @@ private struct ToastView: View {
             Image(systemName: toast.style.symbol)
                 .foregroundStyle(ReadableInk(base: toast.style.tint))
                 .accessibilityHidden(true)
-            Text(toast.message)
-                .font(.body.weight(.medium))
-                .fixedSize(horizontal: false, vertical: true)
+            VStack(alignment: .leading, spacing: GanchoTokens.Spacing.xxs) {
+                Text(toast.message)
+                    .font(.body.weight(.medium))
+                if let detail = toast.detail {
+                    Text(detail)
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .fixedSize(horizontal: false, vertical: true)
             if let action = toast.action {
                 Button {
                     action.handler()
@@ -132,6 +141,7 @@ final class ToastPresenter {
     @ObservationIgnored private var panel: NSPanel?
     @ObservationIgnored private var dismissTask: Task<Void, Never>?
     @ObservationIgnored private let defaults: UserDefaults
+    @ObservationIgnored private var shownCount = 0
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -139,7 +149,10 @@ final class ToastPresenter {
 
     /// Show a toast top-center on the active screen. A new toast replaces any
     /// currently shown one and resets the auto-dismiss timer.
-    func show(_ toast: GanchoToast, duration: Duration? = nil) {
+    /// - Returns: which toast this is, for `dismiss(_:)`.
+    @discardableResult
+    func show(_ toast: GanchoToast, duration: Duration? = nil) -> Int {
+        shownCount += 1
         // A toast with an action (e.g. Undo) needs long enough to read AND reach
         // the button, far longer than a fire-and-forget confirmation. Callers can
         // still override; otherwise actionable toasts get 6s, plain ones 2.4s.
@@ -175,7 +188,8 @@ final class ToastPresenter {
             element: NSApp as Any,
             notification: .announcementRequested,
             userInfo: [
-                .announcement: String(localized: toast.message),
+                .announcement: [toast.message, toast.detail].compactMap(\.self)
+                    .map { String(localized: $0) }.formatted(.list(type: .and, width: .narrow)),
                 .priority: NSAccessibilityPriorityLevel.high.rawValue
             ])
 
@@ -185,6 +199,12 @@ final class ToastPresenter {
             guard !Task.isCancelled else { return }
             self?.dismiss()
         }
+        return shownCount
+    }
+
+    /// Hides one toast, unless a later one replaced it.
+    func dismiss(_ toast: Int) {
+        if toast == shownCount { dismiss() }
     }
 
     /// Where the toast sits while it shows, so a copy HUD can stack below it.

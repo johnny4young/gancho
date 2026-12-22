@@ -104,12 +104,12 @@ struct CaptureToPasteIntegrationTests {
             var credited: [String?] = []
             let workflow = PasteBackWorkflow(
                 effects: .init(
-                    hidePanel: {}, waitForFocusToReturn: {},
+                    hidePanel: {}, waitForFocusToReturn: {}, currentTarget: { nil },
                     paste: { content, _ in
                         pasted.append(content)
                         return .pasted
                     },
-                    noticeCopyOnly: {}))
+                    noticeCopyOnly: {}, noticeSwitchedApps: {}))
 
             let delivery = await workflow.deliver(
                 try await store.content(for: outcome.item.id), asPlainText: false,

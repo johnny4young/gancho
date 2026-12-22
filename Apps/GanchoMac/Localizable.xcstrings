@@ -4258,6 +4258,16 @@
         }
       }
     },
+    "Secret — stays on this Mac and clears in a minute": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Secreto — se queda en esta Mac y se borra en un minuto"
+          }
+        }
+      }
+    },
     "Enable": {
       "localizations": {
         "es": {
@@ -13489,6 +13499,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "El portapapeles cambió mientras se leía. Inténtalo de nuevo."
+          }
+        }
+      }
+    },
+    "Checking the clipboard…": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Revisando el portapapeles…"
+          }
+        }
+      }
+    },
+    "You switched apps, so nothing was pasted.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cambiaste de app, así que no se pegó nada."
           }
         }
       }

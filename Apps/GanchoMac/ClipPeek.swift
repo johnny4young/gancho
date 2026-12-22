@@ -526,7 +526,8 @@ extension ClipPeek {
                     model.paste(item, asPlainText: true)
                 } else if press.modifiers.contains(.shift), let result = pendingResult {
                     if !transformPipeline.isEmpty { rememberPipeline() }
-                    model.pasteText(result, sourceID: item.id)
+                    model.pasteText(
+                        result, parts: checkedParts(in: result), sourceID: item.id)
                 } else if press.modifiers.contains(.shift), let convert = convertAction {
                     convert.run()
                 } else {
@@ -680,8 +681,7 @@ extension ClipPeek {
     /// The link peek's Markdown row and the action panel's verb copy the same text.
     func copyMarkdownLink() {
         guard let markdown = linkParts?.markdownLink(title: presentedTitle) else { return }
-        model.writeManualText(markdown)
-        model.toasts.show(GanchoToast(message: "Copied"))
+        model.confirmCopy(model.writeManualText(markdown))
     }
 
     /// The parts of a merged clip while its text still matches them.

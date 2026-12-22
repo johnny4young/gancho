@@ -205,11 +205,11 @@ struct SnippetPlaceholderTests {
         try await store.promoteToSnippet(id: snippet.id)
         try await insert(store, "middle", minutesAgo: 3)
 
-        #expect(try await store.historyTextForSnippet(offset: 0) == "newest")
-        #expect(try await store.historyTextForSnippet(offset: 1) == "middle")
-        #expect(try await store.historyTextForSnippet(offset: 2) == "pinned old")
-        #expect(try await store.historyTextForSnippet(offset: 3) == nil)
-        #expect(try await store.historyTextForSnippet(offset: -1) == nil)
+        #expect(try await store.historyTextForSnippet(offset: 0)?.text == "newest")
+        #expect(try await store.historyTextForSnippet(offset: 1)?.text == "middle")
+        #expect(try await store.historyTextForSnippet(offset: 2)?.text == "pinned old")
+        #expect(try await store.historyTextForSnippet(offset: 3)?.text == nil)
+        #expect(try await store.historyTextForSnippet(offset: -1)?.text == nil)
     }
 
     @Test("A secret, a masked kind or a non-text clip gives nothing, not the next clip")
@@ -223,17 +223,17 @@ struct SnippetPlaceholderTests {
         }
         let maskedCount = Int(minutes) - 1
         for offset in 0..<maskedCount {
-            #expect(try await store.historyTextForSnippet(offset: offset) == nil)
+            #expect(try await store.historyTextForSnippet(offset: offset)?.text == nil)
         }
         try await insert(store, "plain", minutesAgo: minutes)
-        #expect(try await store.historyTextForSnippet(offset: maskedCount) == "plain")
+        #expect(try await store.historyTextForSnippet(offset: maskedCount)?.text == "plain")
 
         let binary = ClipItem(
             createdAt: Date.now.addingTimeInterval(-3_600), kind: .image, preview: "image",
             contentHash: "hash-image")
         try await store.insert(
             binary, content: .binary(data: Data([1, 2, 3]), typeIdentifier: "public.png"))
-        #expect(try await store.historyTextForSnippet(offset: maskedCount + 1) == nil)
+        #expect(try await store.historyTextForSnippet(offset: maskedCount + 1)?.text == nil)
     }
 
     @Test("Archived clips are skipped")
@@ -246,7 +246,7 @@ struct SnippetPlaceholderTests {
                 arguments: [archived.id.uuidString])
         }
         try await insert(store, "here", minutesAgo: 2)
-        #expect(try await store.historyTextForSnippet(offset: 0) == "here")
+        #expect(try await store.historyTextForSnippet(offset: 0)?.text == "here")
     }
 
     @Test("Expired clips are skipped")
@@ -255,6 +255,6 @@ struct SnippetPlaceholderTests {
         try await insert(
             store, "gone", minutesAgo: 1, expiresAt: Date.now.addingTimeInterval(-60))
         try await insert(store, "here", minutesAgo: 2)
-        #expect(try await store.historyTextForSnippet(offset: 0) == "here")
+        #expect(try await store.historyTextForSnippet(offset: 0)?.text == "here")
     }
 }
