@@ -147,6 +147,7 @@ targets:
         # these are inert until the Sparkle framework + updater are wired in.
         SUFeedURL: https://johnny4young.github.io/gancho/appcast.xml
         SUPublicEDKey: Y5DOypMB7sZ04Ffw2gkLr9BlZRHKGWgWu0bB9jEsqmU=
+        SUAllowsPackageUpdates: false
         CFBundleDisplayName: Gancho
         GanchoPolarOrganizationID: $(GANCHO_POLAR_ORGANIZATION_ID)
         GanchoPolarBenefitID: $(GANCHO_POLAR_BENEFIT_ID)
