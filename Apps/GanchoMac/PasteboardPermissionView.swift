@@ -4,13 +4,9 @@ import GanchoDesign
 import GanchoKit
 import SwiftUI
 
-/// The pasteboard-permission walkthrough (macOS 27 enforcement readiness,
-/// built from the privacy spike's verified matrix). Permission framed as
-/// TRUST: Gancho shows exactly when it reads — the Privacy Center proves it.
-///
-/// Spike corrections baked in: a working deep link DOES exist
-/// (`Privacy_Pasteboard`, verified live on 26.5), and permission changes
-/// require relaunching the app ("Quit & Reopen") — the copy says so.
+/// Pasteboard-permission walkthrough surfaced when macOS pasteboard access is
+/// set to Ask or Deny. `Privacy_Pasteboard` opens System Settings directly
+/// (verified live on macOS 27.2.1 / 26B131); changes take effect on relaunch.
 struct PasteboardPermissionView: View {
     @Environment(AppModel.self) private var model
     @State private var verdict: PasteboardAccessVerdict = .allowed
@@ -68,11 +64,11 @@ struct PasteboardPermissionView: View {
         .frame(width: 480)
         .accessibilityIdentifier("pasteboard-permission")
         .task {
-            verdict = SystemPasteboardAccessPolicy().currentVerdict()
+            verdict = model.pasteboardAccessVerdict
             while !Task.isCancelled {
                 try? await Task.sleep(for: .milliseconds(1500))
                 guard !Task.isCancelled else { break }
-                verdict = SystemPasteboardAccessPolicy().currentVerdict()
+                verdict = model.pasteboardAccessVerdict
                 model.recheckPasteboardAccess()
             }
         }
@@ -83,7 +79,7 @@ struct PasteboardPermissionView: View {
             "Open System Settings", systemImage: "gear",
             identifier: "open-pasteboard-settings"
         ) {
-            // Deep link VERIFIED live by the privacy spike on macOS 26.5.
+            // Deep link verified live on macOS 27.2.1 (26B131).
             NSWorkspace.shared.open(
                 URL(
                     string:

@@ -7,6 +7,33 @@
 
     @Suite("Pasteboard access policy and consent-wait state", .serialized)
     struct PasteboardAccessPolicyTests {
+        @available(macOS 15.4, *)
+        @Test("SystemPasteboardAccessPolicy maps every NSPasteboard.AccessBehavior case")
+        func systemPolicyMapsAccessBehavior() throws {
+            let unknown = try #require(NSPasteboard.AccessBehavior(rawValue: 999))
+
+            #expect(SystemPasteboardAccessPolicy.verdict(for: .alwaysAllow) == .allowed)
+            #expect(SystemPasteboardAccessPolicy.verdict(for: .default) == .allowed)
+            #expect(SystemPasteboardAccessPolicy.verdict(for: .ask) == .ask)
+            #expect(SystemPasteboardAccessPolicy.verdict(for: .alwaysDeny) == .denied)
+            #expect(SystemPasteboardAccessPolicy.verdict(for: unknown) == .allowed)
+        }
+
+        @MainActor
+        @Test("MacPasteboardMonitor.currentAccessVerdict delegates to its injected policy")
+        func monitorCurrentAccessVerdictDelegatesToPolicy() {
+            let policy = MutableAccessPolicy(.allowed)
+            let monitor = monitor(reading: BlockingFakePasteboard(gate: AsyncGate()), under: policy)
+
+            #expect(monitor.currentAccessVerdict == .allowed)
+
+            policy.set(.ask)
+            #expect(monitor.currentAccessVerdict == .ask)
+
+            policy.set(.denied)
+            #expect(monitor.currentAccessVerdict == .denied)
+        }
+
         @MainActor
         @Test("Sustained .ask read publishes waitingForSystemConsent without stopping capture")
         func sustainedAskReadPublishesConsentWaitAndRecovers() async throws {

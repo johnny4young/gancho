@@ -883,6 +883,11 @@ final class AppModel {
         openUITestWindowsIfRequested(afterSeeds: uiTestSeedTasks)
     }
 
+    /// Current OS pasteboard-privacy verdict from the monitor's injected policy.
+    var pasteboardAccessVerdict: PasteboardAccessVerdict {
+        monitor.currentAccessVerdict
+    }
+
     /// Re-checks macOS pasteboard access unless capture is intentionally paused
     /// while the menu-bar icon is unavailable.
     func recheckPasteboardAccess() {
