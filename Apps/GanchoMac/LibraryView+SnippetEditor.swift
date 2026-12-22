@@ -194,8 +194,7 @@ extension LibraryView {
                 .disabled(draft.isMissing)
                 Spacer(minLength: 0)
                 ActionButton("Copy", systemImage: "doc.on.doc", identifier: "snippet-copy") {
-                    model.writeTextToPasteboard(draft.edited.body)
-                    model.toasts.show(GanchoToast(message: "Copied"))
+                    model.copyText(draft.edited.body)
                 }
                 ActionButton("Save", systemImage: "checkmark", identifier: "snippet-save") {
                     save()

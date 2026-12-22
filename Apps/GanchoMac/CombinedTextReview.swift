@@ -133,20 +133,21 @@ struct CombinedTextReview: View {
         changed = false
         let expected = parts
         let separator = separator
-        let revision = NSPasteboard.general.changeCount
+        let isCurrent = model.checkedCopy.begin()
         copyTask = Task {
             defer { copyTask = nil }
             do {
                 let outcome = try await CombinedTextCopy.perform(
                     expected: expected, separator: separator, from: store,
-                    clipboardUnchanged: { revision == NSPasteboard.general.changeCount },
+                    conceals: { await model.readsAsSecret(.text($0)) },
+                    clipboardUnchanged: isCurrent,
                     isAllowed: {
                         !model.preferences.isPrivateModePaused
                             && !expected.contains(where: {
                                 model.pendingDeletionIDs.contains($0.id)
                             })
                     },
-                    write: { model.writeTextToPasteboard($0) })
+                    write: { model.writeTextToPasteboard($0, concealed: $1) })
                 switch outcome {
                 case .copied: dismiss()
                 case .changed(let current):

@@ -39,6 +39,8 @@ public struct PreparedSelectedContext: Sendable, Equatable {
     /// The reviewed `contextRevision` per clip, filled by `SelectedContextDelivery`
     /// so a grant authorizes these revisions rather than bare ids.
     public internal(set) var revisions: [UUID: String] = [:]
+    /// Whether a copy must be concealed; true until `SelectedContextDelivery` checks.
+    public internal(set) var isConcealed = true
 }
 
 /// Pure, bounded Markdown. Excerpts remain literal text even when they contain HTML or fences.
@@ -145,10 +147,20 @@ public enum SelectedContextFormatter {
         expected: [CombinedTextPart], approvedRecognizedText: Set<UUID> = [],
         reviewedImages: [UUID: ReviewedImageDerivative] = [:],
         from store: any ClipReading, recognizedText: (any StoredImageTextReading)? = nil,
+        conceals: ((String) async -> Bool)? = nil,
         isAllowed: () -> Bool, destinationUnchanged: () -> Bool,
         deliver: (PreparedSelectedContext) throws -> Void
     ) async throws -> Outcome {
         try Task.checkCancellation()
+        // Checked first, so nothing suspends between the validation and the delivery.
+        var isConcealed = true
+        if let conceals,
+            let reviewed = try? SelectedContextFormatter.format(
+                expected, approvedRecognizedText: approvedRecognizedText,
+                reviewedImages: reviewedImages)
+        {
+            isConcealed = await conceals(reviewed.markdown)
+        }
         let ids = expected.map(\.id)
         let before = try await revisions(of: ids, in: store)
         let current = try await CombinedTextService().load(
@@ -163,6 +175,7 @@ public enum SelectedContextFormatter {
             current, approvedRecognizedText: approvedRecognizedText,
             reviewedImages: reviewedImages)
         prepared.revisions = after
+        prepared.isConcealed = isConcealed
         try Task.checkCancellation()
         guard destinationUnchanged() else { return .changed(current) }
         try deliver(prepared)

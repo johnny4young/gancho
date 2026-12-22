@@ -181,7 +181,8 @@ struct SelectedContextReview: View {
         let approved = approvedRecognizedText
         let images = sharedImages
         let name = clientName
-        let revision = NSPasteboard.general.changeCount
+        // Only a copy writes the clipboard; a grant never depends on it.
+        let isCurrent = asGrant ? { true } : model.checkedCopy.begin()
         let request = generation
         operation = Task {
             defer { if generation == request { operation = nil } }
@@ -190,14 +191,12 @@ struct SelectedContextReview: View {
                     expected: expected, approvedRecognizedText: approved,
                     reviewedImages: images, from: store,
                     recognizedText: model.storedImageTextReader,
+                    conceals: asGrant ? nil : { await model.readsAsSecret(.text($0)) },
                     isAllowed: {
                         generation == request && !model.preferences.isPrivateModePaused
                             && model.pendingDeletionIDs.isDisjoint(with: expected.map(\.id))
                     },
-                    // Only a copy writes the clipboard; a grant never depends on it.
-                    destinationUnchanged: {
-                        asGrant || revision == NSPasteboard.general.changeCount
-                    },
+                    destinationUnchanged: isCurrent,
                     deliver: { prepared in
                         if asGrant {
                             grant = try model.createSelectedContextGrant(prepared, clientName: name)
@@ -205,7 +204,8 @@ struct SelectedContextReview: View {
                             guard prepared.isCopyable else {
                                 throw SelectedContextError.incompatibleSelection
                             }
-                            model.writeTextToPasteboard(prepared.markdown)
+                            model.writeTextToPasteboard(
+                                prepared.markdown, concealed: prepared.isConcealed)
                         }
                     })
                 guard !Task.isCancelled, generation == request else { return }

@@ -25,6 +25,7 @@ private struct CopyGateReader: ClipReading {
     var revision = 1
     var allowed = true
     var writes: [String] = []
+    var concealed: [Bool] = []
 }
 
 @Suite("Combined text copy boundary") @MainActor
@@ -69,6 +70,34 @@ struct CombinedTextCopyTests {
         #expect(probe.writes.isEmpty)
     }
 
+    @Test("The write carries what the check found", arguments: [true, false])
+    func concealsWhatTheCheckFound(secret: Bool) async throws {
+        let reader = CopyGateReader()
+        let probe = CombinedClipboardProbe()
+        let expected = [CombinedTextPart(id: reader.item.id, content: .text(reader.text))]
+        var checked: [String] = []
+        let result = try await perform(expected, reader: reader, probe: probe) {
+            checked.append($0)
+            return secret
+        }
+        #expect(result == .copied)
+        #expect(checked == [reader.text])
+        #expect(probe.concealed == [secret])
+    }
+
+    @Test("A copy made during the secret check wins")
+    func copyDuringCheckWins() async throws {
+        let reader = CopyGateReader()
+        let probe = CombinedClipboardProbe()
+        let expected = [CombinedTextPart(id: reader.item.id, content: .text(reader.text))]
+        let result = try await perform(expected, reader: reader, probe: probe) { _ in
+            probe.revision += 1
+            return false
+        }
+        #expect(result == .changed(expected))
+        #expect(probe.writes.isEmpty)
+    }
+
     @Test("Changed text must be reviewed again before copying")
     func changedContent() async throws {
         let reader = CopyGateReader(text: "Replacement")
@@ -88,11 +117,16 @@ struct CombinedTextCopyTests {
     }
 
     private func perform(
-        _ expected: [CombinedTextPart], reader: CopyGateReader, probe: CombinedClipboardProbe
+        _ expected: [CombinedTextPart], reader: CopyGateReader, probe: CombinedClipboardProbe,
+        conceals: (String) async -> Bool = { _ in false }
     ) async throws -> CombinedTextCopy.Outcome {
         try await CombinedTextCopy.perform(
             expected: expected, separator: "\n\n", from: reader,
-            clipboardUnchanged: { probe.revision == 1 }, isAllowed: { probe.allowed },
-            write: { probe.writes.append($0) })
+            conceals: conceals, clipboardUnchanged: { probe.revision == 1 },
+            isAllowed: { probe.allowed },
+            write: {
+                probe.writes.append($0)
+                probe.concealed.append($1)
+            })
     }
 }
