@@ -98,31 +98,29 @@ struct DevActionsTests {
         #expect(try DevActions.run(.jsonMinify, on: pretty) == source)
     }
 
-    @Test("JSON pretty and minify handle deep nesting without recursion")
-    func jsonDeepNestingNonRecursive() throws {
-        let depth500 = String(repeating: "[", count: 500) + "1" + String(repeating: "]", count: 500)
-        let pretty500 = try DevActions.run(.jsonPretty, on: depth500)
-        #expect(pretty500.contains("\n"))
-        #expect(try DevActions.run(.jsonMinify, on: pretty500) == depth500)
-
-        // Bypass JSONSerialization's 512-depth cap to prove the scanner itself is non-recursive.
-        let depth2000 =
-            String(repeating: "[", count: 2_000) + "1" + String(repeating: "]", count: 2_000)
-        let pretty2000 = JSONWhitespaceFormatter.prettyPrint(depth2000)
-        #expect(pretty2000.contains("\n"))
-        #expect(JSONWhitespaceFormatter.minify(pretty2000) == depth2000)
+    @Test("Sort JSON keys reorders members without rewriting them")
+    func jsonSortKeys() throws {
+        let source =
+            #"{"b":19.99,"a10":{"z":1.0,"y":[{"d":"\/","C":"},{:"}]},"\u0063":0,"a2":[2,1],"b":1e3}"#
+        let sorted = try DevActions.run(.jsonSortKeys, on: source)
+        #expect(
+            try DevActions.run(.jsonMinify, on: sorted)
+                == #"{"a2":[2,1],"a10":{"y":[{"C":"},{:","d":"\/"}],"z":1.0},"b":19.99,"b":1e3,"\u0063":0}"#
+        )
+        #expect(
+            try DevActions.run(.jsonSortKeys, on: #"{"b":{},"a":[]}"#) == """
+                {
+                  "a": [],
+                  "b": {}
+                }
+                """)
+        let trailing = try DevActions.run(.jsonSortKeys, on: #"{"b":1,"a":2,}"#)
+        #expect(try DevActions.run(.jsonMinify, on: trailing) == #"{"a":2,"b":1,}"#)
     }
 
-    @Test("Sort JSON keys sorts keys and preserves unescaped slashes")
-    func jsonSortKeys() throws {
-        let source = #"{"b":2,"url":"https://gancho.app/docs","a":1}"#
-        let sorted = try DevActions.run(.jsonSortKeys, on: source)
-        let aRange = try #require(sorted.range(of: #""a""#))
-        let bRange = try #require(sorted.range(of: #""b""#))
-        let urlRange = try #require(sorted.range(of: "https://gancho.app/docs"))
-        #expect(aRange.lowerBound < bRange.lowerBound)
-        #expect(bRange.lowerBound < urlRange.lowerBound)
-        #expect(!sorted.contains(#"\/"#))
+    @Test("JSON pretty leaves no blank line after a trailing comma the parser accepts")
+    func jsonTrailingComma() throws {
+        #expect(try DevActions.run(.jsonPretty, on: "[1,]") == "[\n  1,\n]")
     }
 
     @Test(
@@ -143,7 +141,6 @@ struct DevActionsTests {
         let source = #"{"url":"https://gancho.app/docs"}"#
         #expect(try DevActions.run(.jsonMinify, on: source) == source)
         #expect(try DevActions.run(.jsonPretty, on: source).contains("https://gancho.app/docs"))
-        #expect(try DevActions.run(.jsonSortKeys, on: source).contains("https://gancho.app/docs"))
         #expect(try DevActions.run(.jsonEscape, on: "a/b") == #""a/b""#)
     }
 

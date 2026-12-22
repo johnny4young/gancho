@@ -193,26 +193,26 @@ public enum DevActions {
     ]
 
     static func jsonPretty(_ text: String) throws -> String {
-        guard jsonObject(text) != nil else {
-            throw ActionError.notApplicable("not valid JSON")
-        }
-        return JSONWhitespaceFormatter.prettyPrint(text)
+        try reformatJSON(text, with: JSONTextFormatter.prettyPrint)
     }
 
     static func jsonMinify(_ text: String) throws -> String {
-        guard jsonObject(text) != nil else {
-            throw ActionError.notApplicable("not valid JSON")
-        }
-        return JSONWhitespaceFormatter.minify(text)
+        try reformatJSON(text, with: JSONTextFormatter.minify)
     }
 
     static func jsonSortKeys(_ text: String) throws -> String {
-        guard let object = jsonObject(text),
-            let data = try? JSONSerialization.data(
-                withJSONObject: object, options: Self.prettyJSON),
-            let sorted = String(data: data, encoding: .utf8)
-        else { throw ActionError.notApplicable("not valid JSON") }
-        return sorted
+        try reformatJSON(text, with: JSONTextFormatter.sortKeys)
+    }
+
+    private static func reformatJSON(
+        _ text: String, with format: (String) -> String
+    ) throws
+        -> String
+    {
+        guard jsonObject(text) != nil else {
+            throw ActionError.notApplicable("not valid JSON")
+        }
+        return format(text)
     }
 
     static func base64Encode(_ text: String) throws -> String {

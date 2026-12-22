@@ -10,8 +10,9 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - **Sort JSON keys** developer action (macOS, iOS, text recipes, and Shortcuts):
-  formats JSON with alphabetically sorted object keys and unescaped slashes as an
-  explicit opt-in action alongside **Pretty-print JSON** and **Minify JSON**.
+  pretty-prints JSON with the keys of every object sorted, as an explicit opt-in
+  alongside **Pretty-print JSON** and **Minify JSON**. Only order and whitespace
+  change: duplicate keys, strings and numbers stay as written.
 - **Cursor-anchored Quick Paste mini-list** (macOS, optional global shortcut in
   `Settings` → `General`): opens a compact 1-column popover at the mouse cursor
   listing up to 9 recent clips in pure recency order (respecting **Move pasted
