@@ -20,14 +20,30 @@ extension GRDBClipboardStore {
     /// archiving by schema.
     public func promoteToSnippet(id: UUID, title: String? = nil) async throws {
         try await writer.write { db in
+            guard let existing = try ClipRow.fetchOne(db, key: id.uuidString) else { return }
+            let isLiteralText: Bool
+            if existing.isSnippet {
+                isLiteralText = existing.isLiteralText
+            } else {
+                let kind = ClipContentKind(rawValue: existing.kind) ?? .text
+                isLiteralText = SnippetTemplate.shouldDefaultToLiteral(
+                    kind: kind, text: existing.contentText ?? "")
+            }
             if let title {
                 try db.execute(
-                    sql: "UPDATE clip SET isSnippet = 1, title = ?, updatedAt = ? WHERE id = ?",
-                    arguments: [title, Date(), id.uuidString])
+                    sql: """
+                        UPDATE clip
+                        SET isSnippet = 1, isLiteralText = ?, title = ?, updatedAt = ?
+                        WHERE id = ?
+                        """,
+                    arguments: [isLiteralText, title, Date(), id.uuidString])
             } else {
                 try db.execute(
-                    sql: "UPDATE clip SET isSnippet = 1, updatedAt = ? WHERE id = ?",
-                    arguments: [Date(), id.uuidString])
+                    sql: """
+                        UPDATE clip SET isSnippet = 1, isLiteralText = ?, updatedAt = ?
+                        WHERE id = ?
+                        """,
+                    arguments: [isLiteralText, Date(), id.uuidString])
             }
         }
     }
@@ -147,9 +163,11 @@ extension GRDBClipboardStore {
     {
         let trimmedLanguage = language?.trimmingCharacters(in: .whitespacesAndNewlines)
         let tags = (trimmedLanguage?.isEmpty == false) ? ["lang:\(trimmedLanguage!)"] : []
+        let isLiteral = SnippetTemplate.shouldDefaultToLiteral(kind: .code, text: text)
         let item = ClipItem(
             kind: .code, title: title, preview: String(text.prefix(120)),
-            contentHash: ClipItem.hash(of: text, kind: .code), tags: tags)
+            contentHash: ClipItem.hash(of: text, kind: .code), tags: tags,
+            isLiteralText: isLiteral)
         var row = ClipRow(item: item)
         row.contentText = text
         row.isSnippet = true
@@ -167,8 +185,19 @@ extension GRDBClipboardStore {
                 return
             }
             try Self.writeSnippetEdit(
-                row, title: title, text: text, keyword: row.keyword, now: .now, in: db)
+                row,
+                edit: SnippetEdit(
+                    title: title, text: text, keyword: row.keyword,
+                    isLiteralText: row.isLiteralText),
+                now: .now, in: db)
         }
+    }
+
+    struct SnippetEdit {
+        let title: String
+        let text: String
+        let keyword: String?
+        let isLiteralText: Bool
     }
 
     /// The bookkeeping every snippet edit shares, run inside the caller's write
@@ -177,22 +206,22 @@ extension GRDBClipboardStore {
     /// upload; an unchanged save never clears an already-pending one. Only a
     /// changed body discards the stale semantic vector.
     static func writeSnippetEdit(
-        _ row: ClipRow, title: String, text: String, keyword: String?, now: Date,
-        in db: Database
+        _ row: ClipRow, edit: SnippetEdit, now: Date, in db: Database
     ) throws {
-        let sharedFieldsChanged = row.title != title || row.contentText != text
+        let sharedFieldsChanged = row.title != edit.title || row.contentText != edit.text
         try db.execute(
             sql: """
                 UPDATE clip SET title = ?, contentText = ?, preview = ?, keyword = ?,
+                    isLiteralText = ?,
                     updatedAt = CASE WHEN ? THEN ? ELSE updatedAt END,
                     needsUpload = CASE WHEN ? THEN 1 ELSE needsUpload END
                 WHERE id = ? AND isSnippet = 1
                 """,
             arguments: [
-                title, text, String(text.prefix(120)), keyword, sharedFieldsChanged, now,
-                sharedFieldsChanged, row.id
+                edit.title, edit.text, String(edit.text.prefix(120)), edit.keyword,
+                edit.isLiteralText, sharedFieldsChanged, now, sharedFieldsChanged, row.id
             ])
-        if row.contentText != text {
+        if row.contentText != edit.text {
             try db.execute(sql: "DELETE FROM clip_embedding WHERE clipID = ?", arguments: [row.id])
         }
     }

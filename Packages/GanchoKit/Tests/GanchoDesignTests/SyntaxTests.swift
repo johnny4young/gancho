@@ -66,6 +66,21 @@ struct SyntaxTests {
         #expect(!tokens.contains { $0.text == "greet" })
     }
 
+    @Test("Suppressing placeholders leaves braces as plain text and preserves code tokens")
+    func suppressPlaceholdersForLiteralSnippets() {
+        let source = "import {useState} from 'react'\nfunc f() {return}"
+        let withPlaceholders = GanchoSyntax.tokens(in: source)
+        #expect(withPlaceholders.contains { $0.kind == .placeholder })
+
+        let literal = GanchoSyntax.tokens(in: source, includePlaceholders: false)
+        #expect(!literal.contains { $0.kind == .placeholder })
+        let texts = literal.map { (String(source[$0.range]), $0.kind) }
+        #expect(texts.contains { $0.0 == "import" && $0.1 == .keyword })
+        #expect(texts.contains { $0.0 == "'react'" && $0.1 == .string })
+        #expect(texts.contains { $0.0 == "func" && $0.1 == .keyword })
+        #expect(texts.contains { $0.0 == "return" && $0.1 == .keyword })
+    }
+
     @Test("Keyword matching is word-bounded, not substring (no false positives)")
     func keywordWordBoundary() {
         // "defunct" contains the substring "func"; "functions" contains

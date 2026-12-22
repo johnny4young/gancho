@@ -105,4 +105,72 @@ struct SnippetDraftTests {
         #expect(!draft.isMissing)
         #expect(draft.snippetID == second)
     }
+
+    @Test("isLiteralText participates in dirty tracking and survives reload when edited")
+    func literalToggleTracksDirtyAndReloads() {
+        var draft = SnippetDraft(snippetID: first, stored: stored)
+        #expect(!draft.isDirty)
+        draft.edited.isLiteralText = true
+        #expect(draft.isDirty)
+
+        var incoming = stored
+        incoming.title = "Renamed"
+        draft.reload(snippetID: first, stored: incoming)
+        #expect(draft.edited.title == "Renamed")
+        #expect(draft.edited.isLiteralText)
+
+        // Untouched literal flag follows the store on reload.
+        var clean = SnippetDraft(snippetID: first, stored: stored)
+        incoming.isLiteralText = true
+        clean.reload(snippetID: first, stored: incoming)
+        #expect(clean.edited.isLiteralText)
+        #expect(!clean.isDirty)
+    }
+
+    @Test("SnippetDraftSaveQueue coalesces rapid edit + toggle and never auto-retries failures")
+    func saveQueueCoalescingAndFailureSuppression() {
+        var queue = SnippetDraftSaveQueue()
+        var draft = SnippetDraft(snippetID: first, stored: stored)
+        draft.edited.body = "Updated body"
+
+        // Save 1 starts.
+        let startedFirst = queue.enqueue(isSaving: false, draft: draft)
+        #expect(startedFirst)
+        let save1Fields = draft.edited
+
+        // While Save 1 is in flight, user toggles Literal text -> pendingSave is recorded.
+        draft.edited.isLiteralText = true
+        let startedWhileBusy = queue.enqueue(isSaving: true, draft: draft)
+        #expect(!startedWhileBusy)
+        #expect(queue.pendingSave)
+
+        // Save 1 succeeds -> markSaved updates stored to save1Fields, still dirty on isLiteralText.
+        draft.markSaved(snippetID: first, save1Fields)
+        let needsFollowUp = queue.complete(succeeded: true, snippetID: first, draft: draft)
+        #expect(needsFollowUp)
+        #expect(!queue.pendingSave)
+
+        // Save 2 starts; while in flight, another edit arrives, then Save 2 FAILS.
+        let startedSecond = queue.enqueue(isSaving: false, draft: draft)
+        #expect(startedSecond)
+        draft.edited.title = "Another edit"
+        let queuedDuringFailure = queue.enqueue(isSaving: true, draft: draft)
+        #expect(!queuedDuringFailure)
+        let retryAfterFailure = queue.complete(succeeded: false, snippetID: first, draft: draft)
+        #expect(!retryAfterFailure, "failed save must not auto-retry")
+        #expect(!queue.pendingSave)
+
+        // Rapid toggle on -> off while Save 1 is in flight still coalesces after markSaved.
+        var flipped = SnippetDraft(snippetID: first, stored: stored)
+        flipped.edited.isLiteralText = true
+        let startedFlip = queue.enqueue(isSaving: false, draft: flipped)
+        #expect(startedFlip)
+        let onFields = flipped.edited
+        flipped.edited.isLiteralText = false
+        let queuedFlipBack = queue.enqueue(isSaving: true, draft: flipped)
+        #expect(!queuedFlipBack)
+        flipped.markSaved(snippetID: first, onFields)
+        let needsFlipFollowUp = queue.complete(succeeded: true, snippetID: first, draft: flipped)
+        #expect(needsFlipFollowUp)
+    }
 }

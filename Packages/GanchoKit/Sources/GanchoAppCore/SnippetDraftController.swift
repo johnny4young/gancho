@@ -13,7 +13,8 @@ public struct SnippetDraftController: Sendable {
     ) async throws -> Bool where Store: SnippetDraftStoring & ClipReading {
         guard
             try await store.updateSnippetDraft(
-                id: id, title: fields.title, text: fields.body, keyword: fields.keyword)
+                id: id, title: fields.title, text: fields.body, keyword: fields.keyword,
+                isLiteralText: fields.isLiteralText)
         else { return false }
         if let saved = try await store.item(id: id) { await engine.enqueue([saved]) }
         return true

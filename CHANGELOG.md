@@ -45,6 +45,21 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Code snippets preserve braces, support escaping, and offer Literal text mode**
+  (macOS): blank braces (`{ }`) and CSS-style blocks with a leading space before
+  a colon (`{ color: red }`) now stay literal instead of being parsed as fields
+  (note: `{ name: World }` with a leading space before `:` is now literal; use
+  `{name:World}` or `{name : World}` for defaults). Outside the fill sheet, a
+  field with neither a value nor a default keeps its braces intact instead of
+  becoming empty. Prefix braces with `\` (`\{` / `\}`) to paste literal braces
+  inside templates (pairs of backslashes before a brace collapse, so `\\{name}`
+  emits `\` before the filled field; existing snippets containing both `\{` and
+  real placeholders such as `C:\Users\{name}` stay in template mode and can
+  double the backslash to `\\{name}`). Each snippet also has a device-local
+  **Literal text** switch in the Library editor that skips placeholder parsing,
+  hides placeholder chips and tinting, and pastes verbatim; newly created or
+  promoted code snippets enable it by default unless they already use
+  `{clipboard}`, `{date}`, or `{cursor}`.
 - **Paste-backs and CLI secrets stay off Universal Clipboard** (macOS): pasting
   a clip or a transform into an app no longer replaces the clipboard on your
   other devices or shows up in other clipboard managers. Copy still reaches your

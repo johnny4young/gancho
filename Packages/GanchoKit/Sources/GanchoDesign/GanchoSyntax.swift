@@ -53,7 +53,9 @@ public enum GanchoSyntax {
     // swiftlint:disable cyclomatic_complexity function_body_length
     /// Tokenize `source` once, left to right; earlier matches win, so a keyword
     /// inside a comment or a number inside a string is not double-classified.
-    public static func tokens(in source: String) -> [Token] {
+    /// Pass `includePlaceholders: false` for literal snippets so `{...}` stays
+    /// code rather than picking up template-placeholder highlighting.
+    public static func tokens(in source: String, includePlaceholders: Bool = true) -> [Token] {
         // swiftlint:enable cyclomatic_complexity function_body_length
         var tokens: [Token] = []
         var i = source.startIndex
@@ -119,7 +121,7 @@ public enum GanchoSyntax {
             // no nested brace, and crucially NO internal whitespace, so code
             // braces like `{ return }` or `{ margin: 0 }` are left alone.
             // Highlight only; the fill-in flow lives elsewhere.
-            if c == "{" {
+            if includePlaceholders, c == "{" {
                 let afterBrace = source.index(after: i)
                 if let close = source[afterBrace...].firstIndex(of: "}") {
                     let inner = source[afterBrace..<close]

@@ -48,9 +48,10 @@ struct DatabaseMigrationTests {
                 "v31-mcp-access-context",
                 "v32-snippet-suggestions",
                 "v33-last-pasted",
-                "v34-quick-paste-indexes"
+                "v34-quick-paste-indexes",
+                "v35-snippet-literal"
             ])
-        #expect(Set(GanchoDatabaseMigrator.identifiers).count == 34)
+        #expect(Set(GanchoDatabaseMigrator.identifiers).count == 35)
     }
 
     @Test(
@@ -79,7 +80,9 @@ struct DatabaseMigrationTests {
             try String.fetchAll(db, sql: "SELECT name FROM pragma_table_info('clip')")
         }
         #expect(clipColumns.contains("imageWidth") && clipColumns.contains("imageHeight"))
+        #expect(clipColumns.contains("isLiteralText"))
         #expect(item.imageInfo == nil)
+        #expect(!item.isLiteralText)
     }
 
     @Test("v28 takes uploaded secrets out of iCloud and keeps them on the device")
@@ -435,6 +438,45 @@ struct DatabaseMigrationTests {
                 id.uuidString, date, date, "legacy \(marker)", "hash-\(marker)",
                 "body \(marker)"
             ])
+    }
+}
+
+extension DatabaseMigrationTests {
+    @Test("v35 adds isLiteralText defaulting to 0 and backfills escape-only snippets")
+    func snippetLiteralMigration() async throws {
+        let (store, directory) = try makeStore()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try store.migrate(upTo: GanchoDatabaseMigrator.Identifier.quickPasteIndexes.rawValue)
+
+        let sedSnippet = UUID()
+        let mixedSnippet = UUID()
+        let plainSnippet = UUID()
+        let escapedClip = UUID()
+        try await store.writer.write { db in
+            for (id, body, isSnippet) in [
+                (sedSnippet, #"a\{2,3\}"#, 1),
+                (mixedSnippet, #"C:\Users\{name}"#, 1),
+                (plainSnippet, "Hello {name}", 1),
+                (escapedClip, #"a\{2,3\}"#, 0)
+            ] {
+                try Self.insertLegacyClip(id: id, marker: id.uuidString, in: db)
+                try db.execute(
+                    sql: """
+                        UPDATE clip
+                        SET contentText = ?, isSnippet = ?, syncSystemFields = ?, needsUpload = 0
+                        WHERE id = ?
+                        """,
+                    arguments: [body, isSnippet, Data([1]), id.uuidString])
+            }
+        }
+
+        try store.migrate()
+
+        #expect(try await store.item(id: sedSnippet)?.isLiteralText == true)
+        #expect(try await store.item(id: mixedSnippet)?.isLiteralText == false)
+        #expect(try await store.item(id: plainSnippet)?.isLiteralText == false)
+        #expect(try await store.item(id: escapedClip)?.isLiteralText == false)
+        #expect(try await store.pendingUploadIDs().isEmpty)
     }
 }
 

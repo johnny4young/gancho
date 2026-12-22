@@ -65,8 +65,68 @@ struct SnippetPlaceholderTests {
         #expect(
             placeholders("{name: spaced }") == [.field(name: "name", defaultValue: " spaced ")])
         #expect(placeholders("{name:a|b}") == [.field(name: "name", defaultValue: "a|b")])
-        #expect(placeholders("{ }") == [.field(name: "", defaultValue: nil)])
-        #expect(render("a{ }b") == "ab", "a blank field never leaves braces")
+        #expect(placeholders("{ }").isEmpty)
+        #expect(render("a{ }b") == "a{ }b", "blank braces stay literal")
+        #expect(!SnippetTemplate.needsFilling("func f() { }"))
+    }
+
+    @Test("All six code snippets stay intact when filled with no values")
+    func codeSnippetsStayIntactWithoutValues() {
+        let samples = [
+            "import { useState } from 'react'",
+            "<li key={id}>{name}</li>",
+            "for i in $(ls); do echo ${i}; done",
+            "a { color: red }",
+            #"\frac{a}{b}"#,
+            "func f() { }"
+        ]
+        for sample in samples {
+            #expect(SnippetTemplate.fill(sample, values: [:]) == sample, "\(sample)")
+        }
+        #expect(!SnippetTemplate.needsFilling("a { color: red }"))
+        #expect(!SnippetTemplate.needsFilling("func f() { }"))
+    }
+
+    @Test(
+        "Spaced field names without defaults and trailing-space defaults keep working; CSS blocks stay literal"
+    )
+    func spacedFieldAndCSSRules() {
+        #expect(placeholders("{ name }") == [.field(name: "name", defaultValue: nil)])
+        #expect(placeholders("{name : World}") == [.field(name: "name", defaultValue: " World")])
+        #expect(placeholders("{ color: red }").isEmpty)
+        #expect(placeholders("{ name: World }").isEmpty)
+        #expect(placeholders("{   }").isEmpty)
+        #expect(render("a { color: red }") == "a { color: red }")
+    }
+
+    @Test("Backslash runs before braces escape cleanly; non-brace backslashes stay verbatim")
+    func backslashEscapes() {
+        #expect(placeholders(#"\{name\}"#).isEmpty)
+        #expect(SnippetTemplate.fill(#"\{name\}"#, values: ["name": "Alice"]) == "{name}")
+        #expect(SnippetTemplate.fill(#"\\{name}"#, values: ["name": "Alice"]) == #"\Alice"#)
+        #expect(placeholders(#"\\\{name\}"#).isEmpty)
+        #expect(SnippetTemplate.fill(#"\\\{name\}"#, values: ["name": "Alice"]) == #"\{name}"#)
+        #expect(SnippetTemplate.fill(#"\\\\{name}"#, values: ["name": "Alice"]) == #"\\Alice"#)
+
+        #expect(SnippetTemplate.fill(#"\frac{a}{b}"#, values: [:]) == #"\frac{a}{b}"#)
+        #expect(SnippetTemplate.fill(#"C:\Users\alice"#, values: [:]) == #"C:\Users\alice"#)
+        #expect(SnippetTemplate.fill(#"a\nb\tc"#, values: [:]) == #"a\nb\tc"#)
+        #expect(
+            SnippetTemplate.render(#"\{name\} {clipboard}"#, keepingDeferred: true).text
+                == "{name} {clipboard}")
+        #expect(SnippetTemplate.modifierInsertionPoint(in: #"\{name\}"#, caret: 4) == nil)
+    }
+
+    @Test("Repeated fields adopt the first non-nil default; omitted vs empty values differ")
+    func repeatedFieldDefaultsAndEmptyValues() {
+        let fields = SnippetTemplate.fields(in: "{name} and {name:World} and {name:Other}")
+        #expect(fields == [SnippetTemplate.Field(name: "name", defaultValue: "World")])
+        #expect(SnippetTemplate.fill("Hi {name}", values: [:]) == "Hi {name}")
+        #expect(SnippetTemplate.fill("Hi {name}", values: ["name": ""]) == "Hi ")
+        #expect(SnippetTemplate.fill("Hi {name:World}", values: [:]) == "Hi World")
+        #expect(SnippetTemplate.fill("Hi {name:World}", values: ["name": ""]) == "Hi ")
+        #expect(
+            SnippetTemplate.fill("Hi {name | uppercase}", values: [:]) == "Hi {name | uppercase}")
     }
 
     @Test("Reserved names aren't fields; the sheet is needed only to type or pick")
@@ -256,5 +316,95 @@ struct SnippetPlaceholderTests {
             store, "gone", minutesAgo: 1, expiresAt: Date.now.addingTimeInterval(-60))
         try await insert(store, "here", minutesAgo: 2)
         #expect(try await store.historyTextForSnippet(offset: 0)?.text == "here")
+    }
+
+    // MARK: - Literal text mode & defaults
+
+    @Test("shouldDefaultToLiteral enables literal mode for code without reserved placeholders")
+    func shouldDefaultToLiteralRules() {
+        let codeSamples = [
+            "import { useState } from 'react'",
+            "<li key={id}>{name}</li>",
+            "for i in $(ls); do echo ${i}; done",
+            "a { color: red }",
+            #"\frac{a}{b}"#,
+            "func f() { }"
+        ]
+        for sample in codeSamples {
+            #expect(SnippetTemplate.shouldDefaultToLiteral(kind: .code, text: sample))
+            #expect(!SnippetTemplate.shouldDefaultToLiteral(kind: .text, text: sample))
+        }
+        #expect(!SnippetTemplate.shouldDefaultToLiteral(kind: .code, text: "let x = {clipboard}"))
+        #expect(!SnippetTemplate.shouldDefaultToLiteral(kind: .code, text: "// {date}"))
+        #expect(!SnippetTemplate.shouldDefaultToLiteral(kind: .code, text: "func f() { {cursor} }"))
+        #expect(
+            SnippetTemplate.shouldDefaultToLiteral(kind: .code, text: #"let x = \{clipboard\}"#))
+    }
+
+    @Test(
+        "promoteToSnippet applies code default once and never overrides a user choice on re-promote"
+    )
+    func promoteToSnippetLiteralDefault() async throws {
+        let store = try makeStore()
+        let codeClip = try await insert(
+            store, "import { useState } from 'react'", minutesAgo: 1, kind: .code)
+        let textClip = try await insert(store, "Hello {name}", minutesAgo: 2, kind: .text)
+        let reservedCode = try await insert(
+            store, "let pasted = {clipboard}", minutesAgo: 3, kind: .code)
+
+        try await store.promoteToSnippet(id: codeClip.id, title: "React import")
+        try await store.promoteToSnippet(id: textClip.id, title: "Greeting")
+        try await store.promoteToSnippet(id: reservedCode.id, title: "Clipboard code")
+
+        #expect(try await store.item(id: codeClip.id)?.isLiteralText == true)
+        #expect(try await store.item(id: textClip.id)?.isLiteralText == false)
+        #expect(try await store.item(id: reservedCode.id)?.isLiteralText == false)
+
+        // User turns Literal text off; calling promoteToSnippet again must keep it off.
+        #expect(
+            try await store.updateSnippetDraft(
+                id: codeClip.id, title: "React import", text: "import { useState } from 'react'",
+                keyword: nil, isLiteralText: false))
+        #expect(try await store.item(id: codeClip.id)?.isLiteralText == false)
+        try await store.promoteToSnippet(id: codeClip.id, title: "React import renamed")
+        #expect(try await store.item(id: codeClip.id)?.isLiteralText == false)
+    }
+
+    @Test("saveSnippet returns the same isLiteralText value stored in SQLite")
+    func saveSnippetMatchesStoredLiteralFlag() async throws {
+        let store = try makeStore()
+        let literal = try await store.saveSnippet(
+            title: "Hook", text: "import { useState } from 'react'", language: "ts")
+        let template = try await store.saveSnippet(
+            title: "With clipboard", text: "const x = {clipboard};", language: "ts")
+
+        #expect(literal.isLiteralText)
+        #expect(try await store.item(id: literal.id)?.isLiteralText == true)
+        #expect(!template.isLiteralText)
+        #expect(try await store.item(id: template.id)?.isLiteralText == false)
+    }
+
+    @Test("Remote sync updates preserve local-only isLiteralText")
+    func syncPreservesLocalLiteralFlag() async throws {
+        let store = try makeStore()
+        let base = Date(timeIntervalSince1970: 1_800_000_000)
+        let original = ClipItem(
+            updatedAt: base, kind: .code, title: "Code", preview: "a { b }",
+            contentHash: "sync-literal", isLiteralText: true)
+        let saved = try await store.saveRecoveredSnippet(
+            item: original, text: "a { b }", keyword: "code", isPro: true)
+        #expect(try await store.item(id: saved.id)?.isLiteralText == true)
+
+        var remote = original
+        remote.updatedAt = base.addingTimeInterval(60)
+        remote.title = "Updated remotely"
+        remote.isLiteralText = false
+        #expect(
+            try await store.applyRemoteUpsert(
+                remote, content: .text("a { c }"), systemFields: Data([9])))
+
+        let after = try #require(try await store.item(id: saved.id))
+        #expect(after.title == "Updated remotely")
+        #expect(after.isLiteralText, "isLiteralText is local-only and must survive remote updates")
     }
 }

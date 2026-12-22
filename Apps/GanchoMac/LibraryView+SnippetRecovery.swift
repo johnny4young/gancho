@@ -34,11 +34,14 @@ extension LibraryView {
                     return
                 }
                 guard before.updatedAt == current.updatedAt,
-                    before.contentHash == current.contentHash
+                    before.contentHash == current.contentHash,
+                    before.isLiteralText == current.isLiteralText
                 else { continue }
                 draft.reload(
                     snippetID: id,
-                    stored: .init(title: current.title, keyword: current.keyword ?? "", body: body))
+                    stored: .init(
+                        title: current.title, keyword: current.keyword ?? "", body: body,
+                        isLiteralText: current.isLiteralText))
                 editingSnippet = snippet
                 return
             }
@@ -87,14 +90,16 @@ extension LibraryView {
     }
 
     func save() {
-        guard let id = draft.snippetID, draft.isDirty, !draft.isMissing, !isSavingDraft else {
-            return
-        }
+        guard let id = draft.snippetID, saveQueue.enqueue(isSaving: isSavingDraft, draft: draft)
+        else { return }
         let fields = draft.edited
         isSavingDraft = true
-        selectionTask = Task {
-            defer { isSavingDraft = false }
-            _ = await writeDraft(id: id, fields: fields)
+        selectionTask = Task { @MainActor in
+            let succeeded = await writeDraft(id: id, fields: fields)
+            isSavingDraft = false
+            if saveQueue.complete(succeeded: succeeded, snippetID: id, draft: draft) {
+                save()
+            }
         }
     }
 
@@ -165,7 +170,7 @@ extension LibraryView {
                     snippetID: recovered.id,
                     stored: .init(
                         title: recovered.title, keyword: recovered.keyword ?? "",
-                        body: prepared.text))
+                        body: prepared.text, isLiteralText: recovered.isLiteralText))
                 selection = destination ?? .snippet(recovered.id)
                 model.recordActivationMilestone(.firstSnippetCreated)
                 model.notifyStoreChanged()

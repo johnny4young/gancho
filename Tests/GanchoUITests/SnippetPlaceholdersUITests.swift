@@ -138,4 +138,56 @@ final class SnippetPlaceholdersUITests: XCTestCase {
         app.typeText("client")
         XCTAssertTrue(waitForValue(of: editor, containing: "{client}"))
     }
+
+    @MainActor
+    func testLiteralTextToggleHidesPlaceholdersAndInsertsWithoutFillSheet() throws {
+        let (app, token) = launch()
+        defer { app.terminate() }
+        XCTAssertTrue(app.textFields["search-field"].firstMatch.appears(within: 15))
+        GanchoUITestCommands.post("library", token: token)
+        let library = app.windows["Library"].firstMatch
+        XCTAssertTrue(library.appears(within: 5))
+
+        let greetingRow = library.staticTexts["Seed greeting"].firstMatch
+        XCTAssertTrue(greetingRow.appears(within: 8))
+        try SynthesizedInput.requireForeground(app)
+        greetingRow.click()
+        let editor = library.textViews["snippet-editor"].firstMatch
+        XCTAssertTrue(editor.appears(within: 5))
+        XCTAssertTrue(waitForValue(of: editor, containing: "{name}"))
+
+        let chips = library.descendants(matching: .any)["insert-placeholder-chips"].firstMatch
+        XCTAssertTrue(chips.appears(within: 5))
+
+        let toggle =
+            library.switches["snippet-literal-toggle"].firstMatch.exists
+            ? library.switches["snippet-literal-toggle"].firstMatch
+            : library.checkBoxes["snippet-literal-toggle"].firstMatch
+        XCTAssertTrue(toggle.appears(within: 5))
+        toggle.click()
+        XCTAssertTrue(chips.waitForNonexistence(timeout: 5))
+
+        // Reloading another snippet and returning proves the toggle persisted.
+        let signOffRow = library.staticTexts["Seed sign-off"].firstMatch
+        XCTAssertTrue(signOffRow.appears(within: 5))
+        signOffRow.click()
+        XCTAssertTrue(waitForValue(of: editor, containing: "Best regards"))
+        greetingRow.click()
+        XCTAssertTrue(waitForValue(of: editor, containing: "{name}"))
+        XCTAssertFalse(chips.exists)
+
+        // Invoking the keyword in the panel inserts directly without opening the fill sheet.
+        GanchoUITestCommands.post("openPanel", token: token)
+        let search = app.textFields["search-field"].firstMatch
+        XCTAssertTrue(search.appears(within: 10))
+        try SynthesizedInput.requireForeground(app)
+        search.click()
+        search.typeText("hi")
+        let banner = app.buttons["snippet-insert-banner"].firstMatch
+        XCTAssertTrue(banner.appears(within: 5))
+        banner.click()
+        XCTAssertFalse(
+            app.sheets.firstMatch.appears(within: 2),
+            "literal snippet must bypass the placeholder fill sheet")
+    }
 }

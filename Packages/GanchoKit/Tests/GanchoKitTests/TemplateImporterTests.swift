@@ -17,11 +17,13 @@ struct SnippetTemplateTests {
         #expect(SnippetTemplate.isTemplate("plain text") == false)
     }
 
-    @Test("Fill applies values everywhere, defaults fill the gaps")
+    @Test("Fill applies values everywhere, defaults fill the gaps, omitted fields stay literal")
     func filling() {
         let template = "Hi {name:World}, {greeting} {name:World}. Count: {n}"
         let filled = SnippetTemplate.fill(template, values: ["greeting": "hola"])
-        #expect(filled == "Hi World, hola World. Count: ")
+        #expect(filled == "Hi World, hola World. Count: {n}")
+        let cleared = SnippetTemplate.fill(template, values: ["greeting": "hola", "n": ""])
+        #expect(cleared == "Hi World, hola World. Count: ")
         let full = SnippetTemplate.fill(
             template, values: ["name": "Ana", "greeting": "q", "n": "3"])
         #expect(full == "Hi Ana, q Ana. Count: 3")

@@ -4,7 +4,8 @@ import Foundation
 /// result. Fields ask for a value, with an optional default (`{name:World}`),
 /// and repeat as one. `{clipboard}`, `{clipboard offset=1}`, `{date}`,
 /// `{date +2d}` and `{cursor}` fill themselves, and `| trim` or `| uppercase`
-/// can follow any of them but the cursor. Anything else stays literal.
+/// can follow any of them but the cursor. `\{` and `\}` escape literal braces
+/// (with backslash-run parity before braces); anything else stays literal.
 public enum SnippetTemplate {
     public struct Field: Sendable, Equatable, Identifiable {
         public var id: String { name }
@@ -42,19 +43,102 @@ public enum SnippetTemplate {
         public let text: String
         /// Characters between the first `{cursor}` and the end; nil without one.
         public let charactersAfterCursor: Int?
+
+        public init(text: String, charactersAfterCursor: Int?) {
+            self.text = text
+            self.charactersAfterCursor = charactersAfterCursor
+        }
+    }
+
+    private enum Segment {
+        case literal(String)
+        case token(Token)
     }
 
     /// Every placeholder, in order.
     public static func tokens(in template: String) -> [Token] {
-        guard let regex = try? NSRegularExpression(pattern: #"\{([^{}]*)\}"#) else { return [] }
-        return regex.matches(in: template, range: NSRange(template.startIndex..., in: template))
-            .compactMap { match in
-                guard let full = Range(match.range, in: template),
-                    let inner = Range(match.range(at: 1), in: template),
-                    let parsed = parse(template[inner])
-                else { return nil }
-                return Token(range: full, placeholder: parsed.0, modifiers: parsed.1)
+        scan(template).compactMap { segment in
+            if case .token(let token) = segment { return token }
+            return nil
+        }
+    }
+
+    /// Whether a newly created or promoted snippet should default to literal mode:
+    /// code snippets default to literal unless they already use a reserved placeholder.
+    public static func shouldDefaultToLiteral(kind: ClipContentKind, text: String) -> Bool {
+        guard kind == .code else { return false }
+        return !tokens(in: text).contains { token in
+            switch token.placeholder {
+            case .clipboard, .date, .cursor: true
+            case .field: false
             }
+        }
+    }
+
+    private static func scan(_ template: String) -> [Segment] {
+        var segments: [Segment] = []
+        var i = template.startIndex
+        let end = template.endIndex
+        while i < end {
+            let char = template[i]
+            if char == "\\" {
+                let (text, next) = consumeBackslashes(in: template, from: i)
+                if !text.isEmpty { segments.append(.literal(text)) }
+                i = next
+            } else if char == "{" {
+                if let token = consumeToken(in: template, from: i) {
+                    segments.append(.token(token))
+                    i = token.range.upperBound
+                } else {
+                    segments.append(.literal("{"))
+                    i = template.index(after: i)
+                }
+            } else {
+                var j = template.index(after: i)
+                while j < end, template[j] != "\\", template[j] != "{" {
+                    j = template.index(after: j)
+                }
+                segments.append(.literal(String(template[i..<j])))
+                i = j
+            }
+        }
+        return segments
+    }
+
+    /// Backslash runs directly before `{` or `}` collapse pairs (`k / 2`); an odd
+    /// count escapes the brace. Backslash runs elsewhere stay verbatim.
+    private static func consumeBackslashes(
+        in template: String, from start: String.Index
+    ) -> (text: String, next: String.Index) {
+        var runEnd = start
+        var count = 0
+        while runEnd < template.endIndex, template[runEnd] == "\\" {
+            runEnd = template.index(after: runEnd)
+            count += 1
+        }
+        guard runEnd < template.endIndex,
+            template[runEnd] == "{" || template[runEnd] == "}"
+        else {
+            return (String(template[start..<runEnd]), runEnd)
+        }
+        let slashes = String(repeating: "\\", count: count / 2)
+        if !count.isMultiple(of: 2) {
+            return (slashes + String(template[runEnd]), template.index(after: runEnd))
+        }
+        return (slashes, runEnd)
+    }
+
+    private static func consumeToken(in template: String, from open: String.Index) -> Token? {
+        let afterOpen = template.index(after: open)
+        var j = afterOpen
+        while j < template.endIndex, template[j] != "{", template[j] != "}" {
+            j = template.index(after: j)
+        }
+        guard j < template.endIndex, template[j] == "}",
+            let parsed = parse(template[afterOpen..<j])
+        else { return nil }
+        return Token(
+            range: open..<template.index(after: j), placeholder: parsed.0, modifiers: parsed.1)
     }
 
     private static func parse(_ inner: Substring) -> (Placeholder, [Modifier])? {
@@ -106,20 +190,36 @@ public enum SnippetTemplate {
         guard !rawName.isEmpty,
             rawName.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || "_ ".contains($0)) })
         else { return nil }
+        // Leading whitespace before `:` distinguishes CSS blocks (`{ color: red }`) from fields.
+        if colon != nil, rawName.first == " " { return nil }
+        let name = rawName.trimmingCharacters(in: .whitespaces)
+        guard !name.isEmpty else { return nil }
         return .field(
-            name: rawName.trimmingCharacters(in: .whitespaces),
+            name: name,
             defaultValue: colon.map { String(text[text.index(after: $0)...]) })
     }
 
     /// Fields in first-appearance order, deduplicated by name.
+    /// When a field repeats, the first non-nil default is adopted.
     public static func fields(in template: String) -> [Field] {
-        var seen = Set<String>()
-        return tokens(in: template).compactMap { token in
-            guard case .field(let name, let defaultValue) = token.placeholder, !name.isEmpty,
-                seen.insert(name).inserted
-            else { return nil }
-            return Field(name: name, defaultValue: defaultValue)
+        var order: [String] = []
+        var indexByName: [String: Int] = [:]
+        var defaults: [String?] = []
+        for token in tokens(in: template) {
+            guard case .field(let name, let defaultValue) = token.placeholder, !name.isEmpty else {
+                continue
+            }
+            if let index = indexByName[name] {
+                if defaults[index] == nil, let defaultValue {
+                    defaults[index] = defaultValue
+                }
+            } else {
+                indexByName[name] = order.count
+                order.append(name)
+                defaults.append(defaultValue)
+            }
         }
+        return zip(order, defaults).map { Field(name: $0, defaultValue: $1) }
     }
 
     /// The day offsets of its date placeholders, each once, in order.
@@ -166,8 +266,8 @@ public enum SnippetTemplate {
         calendar.date(byAdding: .day, value: dayOffset, to: now) ?? now
     }
 
-    /// Fills every occurrence; a missing field falls back to its default, then
-    /// to the empty string, so pasted output never keeps braces.
+    /// Fills every occurrence; an omitted field falls back to its default, or
+    /// stays verbatim when it has neither a value nor a default.
     public static func fill(_ template: String, values: [String: String]) -> String {
         render(template, values: values).text
     }
@@ -181,36 +281,41 @@ public enum SnippetTemplate {
     ) -> Rendered {
         var result = ""
         var cursorOffset: Int?
-        var position = template.startIndex
-        for token in tokens(in: template) {
-            result += template[position..<token.range.lowerBound]
-            position = token.range.upperBound
-            let value: String
-            switch token.placeholder {
-            case .field(let name, let defaultValue):
-                value = values[name] ?? defaultValue ?? ""
-            case .date(let dayOffset):
-                let date =
-                    dates[dayOffset]
-                    ?? defaultDate(dayOffset: dayOffset, now: now, calendar: calendar)
-                value = date.formatted(date: .abbreviated, time: .omitted)
-            case .clipboard(let offset):
-                if keepingDeferred {
-                    result += template[token.range]
+        for segment in scan(template) {
+            switch segment {
+            case .literal(let text):
+                result += text
+            case .token(let token):
+                let value: String
+                switch token.placeholder {
+                case .field(let name, let defaultValue):
+                    guard let resolved = values[name] ?? defaultValue else {
+                        result += template[token.range]
+                        continue
+                    }
+                    value = resolved
+                case .date(let dayOffset):
+                    let date =
+                        dates[dayOffset]
+                        ?? defaultDate(dayOffset: dayOffset, now: now, calendar: calendar)
+                    value = date.formatted(date: .abbreviated, time: .omitted)
+                case .clipboard(let offset):
+                    if keepingDeferred {
+                        result += template[token.range]
+                        continue
+                    }
+                    value = clipboard[offset] ?? ""
+                case .cursor:
+                    if keepingDeferred {
+                        result += template[token.range]
+                    } else if cursorOffset == nil {
+                        cursorOffset = result.utf16.count
+                    }
                     continue
                 }
-                value = clipboard[offset] ?? ""
-            case .cursor:
-                if keepingDeferred {
-                    result += template[token.range]
-                } else if cursorOffset == nil {
-                    cursorOffset = result.utf16.count
-                }
-                continue
+                result += token.modifiers.reduce(value) { $1.apply(to: $0) }
             }
-            result += token.modifiers.reduce(value) { $1.apply(to: $0) }
         }
-        result += template[position...]
         return Rendered(
             text: result,
             charactersAfterCursor: cursorOffset.map {

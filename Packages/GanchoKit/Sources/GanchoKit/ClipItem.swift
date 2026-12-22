@@ -42,6 +42,9 @@ public struct ClipItem: Identifiable, Codable, Equatable, Sendable {
     /// Part boundaries of a merged clip; validate with `split` before use.
     /// Left out of the encoded form so the CLI's JSON keeps its shape.
     public var parts: ClipParts?
+    /// When true, snippet insertion bypasses placeholder parsing and pastes the
+    /// body verbatim. Local only: never synced, and omitted from CLI JSON.
+    public var isLiteralText: Bool = false
 
     private enum CodingKeys: String, CodingKey {
         case id, createdAt, updatedAt, lastUsedAt, kind, title, preview, contentHash
@@ -68,7 +71,8 @@ public struct ClipItem: Identifiable, Codable, Equatable, Sendable {
         keyword: String? = nil,
         uses: Int = 0,
         imageInfo: ClipImageInfo? = nil,
-        parts: ClipParts? = nil
+        parts: ClipParts? = nil,
+        isLiteralText: Bool = false
     ) {
         self.id = id
         self.createdAt = createdAt
@@ -89,6 +93,7 @@ public struct ClipItem: Identifiable, Codable, Equatable, Sendable {
         self.uses = uses
         self.imageInfo = imageInfo
         self.parts = parts
+        self.isLiteralText = isLiteralText
     }
 
     /// What "Move pasted item to top" sorts, groups and ages unpinned rows by.
