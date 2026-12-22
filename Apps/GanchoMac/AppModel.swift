@@ -26,7 +26,8 @@ import SwiftUI
     /// developer's desktop without replacing their clipboard. Opted in by launch
     /// argument only (see `AppModel.makePasteBackService`).
     private struct UITestDiscardingPasteboardWriter: PasteboardWriting {
-        func write(_ content: ClipContent, asPlainText: Bool, concealed: Bool) -> Int { 0 }
+        func write(_ content: ClipContent, asPlainText: Bool, policy: PasteboardWritePolicy) -> Int
+        { 0 }
         func currentText() -> String? { nil }
         func clear(ifUnchangedSince changeCount: Int) {}
     }
@@ -1146,8 +1147,11 @@ final class AppModel {
                 waitForFocusToReturn: {
                     try? await Task.sleep(for: .milliseconds(80))
                 },
-                paste: { [pasteBack] content, asPlainText in
-                    pasteBack.paste(content, asPlainText: asPlainText, concealed: concealed)
+                // Read after the focus hand-back: ⌘V goes to the app in front now.
+                paste: { [pasteBack, weak self] content, asPlainText in
+                    pasteBack.paste(
+                        content, asPlainText: asPlainText, concealed: concealed,
+                        into: self?.currentReuseTargetBundleID())
                 },
                 noticeCopyOnly: { [weak self] in self?.showCopyOnlyToast() }))
     }

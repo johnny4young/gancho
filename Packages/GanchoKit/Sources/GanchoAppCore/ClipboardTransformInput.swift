@@ -28,7 +28,7 @@ public enum ClipboardTransformInput {
     ) -> Outcome {
         let beforeCount = changeCount()
         let beforeTypes = types()
-        guard beforeTypes.isDisjoint(with: SensitivePasteboardTypes.captureVeto) else {
+        guard SensitivePasteboardTypes.allowsInternalRead(types: beforeTypes) else {
             return .refused(.protectedType)
         }
         let text = readString()
@@ -47,7 +47,7 @@ public enum ClipboardTransformInput {
         exceptions: SecretDetectionPolicy = .default
     ) -> Outcome {
         guard !changed else { return .refused(.changed) }
-        guard types.isDisjoint(with: SensitivePasteboardTypes.captureVeto) else {
+        guard SensitivePasteboardTypes.allowsInternalRead(types: types) else {
             return .refused(.protectedType)
         }
         guard let text, !text.isEmpty else { return .refused(.noText) }

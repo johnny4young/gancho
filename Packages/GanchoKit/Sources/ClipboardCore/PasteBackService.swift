@@ -16,18 +16,17 @@
     /// Seams injected for tests: writing the pasteboard, posting the key
     /// event, resolving the layout-aware keycode, and the permission check.
     public protocol PasteboardWriting: Sendable {
-        /// Writes content WITH Gancho's self-write marker (anti re-capture).
-        /// A `concealed` write also carries the nspasteboard.org concealed and
-        /// transient markers and stays off Universal Clipboard, so other
-        /// clipboard managers and other devices leave it alone.
+        /// Writes content with Gancho's self-write marker and the scope/markers
+        /// described by `policy`.
         /// - Returns: the pasteboard change count right after the write.
         @discardableResult
-        func write(_ content: ClipContent, asPlainText: Bool, concealed: Bool) -> Int
+        func write(_ content: ClipContent, asPlainText: Bool, policy: PasteboardWritePolicy) -> Int
         /// Writes content only while the pasteboard's change count is still
         /// `changeCount`: anything copied since then is left untouched.
         @discardableResult
         func writeIfUnchanged(
-            _ content: ClipContent, asPlainText: Bool, concealed: Bool, since changeCount: Int
+            _ content: ClipContent, asPlainText: Bool, policy: PasteboardWritePolicy,
+            since changeCount: Int
         ) -> Int?
         /// Snapshot of the current general-pasteboard text for restoration.
         func currentText() -> String?
@@ -37,17 +36,25 @@
     }
 
     extension PasteboardWriting {
-        /// An ordinary (non-concealed) write.
+        /// An explicit (Handoff-capable) non-concealed user copy.
         @discardableResult
         public func write(_ content: ClipContent, asPlainText: Bool) -> Int {
-            write(content, asPlainText: asPlainText, concealed: false)
+            write(content, asPlainText: asPlainText, policy: .explicitCopy())
+        }
+
+        /// An explicit user copy that stays local and concealed/transient when
+        /// `concealed` is true.
+        @discardableResult
+        public func write(_ content: ClipContent, asPlainText: Bool, concealed: Bool) -> Int {
+            write(content, asPlainText: asPlainText, policy: .explicitCopy(concealed: concealed))
         }
 
         @discardableResult
         public func writeIfUnchanged(
-            _ content: ClipContent, asPlainText: Bool, concealed: Bool, since changeCount: Int
+            _ content: ClipContent, asPlainText: Bool, policy: PasteboardWritePolicy,
+            since changeCount: Int
         ) -> Int? {
-            write(content, asPlainText: asPlainText, concealed: concealed)
+            write(content, asPlainText: asPlainText, policy: policy)
         }
     }
 
@@ -108,16 +115,23 @@
         ///     concealed/transient markers, kept to this Mac, and cleared after
         ///     ``defaultConcealedLifetime`` unless something else was copied
         ///     meanwhile (or the previous content is restored first).
+        ///   - target: bundle ID of the app that receives ⌘V, nil when unknown.
         @discardableResult
         public func paste(
             _ content: ClipContent,
             asPlainText: Bool = false,
             restorePrevious: Bool = false,
-            concealed: Bool = false
+            concealed: Bool = false,
+            into target: String? = nil
         ) -> PasteBackOutcome {
             let previous = restorePrevious ? writer.currentText() : nil
-            let written = writer.write(content, asPlainText: asPlainText, concealed: concealed)
             let trusted = isAccessibilityTrusted()
+            // Without Accessibility the UI offers "Copy", so the write is one.
+            let written = writer.write(
+                content, asPlainText: asPlainText,
+                policy: trusted
+                    ? .paste(into: target, concealed: concealed)
+                    : .explicitCopy(concealed: concealed))
             // A restore (which only follows a posted ⌘V) replaces the secret
             // anyway; otherwise it must not outlive its lifetime.
             if concealed, previous == nil || !trusted {
@@ -136,7 +150,7 @@
                 Task {
                     try? await Task.sleep(for: .milliseconds(300))
                     writer.writeIfUnchanged(
-                        .text(previous), asPlainText: true, concealed: false, since: written)
+                        .text(previous), asPlainText: true, policy: .restore, since: written)
                 }
             }
             return .pasted
@@ -167,20 +181,36 @@
     /// Real pasteboard writer. Every write carries the self-write marker so
     /// the capture monitor never re-captures Gancho's own paste-backs.
     public struct SystemPasteboardWriter: PasteboardWriting {
-        public init() {}
+        typealias Prepare = @Sendable (NSPasteboard, NSPasteboard.ContentsOptions) -> Void
+
+        private let pasteboardName: NSPasteboard.Name
+        private let prepare: Prepare
+
+        private var pasteboard: NSPasteboard { NSPasteboard(name: pasteboardName) }
+
+        public init() {
+            self.init(pasteboardName: .general)
+        }
+
+        /// Tests write to a named pasteboard, and observe `prepare` because
+        /// AppKit offers no way to read the host-only option back.
+        init(
+            pasteboardName: NSPasteboard.Name,
+            prepare: @escaping Prepare = { _ = $0.prepareForNewContents(with: $1) }
+        ) {
+            self.pasteboardName = pasteboardName
+            self.prepare = prepare
+        }
 
         @discardableResult
-        public func write(_ content: ClipContent, asPlainText: Bool, concealed: Bool) -> Int {
-            let pasteboard = NSPasteboard.general
-            if concealed {
-                // Keeps a secret off Universal Clipboard (Handoff to other devices).
-                _ = pasteboard.prepareForNewContents(with: .currentHostOnly)
-            } else {
-                pasteboard.clearContents()
-            }
+        public func write(
+            _ content: ClipContent, asPlainText: Bool, policy: PasteboardWritePolicy
+        ) -> Int {
+            let pasteboard = self.pasteboard
+            prepare(pasteboard, policy.localOnly ? .currentHostOnly : [])
             // Markers go on before the content, so no reader — Gancho's own
             // monitor or another app's — ever sees the content without them.
-            writeMarkers(to: pasteboard, concealed: concealed)
+            writeMarkers(for: policy, to: pasteboard)
             switch content {
             case .text(let text):
                 pasteboard.setString(text, forType: .string)
@@ -198,30 +228,21 @@
                 let urls = paths.map { URL(fileURLWithPath: $0) as NSURL }
                 pasteboard.writeObjects(urls)
                 // writeObjects adds new items; mark the result again.
-                writeMarkers(to: pasteboard, concealed: concealed)
+                writeMarkers(for: policy, to: pasteboard)
             }
             return pasteboard.changeCount
         }
 
-        private func writeMarkers(to pasteboard: NSPasteboard, concealed: Bool) {
-            pasteboard.setString("1", forType: MacPasteboardMonitor.selfWriteMarker)
-            guard concealed else { return }
-            for marker in Self.concealedMarkers {
-                pasteboard.setString("1", forType: marker)
+        private func writeMarkers(for policy: PasteboardWritePolicy, to pasteboard: NSPasteboard) {
+            for marker in policy.markerTypes {
+                pasteboard.setString("1", forType: NSPasteboard.PasteboardType(marker))
             }
         }
 
-        /// The nspasteboard.org markers that ask other clipboard managers not to
-        /// show or record a write — the same ones Gancho honours on capture.
-        public static let concealedMarkers: [NSPasteboard.PasteboardType] = [
-            NSPasteboard.PasteboardType(SensitivePasteboardTypes.concealed),
-            NSPasteboard.PasteboardType(SensitivePasteboardTypes.transient)
-        ]
-
         public func clear(ifUnchangedSince changeCount: Int) {
-            let pasteboard = NSPasteboard.general
+            let pasteboard = self.pasteboard
             guard pasteboard.changeCount == changeCount else { return }
-            _ = pasteboard.prepareForNewContents(with: .currentHostOnly)
+            prepare(pasteboard, .currentHostOnly)
             // The emptied board stays local-only and self-marked.
             pasteboard.setString("1", forType: MacPasteboardMonitor.selfWriteMarker)
             pasteboard.setString(
@@ -230,14 +251,15 @@
 
         @discardableResult
         public func writeIfUnchanged(
-            _ content: ClipContent, asPlainText: Bool, concealed: Bool, since changeCount: Int
+            _ content: ClipContent, asPlainText: Bool, policy: PasteboardWritePolicy,
+            since changeCount: Int
         ) -> Int? {
-            guard NSPasteboard.general.changeCount == changeCount else { return nil }
-            return write(content, asPlainText: asPlainText, concealed: concealed)
+            guard pasteboard.changeCount == changeCount else { return nil }
+            return write(content, asPlainText: asPlainText, policy: policy)
         }
 
         public func currentText() -> String? {
-            let pasteboard = NSPasteboard.general
+            let pasteboard = self.pasteboard
             return Self.readRestorableText(
                 changeCount: { pasteboard.changeCount },
                 types: { NSPasteboardReader.allTypes(on: pasteboard) },
@@ -254,7 +276,7 @@
         ) -> String? {
             let beforeCount = changeCount()
             let beforeTypes = types()
-            guard beforeTypes.isDisjoint(with: SensitivePasteboardTypes.captureVeto) else {
+            guard SensitivePasteboardTypes.allowsInternalRead(types: beforeTypes) else {
                 return nil
             }
             let text = readString()
@@ -266,7 +288,7 @@
         /// Drops prior pasteboard text carrying capture-veto markers so
         /// `restorePrevious` never re-writes another app's secret unconcealed.
         public static func restorableText(_ text: String?, types: Set<String>) -> String? {
-            guard types.isDisjoint(with: SensitivePasteboardTypes.captureVeto) else { return nil }
+            guard SensitivePasteboardTypes.allowsInternalRead(types: types) else { return nil }
             return text
         }
     }

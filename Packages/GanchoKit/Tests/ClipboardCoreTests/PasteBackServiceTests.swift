@@ -12,7 +12,8 @@
         struct Write {
             let content: ClipContent
             let plain: Bool
-            let concealed: Bool
+            let policy: PasteboardWritePolicy
+            var concealed: Bool { policy.concealed }
         }
 
         private let lock = NSLock()
@@ -36,20 +37,23 @@
         }
 
         /// Each write bumps and returns the simulated pasteboard change count.
-        func write(_ content: ClipContent, asPlainText: Bool, concealed: Bool) -> Int {
+        func write(
+            _ content: ClipContent, asPlainText: Bool, policy: PasteboardWritePolicy
+        ) -> Int {
             lock.withLock {
-                _writes.append(Write(content: content, plain: asPlainText, concealed: concealed))
+                _writes.append(Write(content: content, plain: asPlainText, policy: policy))
                 _changeCount += 1
                 return _changeCount
             }
         }
 
         func writeIfUnchanged(
-            _ content: ClipContent, asPlainText: Bool, concealed: Bool, since changeCount: Int
+            _ content: ClipContent, asPlainText: Bool, policy: PasteboardWritePolicy,
+            since changeCount: Int
         ) -> Int? {
             lock.withLock {
                 guard _changeCount == changeCount else { return nil }
-                _writes.append(Write(content: content, plain: asPlainText, concealed: concealed))
+                _writes.append(Write(content: content, plain: asPlainText, policy: policy))
                 _changeCount += 1
                 return _changeCount
             }
@@ -121,8 +125,32 @@
             let outcome = service.paste(.text("hello"))
 
             #expect(outcome == .copiedOnly)
-            #expect(writer.writes.count == 1, "content must still be on the pasteboard")
+            #expect(
+                writer.writes.map(\.policy) == [.explicitCopy()],
+                "a copy the user pastes by hand still reaches their other devices")
             #expect(poster.posted.isEmpty)
+        }
+
+        @Test(
+            "Only an ordinary paste into iPhone Mirroring may use Universal Clipboard",
+            arguments: [
+                (PasteboardWritePolicy.iPhoneMirroringBundleID, false, .explicitCopy()),
+                (
+                    PasteboardWritePolicy.iPhoneMirroringBundleID, true,
+                    .pasteBack(concealed: true)
+                ),
+                ("com.apple.TextEdit", false, .pasteBack()),
+                (nil, false, .pasteBack())
+            ] as [(String?, Bool, PasteboardWritePolicy)])
+        func policyFollowsTarget(
+            target: String?, concealed: Bool, expected: PasteboardWritePolicy
+        ) {
+            let writer = SpyWriter()
+            let service = makeService(writer: writer, poster: SpyPoster(), trusted: true)
+
+            #expect(PasteboardWritePolicy.paste(into: target, concealed: concealed) == expected)
+            service.paste(.text("hello"), concealed: concealed, into: target)
+            #expect(writer.writes.map(\.policy) == [expected])
         }
 
         @Test("Plain-text path forwards the flag to the writer (⌥Enter)")
@@ -153,6 +181,7 @@
                 writer.writes.map(\.content) == [
                     .text("new content"), .text("what was there before")
                 ])
+            #expect(writer.writes.map(\.policy) == [.pasteBack(concealed: false), .restore])
         }
 
         @Test("File references go through as file content for writeObjects")
@@ -179,6 +208,7 @@
             try? await Task.sleep(for: .milliseconds(100))
 
             #expect(writer.writes.map(\.concealed) == [false])
+            #expect(writer.writes.map(\.policy) == [.pasteBack(concealed: false)])
             #expect(writer.clears.isEmpty)
         }
 
@@ -229,7 +259,7 @@
 
             #expect(
                 writer.writes.map(\.content) == [.text("s3cr3t"), .text("what was there before")])
-            #expect(writer.writes.map(\.concealed) == [true, false])
+            #expect(writer.writes.map(\.policy) == [.pasteBack(concealed: true), .restore])
             #expect(writer.clears.isEmpty)
         }
 
@@ -315,55 +345,6 @@
             let untrusted = SpyPoster()
             makeService(writer: SpyWriter(), poster: untrusted, trusted: false).moveCaretBack(by: 3)
             #expect(untrusted.posted.isEmpty)
-        }
-    }
-
-    /// Real-pasteboard marker check — opt-in only: it overwrites the user's
-    /// clipboard, which does not belong in the default suite.
-    @Suite(
-        "SystemPasteboardWriter — marker discipline",
-        .enabled(
-            if: ProcessInfo.processInfo.environment["GANCHO_PASTEBOARD_INTEGRATION"] == "1"))
-    @MainActor
-    struct SystemPasteboardWriterTests {
-        @Test("Every write carries the self-write marker (no re-capture loops)")
-        func markerAlwaysPresent() {
-            let writer = SystemPasteboardWriter()
-            writer.write(.text("gancho paste-back probe"), asPlainText: false)
-
-            let types = NSPasteboard.general.types ?? []
-            #expect(types.contains(MacPasteboardMonitor.selfWriteMarker))
-            #expect(NSPasteboard.general.string(forType: .string) == "gancho paste-back probe")
-            let concealed = NSPasteboard.PasteboardType(SensitivePasteboardTypes.concealed)
-            #expect(!types.contains(concealed))
-        }
-
-        @Test("A concealed write carries the concealed and transient markers")
-        func concealedMarkers() {
-            let writer = SystemPasteboardWriter()
-            writer.write(.text("gancho concealed probe"), asPlainText: false, concealed: true)
-
-            let types = Set((NSPasteboard.general.types ?? []).map(\.rawValue))
-            #expect(types.contains(MacPasteboardMonitor.selfWriteMarker.rawValue))
-            #expect(types.contains(SensitivePasteboardTypes.concealed))
-            #expect(types.contains(SensitivePasteboardTypes.transient))
-        }
-
-        @Test("Clearing empties the board only while nothing new was copied")
-        func clearIfUnchanged() {
-            let writer = SystemPasteboardWriter()
-            let stale = writer.write(.text("first"), asPlainText: false, concealed: true)
-            writer.write(.text("second"), asPlainText: false)
-
-            writer.clear(ifUnchangedSince: stale)
-            #expect(NSPasteboard.general.string(forType: .string) == "second")
-
-            let current = writer.write(.text("third"), asPlainText: false, concealed: true)
-            writer.clear(ifUnchangedSince: current)
-            #expect(NSPasteboard.general.string(forType: .string) == nil)
-            let clearedTypes = Set((NSPasteboard.general.types ?? []).map(\.rawValue))
-            #expect(clearedTypes.contains(MacPasteboardMonitor.selfWriteMarker.rawValue))
-            #expect(clearedTypes.contains(SensitivePasteboardTypes.transient))
         }
     }
 #endif
