@@ -341,6 +341,20 @@
             copier.copy(.text("later"), asPlainText: true)
         }
 
+        @Test("Only the text itself counts toward the size limit, not its parts again")
+        func readingLongMergedText() async throws {
+            let half = String(repeating: "word ", count: TextRecipeExecutor.maximumUTF8Bytes / 16)
+            let (text, parts) = try #require(ClipParts.join([half, half], separator: .newline))
+            let bytes = text.utf8.count
+            #expect(bytes < TextRecipeExecutor.maximumUTF8Bytes)
+            #expect(bytes * 2 > TextRecipeExecutor.maximumUTF8Bytes)
+            let copier = SecretAwareCopier(
+                writer: board, conceals: { { _ in false } }, onSecret: { _ in })
+            copier.copy(.text(text), parts: parts.split(text) ?? [], asPlainText: true)
+            #expect(await copier.waitForCheck(maximumBytes: TextRecipeExecutor.maximumUTF8Bytes))
+            #expect(board.writes.count == 2, "checked, then an ordinary copy")
+        }
+
         @Test("Something copied while a read waits is not read in its place")
         func clipboardChangedDuringRead() async {
             let copier = SecretAwareCopier(
@@ -551,6 +565,17 @@
             let (text, parts) = try #require(
                 ClipParts.join(["Deploy notes", "lunch at noon"], separator: .newline))
             #expect(ClipboardTransformInput.historyValue(text, parts: parts) == text)
+        }
+
+        @Test("Copying an unsaved edit of a merged clip")
+        func editedMergedCopy() async throws {
+            let (item, text) = try await merge()
+            var draft = SnippetDraft(snippetID: item.id, stored: .init(body: text))
+            draft.edited.body = "Deploy notes v2\n" + FakeSecret.password
+            let parts = try #require(
+                item.parts?.kept(from: draft.stored.body, in: draft.edited.body))
+            #expect(
+                copier.copy(.text(draft.edited.body), parts: parts, asPlainText: true) == .secret)
         }
 
         @Test("Copying a merged clip")

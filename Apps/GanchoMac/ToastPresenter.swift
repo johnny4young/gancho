@@ -141,6 +141,7 @@ final class ToastPresenter {
     @ObservationIgnored private var panel: NSPanel?
     @ObservationIgnored private var dismissTask: Task<Void, Never>?
     @ObservationIgnored private let defaults: UserDefaults
+    @ObservationIgnored private var shownCount = 0
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -148,7 +149,10 @@ final class ToastPresenter {
 
     /// Show a toast top-center on the active screen. A new toast replaces any
     /// currently shown one and resets the auto-dismiss timer.
-    func show(_ toast: GanchoToast, duration: Duration? = nil) {
+    /// - Returns: which toast this is, for `dismiss(_:)`.
+    @discardableResult
+    func show(_ toast: GanchoToast, duration: Duration? = nil) -> Int {
+        shownCount += 1
         // A toast with an action (e.g. Undo) needs long enough to read AND reach
         // the button, far longer than a fire-and-forget confirmation. Callers can
         // still override; otherwise actionable toasts get 6s, plain ones 2.4s.
@@ -195,6 +199,12 @@ final class ToastPresenter {
             guard !Task.isCancelled else { return }
             self?.dismiss()
         }
+        return shownCount
+    }
+
+    /// Hides one toast, unless a later one replaced it.
+    func dismiss(_ toast: Int) {
+        if toast == shownCount { dismiss() }
     }
 
     /// Where the toast sits while it shows, so a copy HUD can stack below it.

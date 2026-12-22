@@ -124,6 +124,7 @@ final class AppModel {
     var menuBarClipCount: Int?
     @ObservationIgnored private(set) lazy var copier = makeCopier()
     @ObservationIgnored private(set) lazy var pasteBack = makePasteBackService()
+    @ObservationIgnored let clipboardPastes = ClipboardPasteGate()
     let privacyEvents = InMemoryPrivacyEventRecorder()
     /// Content-free log of recent operational issues (storage that wouldn't
     /// open, a sync that failed) for the Privacy Center and support — never any
@@ -1616,29 +1617,44 @@ final class AppModel {
         let intendedTarget = currentReuseTargetBundleID()
         Task {
             guard let body = await snippetBody(for: snippet), !Task.isCancelled else { return }
-            // Read first: delivering overwrites the clipboard.
-            let clipboard = await clipboardPlaceholderValues(in: body)
-            let rendered = SnippetTemplate.render(
-                body, values: values, dates: dates, clipboard: clipboard)
-            let kept = ClipParts.kept(snippet.parts?.split(body) ?? [], in: rendered.text)
-            let delivery = await pasteBackWorkflow(
-                concealed: ([rendered.text] + kept).contains(where: shouldConcealText)
-            ).deliver(
-                .text(rendered.text),
-                asPlainText: false,
-                intendedTarget: intendedTarget,
-                onlyIntoIntended: true,
-                recordReuse: { confirmedTarget in
-                    await recordSuccessfulReuse(
-                        .snippet, items: [snippet], targetBundleID: confirmedTarget)
-                })
-            guard delivery != .switchedApps else { return }
-            if case .delivered(.pasted) = delivery, let back = rendered.charactersAfterCursor {
-                await moveCaretAfterPaste(by: back, in: intendedTarget)
+            let paste: @MainActor @Sendable () async -> Void = { [self] in
+                await deliverSnippet(
+                    snippet, body: body, values: values, dates: dates, into: intendedTarget)
             }
-            await reuseController.recordSnippetPaste(
-                of: snippet, pasted: delivery.stampsPasteTime)
+            guard SnippetTemplate.clipboardOffsets(in: body).contains(0) else {
+                return await paste()
+            }
+            clipboardPastes.run(endsWithPanel: true, paste)
         }
+    }
+
+    private func deliverSnippet(
+        _ snippet: ClipItem, body: String, values: [String: String], dates: [Int: Date],
+        into intendedTarget: String?
+    ) async {
+        // Read first: delivering overwrites the clipboard.
+        let clipboard = await clipboardPlaceholderValues(in: body)
+        guard !Task.isCancelled else { return }
+        let rendered = SnippetTemplate.render(
+            body, values: values, dates: dates, clipboard: clipboard)
+        let kept = ClipParts.kept(snippet.parts?.split(body) ?? [], in: rendered.text)
+        let delivery = await pasteBackWorkflow(
+            concealed: ([rendered.text] + kept).contains(where: shouldConcealText)
+        ).deliver(
+            .text(rendered.text),
+            asPlainText: false,
+            intendedTarget: intendedTarget,
+            onlyIntoIntended: true,
+            recordReuse: { confirmedTarget in
+                await recordSuccessfulReuse(
+                    .snippet, items: [snippet], targetBundleID: confirmedTarget)
+            })
+        guard delivery != .switchedApps else { return }
+        if case .delivered(.pasted) = delivery, let back = rendered.charactersAfterCursor {
+            await moveCaretAfterPaste(by: back, in: intendedTarget)
+        }
+        await reuseController.recordSnippetPaste(
+            of: snippet, pasted: delivery.stampsPasteTime)
     }
 
     /// The snippet invoked by an exact keyword, if any (the panel's expansion).
@@ -1736,12 +1752,13 @@ final class AppModel {
     /// time, and the `parts` of a merged clip it holds, checked one by one too.
     /// Text that took a while to prepare passes the app it was asked for in, as
     /// `onlyInto`, and is not pasted into another one.
+    @discardableResult
     func pasteText(
         _ text: String, parts: [String], sourceID: UUID? = nil, onlyInto target: String? = nil
-    ) {
+    ) -> Task<Void, Never> {
         let intendedTarget = target ?? currentReuseTargetBundleID()
         let isConcealed = ([text] + parts).contains(where: shouldConcealText)
-        Task {
+        return Task {
             let delivery = await pasteBackWorkflow(concealed: isConcealed).deliver(
                 .text(text),
                 asPlainText: false,

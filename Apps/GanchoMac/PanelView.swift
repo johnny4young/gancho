@@ -1861,6 +1861,7 @@ struct PanelView: View {
             search.clearFilters()
             DispatchQueue.main.async { focus = .search }
         case .hidePanel:
+            model.clipboardPastes.panelClosed()
             model.panel.hide()
         }
     }

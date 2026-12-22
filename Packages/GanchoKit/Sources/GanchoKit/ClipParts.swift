@@ -42,6 +42,11 @@ public struct ClipParts: Codable, Sendable, Equatable {
             .filter { !$0.isEmpty && result.contains($0) }
     }
 
+    /// The parts of `original` that `edited`, a changed copy of it, still holds.
+    public func kept(from original: String, in edited: String) -> [String] {
+        Self.kept(split(original) ?? [], in: edited)
+    }
+
     /// The parts of `text`, or nil when it no longer matches these boundaries.
     public func split(_ text: String) -> [String]? {
         guard (2...Self.maximumParts).contains(lengths.count), lengths.allSatisfy({ $0 >= 0 })

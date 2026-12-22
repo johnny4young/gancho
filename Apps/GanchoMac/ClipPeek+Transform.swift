@@ -187,7 +187,9 @@ extension ClipPeek {
     /// The pieces of a merged clip to check in `result`: as they were, and as
     /// the pipeline left them.
     func checkedParts(in result: String) -> [String] {
-        let parts = item.parts?.split(presentedText) ?? []
+        // A saved edit shows before the item loses its boundaries, which then
+        // only match the text it had.
+        let parts = item.parts?.split(presentedText) ?? item.parts?.split(text) ?? []
         return ClipParts.kept(
             parts + parts.map { transformPipeline.evaluate(on: $0).lastValidOutput }, in: result)
     }

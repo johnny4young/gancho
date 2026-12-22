@@ -20,7 +20,7 @@ extension AppModel {
             // Turned on while a long copy was being checked.
             if preferences.isPrivateModePaused { values = [:] }
         }
-        if values.count < offsets.count {
+        if values.count < offsets.count, !Task.isCancelled {
             toasts.show(
                 GanchoToast(message: "A clipboard placeholder was left empty.", style: .warning))
         }

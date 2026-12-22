@@ -32,7 +32,7 @@ extension AppModel {
             return
         }
         let target = currentReuseTargetBundleID()
-        Task {
+        clipboardPastes.run(endsWithPanel: false) { [self] in
             let input: String
             switch await clipboardText() {
             case .text(let text): input = text
@@ -44,7 +44,7 @@ extension AppModel {
                 let output = try await TextRecipeExecutor().run(recipe, on: input)
                 guard !preferences.isPrivateModePaused else { return }
                 rememberLastTransform(recipe.steps.map(\.actionID))
-                pasteText(output, parts: [], onlyInto: target)
+                await pasteText(output, parts: [], onlyInto: target).value
             } catch {
                 toasts.show(
                     GanchoToast(message: "That transform can’t change this text.", style: .warning))
@@ -54,10 +54,24 @@ extension AppModel {
 
     /// The clipboard's plain text, unless it is protected or holds a secret.
     func clipboardText() async -> ClipboardTransformInput.Outcome {
-        await copier.readText(
-            types: { NSPasteboardReader.allTypes(on: .general) },
-            readString: { NSPasteboard.general.string(forType: .string) },
-            exceptions: intelligence.secretDetection.exceptionsOnly)
+        let notice = Task {
+            guard (try? await Task.sleep(for: .milliseconds(300))) != nil else { return }
+            let lifetime = Duration.seconds(30)
+            let toast = toasts.show(
+                GanchoToast(message: "Checking the clipboard…", style: .pending),
+                duration: lifetime)
+            try? await Task.sleep(for: lifetime)
+            toasts.dismiss(toast)
+        }
+        defer { notice.cancel() }
+        return await withTaskCancellationHandler {
+            await copier.readText(
+                types: { NSPasteboardReader.allTypes(on: .general) },
+                readString: { NSPasteboard.general.string(forType: .string) },
+                exceptions: intelligence.secretDetection.exceptionsOnly)
+        } onCancel: {
+            notice.cancel()
+        }
     }
 
     /// Registers each saved recipe's shortcut once; a handler looks the recipe

@@ -90,11 +90,11 @@
             pending?.task.cancel()
             pending = nil
             let conceals = conceals()
-            let bytes = Self.checkedBytes(content, parts)
+            let bytes = Self.textBytes(content)
             let isSecret: Bool? =
                 if concealed {
                     true
-                } else if bytes <= Self.immediateCheckLimit {
+                } else if parts.reduce(bytes, { $0 + $1.utf8.count }) <= Self.immediateCheckLimit {
                     Self.isSecret(content, parts, conceals)
                 } else {
                     nil
@@ -166,16 +166,12 @@
             publishedChanges += published - written
         }
 
-        nonisolated private static func checkedBytes(
-            _ content: ClipContent, _ parts: [String]
-        ) -> Int {
-            let size =
-                switch content {
-                case .text(let text): text.utf8.count
-                case .binary(let data, RichText.typeIdentifier): data.count
-                case .binary, .fileReferences: 0
-                }
-            return parts.reduce(size) { $0 + $1.utf8.count }
+        nonisolated private static func textBytes(_ content: ClipContent) -> Int {
+            switch content {
+            case .text(let text): text.utf8.count
+            case .binary(let data, RichText.typeIdentifier): data.count
+            case .binary, .fileReferences: 0
+            }
         }
 
         nonisolated private static func isSecret(
