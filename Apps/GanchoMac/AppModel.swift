@@ -1147,8 +1147,11 @@ final class AppModel {
                 waitForFocusToReturn: {
                     try? await Task.sleep(for: .milliseconds(80))
                 },
-                paste: { [pasteBack] content, asPlainText in
-                    pasteBack.paste(content, asPlainText: asPlainText, concealed: concealed)
+                // Read after the focus hand-back: ⌘V goes to the app in front now.
+                paste: { [pasteBack, weak self] content, asPlainText in
+                    pasteBack.paste(
+                        content, asPlainText: asPlainText, concealed: concealed,
+                        into: self?.currentReuseTargetBundleID())
                 },
                 noticeCopyOnly: { [weak self] in self?.showCopyOnlyToast() }))
     }

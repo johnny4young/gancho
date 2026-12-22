@@ -115,12 +115,14 @@
         ///     concealed/transient markers, kept to this Mac, and cleared after
         ///     ``defaultConcealedLifetime`` unless something else was copied
         ///     meanwhile (or the previous content is restored first).
+        ///   - target: bundle ID of the app that receives ⌘V, nil when unknown.
         @discardableResult
         public func paste(
             _ content: ClipContent,
             asPlainText: Bool = false,
             restorePrevious: Bool = false,
-            concealed: Bool = false
+            concealed: Bool = false,
+            into target: String? = nil
         ) -> PasteBackOutcome {
             let previous = restorePrevious ? writer.currentText() : nil
             let trusted = isAccessibilityTrusted()
@@ -128,7 +130,8 @@
             let written = writer.write(
                 content, asPlainText: asPlainText,
                 policy: trusted
-                    ? .pasteBack(concealed: concealed) : .explicitCopy(concealed: concealed))
+                    ? .paste(into: target, concealed: concealed)
+                    : .explicitCopy(concealed: concealed))
             // A restore (which only follows a posted ⌘V) replaces the secret
             // anyway; otherwise it must not outlive its lifetime.
             if concealed, previous == nil || !trusted {

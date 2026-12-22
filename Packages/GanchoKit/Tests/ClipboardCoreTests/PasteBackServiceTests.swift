@@ -131,6 +131,28 @@
             #expect(poster.posted.isEmpty)
         }
 
+        @Test(
+            "Only an ordinary paste into iPhone Mirroring may use Universal Clipboard",
+            arguments: [
+                (PasteboardWritePolicy.iPhoneMirroringBundleID, false, .explicitCopy()),
+                (
+                    PasteboardWritePolicy.iPhoneMirroringBundleID, true,
+                    .pasteBack(concealed: true)
+                ),
+                ("com.apple.TextEdit", false, .pasteBack()),
+                (nil, false, .pasteBack())
+            ] as [(String?, Bool, PasteboardWritePolicy)])
+        func policyFollowsTarget(
+            target: String?, concealed: Bool, expected: PasteboardWritePolicy
+        ) {
+            let writer = SpyWriter()
+            let service = makeService(writer: writer, poster: SpyPoster(), trusted: true)
+
+            #expect(PasteboardWritePolicy.paste(into: target, concealed: concealed) == expected)
+            service.paste(.text("hello"), concealed: concealed, into: target)
+            #expect(writer.writes.map(\.policy) == [expected])
+        }
+
         @Test("Plain-text path forwards the flag to the writer (⌥Enter)")
         func plainTextFlag() {
             let writer = SpyWriter()
