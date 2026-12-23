@@ -90,15 +90,16 @@ extension LibraryView {
     }
 
     func save() {
-        guard let id = draft.snippetID, saveQueue.enqueue(isSaving: isSavingDraft, draft: draft)
-        else { return }
-        let fields = draft.edited
+        guard let id = draft.snippetID, draft.isDirty, !draft.isMissing, !isSavingDraft else {
+            return
+        }
+        let edited = draft.edited
         isSavingDraft = true
-        selectionTask = Task { @MainActor in
-            let succeeded = await writeDraft(id: id, fields: fields)
-            isSavingDraft = false
-            if saveQueue.complete(succeeded: succeeded, snippetID: id, draft: draft) {
-                save()
+        selectionTask = Task {
+            defer { isSavingDraft = false }
+            var fields = edited
+            while await writeDraft(id: id, fields: fields), draft.needsFollowUpSave(snippetID: id) {
+                fields = draft.edited
             }
         }
     }

@@ -37,6 +37,12 @@ public struct SnippetDraft: Sendable, Equatable {
 
     public var requiresRecovery: Bool { isMissing && isDirty }
 
+    /// The Literal text switch saves on click, so a flip made while another save
+    /// was running needs one more. Text edits keep waiting for their own commit.
+    public func needsFollowUpSave(snippetID: UUID) -> Bool {
+        snippetID == self.snippetID && !isMissing && edited.isLiteralText != stored.isLiteralText
+    }
+
     /// Disappearance never settles a pending edit or affects another editor.
     public mutating func markMissing(snippetID: UUID) {
         guard self.snippetID == snippetID else { return }
@@ -65,37 +71,5 @@ public struct SnippetDraft: Sendable, Equatable {
     public mutating func markSaved(snippetID: UUID, _ saved: Fields) {
         guard snippetID == self.snippetID, !isMissing else { return }
         stored = saved
-    }
-}
-
-/// Coalesces overlapping explicit draft saves so a rapid edit + toggle never
-/// drops the second change, and never retries automatically after a failure.
-public struct SnippetDraftSaveQueue: Sendable, Equatable {
-    public private(set) var pendingSave = false
-
-    public init() {}
-
-    /// Returns `true` when the caller should start saving now. If a save is
-    /// already in flight, records one pending follow-up and returns `false`.
-    public mutating func enqueue(isSaving: Bool, draft: SnippetDraft) -> Bool {
-        guard draft.snippetID != nil, !draft.isMissing else { return false }
-        if isSaving {
-            pendingSave = true
-            return false
-        }
-        guard draft.isDirty else { return false }
-        pendingSave = false
-        return true
-    }
-
-    /// Consumes `pendingSave` after a save completes and returns whether one
-    /// follow-up save should run for `snippetID`.
-    public mutating func complete(
-        succeeded: Bool, snippetID: UUID, draft: SnippetDraft
-    ) -> Bool {
-        let hadPending = pendingSave
-        pendingSave = false
-        return succeeded && hadPending && draft.snippetID == snippetID && !draft.isMissing
-            && draft.isDirty
     }
 }

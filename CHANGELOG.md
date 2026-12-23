@@ -49,21 +49,15 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- **Code snippets preserve braces, support escaping, and offer Literal text mode**
-  (macOS): blank braces (`{ }`) and CSS-style blocks with a leading space before
-  a colon (`{ color: red }`) now stay literal instead of being parsed as fields
-  (note: `{ name: World }` with a leading space before `:` is now literal; use
-  `{name:World}` or `{name : World}` for defaults). Outside the fill sheet, a
-  field with neither a value nor a default keeps its braces intact instead of
-  becoming empty. Prefix braces with `\` (`\{` / `\}`) to paste literal braces
-  inside templates (pairs of backslashes before a brace collapse, so `\\{name}`
-  emits `\` before the filled field; existing snippets containing both `\{` and
-  real placeholders such as `C:\Users\{name}` stay in template mode and can
-  double the backslash to `\\{name}`). Each snippet also has a device-local
-  **Literal text** switch in the Library editor that skips placeholder parsing,
-  hides placeholder chips and tinting, and pastes verbatim; newly created or
-  promoted code snippets enable it by default unless they already use
-  `{clipboard}`, `{date}`, or `{cursor}`.
+- **Code snippets keep their braces** (macOS): `{ }` and blocks such as
+  `{ color: red }` are pasted as written, and a field that was never filled
+  keeps its braces instead of disappearing. A field with a default now needs
+  its name right after the brace: `{name:World}`, not `{ name:World }`. In a
+  template, `\{` and `\}` paste literal braces; if an existing snippet has a
+  backslash right before a field, as in `C:\Users\{name}`, double it. The new
+  **Literal text** switch in the Library editor pastes a snippet exactly as
+  written. It is on for new code snippets without `{clipboard}`, `{date}` or
+  `{cursor}`, and stays on this Mac.
 - **Maccy import keeps pins, titles and copy dates** (macOS): pinned items
   arrive pinned, titles you typed survive, and clips keep the day you copied
   them instead of all landing in Today. The preview shows how many clips are

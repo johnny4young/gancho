@@ -36,17 +36,9 @@ struct SnippetFillSheet: View {
     @State private var dates: [Int: Date] = [:]
     @FocusState private var focusedField: String?
 
-    private var resolvedValues: [String: String] {
-        var resolved = values
-        for field in request.fields where resolved[field.name] == nil {
-            resolved[field.name] = field.defaultValue ?? ""
-        }
-        return resolved
-    }
-
     private var filled: String {
         SnippetTemplate.render(
-            request.body, values: resolvedValues, dates: dates, keepingDeferred: true
+            request.body, values: values, dates: dates, keepingDeferred: true
         ).text
     }
 
@@ -115,7 +107,7 @@ struct SnippetFillSheet: View {
                 Button("Cancel") { onCancel() }
                     .keyboardShortcut(.cancelAction)
                     .accessibilityIdentifier("fill-cancel")
-                Button("Insert") { onInsert(resolvedValues, dates) }
+                Button("Insert") { onInsert(values, dates) }
                     .keyboardShortcut(.defaultAction)
                     .ganchoButtonStyle(.primary)
                     .accessibilityIdentifier("fill-insert")

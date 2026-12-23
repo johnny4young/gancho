@@ -201,7 +201,6 @@ struct SyntaxTextView: NSViewRepresentable {
             for token in GanchoSyntax.tokens(
                 in: string, includePlaceholders: parent.highlightsPlaceholders)
             {
-                if token.kind == .placeholder, !parent.highlightsPlaceholders { continue }
                 let nsRange = NSRange(token.range, in: string)
                 storage.addAttribute(
                     .foregroundColor, value: GanchoTokens.Syntax.nsColor(for: token.kind),
