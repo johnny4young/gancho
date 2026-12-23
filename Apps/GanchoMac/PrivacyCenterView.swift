@@ -17,7 +17,15 @@ struct PrivacyCenterView: View {
     @State private var unrecoverable = 0
     @State private var unrecoverableSynced = 0
     @State private var confirmsUnrecoverableRemoval = false
+    struct PendingArchiveMerge: Identifiable {
+        let id = UUID()
+        let archive: RecoverableStoreArchive
+        let inspection: GanchoArchive.RestoreInspection
+    }
+
     @State var pendingArchiveToRestore: RecoverableStoreArchive?
+    @State var pendingUndoRestore: RecoverableStoreArchive?
+    @State var pendingArchiveMerge: PendingArchiveMerge?
     @State var confirmsArchivedCopiesDeletion = false
     @State private var mcpAccesses: [MCPAccessEvent] = []
     @State var mcpCalls = 0
@@ -324,28 +332,6 @@ struct PrivacyCenterView: View {
         } message: {
             Text(
                 "They’re removed from this device only; iCloud and your other devices aren’t touched."
-            )
-        }
-        .alert(
-            "Restore archived history?",
-            isPresented: Binding(
-                get: { pendingArchiveToRestore != nil },
-                set: { if !$0 { pendingArchiveToRestore = nil } }),
-            presenting: pendingArchiveToRestore
-        ) { archive in
-            Button("Restore and Relaunch") {
-                pendingArchiveToRestore = nil
-                // Refused, without a relaunch, while another archive action runs.
-                runArchiveRestoreAction {
-                    if await model.scheduleArchiveRestore(archive) {
-                        model.relaunchAfterArchiveRestore()
-                    }
-                }
-            }
-            Button("Cancel", role: .cancel) { pendingArchiveToRestore = nil }
-        } message: { archive in
-            Text(
-                "Gancho will set aside the current database, restore \(archive.clipCount) archived clips on restart, and keep a backup of the replaced store."
             )
         }
     }

@@ -1,6 +1,6 @@
 import XCTest
 
-/// The archived-history card offers the ways out of each restore state.
+/// The archived-history cards offer merge, replace, undo, and cleanup for each recovery state.
 final class PrivacyCenterArchiveRestoreUITests: XCTestCase {
     @MainActor
     private func launch(state: String) -> GanchoUITestApplication {
@@ -48,6 +48,14 @@ final class PrivacyCenterArchiveRestoreUITests: XCTestCase {
         XCTAssertTrue(delete.appears(within: 10))
         XCTAssertEqual(delete.label, "Delete archived copies…")
 
+        let card = app.descendants(matching: .any)["privacy-archived-copies-card"].firstMatch
+        XCTAssertTrue(card.appears(within: 5))
+        let hasExpiry = card.staticTexts.allElementsBoundByIndex.contains {
+            (($0.value as? String) ?? $0.label).contains("Automatically removed on")
+        }
+        XCTAssertTrue(
+            hasExpiry, "Superseded archived copies card should display its auto-expiry date")
+
         app.activate()
         try SynthesizedInput.requireForeground(app)
         delete.click()
@@ -60,7 +68,76 @@ final class PrivacyCenterArchiveRestoreUITests: XCTestCase {
         delete.click()
         XCTAssertTrue(confirmation.appears(within: 3))
         confirmation.buttons["Delete"].click()
-        let card = app.descendants(matching: .any)["privacy-archived-copies-card"].firstMatch
         XCTAssertTrue(card.waitForNonexistence(timeout: 5))
+    }
+
+    @MainActor
+    func testRecoverableCardShowsMergePrimaryAndReplaceConfirmationCounts() throws {
+        let app = launch(state: "recoverable")
+        defer { app.terminate() }
+
+        let merge = app.buttons["privacy-merge-archive-button"].firstMatch
+        XCTAssertTrue(merge.appears(within: 10))
+        XCTAssertEqual(merge.label, "Merge clips")
+
+        let replace = app.buttons["privacy-restore-archive-button"].firstMatch
+        XCTAssertTrue(replace.exists)
+        XCTAssertEqual(replace.label, "Replace history…")
+
+        app.activate()
+        try SynthesizedInput.requireForeground(app)
+        replace.click()
+
+        let alert = app.windows["Privacy Center"].sheets.firstMatch
+        XCTAssertTrue(alert.appears(within: 3))
+        let alertTexts = alert.staticTexts.allElementsBoundByIndex.map {
+            (($0.value as? String).flatMap { $0.isEmpty ? nil : $0 }) ?? $0.label
+        }.joined(separator: " ")
+        XCTAssertTrue(
+            alertTexts.contains("42") && alertTexts.contains("18"),
+            "Replace confirmation must show both current (42) and archived (18) counts, got: \(alertTexts)"
+        )
+        XCTAssertTrue(alert.buttons["Replace and Relaunch"].exists)
+        alert.buttons["Cancel"].click()
+        XCTAssertTrue(alert.waitForNonexistence(timeout: 3))
+    }
+
+    @MainActor
+    func testUndoCardRendersIndependentlyWithExpiryAlongsideRecoverableCard() throws {
+        let app = launch(state: "recoverable,replaced")
+        defer { app.terminate() }
+
+        let recoveryCard = app.descendants(matching: .any)["privacy-archive-recovery-card"]
+            .firstMatch
+        let undoCard = app.descendants(matching: .any)["privacy-archive-undo-card"].firstMatch
+        let undoButton = app.buttons["privacy-undo-last-restore-button"].firstMatch
+        XCTAssertTrue(recoveryCard.appears(within: 10))
+        XCTAssertTrue(undoCard.appears(within: 5))
+        XCTAssertTrue(undoButton.exists)
+        XCTAssertEqual(undoButton.label, "Undo last restore…")
+
+        let undoCardTexts = undoCard.staticTexts.allElementsBoundByIndex.map {
+            (($0.value as? String).flatMap { $0.isEmpty ? nil : $0 }) ?? $0.label
+        }.joined(separator: " ")
+        XCTAssertTrue(
+            undoCardTexts.contains("25") && undoCardTexts.contains("42")
+                && undoCardTexts.contains("Kept until"),
+            "Undo card must display replaced count, current count, and expiry date, got: \(undoCardTexts)"
+        )
+
+        app.activate()
+        try SynthesizedInput.requireForeground(app)
+        undoButton.click()
+        let alert = app.windows["Privacy Center"].sheets.firstMatch
+        XCTAssertTrue(alert.appears(within: 3))
+        let alertTexts = alert.staticTexts.allElementsBoundByIndex.map {
+            (($0.value as? String).flatMap { $0.isEmpty ? nil : $0 }) ?? $0.label
+        }.joined(separator: " ")
+        XCTAssertTrue(
+            alertTexts.contains("25") && alertTexts.contains("42"),
+            "Undo alert must show both previous (25) and current (42) counts, got: \(alertTexts)")
+        XCTAssertTrue(alert.buttons["Undo and Relaunch"].exists)
+        alert.buttons["Cancel"].click()
+        XCTAssertTrue(alert.waitForNonexistence(timeout: 3))
     }
 }

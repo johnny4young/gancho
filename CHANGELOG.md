@@ -9,6 +9,18 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Archived-store merge, Undo last restore, and 30-day superseded copy cleanup**
+  (macOS Privacy Center): recovering an archived `.unreadable-*` store now
+  defaults to a transactional dual-key **Merge clips** action (re-sealing blobs
+  under the live store's key, upgrading older schemas/WALs in an isolated temp
+  copy, preserving boards and pins, and applying the pre-restore retention guard
+  without relaunching). **Replace history…** remains available with matching
+  total clip counts, completed restores surface an independent **Undo last
+  restore** card (returning the displaced store to `.unreadable-*` without a
+  redo loop), and superseded copies (`.replaced-by-restore-*`,
+  `.merged-archive-*`, `.set-aside-by-undo-*`) auto-expire after 30 days with a
+  first-launch activation grace period while unrecovered `.unreadable-*`
+  archives never auto-expire.
 - **Sort JSON keys** developer action (macOS, iOS, text recipes, and Shortcuts):
   pretty-prints JSON with the keys of every object sorted, as an explicit opt-in
   alongside **Pretty-print JSON** and **Minify JSON**. Duplicate keys, strings

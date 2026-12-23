@@ -648,6 +648,14 @@ public final class GRDBClipboardStore: ClipboardStore, ClipImporting {
 }
 
 extension GRDBClipboardStore {
+    /// Total clip rows in the database, including Free-tier `isArchived` rows.
+    /// Matches `ArchivedStoreRecovery`'s `clipCount` (`COUNT(*)`) for Replace/Undo comparisons.
+    public func totalRowCount() async throws -> Int {
+        try await writer.read { db in
+            try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM clip") ?? 0
+        }
+    }
+
     /// Decodes only the payload identity captured by the caller's database read.
     /// Content-addressed blobs are never reselected through a later clip lookup.
     func content(from row: ClipRow) throws -> ClipContent? {

@@ -212,6 +212,10 @@ final class AppModel {
     @ObservationIgnored var storeKeyBroker: StoreKeyBrokerServer?
     /// Archived `.unreadable-*` stores readable with a current Keychain key.
     var recoverableArchives: [RecoverableStoreArchive] = []
+    /// Superseded `.replaced-by-restore-*` backups available for Undo.
+    var replacedArchives: [RecoverableStoreArchive] = []
+    /// Total clip rows (including Free-tier archived rows) for Replace/Undo alerts.
+    var currentClipCountForPrivacy = 0
     /// Set once the user schedules an archive restore for the next launch.
     var pendingArchiveRestore = false
     /// A restore started and could not finish; a relaunch retries it, undo rolls it back.
@@ -755,7 +759,10 @@ final class AppModel {
         }
         telemetry.record(.appLaunched)
         startStoreKeyBrokerIfNeeded()
-        Task { [weak self] in await self?.refreshRecoverableArchives() }
+        Task { [weak self] in
+            await self?.pruneExpiredArchivedCopiesIfNeeded()
+            await self?.refreshRecoverableArchives()
+        }
         #if DEBUG
             if CommandLine.arguments.contains("-show-telemetry-consent") {
                 requestTelemetryConsentAfterFirstValue()
@@ -2970,5 +2977,6 @@ final class AppModel {
             await refreshRecents()
             notifyStoreChanged(for: .clips)
         }
+        await pruneExpiredArchivedCopiesIfNeeded()
     }
 }

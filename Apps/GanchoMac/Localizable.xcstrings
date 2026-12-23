@@ -17404,6 +17404,206 @@
           }
         }
       }
+    },
+    "%@ · Automatically removed on %@": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · Se eliminará automáticamente el %@"
+          }
+        }
+      }
+    },
+    "%lld clips in a preserved store can be merged into your history.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se pueden combinar %lld clips de una base conservada en tu historial."
+          }
+        }
+      }
+    },
+    "%lld unreadable media items were skipped.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se omitieron %lld elementos multimedia ilegibles."
+          }
+        }
+      }
+    },
+    "Couldn’t inspect archived history.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo inspeccionar el historial archivado."
+          }
+        }
+      }
+    },
+    "Couldn’t merge archived history.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo combinar el historial archivado."
+          }
+        }
+      }
+    },
+    "Merge clips": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Combinar clips"
+          }
+        }
+      }
+    },
+    "Merged %lld clips.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se combinaron %lld clips."
+          }
+        }
+      }
+    },
+    "Merged %lld clips and %lld boards.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se combinaron %lld clips y %lld tableros."
+          }
+        }
+      }
+    },
+    "Merged archived history with %lld unreadable media items skipped.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se combinó el historial archivado y se omitieron %lld elementos multimedia ilegibles."
+          }
+        }
+      }
+    },
+    "Replace and Relaunch": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reemplazar y reiniciar"
+          }
+        }
+      }
+    },
+    "Replace current history?": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Reemplazar el historial actual?"
+          }
+        }
+      }
+    },
+    "Replace history…": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reemplazar historial…"
+          }
+        }
+      }
+    },
+    "Restore %lld replaced clips over your current %lld.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restaura %lld clips reemplazados sobre tus %lld actuales."
+          }
+        }
+      }
+    },
+    "Restore %lld replaced clips over your current %lld. Kept until %@.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restaura %lld clips reemplazados sobre tus %lld actuales. Conservado hasta el %@."
+          }
+        }
+      }
+    },
+    "This replaces your current %lld clips with %lld archived clips. Your current history will be kept for 30 days so you can undo this restore.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esto reemplaza tus %lld clips actuales por %lld clips archivados. Tu historial actual se conservará durante 30 días para que puedas deshacer esta restauración."
+          }
+        }
+      }
+    },
+    "This restores your previous %lld clips and sets aside your current %lld clips as an archived history you can merge later.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esto restaura tus %lld clips anteriores y aparta tus %lld clips actuales como un historial archivado que puedes combinar más tarde."
+          }
+        }
+      }
+    },
+    "Undo and Relaunch": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deshacer y reiniciar"
+          }
+        }
+      }
+    },
+    "Undo last restore": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deshacer última restauración"
+          }
+        }
+      }
+    },
+    "Undo last restore?": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Deshacer la última restauración?"
+          }
+        }
+      }
+    },
+    "Undo last restore…": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deshacer última restauración…"
+          }
+        }
+      }
     }
   },
   "version": "1.1"

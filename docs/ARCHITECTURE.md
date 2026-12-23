@@ -484,10 +484,23 @@ inside the decrypted database.
   fails — never creating a competing local key or archiving history. Any
   previously archived `.unreadable-*` generation readable with a current
   Keychain key is surfaced by `ArchivedStoreRecovery` in Privacy Center for
-  atomic restore on next launch. **Delete archived copies** there permanently
-  removes the `.unreadable-*`, `.replaced-by-restore-*` and
-  `.set-aside-by-undo-*` folders under a shared generation lease, and refuses
-  while a restore or an archive is scheduled or under way. Each folder is
+  transactional dual-key merge (the default: re-sealing blobs under the live
+  store's key, migrating an isolated temp copy for older schemas/WALs, skipping
+  expired sensitive clips, applying the pre-restore retention guard, and
+  retiring the source to `.merged-archive-*`) or explicit atomic replace on
+  next launch. Completed restores keep the displaced store in
+  `.replaced-by-restore-*` and surface **Undo last restore** independently in
+  Privacy Center; undoing swaps it back via the same two-phase journal and
+  returns the displaced generation to `.unreadable-*` so it remains mergeable
+  without creating a redo loop. Superseded copies (`.replaced-by-restore-*`,
+  `.merged-archive-*`, `.set-aside-by-undo-*`, plus expired abandoned
+  `.deleting-*`) expire automatically on macOS 30 days after their suffix
+  epoch (floored by the first-run activation timestamp after updating);
+  unrecovered `.unreadable-*` archives never auto-expire. **Delete archived
+  copies** permanently removes the `.unreadable-*`, `.replaced-by-restore-*`,
+  `.merged-archive-*`, and `.set-aside-by-undo-*` folders under a shared
+  generation lease, and refuses while a restore or an archive is scheduled or
+  under way. Each folder is
   renamed to `.deleting-*` before its files go, so an interrupted delete never
   leaves a partial archive to restore; the next delete sweeps it. The iOS
   Privacy Center has no restore, so it sizes and deletes through
