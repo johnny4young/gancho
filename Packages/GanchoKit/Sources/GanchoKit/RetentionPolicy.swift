@@ -1,9 +1,15 @@
 import Foundation
 
-/// How long history lives. Three layers, most specific wins:
-/// per-item `expiresAt` → sensitive lifetime → per-kind window → global
-/// window. Pins are exempt from ALL of them.
+/// How long history lives. Snippets are exempt from all clauses; pins and
+/// board members are exempt from everything except the sensitive lifetime.
 public struct RetentionPolicy: Sendable, Equatable, Codable {
+    /// Why `RetentionEngine.runPurge` would delete a clip under this policy.
+    public enum PurgeReason: String, Sendable, Equatable {
+        case sensitive
+        case explicitExpiry
+        case window
+    }
+
     public enum Window: String, Sendable, Equatable, Codable, CaseIterable {
         case day = "24h"
         case week = "7d"
@@ -45,11 +51,69 @@ public struct RetentionPolicy: Sendable, Equatable, Codable {
         self.sensitiveLifetime = sensitiveLifetime
     }
 
-    /// Oldest allowed creation date for a kind (nil = keep forever).
-    public func cutoff(for kind: ClipContentKind, now: Date) -> Date? {
-        let window = perKind[kind] ?? global
+    /// Oldest allowed creation date for an optional kind (nil = keep forever).
+    /// Unknown future kinds fall back to `global`, matching SQL's `NOT IN (...)`.
+    public func cutoff(for kind: ClipContentKind?, now: Date) -> Date? {
+        let window = kind.flatMap { perKind[$0] } ?? global
         guard let lifetime = window.lifetime else { return nil }
         return now.addingTimeInterval(-lifetime)
+    }
+
+    /// Oldest allowed creation date for a kind (nil = keep forever).
+    public func cutoff(for kind: ClipContentKind, now: Date) -> Date? {
+        cutoff(for: Optional(kind), now: now)
+    }
+
+    // swiftlint:disable function_parameter_count
+    /// Predicts whether `RetentionEngine.runPurge` would delete a clip at `now`,
+    /// matching every SQL clause in order.
+    public func purgeReason(
+        kind: ClipContentKind?,
+        createdAt: Date,
+        expiresAt: Date?,
+        isPinned: Bool,
+        isSnippet: Bool,
+        isSensitive: Bool,
+        isInBoard: Bool,
+        now: Date
+    ) -> PurgeReason? {
+        if isSnippet { return nil }
+        if isSensitive, createdAt <= now.addingTimeInterval(-sensitiveLifetime) {
+            return .sensitive
+        }
+        if isPinned || isInBoard { return nil }
+        if let expiresAt, expiresAt <= now { return .explicitExpiry }
+        if let cutoff = cutoff(for: kind, now: now), createdAt <= cutoff {
+            return .window
+        }
+        return nil
+    }
+
+    public func wouldPurge(
+        kind: ClipContentKind?,
+        createdAt: Date,
+        expiresAt: Date?,
+        isPinned: Bool,
+        isSnippet: Bool,
+        isSensitive: Bool,
+        isInBoard: Bool,
+        now: Date
+    ) -> Bool {
+        purgeReason(
+            kind: kind, createdAt: createdAt, expiresAt: expiresAt,
+            isPinned: isPinned, isSnippet: isSnippet, isSensitive: isSensitive,
+            isInBoard: isInBoard, now: now) != nil
+    }
+    // swiftlint:enable function_parameter_count
+
+    /// Returns a policy with automatic window expiry turned off (global set to
+    /// `.never` and finite per-kind overrides removed) while preserving
+    /// `sensitiveLifetime`.
+    public func keepingHistoryForever() -> RetentionPolicy {
+        RetentionPolicy(
+            global: .never,
+            perKind: perKind.filter { $0.value.lifetime == nil },
+            sensitiveLifetime: sensitiveLifetime)
     }
 
     private static let defaultsKey = "retention-policy"

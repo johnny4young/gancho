@@ -17144,6 +17144,266 @@
           }
         }
       }
+    },
+    "Older clips would be deleted": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se eliminarían clips antiguos"
+          }
+        }
+      }
+    },
+    "%lld clips are older than your history limit and would be deleted after restoring.": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld clip is older than your history limit and would be deleted after restoring."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld clips are older than your history limit and would be deleted after restoring."
+                }
+              }
+            }
+          }
+        },
+        "es": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld clip es más antiguo que tu límite de historial y se eliminaría al restaurar."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld clips son más antiguos que tu límite de historial y se eliminarían al restaurar."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Put them in a “Restored” board": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ponerlos en un tablero “Restaurados”"
+          }
+        }
+      }
+    },
+    "Keeps them safe without changing your history limit.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Los protege sin cambiar tu límite de historial."
+          }
+        }
+      }
+    },
+    "Keep history forever": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Guardar el historial para siempre"
+          }
+        }
+      }
+    },
+    "Pin them": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fijarlos"
+          }
+        }
+      }
+    },
+    "Pins each older clip so it never expires.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fija cada clip antiguo para que nunca caduque."
+          }
+        }
+      }
+    },
+    "Restore without keeping expired clips": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restaurar sin conservar los clips caducados"
+          }
+        }
+      }
+    },
+    "Restores as-is; expired clips will be cleaned up automatically.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restaura tal cual; los clips caducados se limpiarán automáticamente."
+          }
+        }
+      }
+    },
+    "Restore": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restaurar"
+          }
+        }
+      }
+    },
+    "Restored": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restaurados"
+          }
+        }
+      }
+    },
+    "Restored %lld clips and %lld boards (%lld already here).": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restored %#@clips@ and %#@boards@ (%3$lld already here)."
+          },
+          "substitutions": {
+            "clips": {
+              "argNum": 1,
+              "formatSpecifier": "lld",
+              "variations": {
+                "plural": {
+                  "one": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg clip"
+                    }
+                  },
+                  "other": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg clips"
+                    }
+                  }
+                }
+              }
+            },
+            "boards": {
+              "argNum": 2,
+              "formatSpecifier": "lld",
+              "variations": {
+                "plural": {
+                  "one": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg board"
+                    }
+                  },
+                  "other": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg boards"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%#@clips@ y %#@boards@ (%3$lld ya estaban)."
+          },
+          "substitutions": {
+            "clips": {
+              "argNum": 1,
+              "formatSpecifier": "lld",
+              "variations": {
+                "plural": {
+                  "one": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "Se restauró %arg clip"
+                    }
+                  },
+                  "other": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "Se restauraron %arg clips"
+                    }
+                  }
+                }
+              }
+            },
+            "boards": {
+              "argNum": 2,
+              "formatSpecifier": "lld",
+              "variations": {
+                "plural": {
+                  "one": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg tablero"
+                    }
+                  },
+                  "other": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg tableros"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Turns off automatic history expiry. Clips with their own expiry date aren’t covered.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Desactiva la caducidad automática del historial. Los clips con su propia fecha de caducidad no están cubiertos."
+          }
+        }
+      }
+    },
+    "Turns off automatic history expiry for all clips.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Desactiva la caducidad automática del historial para todos los clips."
+          }
+        }
+      }
     }
   },
   "version": "1.1"

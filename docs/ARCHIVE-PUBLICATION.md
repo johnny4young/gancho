@@ -1,8 +1,27 @@
 # Portable archive publication
 
-`GanchoArchive.export` creates a version-1 `.ganchoarchive` directory containing
-`clips.json`, declared binary blobs, and a checksummed manifest. The row encoding
-and restore format are unchanged.
+`GanchoArchive.export` creates a version-2 `.ganchoarchive` directory containing
+`clips.json`, `boards.json`, `memberships.json`, declared binary blobs, and a
+checksummed `manifest.json` (`version: 2`, `clipCount`, `boardCount`,
+`membershipCount`, and SHA-256 entries for each archive file). Clips, boards,
+and clip-to-board memberships are read inside a single SQLite read transaction
+so all three JSON files represent one consistent snapshot. Unnamed non-system
+sync placeholder boards and memberships pointing to excluded clips or boards are
+omitted from exports.
+
+## Format compatibility
+
+- **Version 2 (current):** writes and validates `clips.json`, `boards.json`,
+  `memberships.json`, and `boardCount`/`membershipCount` in `manifest.json`.
+  Restoring merges clips, reconciles boards (preserving Favorites and avoiding
+  duplicate boards), and re-attaches board memberships in one transaction.
+- **Version 1 (legacy):** remains readable indefinitely. Restoring a version-1
+  archive requires `clips.json` only and rejects `boardCount`,
+  `membershipCount`, `boards.json`, or `memberships.json`.
+- **Future versions:** any manifest with `version > GanchoArchive.currentVersion`
+  is rejected cleanly with `ArchiveError.unsupportedVersion`. Older v1 apps
+  likewise reject version-2 archives with `unsupportedVersion(2)` instead of
+  silently dropping boards.
 
 ## Destination replacement policy
 
@@ -25,7 +44,7 @@ and again at promotion time.
 
 Current production call sites:
 
-- macOS: `Apps/GanchoMac/SettingsView.swift`, `backupHistory()`, passes
+- macOS: `Apps/GanchoMac/GeneralSettingsTab.swift`, `backupHistory()`, passes
   `.replaceExisting` after `NSSavePanel` accepts the destination and its normal
   replacement decision
 - iOS: `Apps/GanchoiOS/IOSAppModel.swift`, `makeBackupArchive()`, passes

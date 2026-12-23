@@ -49,6 +49,13 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Portable backups now include boards and protect older clips on restore**
+  (macOS and iOS): `.ganchoarchive` format version 2 exports boards and clip-to-board
+  memberships from a single consistent snapshot alongside clips and blobs, while
+  continuing to restore version-1 archives. Restoring reconciles boards, clears
+  archived flags and stale sync tombstones, and prompts when older clips would
+  expire under the active retention policy so you can put them in a **Restored**
+  board, keep history forever, pin them, or restore as-is.
 - **Maccy import keeps pins, titles and copy dates** (macOS): pinned items
   arrive pinned, titles you typed survive, and clips keep the day you copied
   them instead of all landing in Today. The preview shows how many clips are

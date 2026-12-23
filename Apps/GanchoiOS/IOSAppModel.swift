@@ -1299,20 +1299,81 @@ final class IOSAppModel {
         return dir
     }
 
-    /// Restore a `.ganchoarchive` (merge + dedupe by hash+device; checksummed,
-    /// transactional). Returns the summary; refreshes the list on success.
-    @discardableResult
-    func restoreBackup(from url: URL) async -> GanchoArchive.RestoreSummary? {
+    /// Inspects a `.ganchoarchive` read-only against the saved retention policy
+    /// so Settings can prompt before restoring older clips.
+    func inspectBackup(from url: URL) async -> GanchoArchive.RestoreInspection? {
         guard let grdb = grdbForEngines else { return nil }
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-        guard let summary = try? await GanchoArchive.restore(from: url, into: grdb) else {
+        let policy = RetentionPolicy.load(from: SharedCapture.preferences)
+        guard
+            let inspection = try? await GanchoArchive.inspectRestore(
+                from: url, into: grdb, policy: policy)
+        else {
             diagnostics.record(
                 String(localized: "Backup"), String(localized: "A backup couldn’t be restored."))
             return nil
         }
+        return inspection
+    }
+
+    /// Starts a backup restore after acquiring its own security-scoped URL
+    /// access synchronously so the caller can release any pending sheet handle
+    /// without cutting off an in-flight restore if Settings closes.
+    func startRestoreBackup(
+        from url: URL,
+        protection: GanchoArchive.RestoreProtection = .none,
+        keepHistoryForever: Bool = false
+    ) -> Task<GanchoArchive.RestoreSummary?, Never> {
+        let scoped = url.startAccessingSecurityScopedResource()
+        return Task { @MainActor in
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            return await runRestoreBackup(
+                from: url, protection: protection, keepHistoryForever: keepHistoryForever)
+        }
+    }
+
+    /// Restore a `.ganchoarchive` (merge + dedupe by hash+device; checksummed,
+    /// transactional). Returns the summary; refreshes boards and history on success.
+    @discardableResult
+    func restoreBackup(
+        from url: URL,
+        protection: GanchoArchive.RestoreProtection = .none,
+        keepHistoryForever: Bool = false
+    ) async -> GanchoArchive.RestoreSummary? {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        return await runRestoreBackup(
+            from: url, protection: protection, keepHistoryForever: keepHistoryForever)
+    }
+
+    private func runRestoreBackup(
+        from url: URL,
+        protection: GanchoArchive.RestoreProtection,
+        keepHistoryForever: Bool
+    ) async -> GanchoArchive.RestoreSummary? {
+        guard let grdb = grdbForEngines else { return nil }
+        let previousPolicy = RetentionPolicy.load(from: SharedCapture.preferences)
+        let effectivePolicy =
+            keepHistoryForever ? previousPolicy.keepingHistoryForever() : previousPolicy
+        if keepHistoryForever {
+            effectivePolicy.save(to: SharedCapture.preferences)
+        }
+        guard
+            let summary = try? await GanchoArchive.restore(
+                from: url, into: grdb, protection: protection, policy: effectivePolicy)
+        else {
+            if keepHistoryForever {
+                previousPolicy.save(to: SharedCapture.preferences)
+            }
+            diagnostics.record(
+                String(localized: "Backup"), String(localized: "A backup couldn’t be restored."))
+            return nil
+        }
+        await refreshBoards()
         await search()
         reloadWidgets()
+        syncController.syncNow()
         return summary
     }
 

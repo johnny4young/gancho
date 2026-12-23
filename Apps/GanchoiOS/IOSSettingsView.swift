@@ -15,7 +15,16 @@ struct IOSSettingsView: View {
     @State private var backupTask: Task<Void, Never>?
     @State private var showExporter = false
     @State private var showImporter = false
+    @State private var restoreInFlight = false
+    @State private var pendingRestore: PendingBackupRestore?
     @State private var transferNote: String?
+
+    private struct PendingBackupRestore: Identifiable {
+        let id = UUID()
+        let url: URL
+        let inspection: GanchoArchive.RestoreInspection
+        let hasSecurityScope: Bool
+    }
     @State var snippetCount = 0
     @State var maskedCount = 0
     @State var guide: IOSOnboardingGuide?
@@ -82,6 +91,7 @@ struct IOSSettingsView: View {
                     } label: {
                         Label("Restore from backup…", systemImage: "arrow.up.doc")
                     }
+                    .disabled(restoreInFlight || pendingRestore != nil)
                     .accessibilityIdentifier("restore-history")
                     Text("Backups are .ganchoarchive files on your device — never uploaded.")
                         .font(.footnote)
@@ -115,6 +125,16 @@ struct IOSSettingsView: View {
             }
             .navigationTitle(Text("Settings"))
             .sheet(item: $guide) { IOSOnboardingGuideSheet(guide: $0) }
+            .sheet(item: $pendingRestore, onDismiss: releasePendingRestore) { pending in
+                IOSBackupRestoreProtectionSheet(
+                    inspection: pending.inspection,
+                    onConfirm: { choice in
+                        confirmPendingRestore(pending, choice: choice)
+                    },
+                    onCancel: {
+                        releasePendingRestore()
+                    })
+            }
             .task {
                 snippetCount = await model.snippetList().count
                 maskedCount = await model.maskedCount()
@@ -137,21 +157,91 @@ struct IOSSettingsView: View {
             )
             .fileImporter(isPresented: $showImporter, allowedContentTypes: [.folder]) { result in
                 guard case .success(let url) = result else { return }
-                Task {
-                    if let summary = await model.restoreBackup(from: url) {
-                        transferNote = String(
-                            localized:
-                                "Restored \(summary.inserted) clips (\(summary.skippedDuplicates) already here)."
-                        )
-                    } else {
-                        transferNote = String(localized: "That backup couldn’t be restored.")
-                    }
-                }
+                beginRestore(from: url)
             }
         }
         .onDisappear {
             backupTask?.cancel()
             if !showExporter { discardStagedBackup() }
+            releasePendingRestore()
+        }
+    }
+
+    private func beginRestore(from url: URL) {
+        guard !restoreInFlight, pendingRestore == nil else { return }
+        restoreInFlight = true
+        transferNote = nil
+        // Hold security-scoped access across inspection and while the protection
+        // sheet stays open; released deterministically on Confirm, Cancel,
+        // onDismiss, or onDisappear.
+        let scoped = url.startAccessingSecurityScopedResource()
+        Task { @MainActor in
+            guard let inspection = await model.inspectBackup(from: url) else {
+                if scoped { url.stopAccessingSecurityScopedResource() }
+                restoreInFlight = false
+                transferNote = String(localized: "That backup couldn’t be restored.")
+                return
+            }
+            if inspection.atRiskProtectable > 0 {
+                restoreInFlight = false
+                pendingRestore = PendingBackupRestore(
+                    url: url, inspection: inspection, hasSecurityScope: scoped)
+                return
+            }
+            let task = model.startRestoreBackup(from: url)
+            if scoped { url.stopAccessingSecurityScopedResource() }
+            let summary = await task.value
+            restoreInFlight = false
+            applyRestoreSummary(summary)
+        }
+    }
+
+    private func confirmPendingRestore(
+        _ pending: PendingBackupRestore, choice: IOSRestoreProtectionChoice
+    ) {
+        let protection: GanchoArchive.RestoreProtection =
+            switch choice {
+            case .restoredBoard: .putAtRiskInBoard(name: String(localized: "Restored"))
+            case .pin: .pinAtRisk
+            case .keepForever, .restoreAnyway: .none
+            }
+        restoreInFlight = true
+        transferNote = nil
+        // Start restoreBackup synchronously so its own security scope overlaps
+        // before releasing the pending sheet's scope handle.
+        let task = model.startRestoreBackup(
+            from: pending.url, protection: protection, keepHistoryForever: choice == .keepForever)
+        releasePendingRestore()
+        Task { @MainActor in
+            let summary = await task.value
+            restoreInFlight = false
+            applyRestoreSummary(summary)
+        }
+    }
+
+    private func releasePendingRestore() {
+        guard let pending = pendingRestore else { return }
+        pendingRestore = nil
+        if pending.hasSecurityScope {
+            pending.url.stopAccessingSecurityScopedResource()
+        }
+    }
+
+    private func applyRestoreSummary(_ summary: GanchoArchive.RestoreSummary?) {
+        guard let summary else {
+            transferNote = String(localized: "That backup couldn’t be restored.")
+            return
+        }
+        if summary.boardsCreated > 0 {
+            transferNote = String(
+                localized:
+                    "Restored \(summary.inserted) clips and \(summary.boardsCreated) boards (\(summary.skippedDuplicates) already here)."
+            )
+        } else {
+            transferNote = String(
+                localized:
+                    "Restored \(summary.inserted) clips (\(summary.skippedDuplicates) already here)."
+            )
         }
     }
 

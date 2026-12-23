@@ -298,4 +298,133 @@ struct RetentionEngineTests {
 
         #expect(RetentionPolicy.load(from: defaults) == policy)
     }
+
+    private struct PurgeParityCase {
+        let label: String
+        let rawKind: String
+        let age: TimeInterval
+        let expiresAt: Date?
+        let isPinned: Bool
+        let isSnippet: Bool
+        let isSensitive: Bool
+        let isInBoard: Bool
+        let policy: RetentionPolicy
+        let expectedReason: RetentionPolicy.PurgeReason?
+    }
+
+    private func purgeParityCases() -> [PurgeParityCase] {
+        let defaultPolicy = RetentionPolicy(global: .month, perKind: [.image: .week])
+        let neverPolicy = RetentionPolicy(global: .never)
+        let perKindNeverPolicy = RetentionPolicy(global: .month, perKind: [.image: .never])
+        return [
+            PurgeParityCase(
+                label: "global window deletes old text", rawKind: "text", age: 40 * 86_400,
+                expiresAt: nil, isPinned: false, isSnippet: false, isSensitive: false,
+                isInBoard: false, policy: defaultPolicy, expectedReason: .window),
+            PurgeParityCase(
+                label: "global window keeps fresh text", rawKind: "text", age: 5 * 86_400,
+                expiresAt: nil, isPinned: false, isSnippet: false, isSensitive: false,
+                isInBoard: false, policy: defaultPolicy, expectedReason: nil),
+            PurgeParityCase(
+                label: "per-kind window deletes old image", rawKind: "image", age: 10 * 86_400,
+                expiresAt: nil, isPinned: false, isSnippet: false, isSensitive: false,
+                isInBoard: false, policy: defaultPolicy, expectedReason: .window),
+            PurgeParityCase(
+                label: "per-kind never overrides global month", rawKind: "image", age: 40 * 86_400,
+                expiresAt: nil, isPinned: false, isSnippet: false, isSensitive: false,
+                isInBoard: false, policy: perKindNeverPolicy, expectedReason: nil),
+            PurgeParityCase(
+                label: "unknown future kind falls back to global", rawKind: "future_kind",
+                age: 40 * 86_400, expiresAt: nil, isPinned: false, isSnippet: false,
+                isSensitive: false, isInBoard: false, policy: defaultPolicy,
+                expectedReason: .window),
+            PurgeParityCase(
+                label: "unknown future kind kept under never", rawKind: "future_kind",
+                age: 400 * 86_400, expiresAt: nil, isPinned: false, isSnippet: false,
+                isSensitive: false, isInBoard: false, policy: neverPolicy, expectedReason: nil),
+            PurgeParityCase(
+                label: "pinned clip exempt from window and expiresAt", rawKind: "text",
+                age: 400 * 86_400, expiresAt: now.addingTimeInterval(-10), isPinned: true,
+                isSnippet: false, isSensitive: false, isInBoard: false, policy: defaultPolicy,
+                expectedReason: nil),
+            PurgeParityCase(
+                label: "board member exempt from window and expiresAt", rawKind: "text",
+                age: 400 * 86_400, expiresAt: now.addingTimeInterval(-10), isPinned: false,
+                isSnippet: false, isSensitive: false, isInBoard: true, policy: defaultPolicy,
+                expectedReason: nil),
+            PurgeParityCase(
+                label: "explicit expiresAt triggers even under never", rawKind: "text", age: 60,
+                expiresAt: now.addingTimeInterval(-1), isPinned: false, isSnippet: false,
+                isSensitive: false, isInBoard: false, policy: neverPolicy,
+                expectedReason: .explicitExpiry),
+            PurgeParityCase(
+                label: "expired sensitive overrides pin and board", rawKind: "text", age: 900,
+                expiresAt: nil, isPinned: true, isSnippet: false, isSensitive: true,
+                isInBoard: true, policy: neverPolicy, expectedReason: .sensitive),
+            PurgeParityCase(
+                label: "fresh sensitive with explicit expiresAt purges by explicitExpiry",
+                rawKind: "text", age: 60, expiresAt: now.addingTimeInterval(-1), isPinned: false,
+                isSnippet: false, isSensitive: true, isInBoard: false, policy: neverPolicy,
+                expectedReason: .explicitExpiry),
+            PurgeParityCase(
+                label: "sensitive snippet is exempt", rawKind: "text", age: 900,
+                expiresAt: now.addingTimeInterval(-10), isPinned: false, isSnippet: true,
+                isSensitive: true, isInBoard: false, policy: defaultPolicy, expectedReason: nil)
+        ]
+    }
+
+    @Test("RetentionPolicy.purgeReason matches RetentionEngine.runPurge across every clause")
+    func purgeReasonMatchesRunPurge() async throws {
+        for entry in purgeParityCases() {
+            let (store, _) = try makeStore()
+            let clipID = UUID()
+            var row = ClipRow(
+                item: ClipItem(
+                    id: clipID,
+                    createdAt: now.addingTimeInterval(-entry.age),
+                    preview: entry.label,
+                    contentHash: "h-\(clipID.uuidString)",
+                    isPinned: entry.isPinned,
+                    isSensitive: entry.isSensitive,
+                    expiresAt: entry.expiresAt))
+            row.kind = entry.rawKind
+            row.isSnippet = entry.isSnippet
+            row.contentText = entry.label
+            let seeded = row
+            try await store.writer.write { db in
+                try seeded.insert(db)
+                if entry.isInBoard {
+                    try db.execute(
+                        sql: "INSERT INTO clip_board (clipID, boardID) VALUES (?, ?)",
+                        arguments: [clipID.uuidString, Pinboard.favoritesID.uuidString])
+                }
+            }
+
+            let predicted = entry.policy.purgeReason(
+                kind: ClipContentKind(rawValue: entry.rawKind),
+                createdAt: seeded.createdAt,
+                expiresAt: seeded.expiresAt,
+                isPinned: seeded.isPinned,
+                isSnippet: seeded.isSnippet,
+                isSensitive: seeded.isSensitive,
+                isInBoard: entry.isInBoard,
+                now: now)
+            #expect(predicted == entry.expectedReason, "\(entry.label)")
+            let wouldPurge = entry.policy.wouldPurge(
+                kind: ClipContentKind(rawValue: entry.rawKind),
+                createdAt: seeded.createdAt,
+                expiresAt: seeded.expiresAt,
+                isPinned: seeded.isPinned,
+                isSnippet: seeded.isSnippet,
+                isSensitive: seeded.isSensitive,
+                isInBoard: entry.isInBoard,
+                now: now)
+            #expect(wouldPurge == (entry.expectedReason != nil), "\(entry.label)")
+
+            let summary = try await RetentionEngine(store: store)
+                .runPurge(policy: entry.policy, now: now)
+            let deleted = summary.totalRowsPurged == 1
+            #expect(deleted == wouldPurge, "SQL parity failed for \(entry.label)")
+        }
+    }
 }

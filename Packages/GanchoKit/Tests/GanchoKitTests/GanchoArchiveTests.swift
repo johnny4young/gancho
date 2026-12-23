@@ -111,8 +111,12 @@ struct GanchoArchiveTests {
         let dir = tempDir()
         defer { try? FileManager.default.removeItem(at: dir) }
         let manifest = try await GanchoArchive.export(from: source, to: dir)
+        #expect(manifest.version == 2)
         #expect(manifest.clipCount == 2)
-        #expect(manifest.checksums.count == 2)  // clips.json + 1 blob
+        #expect(manifest.boardCount == 1)  // seeded Favorites
+        #expect(manifest.membershipCount == 0)
+        // clips.json + boards.json + memberships.json + 1 blob
+        #expect(manifest.checksums.count == 4)
 
         let target = try makeStore()
         let summary = try await GanchoArchive.restore(from: dir, into: target)
