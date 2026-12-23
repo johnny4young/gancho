@@ -9,6 +9,10 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Sort JSON keys** developer action (macOS, iOS, text recipes, and Shortcuts):
+  pretty-prints JSON with the keys of every object sorted, as an explicit opt-in
+  alongside **Pretty-print JSON** and **Minify JSON**. Duplicate keys, strings
+  and numbers stay as written; trailing commas are dropped.
 - **Cursor-anchored Quick Paste mini-list** (macOS, optional global shortcut in
   `Settings` → `General`): opens a compact 1-column popover at the mouse cursor
   listing up to 9 recent clips in pure recency order (respecting **Move pasted
@@ -45,6 +49,13 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Lossless JSON pretty-printing and minification**: **Pretty-print JSON** and
+  **Minify JSON** now adjust only insignificant whitespace instead of
+  re-serializing through Foundation, preserving original key order, duplicate
+  keys, and exact numeric literals (`1.0`, `19.99`, `1e3`, and large integers).
+  Trailing commas are still dropped, so the output stays valid JSON.
+  Saved recipes that previously relied on **Pretty-print JSON** or **Minify JSON**
+  to sort keys can switch to the new **Sort JSON keys** action.
 - **Paste-backs and CLI secrets stay off Universal Clipboard** (macOS): pasting
   a clip or a transform into an app no longer replaces the clipboard on your
   other devices or shows up in other clipboard managers. Copy still reaches your
