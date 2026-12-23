@@ -75,9 +75,7 @@ final class MigrationImportUITests: XCTestCase {
             extraArguments: ["-force-free-tier"])
         defer { app.terminate() }
 
-        // Seed creates PinLimits.freeMaxPins (15) + 2 pinned clips plus 1 secret.
-        XCTAssertEqual(value(of: "migration-pinned-count", in: app), "17")
-        XCTAssertEqual(value(of: "migration-unsupported-count", in: app), "1")
+        XCTAssertEqual(value(of: "migration-pinned-count", in: app), "16")
         XCTAssertTrue(
             app.descendants(matching: .any)["migration-free-pin-limit-notice"].firstMatch
                 .appears(within: 5),

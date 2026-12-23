@@ -191,8 +191,8 @@ struct MigrationImportView: View {
             document,
             sourceName: sourceName,
             configuration: .init(
-                detectSecrets: model.intelligence.detectSecrets,
                 retentionPolicy: model.retentionPolicy,
+                detectSecrets: model.intelligence.detectSecrets,
                 tier: model.tier),
             store: model.migrationStore)
     }
@@ -238,21 +238,10 @@ struct MigrationImportView: View {
                 return
             }
             if arguments.contains("-seed-migration-free-pin-limit") {
-                let syntheticSecret = "OPENAI_API_KEY=sk-abcdefghijkl" + "mnopqrstuvwxyz123456"
-                let pinnedCandidates = (1...(PinLimits.freeMaxPins + 2)).map { index in
-                    ClipImporter.Candidate(
-                        text: "Pinned migration clip \(index)",
-                        title: "Pin \(index)",
-                        isPinned: true)
+                let pins = (0...PinLimits.freeMaxPins).map {
+                    ClipImporter.Candidate(text: "Pinned clip \($0)", isPinned: true)
                 }
-                beginPreview(
-                    document: .init(
-                        candidates: pinnedCandidates + [
-                            .init(text: "Pinned migration clip 1"),
-                            .init(text: syntheticSecret)
-                        ],
-                        unsupportedCount: 1),
-                    sourceName: "Storage.sqlite")
+                beginPreview(document: .init(candidates: pins), sourceName: "Storage.sqlite")
                 return
             }
             beginPreview(

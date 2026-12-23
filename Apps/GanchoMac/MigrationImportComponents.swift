@@ -169,7 +169,7 @@ struct MigrationImportReview: View {
                 }
                 pinnedSummaryRow(count: preview.pinnedCount)
             }
-            if preview.exceedsFreePinLimit {
+            if preview.reachesFreePinLimit {
                 freePinLimitNotice
             }
             reviewNotes

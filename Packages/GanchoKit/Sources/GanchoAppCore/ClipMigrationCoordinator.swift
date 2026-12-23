@@ -22,29 +22,18 @@ public struct ClipMigrationCoordinator: Sendable {
         }
     }
 
-    /// Retention, privacy, and tier settings applied as they are for a new capture.
-    /// `retentionPolicy` is the single source of truth for `sensitiveLifetime`.
+    /// Privacy, retention and plan settings applied exactly as they are for a new capture.
     public struct Configuration: Sendable, Equatable {
         public var retentionPolicy: RetentionPolicy
         public var detectSecrets: Bool
         public var tier: UserTier
 
-        public var sensitiveLifetime: TimeInterval {
-            get { retentionPolicy.sensitiveLifetime }
-            set { retentionPolicy.sensitiveLifetime = newValue }
-        }
-
         public init(
-            sensitiveLifetime: TimeInterval? = nil,
-            detectSecrets: Bool = true,
             retentionPolicy: RetentionPolicy = RetentionPolicy(),
+            detectSecrets: Bool = true,
             tier: UserTier = .pro
         ) {
-            var policy = retentionPolicy
-            if let sensitiveLifetime {
-                policy.sensitiveLifetime = sensitiveLifetime
-            }
-            self.retentionPolicy = policy
+            self.retentionPolicy = retentionPolicy
             self.detectSecrets = detectSecrets
             self.tier = tier
         }
@@ -59,7 +48,7 @@ public struct ClipMigrationCoordinator: Sendable {
         public var unsupportedCount: Int
         public var protectedCount: Int
         public var pinnedCount: Int
-        public var exceedsFreePinLimit: Bool
+        public var reachesFreePinLimit: Bool
 
         public init(
             sourceName: String,
@@ -69,7 +58,7 @@ public struct ClipMigrationCoordinator: Sendable {
             unsupportedCount: Int,
             protectedCount: Int,
             pinnedCount: Int = 0,
-            exceedsFreePinLimit: Bool = false
+            reachesFreePinLimit: Bool = false
         ) {
             self.sourceName = sourceName
             self.totalCount = totalCount
@@ -78,7 +67,7 @@ public struct ClipMigrationCoordinator: Sendable {
             self.unsupportedCount = unsupportedCount
             self.protectedCount = protectedCount
             self.pinnedCount = pinnedCount
-            self.exceedsFreePinLimit = exceedsFreePinLimit
+            self.reachesFreePinLimit = reachesFreePinLimit
         }
     }
 
@@ -96,20 +85,17 @@ public struct ClipMigrationCoordinator: Sendable {
         public var skippedDuplicates: Int
         public var unsupportedCount: Int
         public var protectedCount: Int
-        public var pinnedCount: Int
 
         public init(
             importedCount: Int,
             skippedDuplicates: Int,
             unsupportedCount: Int,
-            protectedCount: Int,
-            pinnedCount: Int = 0
+            protectedCount: Int
         ) {
             self.importedCount = importedCount
             self.skippedDuplicates = skippedDuplicates
             self.unsupportedCount = unsupportedCount
             self.protectedCount = protectedCount
-            self.pinnedCount = pinnedCount
         }
     }
 
@@ -158,11 +144,10 @@ public struct ClipMigrationCoordinator: Sendable {
     /// Applies the same classifier and content-sensitive ingestion policy as
     /// capture, then compares hashes without loading destination content. A
     /// sensitive source title protects the foreign metadata without changing
-    /// ordinary content retention or presentation. Source titles, pin flags, and
-    /// historical copy dates are discarded for protected/sensitive rows so
-    /// foreign metadata cannot leak, permanently retain, or prematurely expire
-    /// secret material. All non-protected imported pins are grandfathered even
-    /// above `PinLimits.freeMaxPins` on Free.
+    /// ordinary content retention or presentation. Source titles, pin flags and
+    /// copy dates are discarded for protected rows so a foreign field cannot
+    /// leak, permanently retain or prematurely expire secret material. Other
+    /// pins are all kept, even above `PinLimits.freeMaxPins` on Free.
     public func preview(
         _ document: ClipImporter.Document,
         sourceName: String,
@@ -174,11 +159,11 @@ public struct ClipMigrationCoordinator: Sendable {
         var protectedCandidateIDs: Set<UUID> = []
         prepared.reserveCapacity(document.candidates.count)
 
-        for candidate in document.candidates {
+        for (index, candidate) in document.candidates.enumerated() {
             try Task.checkCancellation()
             guard
                 let preparedCandidate = prepareCandidate(
-                    candidate, configuration: configuration, now: now)
+                    candidate, at: index, configuration: configuration, now: now)
             else { continue }
             if preparedCandidate.isProtected {
                 protectedCandidateIDs.insert(preparedCandidate.record.item.id)
@@ -205,7 +190,7 @@ public struct ClipMigrationCoordinator: Sendable {
         }
 
         let pinnedCount = ready.count(where: \.item.isPinned)
-        let exceedsFreePinLimit =
+        let reachesFreePinLimit =
             configuration.tier == .free
             && pinnedCount > 0
             && existingPins + pinnedCount >= PinLimits.freeMaxPins
@@ -218,12 +203,13 @@ public struct ClipMigrationCoordinator: Sendable {
             unsupportedCount: document.unsupportedCount,
             protectedCount: protectedIDs.count,
             pinnedCount: pinnedCount,
-            exceedsFreePinLimit: exceedsFreePinLimit)
+            reachesFreePinLimit: reachesFreePinLimit)
         return Plan(preview: preview, records: ready, protectedIDs: protectedIDs)
     }
 
     private func prepareCandidate(
         _ candidate: ClipImporter.Candidate,
+        at index: Int,
         configuration: Configuration,
         now: Date
     ) -> (record: ClipImportBatchItem, isProtected: Bool)? {
@@ -235,7 +221,7 @@ public struct ClipMigrationCoordinator: Sendable {
             from: capture,
             classifier: classifier,
             detector: detector,
-            sensitiveLifetime: configuration.sensitiveLifetime,
+            sensitiveLifetime: configuration.retentionPolicy.sensitiveLifetime,
             detectSecrets: configuration.detectSecrets,
             sourceDeviceName: nil)
 
@@ -250,11 +236,15 @@ public struct ClipMigrationCoordinator: Sendable {
         } else {
             item.title = candidate.title.map(Self.normalizedTitle) ?? ""
             item.isPinned = candidate.isPinned
-            Self.applyRetentionSafeCopiedAt(
-                candidate.copiedAt,
-                to: &item,
-                configuration: configuration,
-                now: now)
+            if let copiedAt = candidate.copiedAt {
+                // Dated sources are newest first; the offset keeps that order
+                // among clips that take the import date.
+                let date =
+                    Self.keepsCopyDate(copiedAt, of: item, configuration: configuration, now: now)
+                    ? copiedAt : now.addingTimeInterval(-Double(index) / 1_000)
+                item.createdAt = date
+                item.updatedAt = date
+            }
         }
         guard case .text(let text)? = content else { return nil }
         return (ClipImportBatchItem(item: item, text: text), isProtected)
@@ -275,43 +265,21 @@ public struct ClipMigrationCoordinator: Sendable {
             importedCount: result.insertedItems.count,
             skippedDuplicates: plan.preview.duplicateCount + result.skippedDuplicates,
             unsupportedCount: plan.preview.unsupportedCount,
-            protectedCount: insertedIDs.intersection(plan.protectedIDs).count,
-            pinnedCount: result.insertedItems.count(where: \.isPinned))
+            protectedCount: insertedIDs.intersection(plan.protectedIDs).count)
     }
 
-    private static func applyRetentionSafeCopiedAt(
-        _ copiedAt: Date?,
-        to item: inout ClipItem,
-        configuration: Configuration,
-        now: Date
-    ) {
-        guard !item.isSensitive,
-            let copiedAt,
-            copiedAt.timeIntervalSinceReferenceDate.isFinite,
-            copiedAt >= ClipImporter.minValidCopiedAt,
-            copiedAt <= now
-        else { return }
-
-        if item.isPinned {
-            item.createdAt = copiedAt
-            item.updatedAt = copiedAt
-            return
-        }
-
-        // Unpinned rows older than retention or Free history windows keep import
-        // time so the next background pass does not silently purge or archive them.
-        if let retentionCutoff = configuration.retentionPolicy.cutoff(for: item.kind, now: now),
-            copiedAt <= retentionCutoff
-        {
-            return
-        }
-        if configuration.tier == .free,
-            copiedAt <= now.addingTimeInterval(-FreeTierLimits.historyDays)
-        {
-            return
-        }
-        item.createdAt = copiedAt
-        item.updatedAt = copiedAt
+    /// An unpinned clip already past the retention or Free history window takes
+    /// the import date, or the next cleanup would remove what was just imported.
+    private static func keepsCopyDate(
+        _ copiedAt: Date, of item: ClipItem, configuration: Configuration, now: Date
+    ) -> Bool {
+        guard copiedAt <= now else { return false }
+        if item.isPinned { return true }
+        let cutoffs = [
+            configuration.retentionPolicy.cutoff(for: item.kind, now: now),
+            configuration.tier == .free ? now.addingTimeInterval(-FreeTierLimits.historyDays) : nil
+        ]
+        return cutoffs.compactMap { $0 }.allSatisfy { copiedAt > $0 }
     }
 
     private static func normalizedTitle(_ title: String) -> String {

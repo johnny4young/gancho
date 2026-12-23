@@ -6,10 +6,6 @@ import GRDB
 /// belong to the app-layer migration coordinator so imports cannot bypass the
 /// normal ingestion rules.
 public enum ClipImporter {
-    /// Lower bound (`2000-01-01T00:00:00Z`) for trusting historical copy dates
-    /// imported from external clipboard managers.
-    public static let minValidCopiedAt = Date(timeIntervalSince1970: 946_684_800)
-
     /// One portable text candidate decoded from a foreign source.
     public struct Candidate: Sendable, Equatable {
         public var text: String
