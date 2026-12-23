@@ -57,8 +57,8 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
   fields has a backslash right before a brace, as in `C:\Users\{name}`, double
   it. The new **Literal text** switch in the Library editor pastes a snippet
   exactly as written. It starts on for code clips you save as snippets and for
-  `gancho save`, unless the text uses `{clipboard}`, `{date}` or `{cursor}`, and
-  stays on this Mac.
+  `gancho save --language`, unless the text uses `{clipboard}`, `{date}` or
+  `{cursor}`, and stays on this Mac.
 - **Maccy import keeps pins, titles and copy dates** (macOS): pinned items
   arrive pinned, titles you typed survive, and clips keep the day you copied
   them instead of all landing in Today. The preview shows how many clips are

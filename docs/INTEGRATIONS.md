@@ -30,7 +30,7 @@ swift build -c release --package-path Packages/GanchoKit --product gancho
 | --- | --- |
 | `gancho search <query> [--limit N] [--mode exact\|fuzzy\|regex] [--json]` | Search history; prints `id⇥kind⇥title` (or JSON with `--json`). |
 | `gancho copy <clip-id> [--reveal] [--local-only]` | Put a clip's content back on the system pasteboard. Sensitive clips need `--reveal`. They, and any clip whose text reads as a secret, are marked concealed, transient, and local-only (off Universal Clipboard), and the command says so. That includes a clip marked “Not a secret” in the app. Pass `--local-only` to keep ordinary clips on this Mac too. Expired clips are refused. |
-| `gancho save [--title <t>] [--language <id>] [--content-base64 <b64>] [--allow-secret]` | Save a snippet into the Library (or pipe raw text on stdin). Detected secrets are refused unless `--allow-secret` is passed. Saved with [Literal text](SNIPPETS.md#literal-text-mode) on unless the text uses `{clipboard}`, `{date}` or `{cursor}`; turn it off in the Library to fill `{fields}`. |
+| `gancho save [--title <t>] [--language <id>] [--content-base64 <b64>] [--allow-secret]` | Save a snippet into the Library (or pipe raw text on stdin). Detected secrets are refused unless `--allow-secret` is passed. With `--language`, [Literal text](SNIPPETS.md#literal-text-mode) starts on unless the text uses `{clipboard}`, `{date}` or `{cursor}`; without it, `{name}` is a field to fill. |
 | `gancho export [--csv] [--out <path>]` | Export the whole history as JSON (default) or CSV; `--out` files are owner-only. Gancho's CSV can be imported back. |
 | `gancho boards [--json]` | List board identifiers used to create explicit MCP contexts. |
 | `gancho pin <clip-id>` / `gancho unpin <clip-id>` | Organize one clip from the terminal. |
@@ -165,7 +165,9 @@ At `integrations/vscode/` (TypeScript; not an Xcode target). Adds the
 **“Gancho: Save Selection”** command: it takes the current selection (or the
 whole document) plus its `languageId`, base64-encodes it, and runs
 `gancho save`. If the CLI isn't on `PATH`, it offers a **Download Gancho** link
-instead of failing.
+instead of failing. The language is always sent, so
+[Literal text](SNIPPETS.md#literal-text-mode) starts on; turn it off in the
+Library to fill `{fields}`.
 
 ```bash
 cd integrations/vscode

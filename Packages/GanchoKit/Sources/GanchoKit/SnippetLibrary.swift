@@ -163,7 +163,9 @@ extension GRDBClipboardStore {
     {
         let trimmedLanguage = language?.trimmingCharacters(in: .whitespacesAndNewlines)
         let tags = (trimmedLanguage?.isEmpty == false) ? ["lang:\(trimmedLanguage!)"] : []
-        let isLiteral = SnippetTemplate.shouldDefaultToLiteral(kind: .code, text: text)
+        // Every save is stored as code, so only a language tells code from prose with fields.
+        let isLiteral = SnippetTemplate.shouldDefaultToLiteral(
+            kind: tags.isEmpty ? .text : .code, text: text)
         let item = ClipItem(
             kind: .code, title: title, preview: String(text.prefix(120)),
             contentHash: ClipItem.hash(of: text, kind: .code), tags: tags,

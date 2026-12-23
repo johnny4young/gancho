@@ -387,6 +387,19 @@ struct SnippetPlaceholderTests {
         #expect(try await store.item(id: template.id)?.isLiteralText == false)
     }
 
+    @Test(
+        "saveSnippet treats text as code only when a language is given",
+        arguments: [
+            ("Hi {name}", nil, false), ("Hi {name}", " ", false), ("Hi {name}", "swift", true),
+            ("{name} {date}", "swift", false),
+            (#"a\{2,3\}"#, nil, true), (#"a\{2,3\}"#, "sed", true)
+        ] as [(String, String?, Bool)])
+    func saveSnippetLiteralDefault(text: String, language: String?, literal: Bool) async throws {
+        let saved = try await makeStore().saveSnippet(title: "T", text: text, language: language)
+        #expect(saved.isLiteralText == literal)
+        #expect(saved.kind == .code)
+    }
+
     @Test("Remote sync updates preserve local-only isLiteralText")
     func syncPreservesLocalLiteralFlag() async throws {
         let store = try makeStore()
