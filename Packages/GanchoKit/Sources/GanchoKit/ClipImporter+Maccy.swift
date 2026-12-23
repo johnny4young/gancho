@@ -6,8 +6,8 @@ extension ClipImporter {
     private static let maccyFileOrImageTypes: Set<String> = [
         "public.file-url", "public.tiff", "public.png", "public.jpeg", "public.heic"
     ]
-    /// Maccy keeps this many characters of a clip when it generates a title.
-    private static let maccyGeneratedTitleLength = 1_000
+    /// How many characters of a clip Maccy keeps in a generated title; up to 2.7.0 it kept 1,001.
+    private static let maccyGeneratedTitleLengths = [1_000, 1_001]
 
     static func readMaccyDocument(from database: Database) throws -> Document {
         let itemColumns = try maccyColumns(of: "ZHISTORYITEM", in: database)
@@ -34,6 +34,7 @@ extension ClipImporter {
         }
         // The CASE keeps image and RTF blobs out of memory. Pins come first so a
         // newer unpinned copy of the same text is the one dropped as a duplicate.
+        // Undated items stay oldest first, the order importing gives them dates in.
         let rows = try Row.fetchCursor(
             database,
             sql: """
@@ -45,7 +46,7 @@ extension ClipImporter {
                     CASE WHEN c.ZTYPE = ? THEN c.ZVALUE END AS plain_text
                 FROM ZHISTORYITEM h
                 LEFT JOIN ZHISTORYITEMCONTENT c ON c.ZITEM = h.Z_PK
-                ORDER BY is_pinned DESC, copied_at DESC, item_pk DESC, c.rowid
+                ORDER BY is_pinned DESC, copied_at DESC, item_pk, c.rowid
                 """,
             arguments: [maccyPlainTextType])
 
@@ -82,22 +83,26 @@ extension ClipImporter {
     }
 
     private static func maccyText(_ value: DatabaseValue) -> String? {
-        guard let text = String.fromDatabaseValue(value),
-            !text.utf8.contains(0),
+        guard var text = String.fromDatabaseValue(value) else { return nil }
+        // Some apps copy the C string terminator along with the text.
+        while text.unicodeScalars.last == "\0" { text.unicodeScalars.removeLast() }
+        guard !text.utf8.contains(0),
             !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         else { return nil }
         return text
     }
 
     /// Maccy fills every title from the clip itself; only one the user typed is worth keeping.
-    private static func maccyCustomTitle(_ title: String?, for text: String) -> String? {
+    private static func maccyCustomTitle(_ title: String?, for texts: [String]) -> String? {
         guard let title = title?.trimmingCharacters(in: .whitespacesAndNewlines) else { return nil }
         let comparable = comparableMaccyTitle(title)
-        guard !comparable.isEmpty,
-            comparable != comparableMaccyTitle(text),
-            comparable != comparableMaccyTitle(String(text.prefix(maccyGeneratedTitleLength)))
-        else { return nil }
-        return title
+        let isGenerated = texts.contains { text in
+            comparable == comparableMaccyTitle(text)
+                || maccyGeneratedTitleLengths.contains {
+                    comparable == comparableMaccyTitle(String(text.prefix($0)))
+                }
+        }
+        return comparable.isEmpty || isGenerated ? nil : title
     }
 
     /// Undoes Maccy's "show special symbols" substitutions so both sides compare equal.
@@ -120,7 +125,8 @@ extension ClipImporter {
         private let isPinned: Bool
         private let title: String?
         private let copiedAt: Date?
-        private var text: String?
+        /// Maccy merges a copy of several pasteboard items into one, with a row for each text.
+        private var texts: [String] = []
         private var hasFileOrImage = false
 
         init(key: DatabaseValue, row: Row) {
@@ -134,21 +140,19 @@ extension ClipImporter {
         mutating func readContent(_ row: Row) {
             guard let type = String.fromDatabaseValue(row["type"]) else { return }
             if maccyFileOrImageTypes.contains(type) { hasFileOrImage = true }
-            if text == nil { text = maccyText(row["plain_text"]) }
+            if let text = maccyText(row["plain_text"]), !texts.contains(text) { texts.append(text) }
         }
 
         func append(to document: inout Document) {
-            guard let text else {
+            guard !texts.isEmpty else {
                 document.unsupportedCount += 1
                 return
             }
             // File and image clips are titled with their path or recognized text.
-            document.candidates.append(
-                Candidate(
-                    text: text,
-                    title: hasFileOrImage ? nil : maccyCustomTitle(title, for: text),
-                    isPinned: isPinned,
-                    copiedAt: copiedAt))
+            let title = hasFileOrImage ? nil : maccyCustomTitle(title, for: texts)
+            document.candidates += texts.map {
+                Candidate(text: $0, title: title, isPinned: isPinned, copiedAt: copiedAt)
+            }
         }
     }
 }

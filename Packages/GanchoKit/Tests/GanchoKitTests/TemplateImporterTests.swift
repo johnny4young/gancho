@@ -132,6 +132,11 @@ struct ClipImporterTests {
                 title: String(repeating: "a", count: 1_000),
                 contents: [.text(String(repeating: "a", count: 1_200))], expected: nil
             ),
+            // Maccy up to 2.7.0 kept one character more.
+            (
+                title: String(repeating: "a", count: 1_001),
+                contents: [.text(String(repeating: "a", count: 1_200))], expected: nil
+            ),
             (title: "··one⏎⇥two··", contents: [.text("  one\n\ttwo  ")], expected: nil),
             (title: "hello world", contents: [.text("hello\u{FFFC} world")], expected: nil),
             (
@@ -162,13 +167,33 @@ struct ClipImporterTests {
             .init(contents: [.text("a\0b")]),
             .init(contents: [.text(" \n")]),
             .init(contents: []),
-            .init(contents: [.text(" "), .text("second row")])
+            .init(contents: [.text(" "), .text("second row")]),
+            .init(contents: [.text("hello\0")])
         ])
         defer { try? FileManager.default.removeItem(at: dbURL.deletingLastPathComponent()) }
 
         let document = try await ClipImporter.readMaccy(databaseAt: dbURL)
-        #expect(document.candidates == [.init(text: "second row")])
+        #expect(document.candidates == [.init(text: "second row"), .init(text: "hello")])
         #expect(document.unsupportedCount == 4)
+    }
+
+    @Test(
+        "A Maccy item with several text rows keeps every one, and its generated title is not custom"
+    )
+    func maccySeveralTextRows() async throws {
+        let dbURL = try await makeMaccyDatabase([
+            .init(
+                pin: "b", title: "second",
+                contents: [.text("first"), .text("second"), .text("first")])
+        ])
+        defer { try? FileManager.default.removeItem(at: dbURL.deletingLastPathComponent()) }
+
+        let document = try await ClipImporter.readMaccy(databaseAt: dbURL)
+        #expect(
+            document.candidates == [
+                .init(text: "first", isPinned: true), .init(text: "second", isPinned: true)
+            ])
+        #expect(document.unsupportedCount == 0)
     }
 
     @Test("A Maccy schema missing title and date columns still imports pins")

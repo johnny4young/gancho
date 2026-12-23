@@ -250,6 +250,62 @@ struct ClipMigrationCoordinatorTests {
         #expect(items.allSatisfy { $0.createdAt > historical.addingTimeInterval(86_400) })
     }
 
+    @Test("Dated protected rows keep the source order under the import date")
+    func protectedRowsKeepSourceOrder() async throws {
+        let store = InMemoryClipboardStore()
+        let now = Date.now
+        let secrets = ["newer", "older"].map {
+            "OPENAI_API_KEY=sk-\($0)abcdefghijkl" + "mnopqrstuvwxyz123456"
+        }
+        let plan = try await ClipMigrationCoordinator().preview(
+            ClipImporter.Document(
+                candidates: secrets.enumerated().map {
+                    .init(text: $1, copiedAt: now.addingTimeInterval(-86_400 * Double($0 + 1)))
+                }),
+            sourceName: "Storage.sqlite", configuration: .init(), store: store, now: now)
+        _ = try await ClipMigrationCoordinator().execute(
+            plan, store: store, syncEngine: ImportSyncSpy())
+
+        var texts: [String] = []
+        for item in try await store.items().sorted(by: { $0.createdAt > $1.createdAt }) {
+            guard case .text(let text)? = try await store.content(for: item.id) else { continue }
+            texts.append(text)
+        }
+        #expect(texts == secrets)
+    }
+
+    @Test("A source title holding a JWT never becomes the clip title")
+    func tokenTitleIsDiscarded() async throws {
+        let store = InMemoryClipboardStore()
+        let token =
+            "eyJhbGciOiJIUzI1NiJ9" + ".eyJzdWIiOiIxMjM0NTY3ODkwIn0" + ".c2lnbmF0dXJlLXZhbHVl"
+        let plan = try await ClipMigrationCoordinator().preview(
+            ClipImporter.Document(candidates: [.init(text: "ordinary", title: token)]),
+            sourceName: "Storage.sqlite", configuration: .init(detectSecrets: false), store: store)
+        _ = try await ClipMigrationCoordinator().execute(
+            plan, store: store, syncEngine: ImportSyncSpy())
+
+        #expect(plan.preview.protectedCount == 1)
+        #expect(try await store.items().map(\.title) == [""])
+    }
+
+    @Test("The in-memory fallback lists an import like the durable store: pins, then newest first")
+    func inMemoryImportOrder() async throws {
+        let store = InMemoryClipboardStore()
+        let now = Date.now
+        func daysAgo(_ days: Double) -> Date { now.addingTimeInterval(-days * 86_400) }
+        let plan = try await ClipMigrationCoordinator().preview(
+            ClipImporter.Document(candidates: [
+                .init(text: "pin", isPinned: true, copiedAt: daysAgo(9)),
+                .init(text: "newer", copiedAt: daysAgo(1)),
+                .init(text: "older", copiedAt: daysAgo(2))
+            ]),
+            sourceName: "Storage.sqlite", configuration: .init(), store: store, now: now)
+        _ = try await ClipMigrationCoordinator().execute(
+            plan, store: store, syncEngine: ImportSyncSpy())
+        #expect(try await store.items().map(\.preview) == ["pin", "newer", "older"])
+    }
+
     @Test(
         "Free keeps every imported pin and the preview says when the limit is reached",
         arguments: [

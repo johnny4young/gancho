@@ -225,9 +225,12 @@ public struct ClipMigrationCoordinator: Sendable {
             detectSecrets: configuration.detectSecrets,
             sourceDeviceName: nil)
 
+        // Like clip text, a token title is masked whatever the detection setting says.
         let titleIsSensitive =
-            configuration.detectSecrets
-            && candidate.title.map { detector.detect($0) != nil } == true
+            candidate.title.map {
+                classifier.classify($0).prefersMaskedPreview
+                    || configuration.detectSecrets && detector.detect($0) != nil
+            } ?? false
         let isProtected =
             titleIsSensitive || item.isSensitive || item.kind.prefersMaskedPreview
         if isProtected {
@@ -236,15 +239,16 @@ public struct ClipMigrationCoordinator: Sendable {
         } else {
             item.title = candidate.title.map(Self.normalizedTitle) ?? ""
             item.isPinned = candidate.isPinned
-            if let copiedAt = candidate.copiedAt {
-                // Dated sources are newest first; the offset keeps that order
-                // among clips that take the import date.
-                let date =
-                    Self.keepsCopyDate(copiedAt, of: item, configuration: configuration, now: now)
-                    ? copiedAt : now.addingTimeInterval(-Double(index) / 1_000)
-                item.createdAt = date
-                item.updatedAt = date
-            }
+        }
+        if let copiedAt = candidate.copiedAt {
+            // Dated sources are newest first; the offset keeps that order
+            // among clips that take the import date.
+            let keepsDate =
+                !isProtected
+                && Self.keepsCopyDate(copiedAt, of: item, configuration: configuration, now: now)
+            let date = keepsDate ? copiedAt : now.addingTimeInterval(-Double(index) / 1_000)
+            item.createdAt = date
+            item.updatedAt = date
         }
         guard case .text(let text)? = content else { return nil }
         return (ClipImportBatchItem(item: item, text: text), isProtected)

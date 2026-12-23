@@ -166,6 +166,11 @@ public actor InMemoryClipboardStore: ClipboardStore, ClipImporting {
             insertedItems.append(record.item)
         }
 
+        // Imported rows bring their own dates, so match the durable store's order.
+        stagedStorage.sort {
+            $0.isPinned == $1.isPinned ? $0.createdAt > $1.createdAt : $0.isPinned
+        }
+
         try Task.checkCancellation()
         storage = stagedStorage
         contents = stagedContents
