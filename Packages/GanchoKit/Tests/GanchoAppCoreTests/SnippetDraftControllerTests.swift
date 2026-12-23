@@ -48,6 +48,7 @@ struct SnippetDraftControllerTests {
         let store = try makeStore()
         let engine = EnqueueSpy()
         let snippet = try await store.saveSnippet(title: "Title", text: "Body")
+        try await store.markUploaded(id: snippet.id, systemFields: Data([1]))
         var fields = SnippetDraft.Fields(
             title: "Title", keyword: "key", body: "Body", isLiteralText: false)
 
@@ -62,6 +63,21 @@ struct SnippetDraftControllerTests {
         #expect(
             try await SnippetDraftController().save(
                 id: snippet.id, fields: fields, store: store, engine: engine))
+        #expect(await engine.enqueued == [[snippet.id]])
+    }
+
+    @Test("Saving again enqueues an edit that landed without being enqueued")
+    func pendingEditIsEnqueuedOnTheNextSave() async throws {
+        let store = try makeStore()
+        let engine = EnqueueSpy()
+        let snippet = try await store.saveSnippet(title: "Before", text: "Body")
+        try await store.markUploaded(id: snippet.id, systemFields: Data([1]))
+        try await store.updateSnippet(id: snippet.id, title: "After", text: "Body")
+
+        #expect(
+            try await SnippetDraftController().save(
+                id: snippet.id, fields: .init(title: "After", keyword: "", body: "Body"),
+                store: store, engine: engine))
         #expect(await engine.enqueued == [[snippet.id]])
     }
 

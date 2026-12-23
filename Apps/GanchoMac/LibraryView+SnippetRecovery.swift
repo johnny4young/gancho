@@ -112,6 +112,12 @@ extension LibraryView {
         return false
     }
 
+    /// Saves a flip that landed while something other than the draft was written.
+    private func commitLiteralFlip() async {
+        guard let id = draft.snippetID, draft.needsFollowUpSave(snippetID: id) else { return }
+        _ = await commitDraft(id: id, fields: draft.edited)
+    }
+
     private func writeDraft(id: UUID, fields: SnippetDraft.Fields) async -> Bool {
         guard let store = model.fullStore, !Task.isCancelled,
             !(draft.snippetID == id && draft.isMissing)
@@ -228,6 +234,7 @@ extension LibraryView {
             } catch {
                 model.diagnostics.record(
                     String(localized: "Snippets"), String(localized: "Couldn’t save that snippet."))
+                await commitLiteralFlip()
             }
         }
     }
@@ -261,9 +268,7 @@ extension LibraryView {
                     isPro: model.tier == .pro, store: store, engine: model.syncController.engine)
                 snippets.insert(item, at: 0)
                 guard draft.snippetID == leaving.snippetID, draft.edited == leaving.edited else {
-                    if let id = draft.snippetID, draft.needsFollowUpSave(snippetID: id) {
-                        _ = await commitDraft(id: id, fields: draft.edited)
-                    }
+                    await commitLiteralFlip()
                     return
                 }
                 selection = .snippet(item.id)
@@ -271,9 +276,11 @@ extension LibraryView {
                 model.notifyStoreChanged()
             } catch SnippetDraftSaveError.freeLimitReached {
                 model.paywallWindow.show(trigger: .freeLimitReached, model: model)
+                await commitLiteralFlip()
             } catch {
                 model.diagnostics.record(
                     String(localized: "Snippets"), String(localized: "Couldn’t save that snippet."))
+                await commitLiteralFlip()
             }
         }
     }

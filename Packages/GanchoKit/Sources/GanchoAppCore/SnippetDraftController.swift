@@ -8,19 +8,21 @@ public struct SnippetDraftController: Sendable {
 
     /// Saves the draft over its snippet. Returns false when the original no
     /// longer exists as a snippet; nothing is enqueued unless the write landed
-    /// and changed a synced field. Keyword and Literal text stay on this device.
+    /// and the row awaits upload, which a keyword or Literal text change alone
+    /// never causes.
     public func save<Store>(
         id: UUID, fields: SnippetDraft.Fields, store: Store, engine: any SyncEngine
-    ) async throws -> Bool where Store: SnippetDraftStoring & ClipReading {
-        let title = try await store.item(id: id)?.title
-        let content = try await store.content(for: id)
+    ) async throws -> Bool where Store: SnippetDraftStoring & ClipReading & UploadStateProviding {
         guard
             try await store.updateSnippetDraft(
                 id: id, title: fields.title, text: fields.body, keyword: fields.keyword,
                 isLiteralText: fields.isLiteralText)
         else { return false }
-        guard title != fields.title || content != .text(fields.body) else { return true }
-        if let saved = try await store.item(id: id) { await engine.enqueue([saved]) }
+        if try await store.uploadState(id: id) == .waiting,
+            let saved = try await store.item(id: id)
+        {
+            await engine.enqueue([saved])
+        }
         return true
     }
 
