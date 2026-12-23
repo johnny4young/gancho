@@ -44,6 +44,9 @@ public protocol ClipImporting: Sendable {
     /// Existing hashes among the proposed set, without loading clip content.
     func existingImportContentHashes(_ hashes: Set<String>) async throws -> Set<String>
 
+    /// How many clips are currently pinned in the destination store.
+    func pinnedCount() async throws -> Int
+
     /// Inserts all non-duplicate text rows in one transaction. Cancellation or
     /// an error rolls back the entire batch; existing duplicates are not moved,
     /// retimestamped, pinned, or otherwise mutated.
@@ -161,6 +164,11 @@ public actor InMemoryClipboardStore: ClipboardStore, ClipImporting {
             stagedStorage.insert(record.item, at: 0)
             stagedContents[record.item.id] = .text(record.text)
             insertedItems.append(record.item)
+        }
+
+        // Imported rows bring their own dates, so match the durable store's order.
+        stagedStorage.sort {
+            $0.isPinned == $1.isPinned ? $0.createdAt > $1.createdAt : $0.isPinned
         }
 
         try Task.checkCancellation()

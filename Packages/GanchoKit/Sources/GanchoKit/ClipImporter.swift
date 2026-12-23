@@ -11,11 +11,18 @@ public enum ClipImporter {
         public var text: String
         public var title: String?
         public var isPinned: Bool
+        public var copiedAt: Date?
 
-        public init(text: String, title: String? = nil, isPinned: Bool = false) {
+        public init(
+            text: String,
+            title: String? = nil,
+            isPinned: Bool = false,
+            copiedAt: Date? = nil
+        ) {
             self.text = text
             self.title = title
             self.isPinned = isPinned
+            self.copiedAt = copiedAt
         }
     }
 
@@ -113,26 +120,7 @@ public enum ClipImporter {
 
         do {
             return try await source.read { database in
-                let total =
-                    try Int.fetchOne(
-                        database,
-                        sql: "SELECT COUNT(*) FROM ZHISTORYITEMCONTENT WHERE ZVALUE IS NOT NULL"
-                    ) ?? 0
-                let values = try String.fetchAll(
-                    database,
-                    sql: """
-                        SELECT CAST(ZVALUE AS TEXT) FROM ZHISTORYITEMCONTENT
-                        WHERE ZTYPE = 'public.utf8-plain-text' AND ZVALUE IS NOT NULL
-                        """)
-                let candidates = values.compactMap { value -> Candidate? in
-                    guard !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-                        return nil
-                    }
-                    return Candidate(text: value)
-                }
-                return Document(
-                    candidates: candidates,
-                    unsupportedCount: max(0, total - candidates.count))
+                try Self.readMaccyDocument(from: database)
             }
         } catch is CancellationError {
             throw CancellationError()

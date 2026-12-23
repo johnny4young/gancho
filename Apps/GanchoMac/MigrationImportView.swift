@@ -191,8 +191,9 @@ struct MigrationImportView: View {
             document,
             sourceName: sourceName,
             configuration: .init(
-                sensitiveLifetime: model.retentionPolicy.sensitiveLifetime,
-                detectSecrets: model.intelligence.detectSecrets),
+                retentionPolicy: model.retentionPolicy,
+                detectSecrets: model.intelligence.detectSecrets,
+                tier: model.tier),
             store: model.migrationStore)
     }
 
@@ -224,14 +225,23 @@ struct MigrationImportView: View {
 
     private func applyUITestSeedIfRequested() {
         #if DEBUG
+            let arguments = CommandLine.arguments
             guard !appliedUITestSeed,
                 model.storageIsEphemeral,
-                CommandLine.arguments.contains("-seed-migration-preview")
-                    || CommandLine.arguments.contains("-seed-migration-error")
+                arguments.contains("-seed-migration-preview")
+                    || arguments.contains("-seed-migration-free-pin-limit")
+                    || arguments.contains("-seed-migration-error")
             else { return }
             appliedUITestSeed = true
-            if CommandLine.arguments.contains("-seed-migration-error") {
+            if arguments.contains("-seed-migration-error") {
                 phase = .failed(.unexpectedMaccySchema)
+                return
+            }
+            if arguments.contains("-seed-migration-free-pin-limit") {
+                let pins = (0...PinLimits.freeMaxPins).map {
+                    ClipImporter.Candidate(text: "Pinned clip \($0)", isPinned: true)
+                }
+                beginPreview(document: .init(candidates: pins), sourceName: "Storage.sqlite")
                 return
             }
             beginPreview(

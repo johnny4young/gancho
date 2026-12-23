@@ -47,7 +47,8 @@ public enum TextActionCatalog {
     public static let devPrefix = "dev."
     static let devActions: [(id: String, title: String)] = [
         ("decodeJWT", "Decode JWT"), ("jsonPretty", "Pretty-print JSON"),
-        ("jsonMinify", "Minify JSON"), ("base64Encode", "Base64 encode"),
+        ("jsonMinify", "Minify JSON"), ("jsonSortKeys", "Sort JSON keys"),
+        ("base64Encode", "Base64 encode"),
         ("base64Decode", "Base64 decode"), ("parseURL", "Parse URL"),
         ("convertColor", "Convert color"), ("uuidFormats", "UUID formats"),
         ("sha256Hex", "SHA-256 hash"), ("sha1Hex", "SHA-1 hash"), ("md5Hex", "MD5 hash"),

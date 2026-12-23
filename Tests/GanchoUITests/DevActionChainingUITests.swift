@@ -26,8 +26,9 @@ final class DevActionChainingUITests: XCTestCase {
         XCTAssertEqual(chips.count, 2)
 
         let afterBox = app.descendants(matching: .any)["transform-after"].firstMatch
+        let expectedPretty = "\"b\": 2,\n  \"a\": 1"
         let prettyPredicate = NSPredicate(
-            format: "value CONTAINS %@ OR label CONTAINS %@", "\"a\" : 1", "\"a\" : 1")
+            format: "value CONTAINS %@ OR label CONTAINS %@", expectedPretty, expectedPretty)
         XCTAssertTrue(
             afterBox.staticTexts.matching(prettyPredicate).firstMatch.appears(within: 5))
 
