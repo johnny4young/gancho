@@ -64,10 +64,14 @@ public enum SnippetTemplate {
     }
 
     /// Whether a newly created or promoted snippet should default to literal mode:
-    /// code snippets default to literal unless they already use a reserved placeholder.
+    /// code without a reserved placeholder, and any text whose `\{` or `\}` would
+    /// lose its backslash with nothing to fill, such as a regex classified as text.
     public static func shouldDefaultToLiteral(kind: ClipContentKind, text: String) -> Bool {
-        guard kind == .code else { return false }
-        return !tokens(in: text).contains { token in
+        let tokens = tokens(in: text)
+        guard kind == .code else {
+            return tokens.isEmpty && (text.contains(#"\{"#) || text.contains(#"\}"#))
+        }
+        return !tokens.contains { token in
             switch token.placeholder {
             case .clipboard, .date, .cursor: true
             case .field: false

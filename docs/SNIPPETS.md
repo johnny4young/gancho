@@ -79,10 +79,12 @@ Gancho skips placeholder parsing, hides the field strip and placeholder chips,
 turns off placeholder tinting in the editor, and pastes the snippet body
 byte-for-byte without opening the fill sheet.
 
-Newly created or promoted code snippets default to **Literal text** unless they
-already use a reserved placeholder (`{clipboard}`, `{date}`, or `{cursor}`). The
-setting is device-local alongside snippet status and keyword, so CloudKit sync
-updates preserve your choice on each Mac.
+Code clips saved as snippets, and everything saved with `gancho save`, start with
+**Literal text** on unless they already use a reserved placeholder
+(`{clipboard}`, `{date}`, or `{cursor}`). So does any clip with `\{` or `\}` and
+nothing to fill, such as a regular expression. **New snippet** in the Library
+starts with it off. The setting is device-local alongside snippet status and
+keyword, so CloudKit sync updates preserve your choice on each Mac.
 
 The fill sheet appears only when there is a field to type or a date to pick. Its
 preview shows `{clipboard}` and `{cursor}` as written, because the clipboard is

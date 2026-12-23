@@ -74,7 +74,7 @@ extension LibraryView {
         selectionTask = Task {
             defer { isSavingDraft = false }
             if let id = leaving.snippetID, leaving.isDirty {
-                guard await writeDraft(id: id, fields: leaving.edited) else {
+                guard await commitDraft(id: id, fields: leaving.edited) else {
                     if draft.requiresRecovery {
                         pendingDraftSelection = next ?? .allClips
                         showsDraftResolution = true
@@ -97,11 +97,19 @@ extension LibraryView {
         isSavingDraft = true
         selectionTask = Task {
             defer { isSavingDraft = false }
-            var fields = edited
-            while await writeDraft(id: id, fields: fields), draft.needsFollowUpSave(snippetID: id) {
-                fields = draft.edited
-            }
+            _ = await commitDraft(id: id, fields: edited)
         }
+    }
+
+    /// Writes the draft, then again if Literal text was flipped meanwhile:
+    /// `save()` ignores a click that lands during another save.
+    private func commitDraft(id: UUID, fields: SnippetDraft.Fields) async -> Bool {
+        var fields = fields
+        while await writeDraft(id: id, fields: fields) {
+            guard draft.needsFollowUpSave(snippetID: id) else { return true }
+            fields = draft.edited
+        }
+        return false
     }
 
     private func writeDraft(id: UUID, fields: SnippetDraft.Fields) async -> Bool {
@@ -204,7 +212,7 @@ extension LibraryView {
         isSavingDraft = true
         selectionTask = Task {
             defer { isSavingDraft = false }
-            if dirty, !(await writeDraft(id: editingSnippet.id, fields: fields)) { return }
+            if dirty, !(await commitDraft(id: editingSnippet.id, fields: fields)) { return }
             do {
                 guard draft.snippetID == editingSnippet.id, draft.edited == fields else { return }
                 try await model.fullStore?.demoteFromSnippet(id: editingSnippet.id)
@@ -235,7 +243,7 @@ extension LibraryView {
         selectionTask = Task {
             defer { isSavingDraft = false }
             if let id = leaving.snippetID, leaving.isDirty,
-                !(await writeDraft(id: id, fields: leaving.edited))
+                !(await commitDraft(id: id, fields: leaving.edited))
             {
                 return
             }
@@ -253,6 +261,9 @@ extension LibraryView {
                     isPro: model.tier == .pro, store: store, engine: model.syncController.engine)
                 snippets.insert(item, at: 0)
                 guard draft.snippetID == leaving.snippetID, draft.edited == leaving.edited else {
+                    if let id = draft.snippetID, draft.needsFollowUpSave(snippetID: id) {
+                        _ = await commitDraft(id: id, fields: draft.edited)
+                    }
                     return
                 }
                 selection = .snippet(item.id)

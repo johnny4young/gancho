@@ -225,6 +225,11 @@ extension GanchoArchive {
                     var fresh = row
                     // Paste times belong to the device that pasted.
                     fresh.lastPastedAt = nil
+                    // An older archive gets the default its own store got on upgrade.
+                    fresh.isLiteralText =
+                        row.isLiteralText
+                        ?? (row.isSnippet
+                            && GanchoDatabaseMigrator.predatesBraceEscapes(row.contentText ?? ""))
                     // Every store lookup keys by the canonical UUID string, so a
                     // malformed or non-canonical id would restore unreachable.
                     fresh.id = UUID(uuidString: row.id)?.uuidString ?? UUID().uuidString

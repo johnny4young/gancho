@@ -76,7 +76,9 @@ struct ClipRow: Codable, FetchableRecord, PersistableRecord, Sendable {
     var imageHeight: Int?
     var parts: String?
     var lastPastedAt: Date?
-    var isLiteralText: Bool = false
+    /// Nil only in rows decoded from an archive written before the column
+    /// existed; `GanchoArchive.restore` settles it before inserting.
+    var isLiteralText: Bool?
 
     init(item: ClipItem) {
         id = item.id.uuidString
@@ -128,7 +130,7 @@ struct ClipRow: Codable, FetchableRecord, PersistableRecord, Sendable {
             uses: uses,
             imageInfo: imageInfo,
             parts: ClipParts(encoded: parts),
-            isLiteralText: isLiteralText
+            isLiteralText: isLiteralText ?? false
         )
     }
 

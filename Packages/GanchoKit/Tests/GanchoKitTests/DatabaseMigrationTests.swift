@@ -451,12 +451,14 @@ extension DatabaseMigrationTests {
         let sedSnippet = UUID()
         let mixedSnippet = UUID()
         let plainSnippet = UUID()
+        let cssSnippet = UUID()
         let escapedClip = UUID()
         try await store.writer.write { db in
             for (id, body, isSnippet) in [
                 (sedSnippet, #"a\{2,3\}"#, 1),
                 (mixedSnippet, #"C:\Users\{name}"#, 1),
                 (plainSnippet, "Hello {name}", 1),
+                (cssSnippet, #"a { color: red } \{x\}"#, 1),
                 (escapedClip, #"a\{2,3\}"#, 0)
             ] {
                 try Self.insertLegacyClip(id: id, marker: id.uuidString, in: db)
@@ -473,6 +475,7 @@ extension DatabaseMigrationTests {
         try store.migrate()
 
         #expect(try await store.item(id: sedSnippet)?.isLiteralText == true)
+        #expect(try await store.item(id: cssSnippet)?.isLiteralText == true)
         #expect(try await store.item(id: mixedSnippet)?.isLiteralText == false)
         #expect(try await store.item(id: plainSnippet)?.isLiteralText == false)
         #expect(try await store.item(id: escapedClip)?.isLiteralText == false)

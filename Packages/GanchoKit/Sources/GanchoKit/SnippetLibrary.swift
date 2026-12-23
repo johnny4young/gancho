@@ -23,7 +23,7 @@ extension GRDBClipboardStore {
             guard let existing = try ClipRow.fetchOne(db, key: id.uuidString) else { return }
             let isLiteralText: Bool
             if existing.isSnippet {
-                isLiteralText = existing.isLiteralText
+                isLiteralText = existing.isLiteralText ?? false
             } else {
                 let kind = ClipContentKind(rawValue: existing.kind) ?? .text
                 isLiteralText = SnippetTemplate.shouldDefaultToLiteral(
@@ -188,7 +188,7 @@ extension GRDBClipboardStore {
                 row,
                 edit: SnippetEdit(
                     title: title, text: text, keyword: row.keyword,
-                    isLiteralText: row.isLiteralText),
+                    isLiteralText: row.isLiteralText ?? false),
                 now: .now, in: db)
         }
     }

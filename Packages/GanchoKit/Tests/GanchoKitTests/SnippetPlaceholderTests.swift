@@ -339,6 +339,9 @@ struct SnippetPlaceholderTests {
         #expect(!SnippetTemplate.shouldDefaultToLiteral(kind: .code, text: "func f() { {cursor} }"))
         #expect(
             SnippetTemplate.shouldDefaultToLiteral(kind: .code, text: #"let x = \{clipboard\}"#))
+        #expect(
+            SnippetTemplate.shouldDefaultToLiteral(kind: .text, text: #"grep 'a\{2,3\}' file"#))
+        #expect(!SnippetTemplate.shouldDefaultToLiteral(kind: .text, text: #"\{ {name} \}"#))
     }
 
     @Test(

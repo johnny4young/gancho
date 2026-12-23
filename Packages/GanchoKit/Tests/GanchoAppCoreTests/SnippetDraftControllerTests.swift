@@ -43,6 +43,28 @@ struct SnippetDraftControllerTests {
         #expect(await engine.enqueued == [[snippet.id]])
     }
 
+    @Test("A keyword or Literal text change stays local; a title change is enqueued")
+    func localOnlyChangesAreNotEnqueued() async throws {
+        let store = try makeStore()
+        let engine = EnqueueSpy()
+        let snippet = try await store.saveSnippet(title: "Title", text: "Body")
+        var fields = SnippetDraft.Fields(
+            title: "Title", keyword: "key", body: "Body", isLiteralText: false)
+
+        #expect(
+            try await SnippetDraftController().save(
+                id: snippet.id, fields: fields, store: store, engine: engine))
+        #expect(try await store.item(id: snippet.id)?.isLiteralText == false)
+        #expect(try await store.item(id: snippet.id)?.keyword == "key")
+        #expect(await engine.enqueued.isEmpty)
+
+        fields.title = "Renamed"
+        #expect(
+            try await SnippetDraftController().save(
+                id: snippet.id, fields: fields, store: store, engine: engine))
+        #expect(await engine.enqueued == [[snippet.id]])
+    }
+
     @Test("A draft whose snippet is gone writes and enqueues nothing")
     func missingSnippetIsNotEnqueued() async throws {
         let store = try makeStore()

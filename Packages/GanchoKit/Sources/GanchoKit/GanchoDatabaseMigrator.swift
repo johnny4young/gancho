@@ -537,17 +537,19 @@ extension GanchoDatabaseMigrator {
             while let row = try cursor.next() {
                 let id: String = row["id"]
                 let text: String = row["contentText"]
-                if text.contains(#"\{"#) || text.contains(#"\}"#),
-                    !hasPreEscapePlaceholder(in: text)
-                {
-                    literalIDs.append(id)
-                }
+                if predatesBraceEscapes(text) { literalIDs.append(id) }
             }
             for id in literalIDs {
                 try db.execute(
                     sql: "UPDATE clip SET isLiteralText = 1 WHERE id = ?", arguments: [id])
             }
         }
+    }
+
+    /// Whether a snippet saved before brace escapes holds `\{` or `\}` as plain
+    /// text, with nothing to fill, so it must stay literal to paste unchanged.
+    static func predatesBraceEscapes(_ text: String) -> Bool {
+        (text.contains(#"\{"#) || text.contains(#"\}"#)) && !hasPreEscapePlaceholder(in: text)
     }
 
     /// Frozen pre-escape placeholder matcher for `v35-snippet-literal` only.
@@ -583,6 +585,8 @@ extension GanchoDatabaseMigrator {
         guard !rawName.isEmpty,
             rawName.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || "_ ".contains($0)) })
         else { return false }
+        // The escape-aware grammar dropped `{ color: red }`, so it fills nothing now.
+        if colon != nil, rawName.first == " " { return false }
         return !rawName.trimmingCharacters(in: .whitespaces).isEmpty
     }
 
