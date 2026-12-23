@@ -44,6 +44,9 @@ public protocol ClipImporting: Sendable {
     /// Existing hashes among the proposed set, without loading clip content.
     func existingImportContentHashes(_ hashes: Set<String>) async throws -> Set<String>
 
+    /// How many clips are currently pinned in the destination store.
+    func pinnedCount() async throws -> Int
+
     /// Inserts all non-duplicate text rows in one transaction. Cancellation or
     /// an error rolls back the entire batch; existing duplicates are not moved,
     /// retimestamped, pinned, or otherwise mutated.

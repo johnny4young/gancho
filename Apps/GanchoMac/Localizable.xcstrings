@@ -6763,6 +6763,26 @@
         }
       }
     },
+    "Pinned clips": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clips fijados"
+          }
+        }
+      }
+    },
+    "All imported pins will be kept. Free includes up to %lld pins — adding new ones requires Pro.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se conservarán todos los clips fijados importados. Free incluye hasta %lld fijados — agregar nuevos requiere Pro."
+          }
+        }
+      }
+    },
     "Protected source metadata is discarded; sensitive content keeps Gancho’s masking and expiry rules.": {
       "localizations": {
         "es": {

@@ -45,6 +45,16 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Maccy import preserves pins, custom titles, copy dates, and item-level
+  counts** (macOS): joined Maccy's `ZHISTORYITEM` and `ZHISTORYITEMCONTENT`
+  tables (falling back cleanly on legacy single-table databases) so pinned items
+  arrive pinned, genuine custom titles survive without importing auto-generated
+  text/file/OCR titles, historical copy dates stay within retention and
+  Free-tier safety windows (never shortening secret lifetimes), and extra
+  representations of an imported clip are no longer counted as unsupported.
+  All imported pins are grandfathered on Free, with a non-blocking preview
+  notice when the Free pin ceiling is reached or exceeded, and the preview sheet
+  now shows the pinned count.
 - **Paste-backs and CLI secrets stay off Universal Clipboard** (macOS): pasting
   a clip or a transform into an app no longer replaces the clipboard on your
   other devices or shows up in other clipboard managers. Copy still reaches your
