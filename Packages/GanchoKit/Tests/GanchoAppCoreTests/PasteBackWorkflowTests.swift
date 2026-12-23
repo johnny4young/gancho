@@ -237,62 +237,55 @@
         @Test("PasteScanGate deduplicates same key, cancels only matching origin, and queues stack")
         func pasteScanGateIsolationAndOrdering() async {
             let gate = PasteScanGate()
-            let firstID = UUID()
-            let secondID = UUID()
+            let (firstID, secondID, panelID) = (UUID(), UUID(), UUID())
+            let (firstEntered, markFirstEntered) = AsyncStream<Void>.makeStream()
             let (firstReady, finishFirst) = AsyncStream<Void>.makeStream()
             let (secondReady, finishSecond) = AsyncStream<Void>.makeStream()
             var delivered: [UUID] = []
+            let clean = PasteConcealmentDecision(concealed: false, waitedForScan: true)
 
             let firstTask = Task {
                 await gate.run(
-                    key: .init(itemID: firstID, asPlainText: false),
-                    origin: .other,
+                    key: .init(itemID: firstID, asPlainText: false), origin: .other,
                     scan: {
+                        markFirstEntered.finish()
                         for await _ in firstReady {}
-                        return Task.isCancelled
-                            ? nil : PasteConcealmentDecision(concealed: false, waitedForScan: true)
+                        return Task.isCancelled ? nil : clean
                     },
                     deliver: { _ in
                         delivered.append(firstID)
                         return .delivered(.pasted)
                     })
             }
-            await Task.yield()
+            for await _ in firstEntered {}
 
-            // Duplicate of firstID while scanning is dropped as .cancelled.
             let dup = await gate.run(
-                key: .init(itemID: firstID, asPlainText: false),
-                origin: .other,
-                scan: { PasteConcealmentDecision(concealed: false, waitedForScan: false) },
-                deliver: { _ in .delivered(.pasted) })
+                key: .init(itemID: firstID, asPlainText: false), origin: .other,
+                scan: { clean }, deliver: { _ in .delivered(.pasted) })
             #expect(dup == .cancelled)
 
-            // Distinct item queues behind firstID (e.g. rapid Paste Stack).
             let secondTask = Task {
                 await gate.run(
-                    key: .init(itemID: secondID, asPlainText: false),
-                    origin: .other,
+                    key: .init(itemID: secondID, asPlainText: false), origin: .other,
                     scan: {
                         for await _ in secondReady {}
-                        return PasteConcealmentDecision(concealed: false, waitedForScan: true)
+                        return clean
                     },
                     deliver: { _ in
                         delivered.append(secondID)
                         return .delivered(.pasted)
                     })
             }
-            // Panel hide must not cancel .other pastes.
-            let panelID = UUID()
             let panelTask = Task {
                 await gate.run(
-                    key: .init(itemID: panelID, asPlainText: false),
-                    origin: .panel,
-                    scan: { PasteConcealmentDecision(concealed: false, waitedForScan: true) },
+                    key: .init(itemID: panelID, asPlainText: false), origin: .panel,
+                    scan: { clean },
                     deliver: { _ in
                         delivered.append(panelID)
                         return .delivered(.pasted)
                     })
             }
+            await Task.yield()
             await Task.yield()
             gate.cancel(origin: .panel)
             #expect(await panelTask.value == .cancelled)

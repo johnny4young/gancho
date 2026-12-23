@@ -266,27 +266,26 @@ struct ClipImporterTests {
         defer { try? FileManager.default.removeItem(at: dbURL.deletingLastPathComponent()) }
         let locker = try DatabaseQueue(path: dbURL.path)
         let (locked, markLocked) = AsyncStream<Void>.makeStream()
-        let (release, releaseLock) = AsyncStream<Void>.makeStream()
-        let holdTask = Task.detached {
-            try locker.inDatabase { db in
+        let (finished, markFinished) = AsyncStream<Void>.makeStream()
+        let release = DispatchSemaphore(value: 0)
+        // Run the blocking SQLite lock on a GCD thread so Swift's cooperative
+        // thread pool is never starved on low-core CI runners.
+        DispatchQueue.global(qos: .userInitiated).async {
+            defer { markFinished.finish() }
+            try? locker.inDatabase { db in
                 try db.execute(sql: "BEGIN EXCLUSIVE")
                 markLocked.finish()
-                let semaphore = DispatchSemaphore(value: 0)
-                Task {
-                    for await _ in release {}
-                    semaphore.signal()
-                }
-                semaphore.wait()
+                release.wait()
                 try db.execute(sql: "ROLLBACK")
             }
         }
         for await _ in locked {}
-        defer { releaseLock.finish() }
+        defer { release.signal() }
         await #expect(throws: ClipImporter.ImportError.unreadable(.cannotOpenMaccyDatabase)) {
             _ = try await ClipImporter.readMaccy(databaseAt: dbURL, busyTimeout: 0.05)
         }
-        releaseLock.finish()
-        try await holdTask.value
+        release.signal()
+        for await _ in finished {}
     }
 
     @Test("Cancelling a Maccy preview preserves task cancellation")
