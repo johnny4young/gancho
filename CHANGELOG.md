@@ -9,6 +9,10 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Sort JSON keys** developer action (macOS, iOS, text recipes, and Shortcuts):
+  pretty-prints JSON with the keys of every object sorted, as an explicit opt-in
+  alongside **Pretty-print JSON** and **Minify JSON**. Duplicate keys, strings
+  and numbers stay as written; trailing commas are dropped.
 - **Cursor-anchored Quick Paste mini-list** (macOS, optional global shortcut in
   `Settings` → `General`): opens a compact 1-column popover at the mouse cursor
   listing up to 9 recent clips in pure recency order (respecting **Move pasted
@@ -45,16 +49,18 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- **Maccy import preserves pins, custom titles, copy dates, and item-level
-  counts** (macOS): joined Maccy's `ZHISTORYITEM` and `ZHISTORYITEMCONTENT`
-  tables (falling back cleanly on legacy single-table databases) so pinned items
-  arrive pinned, genuine custom titles survive without importing auto-generated
-  text/file/OCR titles, historical copy dates stay within retention and
-  Free-tier safety windows (never shortening secret lifetimes), and extra
-  representations of an imported clip are no longer counted as unsupported.
-  All imported pins are grandfathered on Free, with a non-blocking preview
-  notice when the Free pin ceiling is reached or exceeded, and the preview sheet
-  now shows the pinned count.
+- **Maccy import keeps pins, titles and copy dates** (macOS): pinned items
+  arrive pinned, titles you typed survive, and clips keep the day you copied
+  them instead of all landing in Today. The preview shows how many clips are
+  pinned, counts only items without text as unsupported, and says when imported
+  pins reach the Free limit; all of them are kept.
+- **Lossless JSON pretty-printing and minification**: **Pretty-print JSON** and
+  **Minify JSON** now adjust only insignificant whitespace instead of
+  re-serializing through Foundation, preserving original key order, duplicate
+  keys, and exact numeric literals (`1.0`, `19.99`, `1e3`, and large integers).
+  Trailing commas are still dropped, so the output stays valid JSON.
+  Saved recipes that previously relied on **Pretty-print JSON** or **Minify JSON**
+  to sort keys can switch to the new **Sort JSON keys** action.
 - **Paste-backs and CLI secrets stay off Universal Clipboard** (macOS): pasting
   a clip or a transform into an app no longer replaces the clipboard on your
   other devices or shows up in other clipboard managers. Copy still reaches your

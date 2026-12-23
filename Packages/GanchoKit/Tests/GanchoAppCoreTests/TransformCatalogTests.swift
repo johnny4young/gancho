@@ -229,7 +229,7 @@ struct TransformCatalogTests {
     }
 
     @Test("Multi-step DevActions chain output of each step into the next")
-    func multiStepDevActionChains() {
+    func multiStepDevActionChains() throws {
         let jsonInput = #"{"b":2,"a":1}"#
         let encodedJSON = Data(jsonInput.utf8).base64EncodedString()
         let pretty = TransformPipeline(steps: [.dev(.base64Decode), .dev(.jsonPretty)])
@@ -237,7 +237,9 @@ struct TransformCatalogTests {
             Issue.record("Expected pretty-printed JSON output")
             return
         }
-        #expect(prettyOutput.contains("\"a\" : 1"))
+        let bRange = try #require(prettyOutput.range(of: "\"b\": 2"))
+        let aRange = try #require(prettyOutput.range(of: "\"a\": 1"))
+        #expect(bRange.lowerBound < aRange.lowerBound)
 
         let unescape = TransformPipeline(steps: [.dev(.urlDecode), .dev(.jsonUnescape)])
         #expect(unescape.run(on: "%22line1%5Cnline2%22") == .text("line1\nline2"))
@@ -262,7 +264,7 @@ struct TransformCatalogTests {
 
         pipeline.move(from: 1, to: 2)
         let moved = pipeline.evaluate(on: source)
-        #expect(moved.lastValidOutput.contains("\"a\" : 1"))
+        #expect(moved.lastValidOutput.contains("\"a\": 1"))
         #expect(moved.failedStepIndex == 2)
 
         pipeline.remove(at: 2)
@@ -281,7 +283,7 @@ struct TransformCatalogTests {
             Issue.record("Expected the chain to run")
             return
         }
-        #expect(pretty.contains("\"a\" : 1"))
+        #expect(pretty.contains("\"a\": 1"))
     }
 
     @Test("A full chain takes no step unless one fails")
