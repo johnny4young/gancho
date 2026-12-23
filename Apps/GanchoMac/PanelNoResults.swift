@@ -44,39 +44,47 @@ extension PanelSearchAlternative {
     }
 
     /// The stage's headline: "Regex finds 3".
-    func headline(total: Int) -> LocalizedStringKey {
+    func headline(total: Int, locale: Locale) -> LocalizedStringKey {
         switch self {
-        case .mode(let mode): "\(String(localized: mode.title)) finds \(total)"
-        case .allBoards: "All boards have \(total)"
+        case .mode(let mode):
+            var title = mode.title
+            title.locale = locale
+            return "\(String(localized: title)) finds \(total)"
+        case .allBoards:
+            return "All boards have \(total)"
         }
     }
 }
 
 extension PanelSearchMode {
     /// How the no-results line names the mode: "…in Work, exact match."
-    var matchPhrase: String {
-        switch self {
-        case .exact: String(localized: "exact match")
-        case .fuzzy: String(localized: "fuzzy match")
-        case .regex: String(localized: "regex match")
-        case .meaning: String(localized: "by meaning")
-        }
+    func matchPhrase(in locale: Locale) -> String {
+        var resource: LocalizedStringResource =
+            switch self {
+            case .exact: "exact match"
+            case .fuzzy: "fuzzy match"
+            case .regex: "regex match"
+            case .meaning: "by meaning"
+            }
+        resource.locale = locale
+        return String(localized: resource)
     }
 }
 
 extension PanelNoMatches.Caption {
-    func text(mode: PanelSearchMode) -> LocalizedStringKey {
+    func text(mode: PanelSearchMode, locale: Locale) -> LocalizedStringKey {
         switch self {
         case .filter: "No clips match this filter."
-        case .query(let query): "No clips for “\(query)”, \(mode.matchPhrase)."
+        case .query(let query): "No clips for “\(query)”, \(mode.matchPhrase(in: locale))."
         case .scoped(let query, let scope):
-            "No clips for “\(query)” in \(scope), \(mode.matchPhrase)."
+            "No clips for “\(query)” in \(scope), \(mode.matchPhrase(in: locale))."
         }
     }
 }
 
 /// The other modes and scopes, counted, as rows; ↓ takes the washed one.
 struct PanelAlternativeList: View {
+    @Environment(\.locale) private var locale
     let results: [PanelAlternativeResult]
     let apply: (PanelSearchAlternative) -> Void
 
@@ -116,8 +124,7 @@ struct PanelAlternativeList: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(
-                    Text(
-                        verbatim: "\(String(localized: result.alternative.title)), \(result.total)")
+                    Text(verbatim: "\(localizedTitle(result.alternative.title)), \(result.total)")
                 )
                 .accessibilityAddTraits(isWashed ? .isSelected : [])
                 .accessibilityIdentifier(result.alternative.identifier)
@@ -125,10 +132,17 @@ struct PanelAlternativeList: View {
         }
         .padding(.top, GanchoTokens.Spacing.sm)
     }
+
+    private func localizedTitle(_ resource: LocalizedStringResource) -> String {
+        var localized = resource
+        localized.locale = locale
+        return String(localized: localized)
+    }
 }
 
 /// The peek column while nothing matches: what ↓ would show.
 struct PanelAlternativeStage: View {
+    @Environment(\.locale) private var locale
     let result: PanelAlternativeResult
     let match: ClipMatch?
     let previewsHidden: Bool
@@ -140,7 +154,7 @@ struct PanelAlternativeStage: View {
                 .peekCaps()
                 .accessibilityIdentifier("no-results-stage-label")
             HStack(alignment: .firstTextBaseline, spacing: GanchoTokens.Spacing.xs) {
-                Text(result.alternative.headline(total: result.total))
+                Text(result.alternative.headline(total: result.total, locale: locale))
                     .panelFont(size: 27, design: .serif)
                     .foregroundStyle(GanchoTokens.Palette.ink)
                     .lineLimit(1)

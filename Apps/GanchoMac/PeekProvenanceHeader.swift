@@ -214,7 +214,7 @@ struct PeekProvenanceHeader: View {
     private func relativeText(to date: Date) -> Text {
         let style = SystemFormatStyle.DateReference(to: date, maxFieldCount: 1)
         guard let frozenMenuDate else { return Text(.currentDate, format: style) }
-        return Text(frozenMenuDate.formatted(style))
+        return Text(frozenMenuDate, format: style)
     }
 }
 

@@ -170,7 +170,9 @@ final class ToastPresenter {
                 // view's otherwise flexible height to the toast's ideal height.
                 .fixedSize(horizontal: false, vertical: true)
                 .environment(
-                    \.ganchoOpaqueSurfaces, !PanelTranslucency.isEffective(in: defaults)))
+                    \.ganchoOpaqueSurfaces, !PanelTranslucency.isEffective(in: defaults)
+                )
+                .ganchoTinted())
         host.layout()
         let size = host.fittingSize
 
@@ -184,12 +186,19 @@ final class ToastPresenter {
         // The toast lives in a non-activating panel VoiceOver never focuses, so a
         // blind user would otherwise get no confirmation that the action happened.
         // Speak it explicitly.
+        let locale = AppLanguage.current.resolvedLocale
+        let announcement = [toast.message, toast.detail].compactMap(\.self)
+            .map { resource in
+                var localized = resource
+                localized.locale = locale
+                return String(localized: localized)
+            }
+            .formatted(.list(type: .and, width: .narrow).locale(locale))
         NSAccessibility.post(
             element: NSApp as Any,
             notification: .announcementRequested,
             userInfo: [
-                .announcement: [toast.message, toast.detail].compactMap(\.self)
-                    .map { String(localized: $0) }.formatted(.list(type: .and, width: .narrow)),
+                .announcement: announcement,
                 .priority: NSAccessibilityPriorityLevel.high.rawValue
             ])
 

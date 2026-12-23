@@ -1,5 +1,7 @@
 #if os(macOS)
     import ClipboardCore
+    import Foundation
+    import GanchoAI
     import GanchoKit
     import Testing
 
@@ -59,6 +61,7 @@
             #expect(PasteBackDelivery.delivered(.pasted).stampsPasteTime)
             #expect(PasteBackDelivery.delivered(.copiedOnly).stampsPasteTime)
             #expect(!PasteBackDelivery.unavailable.stampsPasteTime)
+            #expect(!PasteBackDelivery.cancelled.stampsPasteTime)
         }
 
         @Test("A clip that could not be loaded changes nothing but closes the interval")
@@ -162,6 +165,143 @@
                 .text("hello"), answering: .pasted, asPlainText: asPlainText, into: log)
 
             #expect(log.pastedPlainText == asPlainText)
+        }
+
+        @Test("Unflagged secrets and secret merged parts conceal Accessibility paste-back")
+        func concealmentResolvesUnflaggedSecretsAndExceptions() async throws {
+            let secret = "db pass" + "word: hunter2-is-bad"
+            let plainItem = ClipItem(kind: .code, preview: "db", contentHash: "c")
+
+            let secretDecision = try #require(
+                await PasteConcealment.resolve(
+                    item: plainItem, content: .text(secret), canPostPaste: true, policy: .default))
+            #expect(
+                secretDecision == PasteConcealmentDecision(concealed: true, waitedForScan: false))
+            // Into iPhone Mirroring, concealed paste-back must stay local-only.
+            #expect(
+                PasteboardWritePolicy.paste(
+                    into: "com.apple.ScreenContinuity", concealed: secretDecision.concealed
+                ).localOnly)
+
+            // Merged clip with a standalone JWT in part 2.
+            let jwt =
+                "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9."
+                + "eyJzdWIiOiIxMjM0NTY3ODkwIn0."
+                + "dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U"
+            let mergedText = "heading\n" + jwt
+            let mergedItem = ClipItem(
+                kind: .text, preview: "heading", contentHash: "m",
+                parts: ClipParts(separator: .newline, lengths: ["heading".count, jwt.count]))
+            let mergedDecision = try #require(
+                await PasteConcealment.resolve(
+                    item: mergedItem, content: .text(mergedText), canPostPaste: true,
+                    policy: .default))
+            #expect(
+                mergedDecision == PasteConcealmentDecision(concealed: true, waitedForScan: false))
+
+            // User "Not a secret" exception overrides detection.
+            var allowedPolicy = SecretDetectionPolicy(
+                exceptionKey: SecretExceptionKey(bytes: Data(repeating: 0x42, count: 32)))
+            allowedPolicy.allow(fullText: secret)
+            let allowedDecision = try #require(
+                await PasteConcealment.resolve(
+                    item: plainItem, content: .text(secret), canPostPaste: true,
+                    policy: allowedPolicy))
+            #expect(
+                allowedDecision == PasteConcealmentDecision(concealed: false, waitedForScan: false))
+        }
+
+        @Test("Copy-only mode bypasses slow scan; Accessibility scans >4 KiB off-main")
+        func copyOnlyBypassAndLargeOffMainScan() async throws {
+            let item = ClipItem(kind: .text, preview: "long", contentHash: "l")
+            let longSecret =
+                String(repeating: "a", count: 5_000) + "\ndb pass" + "word: hunter2-is-bad"
+            let longPlain = String(repeating: "hello ", count: 1_000)
+
+            let copyOnly = try #require(
+                await PasteConcealment.resolve(
+                    item: item, content: .text(longSecret), canPostPaste: false, policy: .default))
+            #expect(copyOnly == PasteConcealmentDecision(concealed: false, waitedForScan: false))
+
+            let scannedSecret = try #require(
+                await PasteConcealment.resolve(
+                    item: item, content: .text(longSecret), canPostPaste: true, policy: .default))
+            #expect(scannedSecret == PasteConcealmentDecision(concealed: true, waitedForScan: true))
+
+            let scannedPlain = try #require(
+                await PasteConcealment.resolve(
+                    item: item, content: .text(longPlain), canPostPaste: true, policy: .default))
+            #expect(scannedPlain == PasteConcealmentDecision(concealed: false, waitedForScan: true))
+        }
+
+        @Test("PasteScanGate deduplicates same key, cancels only matching origin, and queues stack")
+        func pasteScanGateIsolationAndOrdering() async {
+            let gate = PasteScanGate()
+            let firstID = UUID()
+            let secondID = UUID()
+            let (firstReady, finishFirst) = AsyncStream<Void>.makeStream()
+            let (secondReady, finishSecond) = AsyncStream<Void>.makeStream()
+            var delivered: [UUID] = []
+
+            let firstTask = Task {
+                await gate.run(
+                    key: .init(itemID: firstID, asPlainText: false),
+                    origin: .other,
+                    scan: {
+                        for await _ in firstReady {}
+                        return Task.isCancelled
+                            ? nil : PasteConcealmentDecision(concealed: false, waitedForScan: true)
+                    },
+                    deliver: { _ in
+                        delivered.append(firstID)
+                        return .delivered(.pasted)
+                    })
+            }
+            await Task.yield()
+
+            // Duplicate of firstID while scanning is dropped as .cancelled.
+            let dup = await gate.run(
+                key: .init(itemID: firstID, asPlainText: false),
+                origin: .other,
+                scan: { PasteConcealmentDecision(concealed: false, waitedForScan: false) },
+                deliver: { _ in .delivered(.pasted) })
+            #expect(dup == .cancelled)
+
+            // Distinct item queues behind firstID (e.g. rapid Paste Stack).
+            let secondTask = Task {
+                await gate.run(
+                    key: .init(itemID: secondID, asPlainText: false),
+                    origin: .other,
+                    scan: {
+                        for await _ in secondReady {}
+                        return PasteConcealmentDecision(concealed: false, waitedForScan: true)
+                    },
+                    deliver: { _ in
+                        delivered.append(secondID)
+                        return .delivered(.pasted)
+                    })
+            }
+            // Panel hide must not cancel .other pastes.
+            let panelID = UUID()
+            let panelTask = Task {
+                await gate.run(
+                    key: .init(itemID: panelID, asPlainText: false),
+                    origin: .panel,
+                    scan: { PasteConcealmentDecision(concealed: false, waitedForScan: true) },
+                    deliver: { _ in
+                        delivered.append(panelID)
+                        return .delivered(.pasted)
+                    })
+            }
+            await Task.yield()
+            gate.cancel(origin: .panel)
+            #expect(await panelTask.value == .cancelled)
+
+            finishFirst.finish()
+            finishSecond.finish()
+            #expect(await firstTask.value == .delivered(.pasted))
+            #expect(await secondTask.value == .delivered(.pasted))
+            #expect(delivered == [firstID, secondID])
         }
     }
 #endif

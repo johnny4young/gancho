@@ -6242,6 +6242,16 @@
         }
       }
     },
+    "This clip is too large to transform." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este recorte es demasiado grande para transformarlo."
+          }
+        }
+      }
+    },
     "Untitled board": {
       "localizations": {
         "es": {

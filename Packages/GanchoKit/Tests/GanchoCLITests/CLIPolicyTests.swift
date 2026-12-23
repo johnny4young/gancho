@@ -7,7 +7,7 @@ import Testing
 
 @Suite("gancho CLI — privacy decisions")
 struct CLIPolicyTests {
-    @Test("save refuses detected secrets unless --allow-secret is given")
+    @Test("save refuses detected secrets and bare JWTs unless --allow-secret is given")
     func saveRefusesSecrets() {
         // Split so the synthetic fixture is not a contiguous credential in source.
         let secret = "db pass" + "word: hunter2-is-bad"
@@ -16,6 +16,15 @@ struct CLIPolicyTests {
         #expect(refusal?.contains("hunter2") == false, "the refusal must stay content-free")
         #expect(CLIPolicy.saveRefusal(for: secret, allowSecret: true) == nil)
         #expect(CLIPolicy.saveRefusal(for: "func greet() {}", allowSecret: false) == nil)
+
+        let jwt =
+            "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9."
+            + "eyJzdWIiOiIxMjM0NTY3ODkwIn0."
+            + "dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U"
+        let jwtRefusal = CLIPolicy.saveRefusal(for: jwt, allowSecret: false)
+        #expect(jwtRefusal?.contains("jwt") == true)
+        #expect(jwtRefusal?.contains("eyJ") == false, "the refusal must stay content-free")
+        #expect(CLIPolicy.saveRefusal(for: jwt, allowSecret: true) == nil)
     }
 
     @Test("copy refuses sensitive clips unless --reveal and leaves expiry to the store")
@@ -88,6 +97,22 @@ struct CLIPolicyTests {
         #expect(CLIPolicy.copyRefusal(for: snippet, reveal: false) == nil)
         #expect(
             CLIPolicy.copyWritePolicy(for: snippet, content: secret, localOnly: false)
+                == .explicitCopy(concealed: true))
+    }
+
+    @Test("copy conceals a merged clip when one standalone part is a secret")
+    func copyConcealsMergedSecretPart() {
+        let jwt =
+            "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9."
+            + "eyJzdWIiOiIxMjM0NTY3ODkwIn0."
+            + "dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U"
+        let merged = ClipItem(
+            kind: .text, preview: "note", contentHash: "m",
+            parts: ClipParts(separator: .newline, lengths: ["note".count, jwt.count]))
+        let content = ClipContent.text("note\n" + jwt)
+
+        #expect(
+            CLIPolicy.copyWritePolicy(for: merged, content: content, localOnly: false)
                 == .explicitCopy(concealed: true))
     }
 

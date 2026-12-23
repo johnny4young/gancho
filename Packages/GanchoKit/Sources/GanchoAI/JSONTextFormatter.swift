@@ -20,16 +20,37 @@ enum JSONTextFormatter {
     /// The parser accepts one leading BOM, so it is not part of the document.
     private static let utf8BOM: [UInt8] = [0xEF, 0xBB, 0xBF]
 
-    static func minify(_ text: String) -> String {
-        String(bytes: compactBytes(text), encoding: .utf8) ?? text
+    enum FormatterError: Error, Equatable {
+        case tooLarge
     }
 
-    static func prettyPrint(_ text: String) -> String {
-        String(bytes: indented(compactBytes(text)), encoding: .utf8) ?? text
+    static func minify(
+        _ text: String, maximumBytes: Int = DevActions.maximumJSONBytes
+    ) throws
+        -> String
+    {
+        guard text.utf8.count <= maximumBytes else { throw FormatterError.tooLarge }
+        return String(bytes: compactBytes(text), encoding: .utf8) ?? text
+    }
+
+    static func prettyPrint(
+        _ text: String, maximumBytes: Int = DevActions.maximumJSONBytes
+    ) throws
+        -> String
+    {
+        guard text.utf8.count <= maximumBytes else { throw FormatterError.tooLarge }
+        return String(
+            bytes: try indented(compactBytes(text), maximumBytes: maximumBytes), encoding: .utf8)
+            ?? text
     }
 
     /// Pretty-prints with each object's members in key order; duplicate keys keep their order.
-    static func sortKeys(_ text: String) -> String {
+    static func sortKeys(
+        _ text: String, maximumBytes: Int = DevActions.maximumJSONBytes
+    ) throws
+        -> String
+    {
+        guard text.utf8.count <= maximumBytes else { throw FormatterError.tooLarge }
         let bytes = compactBytes(text)
         let objects = unsortedObjects(in: bytes)
         var output: [UInt8] = []
@@ -54,7 +75,8 @@ enum JSONTextFormatter {
                 break
             }
         }
-        return String(bytes: indented(output), encoding: .utf8) ?? text
+        return String(bytes: try indented(output, maximumBytes: maximumBytes), encoding: .utf8)
+            ?? text
     }
 
     /// The text without insignificant whitespace, BOM or trailing commas.
@@ -78,24 +100,38 @@ enum JSONTextFormatter {
         return output
     }
 
-    private static func indented(_ compact: [UInt8]) -> [UInt8] {
+    private static func indented(_ compact: [UInt8], maximumBytes: Int) throws -> [UInt8] {
         var output: [UInt8] = []
         var depth = 0
         var previous = space
-        func breakLine() {
-            output.append(newline)
-            output.append(contentsOf: repeatElement(space, count: depth * 2))
+        func requireSpace(_ additional: Int) throws {
+            guard additional >= 0, maximumBytes - output.count >= additional else {
+                throw FormatterError.tooLarge
+            }
         }
-        scan(compact) { byte, inString in
+        func breakLine() throws {
+            let (indent, overflow) = depth.multipliedReportingOverflow(by: 2)
+            guard !overflow else { throw FormatterError.tooLarge }
+            let (added, addOverflow) = indent.addingReportingOverflow(1)
+            guard !addOverflow else { throw FormatterError.tooLarge }
+            try requireSpace(added)
+            output.append(newline)
+            output.append(contentsOf: repeatElement(space, count: indent))
+        }
+        try scan(compact) { byte, inString in
             let closes = !inString && (byte == closeBrace || byte == closeBracket)
             if closes { depth = max(0, depth - 1) }
             let opened = previous == openBrace || previous == openBracket
             // `{}` and `[]` stay on one line.
-            if closes ? !opened : opened || previous == comma { breakLine() }
+            if closes ? !opened : opened || previous == comma { try breakLine() }
+            try requireSpace(1)
             output.append(byte)
             if !inString {
                 if byte == openBrace || byte == openBracket { depth += 1 }
-                if byte == colon { output.append(space) }
+                if byte == colon {
+                    try requireSpace(1)
+                    output.append(space)
+                }
             }
             // String content never counts as structure.
             previous = inString ? quote : byte
@@ -180,16 +216,20 @@ enum JSONTextFormatter {
     }
 
     /// Visits every byte, flagging those that belong to a string literal, quotes included.
-    private static func scan(_ bytes: some Sequence<UInt8>, visit: (UInt8, Bool) -> Void) {
+    private static func scan(
+        _ bytes: some Sequence<UInt8>, visit: (UInt8, Bool) throws -> Void
+    )
+        rethrows
+    {
         var inString = false
         var escaped = false
         for byte in bytes {
             if !inString {
                 inString = byte == quote
-                visit(byte, inString)
+                try visit(byte, inString)
                 continue
             }
-            visit(byte, true)
+            try visit(byte, true)
             if escaped {
                 escaped = false
             } else if byte == backslash {

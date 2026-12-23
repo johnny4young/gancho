@@ -23,7 +23,7 @@
         }
 
         /// Up to this many bytes are checked before the write, in under 20 ms.
-        nonisolated static let immediateCheckLimit = 4_096
+        nonisolated package static let immediateCheckLimit = 4_096
 
         let writer: any PasteboardWriting
         private let conceals: @MainActor () -> @Sendable (String) -> Bool
@@ -166,7 +166,7 @@
             publishedChanges += published - written
         }
 
-        nonisolated private static func textBytes(_ content: ClipContent) -> Int {
+        nonisolated package static func textBytes(_ content: ClipContent) -> Int {
             switch content {
             case .text(let text): text.utf8.count
             case .binary(let data, RichText.typeIdentifier): data.count

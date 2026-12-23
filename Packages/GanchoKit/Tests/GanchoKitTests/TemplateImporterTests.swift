@@ -248,15 +248,45 @@ struct ClipImporterTests {
         return dbURL
     }
 
-    @Test("Corrupt Maccy source returns a stable content-free reason")
+    @Test("Corrupt Maccy source returns cannotOpenMaccyDatabase rather than schema mismatch")
     func corruptMaccy() async throws {
         let url = FileManager.default.temporaryDirectory
             .appendingPathComponent("corrupt-\(UUID().uuidString).sqlite")
         try Data("not sqlite".utf8).write(to: url)
         defer { try? FileManager.default.removeItem(at: url) }
-        await #expect(throws: ClipImporter.ImportError.self) {
-            _ = try await ClipImporter.readMaccy(databaseAt: url)
+        await #expect(throws: ClipImporter.ImportError.unreadable(.cannotOpenMaccyDatabase)) {
+            _ = try await ClipImporter.readMaccy(databaseAt: url, busyTimeout: 0.05)
         }
+    }
+
+    @Test("Busy locked Maccy database reports cannotOpenMaccyDatabase instead of schema mismatch")
+    func lockedMaccyReportsCannotOpen() async throws {
+        let dbURL = try await makeMaccyDatabase(
+            [MaccyFixtureItem(contents: [.text("hello")])])
+        defer { try? FileManager.default.removeItem(at: dbURL.deletingLastPathComponent()) }
+        let locker = try DatabaseQueue(path: dbURL.path)
+        let (locked, markLocked) = AsyncStream<Void>.makeStream()
+        let (release, releaseLock) = AsyncStream<Void>.makeStream()
+        let holdTask = Task.detached {
+            try locker.inDatabase { db in
+                try db.execute(sql: "BEGIN EXCLUSIVE")
+                markLocked.finish()
+                let semaphore = DispatchSemaphore(value: 0)
+                Task {
+                    for await _ in release {}
+                    semaphore.signal()
+                }
+                semaphore.wait()
+                try db.execute(sql: "ROLLBACK")
+            }
+        }
+        for await _ in locked {}
+        defer { releaseLock.finish() }
+        await #expect(throws: ClipImporter.ImportError.unreadable(.cannotOpenMaccyDatabase)) {
+            _ = try await ClipImporter.readMaccy(databaseAt: dbURL, busyTimeout: 0.05)
+        }
+        releaseLock.finish()
+        try await holdTask.value
     }
 
     @Test("Cancelling a Maccy preview preserves task cancellation")

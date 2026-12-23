@@ -49,6 +49,13 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Pre-release QA hardening** (macOS, iOS, CLI):
+  - Concealed unflagged secrets during Accessibility paste-back (including merged-clip parts and pastes into iPhone Mirroring) with a bounded off-main scan for clips over 4 KiB and a per-surface cancellation gate that keeps Paste Stack and Cyclic Paste ordered.
+  - Checked merged-clip parts in `gancho copy` and aligned `gancho save`, OCR enrichment, and Selected Context OCR on `shouldConceal` so bare JWTs are handled consistently.
+  - Cancelled waiting `{clipboard}` snippet pastes on every non-paste panel dismissal (`windowDidResignKey`, `⇧⌘V`, `⌘W`, `Esc`) while keeping active deliveries and `{cursor}` caret moves intact.
+  - Enforced a 1 MiB input and formatted-output byte ceiling inside JSON developer actions (macOS, iOS, Shortcuts) with localized error feedback on iOS.
+  - Applied live `AppLanguage` overrides consistently across Toasts, Copy HUD (including captions, buttons, and VoiceOver), General Settings notes, no-results captions, Quick Paste window titles, and import file pickers, and hid decorative icons from VoiceOver.
+  - Cleared transient shortcuts and board-picker overlays whenever the panel hides, refreshed recents and panel/Quick Paste ordering after derived pastes, and handled busy/corrupt Maccy SQLite databases with a 2 s timeout and accurate error reporting.
 - **Code snippets keep their braces** (macOS): `{ }` and blocks such as
   `{ color: red }` are pasted as written, and a field that was never filled
   keeps its braces instead of disappearing. A field with a default now needs
@@ -95,11 +102,6 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
   bar and action dock inside the window frame; lifted measured Peek viewport
   height outside the per-clip identity so switching to image clips no longer
   jumps from a fallback height.
-
-- Align post-release documentation, the bilingual website, the Sparkle feed
-  mirror, and Homebrew cask metadata with the published v0.14.0 DMG.
-  Physical-device and macOS 15 VM acceptance remain pending; the published app,
-  tag, and checksum are unchanged.
 
 ## [0.14.0] - 2026-12-19
 

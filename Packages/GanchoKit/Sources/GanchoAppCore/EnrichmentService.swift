@@ -93,6 +93,6 @@ public struct EnrichmentService: Sendable {
     static func storableExtractedText(
         _ text: String, detector: SensitiveDataDetector = SensitiveDataDetector()
     ) -> String? {
-        detector.detect(text) == nil ? text : nil
+        detector.shouldConceal(text) ? nil : text
     }
 }

@@ -104,6 +104,44 @@ final class PanelFreshOpenEscapeUITests: XCTestCase {
     }
 
     @MainActor
+    func testHidingAndReopeningPanelDismissesTransientOverlays() throws {
+        let commandToken = UUID().uuidString
+        let app = launchSeededPanel(
+            suitePrefix: "overlays", extraArguments: ["-command-nonce", commandToken])
+        defer { app.terminate() }
+
+        let search = app.textFields["search-field"].firstMatch
+        XCTAssertTrue(search.appears(within: 15))
+        try SynthesizedInput.requireForeground(app)
+
+        let shortcutsButton = app.buttons["panel-shortcuts-button"].firstMatch
+        XCTAssertTrue(shortcutsButton.appears(within: 5))
+        shortcutsButton.click()
+        let shortcuts = app.descendants(matching: .any)["panel-shortcuts"].firstMatch
+        XCTAssertTrue(shortcuts.appears(within: 5))
+
+        app.typeKey("w", modifierFlags: .command)
+        XCTAssertTrue(shortcuts.waitForNonexistence(timeout: 5))
+
+        GanchoUITestCommands.post("openPanel", token: commandToken)
+        XCTAssertTrue(search.appears(within: 10))
+        XCTAssertFalse(
+            shortcuts.exists, "reopening the panel must not keep the shortcuts overlay open")
+
+        app.typeKey("b", modifierFlags: .command)
+        let picker = app.descendants(matching: .any)["board-picker"].firstMatch
+        XCTAssertTrue(picker.appears(within: 5))
+
+        app.typeKey("w", modifierFlags: .command)
+        XCTAssertTrue(picker.waitForNonexistence(timeout: 5))
+
+        GanchoUITestCommands.post("openPanel", token: commandToken)
+        XCTAssertTrue(search.appears(within: 10))
+        XCTAssertFalse(
+            picker.exists, "reopening the panel must not keep the board picker mounted")
+    }
+
+    @MainActor
     private func launchSeededPanel(
         suitePrefix: String, extraArguments: [String] = []
     ) -> XCUIApplication {

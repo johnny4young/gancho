@@ -49,8 +49,13 @@ public enum DevActions {
         public let transform: @Sendable (String) throws -> String
     }
 
+    /// Input and formatted-output byte ceiling for JSON actions (1 MiB, matching
+    /// `TextRecipeExecutor.maximumUTF8Bytes`).
+    public static let maximumJSONBytes = 1_048_576
+
     public enum ActionError: Error, Equatable {
         case notApplicable(String)
+        case tooLarge
     }
 
     /// The actions that make sense for a clip kind, in display order.
@@ -193,26 +198,33 @@ public enum DevActions {
     ]
 
     static func jsonPretty(_ text: String) throws -> String {
-        try reformatJSON(text, with: JSONTextFormatter.prettyPrint)
+        try reformatJSON(text) { try JSONTextFormatter.prettyPrint($0) }
     }
 
     static func jsonMinify(_ text: String) throws -> String {
-        try reformatJSON(text, with: JSONTextFormatter.minify)
+        try reformatJSON(text) { try JSONTextFormatter.minify($0) }
     }
 
     static func jsonSortKeys(_ text: String) throws -> String {
-        try reformatJSON(text, with: JSONTextFormatter.sortKeys)
+        try reformatJSON(text) { try JSONTextFormatter.sortKeys($0) }
     }
 
     private static func reformatJSON(
-        _ text: String, with format: (String) -> String
+        _ text: String, with format: (String) throws -> String
     ) throws
         -> String
     {
+        guard text.utf8.count <= maximumJSONBytes else {
+            throw ActionError.tooLarge
+        }
         guard jsonObject(text) != nil else {
             throw ActionError.notApplicable("not valid JSON")
         }
-        return format(text)
+        do {
+            return try format(text)
+        } catch JSONTextFormatter.FormatterError.tooLarge {
+            throw ActionError.tooLarge
+        }
     }
 
     static func base64Encode(_ text: String) throws -> String {

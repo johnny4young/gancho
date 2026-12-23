@@ -1,6 +1,7 @@
 #if os(macOS)
     import ClipboardCore
     import Foundation
+    import GanchoAI
     import GanchoKit
 
     /// What one paste into the frontmost app came to.
@@ -13,11 +14,197 @@
         case delivered(PasteBackOutcome)
         /// The user moved to another app before the paste, so nothing was written.
         case switchedApps
+        /// A pending scan was cancelled (surface closed) or deduplicated.
+        case cancelled
 
         /// Whether this paste action stamps the clip's paste time: also when
         /// Accessibility left it on the pasteboard for the user to paste.
         public var stampsPasteTime: Bool {
             if case .delivered = self { true } else { false }
+        }
+    }
+
+    /// Surface that initiated a paste, so hiding one surface cancels only its
+    /// own in-flight >4 KiB secret scan.
+    public enum PasteOrigin: Sendable, Equatable {
+        case panel
+        case quickPaste
+        case other
+    }
+
+    /// Result of evaluating whether an Accessibility paste-back must conceal
+    /// the clip's content.
+    public struct PasteConcealmentDecision: Sendable, Equatable {
+        public let concealed: Bool
+        public let waitedForScan: Bool
+
+        public init(concealed: Bool, waitedForScan: Bool) {
+            self.concealed = concealed
+            self.waitedForScan = waitedForScan
+        }
+    }
+
+    /// Evaluates unflagged-secret concealment for Accessibility paste-back so
+    /// the decision stays in `GanchoAppCore` and runs off `@MainActor` above
+    /// `SecretAwareCopier.immediateCheckLimit`.
+    public enum PasteConcealment {
+        /// Resolves concealment for `item` and `content`. Returns `nil` only
+        /// when a background scan is cancelled before completing.
+        public static func resolve(
+            item: ClipItem,
+            content: ClipContent,
+            canPostPaste: Bool,
+            policy: SecretDetectionPolicy,
+            detector: SensitiveDataDetector = SensitiveDataDetector()
+        ) async -> PasteConcealmentDecision? {
+            let flagged = ClipSafePresentation.requiresMasking(item)
+            // Copy-only mode hands off to `SecretAwareCopier.copy(...)`, which
+            // writes immediately as concealed and scans in the background.
+            guard canPostPaste else {
+                return PasteConcealmentDecision(concealed: flagged, waitedForScan: false)
+            }
+            if flagged {
+                return PasteConcealmentDecision(concealed: true, waitedForScan: false)
+            }
+            let rawBytes = SecretAwareCopier.textBytes(content)
+            let estimatedBytes = item.parts == nil ? rawBytes : rawBytes * 2
+            if estimatedBytes <= SecretAwareCopier.immediateCheckLimit {
+                let candidates =
+                    [content.plainText].compactMap(\.self) + (item.parts?.split(content) ?? [])
+                let concealed = candidates.contains {
+                    detector.shouldConceal($0, policy: policy)
+                }
+                return PasteConcealmentDecision(concealed: concealed, waitedForScan: false)
+            }
+            guard
+                let concealed = await scanInBackground(
+                    content: content, parts: item.parts, policy: policy, detector: detector)
+            else {
+                return nil
+            }
+            return PasteConcealmentDecision(concealed: concealed, waitedForScan: true)
+        }
+
+        @concurrent
+        nonisolated private static func scanInBackground(
+            content: ClipContent,
+            parts: ClipParts?,
+            policy: SecretDetectionPolicy,
+            detector: SensitiveDataDetector
+        ) async -> Bool? {
+            guard !Task.isCancelled else { return nil }
+            let candidates =
+                [content.plainText].compactMap(\.self) + (parts?.split(content) ?? [])
+            for candidate in candidates {
+                if Task.isCancelled { return nil }
+                if detector.shouldConceal(candidate, policy: policy) { return true }
+            }
+            return Task.isCancelled ? nil : false
+        }
+    }
+
+    /// Serializes slow (>4 KiB) paste-back secret scans without dropping
+    /// distinct queued pastes (paste stack, cyclic paste) or cancelling
+    /// unrelated surfaces when a panel hides.
+    @MainActor
+    public final class PasteScanGate {
+        public struct Key: Hashable, Sendable {
+            public let itemID: UUID
+            public let asPlainText: Bool
+
+            public init(itemID: UUID, asPlainText: Bool) {
+                self.itemID = itemID
+                self.asPlainText = asPlainText
+            }
+        }
+
+        private final class Entry {
+            let id: Int
+            let key: Key
+            let origin: PasteOrigin
+            var isCancelled = false
+            var isDelivering = false
+            var cancelScan: (() -> Void)?
+            var waiter: CheckedContinuation<Void, Never>?
+
+            init(id: Int, key: Key, origin: PasteOrigin) {
+                self.id = id
+                self.key = key
+                self.origin = origin
+            }
+        }
+
+        private var queue: [Entry] = []
+        private var nextID = 0
+
+        public init() {}
+
+        /// Runs `scan` and then `deliver` in FIFO order for distinct keys,
+        /// ignoring duplicate requests for a key whose scan is still in flight.
+        public func run(
+            key: Key,
+            origin: PasteOrigin,
+            scan: @escaping @MainActor () async -> PasteConcealmentDecision?,
+            deliver: @escaping @MainActor (PasteConcealmentDecision) async -> PasteBackDelivery
+        ) async -> PasteBackDelivery {
+            if queue.contains(where: { $0.key == key && !$0.isCancelled && !$0.isDelivering }) {
+                return .cancelled
+            }
+            nextID += 1
+            let entry = Entry(id: nextID, key: key, origin: origin)
+            let mustWait = !queue.isEmpty
+            queue.append(entry)
+            if mustWait {
+                await withCheckedContinuation { continuation in
+                    entry.waiter = continuation
+                }
+            }
+            guard !entry.isCancelled else {
+                removeAndWakeNext(entry)
+                return .cancelled
+            }
+            let scanTask = Task<PasteConcealmentDecision?, Never> { await scan() }
+            entry.cancelScan = { scanTask.cancel() }
+            let decision = await scanTask.value
+            entry.cancelScan = nil
+            guard !entry.isCancelled, let decision else {
+                removeAndWakeNext(entry)
+                return .cancelled
+            }
+            // Entering delivery: hiding the initiating surface must not cancel it.
+            entry.isDelivering = true
+            let delivery = await deliver(decision)
+            removeAndWakeNext(entry)
+            return delivery
+        }
+
+        /// Cancels every queued or scanning paste belonging to `origin` that
+        /// has not yet entered delivery.
+        public func cancel(origin: PasteOrigin) {
+            var removedQueued: [Entry] = []
+            for entry in queue where entry.origin == origin && !entry.isDelivering {
+                entry.isCancelled = true
+                if let cancelScan = entry.cancelScan {
+                    cancelScan()
+                } else if let waiter = entry.waiter {
+                    entry.waiter = nil
+                    removedQueued.append(entry)
+                    waiter.resume()
+                }
+            }
+            if !removedQueued.isEmpty {
+                let ids = Set(removedQueued.map(\.id))
+                queue.removeAll { ids.contains($0.id) }
+            }
+        }
+
+        private func removeAndWakeNext(_ entry: Entry) {
+            let wasFront = queue.first?.id == entry.id
+            queue.removeAll { $0.id == entry.id }
+            if wasFront, let next = queue.first, let waiter = next.waiter {
+                next.waiter = nil
+                waiter.resume()
+            }
         }
     }
 

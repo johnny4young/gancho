@@ -92,6 +92,7 @@ struct ClipDetailView: View {
     /// editing. Binary/rich/file/sensitive rows remain read-only.
     @State var editableText: String?
     @State var actionResult: String?
+    @State var actionError: LocalizedStringResource?
     @State var boardIDs: Set<UUID> = []
     @State var smartResult: String?
     @Environment(\.scenePhase) private var scenePhase
