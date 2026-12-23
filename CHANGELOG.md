@@ -49,6 +49,11 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Maccy import keeps pins, titles and copy dates** (macOS): pinned items
+  arrive pinned, titles you typed survive, and clips keep the day you copied
+  them instead of all landing in Today. The preview shows how many clips are
+  pinned, counts only items without text as unsupported, and says when imported
+  pins reach the Free limit; all of them are kept.
 - **Lossless JSON pretty-printing and minification**: **Pretty-print JSON** and
   **Minify JSON** now adjust only insignificant whitespace instead of
   re-serializing through Foundation, preserving original key order, duplicate

@@ -1,5 +1,6 @@
 import GanchoAppCore
 import GanchoDesign
+import GanchoKit
 import SwiftUI
 
 struct MigrationImportHeader: View {
@@ -131,7 +132,7 @@ struct MigrationImportReview: View {
 
     var body: some View {
         let preview = plan.preview
-        VStack(alignment: .leading, spacing: GanchoTokens.Spacing.md) {
+        VStack(alignment: .leading, spacing: GanchoTokens.Spacing.sm) {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Review before importing")
@@ -150,32 +151,89 @@ struct MigrationImportReview: View {
                     .padding(.vertical, GanchoTokens.Spacing.xxs)
                     .background(GanchoTokens.Palette.controlFill, in: Capsule())
             }
-            HStack(spacing: GanchoTokens.Spacing.xs) {
-                statistic(
-                    preview.readyCount, label: "Ready", symbol: "checkmark.circle.fill",
-                    tint: GanchoTokens.Palette.success, identifier: "migration-ready-count")
-                statistic(
-                    preview.duplicateCount, label: "Duplicates", symbol: "equal.circle.fill",
-                    tint: GanchoTokens.Palette.ink2, identifier: "migration-duplicate-count")
-                statistic(
-                    preview.unsupportedCount, label: "Unsupported", symbol: "minus.circle.fill",
-                    tint: GanchoTokens.Palette.warning, identifier: "migration-unsupported-count")
-                statistic(
-                    preview.protectedCount, label: "Protected", symbol: "lock.circle.fill",
-                    tint: GanchoTokens.Palette.ink2, identifier: "migration-protected-count")
+            VStack(spacing: GanchoTokens.Spacing.xs) {
+                HStack(spacing: GanchoTokens.Spacing.xs) {
+                    statistic(
+                        preview.readyCount, label: "Ready", symbol: "checkmark.circle.fill",
+                        tint: GanchoTokens.Palette.success, identifier: "migration-ready-count")
+                    statistic(
+                        preview.duplicateCount, label: "Duplicates", symbol: "equal.circle.fill",
+                        tint: GanchoTokens.Palette.ink2, identifier: "migration-duplicate-count")
+                    statistic(
+                        preview.unsupportedCount, label: "Unsupported", symbol: "minus.circle.fill",
+                        tint: GanchoTokens.Palette.warning,
+                        identifier: "migration-unsupported-count")
+                    statistic(
+                        preview.protectedCount, label: "Protected", symbol: "lock.circle.fill",
+                        tint: GanchoTokens.Palette.ink2, identifier: "migration-protected-count")
+                }
+                pinnedSummaryRow(count: preview.pinnedCount)
             }
+            if preview.reachesFreePinLimit {
+                freePinLimitNotice
+            }
+            reviewNotes
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, GanchoTokens.Spacing.lg)
+        .padding(.vertical, GanchoTokens.Spacing.md)
+    }
+
+    private var reviewNotes: some View {
+        VStack(alignment: .leading, spacing: GanchoTokens.Spacing.xxs) {
             Label(
                 "Protected source metadata is discarded; sensitive content keeps Gancho’s masking and expiry rules.",
                 systemImage: "hand.raised.fill"
             )
             .font(.callout)
             .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
             Text("No history has changed. Duplicates will stay exactly as they are.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
-            Spacer(minLength: 0)
         }
-        .padding(GanchoTokens.Spacing.lg)
+    }
+
+    private func pinnedSummaryRow(count: Int) -> some View {
+        HStack(spacing: GanchoTokens.Spacing.xs) {
+            Image(systemName: "pin.fill")
+                .foregroundStyle(GanchoTokens.Palette.ink2)
+                .accessibilityHidden(true)
+            Text("Pinned clips")
+                .font(.callout.weight(.medium))
+            Spacer(minLength: 0)
+            Text(verbatim: "\(count)")
+                .font(.headline.bold().monospacedDigit())
+                .accessibilityIdentifier("migration-pinned-count")
+        }
+        .padding(.horizontal, GanchoTokens.Spacing.sm)
+        .padding(.vertical, GanchoTokens.Spacing.xs)
+        .ganchoSurface(radius: GanchoTokens.Radius.sm)
+    }
+
+    private var freePinLimitNotice: some View {
+        Label(
+            "All imported pins will be kept. Free includes up to \(PinLimits.freeMaxPins) pins — adding new ones requires Pro.",
+            systemImage: "pin.circle.fill"
+        )
+        .font(.caption)
+        .foregroundStyle(GanchoTokens.Palette.ink2)
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(.horizontal, GanchoTokens.Spacing.sm)
+        .padding(.vertical, GanchoTokens.Spacing.xs)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            GanchoTokens.Palette.controlFill,
+            in: RoundedRectangle(cornerRadius: GanchoTokens.Radius.sm)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: GanchoTokens.Radius.sm)
+                .strokeBorder(
+                    GanchoTokens.Palette.hairline, lineWidth: GanchoTokens.Stroke.hairline
+                )
+                .allowsHitTesting(false)
+        )
+        .accessibilityIdentifier("migration-free-pin-limit-notice")
     }
 
     private func statistic(
@@ -195,9 +253,10 @@ struct MigrationImportReview: View {
             Text(label)
                 .font(.caption2)
                 .foregroundStyle(.secondary)
+                .lineLimit(1)
         }
         .frame(maxWidth: .infinity)
-        .padding(.vertical, GanchoTokens.Spacing.sm)
+        .padding(.vertical, GanchoTokens.Spacing.xs)
         .ganchoSurface(radius: GanchoTokens.Radius.sm)
     }
 }

@@ -41,6 +41,7 @@ final class MigrationImportUITests: XCTestCase {
         XCTAssertEqual(value(of: "migration-duplicate-count", in: app), "1")
         XCTAssertEqual(value(of: "migration-unsupported-count", in: app), "2")
         XCTAssertEqual(value(of: "migration-protected-count", in: app), "1")
+        XCTAssertEqual(value(of: "migration-pinned-count", in: app), "1")
 
         try keepMigrationRender(in: app, named: "macOS guided migration dry-run preview")
 
@@ -68,6 +69,23 @@ final class MigrationImportUITests: XCTestCase {
     }
 
     @MainActor
+    func testFreeTierPinLimitNoticeAppearsWithoutBlockingImport() throws {
+        let app = try launchImporter(
+            seedArgument: "-seed-migration-free-pin-limit",
+            extraArguments: ["-force-free-tier"])
+        defer { app.terminate() }
+
+        XCTAssertEqual(value(of: "migration-pinned-count", in: app), "16")
+        XCTAssertTrue(
+            app.descendants(matching: .any)["migration-free-pin-limit-notice"].firstMatch
+                .appears(within: 5),
+            "Free-tier pin notice should appear when imported pins reach or exceed the Free cap")
+        let confirm = app.buttons["migration-confirm"].firstMatch
+        XCTAssertTrue(confirm.appears(within: 3))
+        XCTAssertTrue(confirm.isEnabled, "Free-tier pin notice must stay non-blocking")
+    }
+
+    @MainActor
     func testCorruptSourceShowsRecoverableError() throws {
         let app = try launchImporter(seedArgument: "-seed-migration-error")
         defer { app.terminate() }
@@ -80,18 +98,22 @@ final class MigrationImportUITests: XCTestCase {
     }
 
     @MainActor
-    private func launchImporter(seedArgument: String) throws -> XCUIApplication {
+    private func launchImporter(
+        seedArgument: String,
+        extraArguments: [String] = []
+    ) throws -> XCUIApplication {
         let app = GanchoUITestApplication()
-        app.launchArguments = [
-            "-regular-activation-for-ui-tests",
-            "-open-deep-link-on-launch", "gancho://settings",
-            "-force-ephemeral-store",
-            "-force-capture-active",
-            "-disable-screen-share-auto-pause",
-            "-show-migration-importer",
-            seedArgument,
-            "-AppleLanguages", "(en)"
-        ]
+        app.launchArguments =
+            [
+                "-regular-activation-for-ui-tests",
+                "-open-deep-link-on-launch", "gancho://settings",
+                "-force-ephemeral-store",
+                "-force-capture-active",
+                "-disable-screen-share-auto-pause",
+                "-show-migration-importer",
+                seedArgument,
+                "-AppleLanguages", "(en)"
+            ] + extraArguments
         app.launch()
 
         guard app.windows["Settings"].firstMatch.appears(within: 5) else {
