@@ -2131,7 +2131,7 @@ struct PanelView: View {
         guard let body = await model.snippetBody(for: snippet),
             !Task.isCancelled, search.pasteInteractionID == interaction
         else { return }
-        if SnippetTemplate.needsFilling(body) {
+        if !snippet.isLiteralText, SnippetTemplate.needsFilling(body) {
             presentedSheet = .snippet(SnippetFillRequest(snippet: snippet, body: body))
         } else {
             model.pasteSnippet(snippet, values: [:])

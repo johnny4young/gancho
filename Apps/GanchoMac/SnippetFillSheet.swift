@@ -118,8 +118,8 @@ struct SnippetFillSheet: View {
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("snippet-fill-sheet")
         .onAppear {
-            for field in request.fields where field.defaultValue != nil {
-                values[field.name] = field.defaultValue
+            for field in request.fields {
+                values[field.name] = field.defaultValue ?? ""
             }
             focusedField = request.fields.first?.name
         }

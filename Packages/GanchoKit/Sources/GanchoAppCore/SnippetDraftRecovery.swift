@@ -20,6 +20,7 @@ public enum SnippetDraftRecovery {
         item.title =
             fields.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             ? fallbackTitle : fields.title
+        item.isLiteralText = fields.isLiteralText
         return (item, text)
     }
 }

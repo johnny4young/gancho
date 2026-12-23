@@ -1626,7 +1626,8 @@ final class AppModel {
                 await deliverSnippet(
                     snippet, body: body, values: values, dates: dates, into: intendedTarget)
             }
-            guard SnippetTemplate.clipboardOffsets(in: body).contains(0) else {
+            guard !snippet.isLiteralText, SnippetTemplate.clipboardOffsets(in: body).contains(0)
+            else {
                 return await paste()
             }
             clipboardPastes.run(endsWithPanel: true, paste)
@@ -1637,11 +1638,16 @@ final class AppModel {
         _ snippet: ClipItem, body: String, values: [String: String], dates: [Int: Date],
         into intendedTarget: String?
     ) async {
-        // Read first: delivering overwrites the clipboard.
-        let clipboard = await clipboardPlaceholderValues(in: body)
-        guard !Task.isCancelled else { return }
-        let rendered = SnippetTemplate.render(
-            body, values: values, dates: dates, clipboard: clipboard)
+        let rendered: SnippetTemplate.Rendered
+        if snippet.isLiteralText {
+            rendered = SnippetTemplate.Rendered(text: body, charactersAfterCursor: nil)
+        } else {
+            // Read first: delivering overwrites the clipboard.
+            let clipboard = await clipboardPlaceholderValues(in: body)
+            guard !Task.isCancelled else { return }
+            rendered = SnippetTemplate.render(
+                body, values: values, dates: dates, clipboard: clipboard)
+        }
         let kept = ClipParts.kept(snippet.parts?.split(body) ?? [], in: rendered.text)
         let delivery = await pasteBackWorkflow(
             concealed: ([rendered.text] + kept).contains(where: shouldConcealText)

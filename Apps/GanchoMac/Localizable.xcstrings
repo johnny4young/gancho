@@ -17144,6 +17144,26 @@
           }
         }
       }
+    },
+    "Literal text": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Texto literal"
+          }
+        }
+      }
+    },
+    "Type the keyword in the panel to insert this snippet. Text is pasted verbatim without filling placeholders.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escribe la palabra clave en el panel para insertar este snippet. El texto se pega tal cual sin rellenar marcadores."
+          }
+        }
+      }
     }
   },
   "version": "1.1"
