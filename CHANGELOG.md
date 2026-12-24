@@ -55,6 +55,10 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
   copying it already did. Long text is pasted at once and checked afterwards;
   only a paste into iPhone Mirroring waits for the check, and that paste is
   dropped if you leave iPhone Mirroring or open Gancho again meanwhile.
+- **Secrets are not pasted into iPhone Mirroring** (macOS): a secret never
+  reaches the iPhone, so pasting one there inserted whatever the iPhone's
+  clipboard held before. Gancho now pastes nothing, leaves your clipboard as it
+  was and says that the secret stays on this Mac.
 - **Tokens are treated alike everywhere** (macOS, iOS, CLI): `gancho save`, text
   recognized in images and selected context now refuse a bare JWT, and
   `gancho copy` checks each part of a merged clip.

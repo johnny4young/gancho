@@ -611,23 +611,26 @@
             return outcomes
         }
 
-        @Test("Pastes into iPhone Mirroring are checked first and keep their order")
+        @Test("Only clean text is pasted into iPhone Mirroring, checked first and in order")
         func pasteIntoMirroring() async throws {
             let merged = try await merge()
+            let poster = OrderPoster(board: board)
             let outcomes = await pasteAll(
                 [
-                    (FakeSecret.longText, nil), ("lunch at noon", nil), (FakeSecret.long, nil),
-                    (merged.text, merged.item.parts)
-                ], poster: OrderPoster(board: board)
+                    (FakeSecret.longText, nil), (FakeSecret.long, nil), (FakeSecret.jwt, nil),
+                    (merged.text, merged.item.parts), ("lunch at noon", nil)
+                ], poster: poster
             ) { PasteboardWritePolicy.iPhoneMirroringBundleID }
-            #expect(outcomes == [.pasted, .pasted, .pasted, .pasted])
+            #expect(
+                outcomes == [
+                    .pasted, .secretNotPasted, .secretNotPasted, .secretNotPasted, .pasted
+                ])
             #expect(
                 board.writes == [
                     .init(content: .text(FakeSecret.longText), policy: .explicitCopy()),
-                    .init(content: .text("lunch at noon"), policy: .explicitCopy()),
-                    .init(content: .text(FakeSecret.long), policy: .pasteBack(concealed: true)),
-                    .init(content: .text(merged.text), policy: .pasteBack(concealed: true))
+                    .init(content: .text("lunch at noon"), policy: .explicitCopy())
                 ])
+            #expect(poster.writesBefore.withLock { $0 } == [1, 2], "one ⌘V per clean paste")
         }
 
         @Test("The next paste into iPhone Mirroring waits until the last one was read")

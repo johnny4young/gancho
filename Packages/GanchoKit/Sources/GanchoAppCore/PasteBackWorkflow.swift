@@ -13,6 +13,9 @@
         case delivered(PasteBackOutcome)
         /// The user moved to another app before the paste, so nothing was written.
         case switchedApps
+        /// The content is a secret and iPhone Mirroring was in front, so nothing
+        /// was written.
+        case secretNotPasted
 
         /// Whether this paste action stamps the clip's paste time: also when
         /// Accessibility left it on the pasteboard for the user to paste.
@@ -57,6 +60,8 @@
             public var noticeCopyOnly: @MainActor () -> Void
             /// Tells the user nothing was pasted because they switched apps.
             public var noticeSwitchedApps: @MainActor () -> Void
+            /// Tells the user a secret was not pasted into iPhone Mirroring.
+            public var noticeSecretNotPasted: @MainActor () -> Void
 
             public init(
                 hidePanel: @escaping @MainActor () -> Void,
@@ -66,7 +71,8 @@
                     @escaping @MainActor (ClipContent, _ asPlainText: Bool) async ->
                     PasteBackOutcome?,
                 noticeCopyOnly: @escaping @MainActor () -> Void,
-                noticeSwitchedApps: @escaping @MainActor () -> Void
+                noticeSwitchedApps: @escaping @MainActor () -> Void,
+                noticeSecretNotPasted: @escaping @MainActor () -> Void
             ) {
                 self.hidePanel = hidePanel
                 self.waitForFocusToReturn = waitForFocusToReturn
@@ -74,6 +80,7 @@
                 self.paste = paste
                 self.noticeCopyOnly = noticeCopyOnly
                 self.noticeSwitchedApps = noticeSwitchedApps
+                self.noticeSecretNotPasted = noticeSecretNotPasted
             }
         }
 
@@ -121,6 +128,10 @@
                 return .switchedApps
             }
             endInterval()
+            guard outcome != .secretNotPasted else {
+                effects.noticeSecretNotPasted()
+                return .secretNotPasted
+            }
             if outcome == .copiedOnly {
                 effects.noticeCopyOnly()
             }

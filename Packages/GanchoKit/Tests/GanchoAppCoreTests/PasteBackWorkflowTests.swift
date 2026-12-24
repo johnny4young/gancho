@@ -41,7 +41,8 @@
                         return outcome
                     },
                     noticeCopyOnly: { log.steps.append("notice") },
-                    noticeSwitchedApps: { log.steps.append("switched") }))
+                    noticeSwitchedApps: { log.steps.append("switched") },
+                    noticeSecretNotPasted: { log.steps.append("secret") }))
             return await workflow.deliver(
                 content,
                 asPlainText: asPlainText,
@@ -59,6 +60,7 @@
             #expect(PasteBackDelivery.delivered(.pasted).stampsPasteTime)
             #expect(PasteBackDelivery.delivered(.copiedOnly).stampsPasteTime)
             #expect(!PasteBackDelivery.unavailable.stampsPasteTime)
+            #expect(!PasteBackDelivery.secretNotPasted.stampsPasteTime)
         }
 
         @Test("A paste given up because the app in front changed records no use")
@@ -66,6 +68,16 @@
             let log = Log()
             #expect(await deliver(.text("hello"), answering: nil, into: log) == .switchedApps)
             #expect(log.steps == ["hide", "wait", "paste", "end", "switched"])
+        }
+
+        @Test("A secret kept out of iPhone Mirroring is noticed and records no use")
+        func secretNotPasted() async {
+            let log = Log()
+            let delivery = await deliver(
+                .text("hello"), answering: .secretNotPasted, into: log)
+
+            #expect(delivery == .secretNotPasted)
+            #expect(log.steps == ["hide", "wait", "paste", "end", "secret"])
         }
 
         @Test("A clip that could not be loaded changes nothing but closes the interval")

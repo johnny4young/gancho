@@ -158,25 +158,31 @@
         }
 
         @Test(
-            "Only an ordinary paste into iPhone Mirroring may use Universal Clipboard",
+            "Into iPhone Mirroring, clean text may use Universal Clipboard and a secret is not pasted",
             arguments: [
                 (PasteboardWritePolicy.iPhoneMirroringBundleID, false, .explicitCopy()),
-                (
-                    PasteboardWritePolicy.iPhoneMirroringBundleID, true,
-                    .pasteBack(concealed: true)
-                ),
+                (PasteboardWritePolicy.iPhoneMirroringBundleID, true, nil),
                 ("com.apple.TextEdit", false, .pasteBack()),
+                ("com.apple.TextEdit", true, .pasteBack(concealed: true)),
                 (nil, false, .pasteBack())
-            ] as [(String?, Bool, PasteboardWritePolicy)])
+            ] as [(String?, Bool, PasteboardWritePolicy?)])
         func policyFollowsTarget(
-            target: String?, concealed: Bool, expected: PasteboardWritePolicy
-        ) {
+            target: String?, concealed: Bool, expected: PasteboardWritePolicy?
+        ) async {
             let writer = SpyWriter()
-            let service = makeService(writer: writer, poster: SpyPoster(), trusted: true)
+            let poster = SpyPoster()
+            let service = makeService(writer: writer, poster: poster, trusted: true)
 
-            #expect(PasteboardWritePolicy.paste(into: target, concealed: concealed) == expected)
-            service.paste(.text("hello"), concealed: concealed, into: target)
-            #expect(writer.writes.map(\.policy) == [expected])
+            let outcome = await service.pasteIntoFrontApp(
+                .text("hello"), asPlainText: false, concealed: concealed, parts: nil
+            ) { target }
+
+            #expect(outcome == (expected == nil ? .secretNotPasted : .pasted))
+            #expect(writer.writes.map(\.policy) == [expected].compactMap(\.self))
+            #expect(poster.posted.count == writer.writes.count)
+            #expect(
+                PasteboardWritePolicy.paste(into: target, concealed: true).localOnly,
+                "a secret never reaches the iPhone's clipboard")
         }
 
         @Test("Plain-text path forwards the flag to the writer (⌥Enter)")
