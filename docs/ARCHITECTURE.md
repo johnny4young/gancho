@@ -489,12 +489,17 @@ inside the decrypted database.
   expired sensitive clips, applying the pre-restore retention guard, and
   retiring the source to `.merged-archive-*`) or explicit atomic replace on
   next launch. The merge shares `StoreSnapshotMerge` and its newer-wins and
-  sync rules with backup restore (`docs/ARCHIVE-PUBLICATION.md`). The source
-  is retired only after the blobs are synced and the WAL is checkpointed into
-  the database file. It keeps its name, ready to merge again without
-  duplicates, when a reader blocks that checkpoint or a blob file cannot be
-  read, and a blob that cannot be written stops the merge before any row
-  changes. Completed restores keep the displaced store in
+  sync rules with backup restore (`docs/ARCHIVE-PUBLICATION.md`). Saved
+  filters and recipes come across too: one that differs from the store's is
+  added beside it. Sync state, pending deletions, search history, usage counts
+  and MCP logs are not imported. Each blob is tried with every reachable key,
+  and a clip whose blob does not arrive is left out, never merged as its
+  recognized text. The source is retired only after the blobs are synced and
+  the WAL is checkpointed into the database file. It keeps its name, ready to
+  merge again without duplicates, when a reader blocks that checkpoint or
+  while it holds a blob that could not be read or opened; only a blob that is
+  not there counts as missing. A blob that cannot be written stops the merge
+  before any row changes. Completed restores keep the displaced store in
   `.replaced-by-restore-*` and surface **Undo last restore** independently in
   Privacy Center; undoing swaps it back via the same two-phase journal and
   returns the displaced generation to `.unreadable-*` so it remains mergeable
