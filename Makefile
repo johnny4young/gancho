@@ -7,7 +7,7 @@ SCHEME_MAC ?= Gancho
 SCHEME_IOS ?= GanchoiOS
 SCHEME_STOREKIT ?= GanchoStoreKit
 PACKAGE ?= Packages/GanchoKit
-SWIFT_PACKAGE_FLAGS ?= --disable-automatic-resolution
+SWIFT_PACKAGE_FLAGS ?= --disable-automatic-resolution --disable-index-store
 XCODE_PACKAGE_FLAGS ?= -disableAutomaticPackageResolution
 # Default signing team for local signed builds. Override for forks/CI with
 # `make install-ios DEVELOPMENT_TEAM=<team-id>`.
@@ -49,7 +49,7 @@ endif
 endif
 endif
 
-.PHONY: help catalog-noise project fetch-sparkle resolve-dependencies dependency-check build build-signed build-ios install-ios test check-pr test-storekit coverage coverage-check test-ui capture-snapshots test-snapshots record-snapshots bench-ui test-ui-ios test-ui-ipad test-sync-e2e test-shortcuts-menu test-shortcuts-recorder ui-evidence bench format lint swiftlint warnings-check release-check package-macos package-dmg appcast qa-release site-check hooks clean open
+.PHONY: help catalog-noise project fetch-sparkle resolve-dependencies dependency-check build build-signed build-ios install-ios test check-pr test-storekit coverage coverage-check test-ui capture-snapshots test-snapshots record-snapshots bench-ui test-ui-ios test-ui-ipad test-sync-e2e test-shortcuts-menu test-shortcuts-recorder ui-evidence bench format lint swiftlint warnings-check release-check package-macos package-dmg appcast qa-release site-check hooks clean-artifacts clean open
 
 help: ## List available targets
 	@grep -E '^[a-zA-Z0-9_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  make %-24s %s\n", $$1, $$2}'
@@ -96,8 +96,8 @@ install-ios: project ## Build the iOS app (Debug, team-signed) and install it on
 catalog-noise: ## Restore String Catalogs changed only by Xcode's rewrite
 	python3 scripts/restore-xcode-catalog-noise.py
 
-test: catalog-noise ## Run package unit tests (Swift Testing)
-	swift test $(SWIFT_PACKAGE_FLAGS) --package-path $(PACKAGE)
+test: catalog-noise ## Run package unit tests (Swift Testing, shares coverage build cache)
+	swift test $(SWIFT_PACKAGE_FLAGS) --package-path $(PACKAGE) --enable-code-coverage
 
 check-pr: lint coverage ## Run the full local pre-PR gate (lint + package tests with coverage)
 
@@ -241,6 +241,10 @@ site-check: ## Verify the static site structure (landing and appcast)
 hooks: ## Install the versioned git hooks (pre-commit lint; pre-push lint+tests, skipped without a Swift toolchain)
 	git config core.hooksPath scripts/githooks
 	chmod +x scripts/githooks/*
+
+clean-artifacts: ## Remove heavy build outputs and SwiftPM index store without wiping .build
+	rm -rf build/mac-ui build/ios build/ios-sim-audit build/release-macos build/release-macos-direct \
+		build/*.xcresult build/*.log $(PACKAGE)/.build/*/index $(PACKAGE)/.build/out/Index.noindex
 
 clean: ## Remove generated project and build artifacts
 	rm -rf Gancho.xcodeproj $(PACKAGE)/.build build DerivedData

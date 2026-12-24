@@ -300,8 +300,7 @@ jobs:
   build-apps:
     name: Build macOS + iOS apps
     needs: [changes, test]
-    # Heavy app builds and UI regressions run locally and via manual dispatch;
-    # keeping the job definition lets GitHub report it skipped for the ruleset check.
+    # Heavy app builds and UI regressions run locally and via manual dispatch.
     if: github.event_name == 'workflow_dispatch' && needs.test.result == 'success'
     # SDK-26 APIs need the Xcode 26 runner image. Pin it explicitly.
     runs-on: macos-26
