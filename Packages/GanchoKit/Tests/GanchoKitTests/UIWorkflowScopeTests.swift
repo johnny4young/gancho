@@ -7,34 +7,43 @@ struct UIWorkflowScopeTests {
     func stressAllocation() throws {
         let source = try workflow()
         #expect(source.contains("timeout-minutes: 90"))
-        let macOSGate =
-            "if: ${{ inputs.scope != 'ios-interaction-stress'"
-            + " && inputs.scope != 'ios-full' && inputs.scope != 'ipad-full' }}"
-        let iPadGate =
-            "if: ${{ (inputs.scope || 'full') == 'full'"
-            + " || inputs.scope == 'ios-full' || inputs.scope == 'ipad-full' }}"
-        #expect(source.contains(macOSGate))
         #expect(
             source.contains(
-                "if: ${{ inputs.scope != 'interaction-stress' && inputs.scope != 'ipad-full' }}"
+                "if: ${{ inputs.scope != 'ios-interaction-stress' && inputs.scope != 'ios-full'"
+                    + " && inputs.scope != 'ipad-full' }}"
             ))
-        #expect(source.contains(iPadGate))
-        #expect(source.contains("GANCHO_WARM_UP_TEST: GanchoiOSUITests/IOSOnboardingUITests"))
-        #expect(source.contains("scripts/ipad-ui-suites.txt"))
+        #expect(
+            source.contains(
+                "if: ${{ inputs.scope != 'interaction-stress' && inputs.scope != 'ipad-full' }}"))
         #expect(source.contains("case \"$GANCHO_IOS_UI_SCOPE\" in"))
         #expect(source.contains("-only-testing:GanchoiOSUITests/OutboundPrivacyUITests"))
         let scopedCoverage = source.components(
             separatedBy: #"echo "Coverage scope: $UI_EVIDENCE_LABEL""#)
-        #expect(scopedCoverage.count == 4, "each coverage summary must name its scope")
+        #expect(scopedCoverage.count == 3, "each coverage summary must name its scope")
         let macOSLabel =
             "UI_EVIDENCE_LABEL: ${{ inputs.scope == 'feature-stress' && 'macOS feature stress (10x)'"
         let iOSLabel =
             "UI_EVIDENCE_LABEL: ${{ inputs.scope == 'feature-stress' && 'iOS feature stress (10x)'"
-        for label in [macOSLabel, iOSLabel] {
-            #expect(
-                source.components(separatedBy: label).count == 3,
-                "evidence and coverage must share every stress label")
-        }
+        #expect(
+            source.components(separatedBy: macOSLabel).count == 3,
+            "evidence and coverage must share every stress label")
+        #expect(
+            source.components(separatedBy: iOSLabel).count == 2,
+            "the iOS steps share one job-level label")
+    }
+
+    @Test("The iPad job runs the iPhone job's steps on an iPad, in full and iPad-only runs")
+    func iPadJobSharesTheIOSSteps() throws {
+        let parts = try workflow().components(separatedBy: "\n  ipad-ui:\n")
+        let afterIPad = try #require(parts.dropFirst().first, "no iPad job")
+        let job = afterIPad.components(separatedBy: "\n  report-scheduled-failure:\n")[0]
+        #expect(parts[0].contains("    steps: &ios-ui-steps\n"))
+        #expect(job.contains("    steps: *ios-ui-steps\n"))
+        #expect(
+            job.contains(
+                "if: ${{ (inputs.scope || 'full') == 'full' || inputs.scope == 'ipad-full' }}"))
+        #expect(job.contains("IOS_SIMULATOR_PREFIX: iPad"))
+        #expect(job.contains("GANCHO_WARM_UP_TEST: "), "the default warm-up skips on iPad")
     }
 
     @Test("A failed or timed-out weekly run opens one issue; dispatched runs never do")
@@ -72,11 +81,11 @@ struct UIWorkflowScopeTests {
             #expect(job.contains("needs.\(platform).outputs.flaky_tests"))
         }
         #expect(job.contains("issues: write"))
-        // All three platform jobs export the collector's flaky count and names.
+        // Every platform job exports the collector's flaky count and names.
         #expect(
             source.components(separatedBy: "flaky: ${{ steps.evidence.outputs.flaky }}").count
                 == 4)
-        #expect(source.components(separatedBy: "        id: evidence\n").count == 4)
+        #expect(source.components(separatedBy: "        id: evidence\n").count == 3)
     }
 
     @Test("The capacity re-run starts only the jobs that never got a runner")
@@ -102,45 +111,6 @@ struct UIWorkflowScopeTests {
         return try String(
             contentsOf: root.appendingPathComponent(".github/workflows/ui-tests.yml"),
             encoding: .utf8)
-    }
-
-    @Test("The shared iPad suite list names real UI test classes and stays non-empty")
-    func ipadSuiteListMatchesUITestFiles() throws {
-        let root = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent().deletingLastPathComponent()
-            .deletingLastPathComponent().deletingLastPathComponent()
-            .deletingLastPathComponent()
-        let content = try String(
-            contentsOf: root.appendingPathComponent("scripts/ipad-ui-suites.txt"),
-            encoding: .utf8)
-        #expect(!content.contains("\r"), "suite list must use LF line endings")
-        let rawLines = content.split(separator: "\n", omittingEmptySubsequences: false).map(
-            String.init)
-        var suites: [String] = []
-        for line in rawLines {
-            let trimmed = line.trimmingCharacters(in: .whitespaces)
-            #expect(
-                line == trimmed,
-                "suite list lines must not have leading or trailing spaces: \(line.debugDescription)"
-            )
-            if !trimmed.isEmpty && !trimmed.hasPrefix("#") {
-                suites.append(trimmed)
-            }
-        }
-        #expect(!suites.isEmpty)
-        #expect(suites.contains("GanchoiOSUITests/IPadSplitUITests"))
-        let testsDir = root.appendingPathComponent("Tests/GanchoiOSUITests")
-        for suite in suites {
-            let parts = suite.split(separator: "/")
-            guard parts.count == 2, parts[0] == "GanchoiOSUITests" else {
-                Issue.record("unexpected entry: \(suite)")
-                continue
-            }
-            let file = testsDir.appendingPathComponent("\(parts[1]).swift")
-            #expect(
-                FileManager.default.fileExists(atPath: file.path),
-                "missing test file for \(suite)")
-        }
     }
 
     @Test(
@@ -195,7 +165,7 @@ struct UIWorkflowScopeTests {
             #expect(exitStatus == 0)
             let target = platform == "macos" ? "GanchoUITests" : "GanchoiOSUITests"
             #expect(arguments == Self.retryOnce + ["-only-testing:\(target)"])
-        case ("ios", "ios-full"):
+        case ("ios", "ios-full"), ("ios", "ipad-full"):
             #expect(exitStatus == 0)
             #expect(arguments == Self.retryOnce + ["-only-testing:GanchoiOSUITests"])
         case ("macos", "interaction-stress"):

@@ -111,14 +111,6 @@ final class PrivacyCenterUITests: XCTestCase {
     @MainActor
     private func value(of identifier: String, in app: XCUIApplication) -> String {
         let element = app.descendants(matching: .any)[identifier].firstMatch
-        if !element.appears(within: 1) {
-            let privacyCenter = app.descendants(matching: .any)["ios-privacy-center"].firstMatch
-            XCTAssertTrue(privacyCenter.appears(within: 5), "Missing screen: ios-privacy-center")
-            for _ in 0..<3 where !element.exists && privacyCenter.exists {
-                privacyCenter.swipeUp(velocity: .slow)
-                if element.appears(within: 0.5) { break }
-            }
-        }
         XCTAssertTrue(element.appears(within: 5), "Missing element: \(identifier)")
         return Self.accessibleText(of: element)
     }

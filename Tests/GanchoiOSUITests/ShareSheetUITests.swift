@@ -85,14 +85,8 @@ final class ShareSheetUITests: XCTestCase {
             "-share-saves-instantly", instant ? "YES" : "NO", "-AppleLanguages", "(en)"
         ]
         gancho.launch()
-        guard
-            gancho.descendants(matching: .any)["capture-screen"].firstMatch
-                .appears(within: 10)
-        else {
-            gancho.terminate()
-            return try XCTUnwrap(
-                nil as XCUIApplication?, "capture screen must appear on iPhone")
-        }
+        try gancho.descendants(matching: .any)["capture-screen"].firstMatch
+            .requireAppearance(within: 10, "capture screen must appear on iPhone")
         return gancho
     }
 

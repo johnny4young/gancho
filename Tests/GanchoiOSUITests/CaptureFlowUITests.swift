@@ -24,10 +24,8 @@ final class CaptureFlowUITests: XCTestCase {
         defer { app.terminate() }
 
         let capture = app.descendants(matching: .any)["capture-screen"].firstMatch
-        guard capture.appears(within: 10) else {
-            XCTFail("capture screen must appear on iPhone")
-            return
-        }
+        try capture.requireAppearance(
+            within: 10, "capture screen must appear on iPhone")
 
         // The seeded clips flow through the real capture path (ingest → store
         // insert → search), so a `clip-row` must appear in the list. 15s, not
@@ -60,9 +58,8 @@ final class CaptureFlowUITests: XCTestCase {
         app.launch()
         defer { app.terminate() }
         let capture = app.descendants(matching: .any)["capture-screen"].firstMatch
-        guard capture.appears(within: 10) else {
-            return try XCTUnwrap(nil as CGFloat?, "capture screen must appear on iPhone")
-        }
+        try capture.requireAppearance(
+            within: 10, "capture screen must appear on iPhone")
         // Let the seed land before scrolling: rows arrive at the top of a lazy
         // list, and larger text can push them below the status area.
         let row = app.descendants(matching: .any).matching(identifier: "clip-row").firstMatch
@@ -88,25 +85,19 @@ final class CaptureFlowUITests: XCTestCase {
         defer { app.terminate() }
 
         let capture = app.descendants(matching: .any)["capture-screen"].firstMatch
-        guard capture.appears(within: 10) else {
-            XCTFail("capture screen must appear on iPhone")
-            return
-        }
+        try capture.requireAppearance(
+            within: 10, "capture screen must appear on iPhone")
         let board = app.buttons.matching(
             NSPredicate(
                 format: "label == %@ OR label BEGINSWITH %@", "Seed board 1", "Seed board 1,")
         ).firstMatch
-        guard board.waitForHittable(timeout: 8) else {
-            XCTFail("seeded board chip must be reachable on iPhone")
-            return
-        }
+        try board.requireHittable(
+            within: 8, "seeded board chip must be reachable on iPhone")
 
         try openAppearanceEditor(for: board, in: app)
         let blue = app.buttons["board-color-2E70D1"].firstMatch
-        guard blue.waitForHittable(timeout: 4) else {
-            XCTFail("board color controls must be reachable on iPhone")
-            return
-        }
+        try blue.requireHittable(
+            within: 4, "board color controls must be reachable on iPhone")
         blue.tap()
         XCTAssertTrue(waitForSelected(blue), "tapping a swatch must select it")
 
@@ -142,11 +133,8 @@ final class CaptureFlowUITests: XCTestCase {
     ) throws {
         board.press(forDuration: 1)
         let customize = app.buttons["Customize board…"].firstMatch
-        guard customize.waitForHittable(timeout: 4) else {
-            _ = try XCTUnwrap(
-                nil as XCUIElement?, "board appearance context action must be reachable on iPhone")
-            return
-        }
+        try customize.requireHittable(
+            within: 4, "board appearance context action must be reachable on iPhone")
         customize.tap()
         XCTAssertTrue(
             app.buttons["board-color-automatic"].firstMatch.appears(within: 4),
@@ -207,10 +195,8 @@ final class CaptureFlowUITests: XCTestCase {
         defer { app.terminate() }
 
         let capture = app.descendants(matching: .any)["capture-screen"].firstMatch
-        guard capture.appears(within: 10) else {
-            XCTFail("capture screen must appear on iPhone")
-            return
-        }
+        try capture.requireAppearance(
+            within: 10, "capture screen must appear on iPhone")
         // The control's identity and label are the app's, whatever the
         // pasteboard holds, so they are asserted before any skip.
         let paste = app.descendants(matching: .any)["paste-control"].firstMatch
@@ -304,10 +290,8 @@ final class CaptureFlowUITests: XCTestCase {
         defer { app.terminate() }
 
         let capture = app.descendants(matching: .any)["capture-screen"].firstMatch
-        guard capture.appears(within: 10) else {
-            XCTFail("capture screen must appear on iPhone")
-            return
-        }
+        try capture.requireAppearance(
+            within: 10, "capture screen must appear on iPhone")
         let info = app.buttons["pasteboard-info"].firstMatch
         guard info.appears(within: 5) else {
             XCTFail("the clipboard privacy info button must be on the capture screen")

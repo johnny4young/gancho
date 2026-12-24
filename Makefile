@@ -192,26 +192,9 @@ test-ui-ios: project ## Run the iOS XCUITest smoke suite on a simulator
 		-destination '$(IOS_SIM_DEST)' -resultBundlePath $(IOS_UI_RESULT_BUNDLE) \
 		CODE_SIGNING_ALLOWED=NO
 
-# Override the simulator with: make test-ui-ipad IPAD_SIM_DEST='platform=iOS Simulator,name=iPad mini (A17 Pro)'
 IPAD_SIM_DEST ?= platform=iOS Simulator,name=iPad Pro 13-inch (M5)
-test-ui-ipad: project ## Run the iPad XCUITest suite on a simulator
-	mkdir -p build
-	rm -rf "$(IPAD_UI_RESULT_BUNDLE)"
-	bash -euo pipefail -c '\
-		scheme="$$1"; dest="$$2"; bundle="$$3"; shift 3; \
-		suites=(); \
-		while IFS= read -r suite || [[ -n "$$suite" ]]; do \
-			if [[ -n "$$suite" && "$$suite" != \#* ]]; then \
-				suites+=("-only-testing:$$suite"); \
-			fi; \
-		done < scripts/ipad-ui-suites.txt; \
-		if (( $${#suites[@]} == 0 )); then \
-			echo "scripts/ipad-ui-suites.txt has no suites" >&2; exit 1; \
-		fi; \
-		xcodebuild "$$@" test -project Gancho.xcodeproj -scheme "$$scheme" \
-			"$${suites[@]}" \
-			-destination "$$dest" -resultBundlePath "$$bundle" \
-			CODE_SIGNING_ALLOWED=NO' _ "$(SCHEME_IOS)" "$(IPAD_SIM_DEST)" "$(IPAD_UI_RESULT_BUNDLE)" $(XCODE_PACKAGE_FLAGS)
+test-ui-ipad: ## Run the iOS XCUITest suite on an iPad simulator, where iPhone-only tests skip
+	$(MAKE) test-ui-ios IOS_SIM_DEST='$(IPAD_SIM_DEST)' IOS_UI_RESULT_BUNDLE='$(IPAD_UI_RESULT_BUNDLE)'
 
 format: ## Format Swift sources in place
 	swift format --in-place --recursive Apps $(PACKAGE)/Sources $(PACKAGE)/Tests Tests \

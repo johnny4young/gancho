@@ -160,7 +160,9 @@ final class IPadSplitUITests: XCTestCase {
 
     @MainActor
     private func launch(keyboard: Bool = false, extra: [String] = []) throws -> XCUIApplication {
-        try requirePadIdiom()
+        guard UIDevice.current.userInterfaceIdiom == .pad else {
+            throw XCTSkip("the split view is iPad only")
+        }
         XCUIDevice.shared.orientation = .landscapeLeft
         let app = XCUIApplication()
         app.launchArguments =
@@ -169,14 +171,8 @@ final class IPadSplitUITests: XCTestCase {
                 "-ui-test-hardware-keyboard", keyboard ? "YES" : "NO", "-AppleLanguages", "(en)"
             ] + extra
         app.launch()
-        guard
-            app.descendants(matching: .any)["sidebar-board-row"].firstMatch
-                .appears(within: 10)
-        else {
-            app.terminate()
-            return try XCTUnwrap(
-                nil as XCUIApplication?, "the sidebar must appear on iPad")
-        }
+        try app.descendants(matching: .any)["sidebar-board-row"].firstMatch
+            .requireAppearance(within: 10, "the sidebar must appear on iPad")
         return app
     }
 }

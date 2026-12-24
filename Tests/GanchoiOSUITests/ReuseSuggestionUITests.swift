@@ -90,10 +90,8 @@ final class ReuseSuggestionUITests: XCTestCase {
     @MainActor
     private func copySeededClip(in app: XCUIApplication) throws {
         let capture = app.descendants(matching: .any)["capture-screen"].firstMatch
-        guard capture.appears(within: 10) else {
-            _ = try XCTUnwrap(nil as XCUIElement?, "capture screen must appear on iPhone")
-            return
-        }
+        try capture.requireAppearance(
+            within: 10, "capture screen must appear on iPhone")
         let row = app.descendants(matching: .any).matching(identifier: "clip-row").firstMatch
         XCTAssertTrue(row.appears(within: 8))
         row.tap()

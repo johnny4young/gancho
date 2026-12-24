@@ -57,10 +57,8 @@ final class HomeV4UITests: XCTestCase {
         let app = try launch(["-seed-source-apps"])
         defer { app.terminate() }
         let filter = app.descendants(matching: .any)["history-filter-menu"].firstMatch
-        guard filter.waitForHittable(timeout: 8) else {
-            XCTFail("history filter menu must be reachable on iPhone")
-            return
-        }
+        try filter.requireHittable(
+            within: 8, "history filter menu must be reachable on iPhone")
         XCTAssertFalse(app.descendants(matching: .any)["filter-chips"].exists)
         filter.tap()
         let safari = app.descendants(matching: .any)["Safari"].firstMatch
@@ -111,11 +109,8 @@ final class HomeV4UITests: XCTestCase {
             ] + extra
         app.launch()
         let capture = app.descendants(matching: .any)["capture-screen"].firstMatch
-        guard capture.appears(within: 10) else {
-            app.terminate()
-            return try XCTUnwrap(
-                nil as XCUIApplication?, "capture screen must appear on iPhone")
-        }
+        try capture.requireAppearance(
+            within: 10, "capture screen must appear on iPhone")
         return app
     }
 }

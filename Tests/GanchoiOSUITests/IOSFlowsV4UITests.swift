@@ -214,14 +214,8 @@ final class IOSFlowsV4UITests: XCTestCase {
                 "-skip-welcome-on-launch", "-use-temp-durable-store", "-AppleLanguages", "(en)"
             ] + extra
         app.launch()
-        guard
-            app.descendants(matching: .any)["capture-screen"].firstMatch
-                .appears(within: 10)
-        else {
-            app.terminate()
-            return try XCTUnwrap(
-                nil as XCUIApplication?, "capture screen must appear on iPhone")
-        }
+        try app.descendants(matching: .any)["capture-screen"].firstMatch
+            .requireAppearance(within: 10, "capture screen must appear on iPhone")
         return app
     }
 }

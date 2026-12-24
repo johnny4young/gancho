@@ -293,7 +293,7 @@ The explicit `make lint` check above works without installing a hook.
 | `make test` | Run package unit tests |
 | `make coverage` | Run package tests with coverage and enforce the production-source floor |
 | `make test-storekit` | Run serialized StoreKit purchase/restore entitlement automation |
-| `make test-ui` / `make test-ui-ios` | Run the macOS / iOS XCUITest suites |
+| `make test-ui` / `make test-ui-ios` / `make test-ui-ipad` | Run the macOS / iPhone / iPad XCUITest suites |
 | `make release-check` | Verify `project.yml`, `CHANGELOG.md`, and release templates are in sync |
 | `make package-macos` | Build `dist/Gancho-<version>.zip` for release QA |
 | `make qa-release` | QA the newest release ZIP, or `ARTIFACT=/path/to/Gancho.app` |

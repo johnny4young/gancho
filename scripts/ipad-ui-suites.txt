@@ -1,8 +1,0 @@
-# UI test suites applicable to iPad (shared by `make test-ui-ipad` and `.github/workflows/ui-tests.yml`).
-GanchoiOSUITests/IPadSplitUITests
-GanchoiOSUITests/IOSOnboardingUITests
-GanchoiOSUITests/PrivacyCenterUITests
-GanchoiOSUITests/ClipTextEditingUITests
-GanchoiOSUITests/ClipTitleEditingUITests
-GanchoiOSUITests/IntentionalCaptureUITests
-GanchoiOSUITests/OutboundPrivacyUITests
