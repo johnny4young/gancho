@@ -176,7 +176,7 @@ struct IOSSettingsView: View {
             Button("Cancel", role: .cancel) {}
         } message: { pending in
             Text(
-                "\(pending.inspection.atRiskProtectable) clips are older than your history limit and would be deleted after restoring."
+                "\(pending.inspection.atRiskProtectable) clips are past your history limit or their own expiry date and would be deleted after restoring."
             )
         }
     }

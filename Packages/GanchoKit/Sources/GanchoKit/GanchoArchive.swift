@@ -341,16 +341,15 @@ public enum GanchoArchive {
             }
             try emit(Data("]".utf8))
 
-            // Exclude unnamed non-system sync placeholder stubs from exports.
-            let boardRows = try PinboardRow.order(
+            // Leave out sync stubs, not blank-named boards the person made.
+            let boardRows = try PinboardRow.filter(
+                sql: "NOT (isSystem = 0 AND name = '' AND needsUpload = 0 "
+                    + "AND syncSystemFields IS NULL)"
+            ).order(
                 Column("isSystem").desc, Column("sortIndex").asc,
                 Column("createdAt").asc, Column("id").asc
             ).fetchAll(db)
-            let boards = boardRows.compactMap { row -> BoardArchiveRow? in
-                let trimmed = row.name.trimmingCharacters(in: .whitespacesAndNewlines)
-                if !row.isSystem, trimmed.isEmpty { return nil }
-                return BoardArchiveRow(row: row)
-            }
+            let boards = boardRows.map(BoardArchiveRow.init(row:))
             let exportedBoardIDs = Set(boards.map(\.id))
 
             let membershipRows = try Row.fetchAll(

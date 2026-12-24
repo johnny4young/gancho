@@ -243,15 +243,11 @@ struct GeneralSettingsTab: View {
                 },
                 onCancel: {
                     pendingRestore = nil
+                    discardUITestBackup()
                 })
         }
         .task { await triggerUITestRestoreIfRequested() }
-        .onDisappear {
-            if let dir = uiTestArchiveDir {
-                try? FileManager.default.removeItem(at: dir)
-                uiTestArchiveDir = nil
-            }
-        }
+        .onDisappear { discardUITestBackup() }
     }
 
     private var positionBinding: Binding<PanelPosition> {
@@ -441,7 +437,10 @@ extension GeneralSettingsTab {
             case .keepForever, .restoreAnyway: .none
             }
         Task { @MainActor in
-            defer { restoreInFlight = false }
+            defer {
+                restoreInFlight = false
+                discardUITestBackup()
+            }
             do {
                 let summary = try await GanchoArchive.restore(
                     from: url, into: store, protection: protection, policy: effectivePolicy)
@@ -458,7 +457,8 @@ extension GeneralSettingsTab {
                         "Restored \(summary.inserted) clips (\(summary.skippedDuplicates) already here)."
                 }
             } catch {
-                if choice == .keepForever {
+                // A limit chosen while the restore ran stays.
+                if choice == .keepForever, model.retentionPolicy == effectivePolicy {
                     model.retentionPolicy = previousPolicy
                 }
                 recordRestoreFailure()
@@ -475,6 +475,12 @@ extension GeneralSettingsTab {
             AppLanguage.localizedString("A backup couldn’t be restored."))
     }
 
+    private func discardUITestBackup() {
+        guard let uiTestArchiveDir else { return }
+        try? FileManager.default.removeItem(at: uiTestArchiveDir)
+        self.uiTestArchiveDir = nil
+    }
+
     private func triggerUITestRestoreIfRequested() async {
         #if DEBUG
             let arguments = CommandLine.arguments
@@ -487,7 +493,7 @@ extension GeneralSettingsTab {
                 recordRestoreFailure()
                 return
             }
-            uiTestArchiveDir = archiveURL
+            uiTestArchiveDir = archiveURL.deletingLastPathComponent()
             beginRestore(from: archiveURL)
         #endif
     }

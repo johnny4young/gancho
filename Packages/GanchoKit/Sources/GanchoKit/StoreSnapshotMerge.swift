@@ -97,10 +97,8 @@ enum StoreSnapshotMerge {
             for board in rows {
                 let key = StoreSnapshotMerge.canonicalID(board.id)
                 idMap[key] = board
-                let trimmed = board.name.trimmingCharacters(in: .whitespacesAndNewlines)
-                if !trimmed.isEmpty {
-                    nameMap[trimmed.lowercased(), default: []].append(board.id)
-                }
+                let name = StoreSnapshotMerge.foldedName(board.name)
+                if !name.isEmpty { nameMap[name, default: []].append(board.id) }
             }
             byID = idMap
             byFoldedName = nameMap
@@ -109,7 +107,6 @@ enum StoreSnapshotMerge {
 
     private struct ClipMergeState {
         var clipIDMap: [String: String] = [:]
-        var insertedClipIDs: Set<String> = []
         var insertedAtRiskClipIDs: [String] = []
         var inserted = 0
         var skippedDuplicates = 0
@@ -378,22 +375,46 @@ extension StoreSnapshotMerge {
                 || options.pinAtRiskClipIDs.contains(canonical)
             {
                 fresh.isPinned = true
+                // Without a newer stamp, the iCloud copy would undo the pin.
+                fresh.updatedAt = now
             }
             try fresh.insert(db)
             // Clear any tombstone for a previously purged synced clip so the
             // next sync pass uploads the restored copy instead of deleting it.
-            try db.execute(
-                sql: "DELETE FROM sync_tombstone WHERE recordID = ?",
-                arguments: [fresh.id])
+            // A secret keeps its tombstone: that is what removes it from iCloud.
+            if !fresh.isSensitive {
+                try db.execute(
+                    sql: "DELETE FROM sync_tombstone WHERE recordID = ?",
+                    arguments: [fresh.id])
+            }
             state.clipIDMap[row.id] = fresh.id
             state.clipIDMap[canonical] = fresh.id
-            state.insertedClipIDs.insert(fresh.id)
             if options.atRiskClipIDs.contains(row.id) || options.atRiskClipIDs.contains(canonical) {
                 state.insertedAtRiskClipIDs.append(fresh.id)
             }
             state.inserted += 1
         }
         return state
+    }
+
+    /// Local boards that archived boards may join by name. The name must be unique
+    /// on both sides, and the local board must not already match an archived ID.
+    private static func nameMatches(
+        for boards: [BoardArchiveRow], in preexisting: PreexistingBoards
+    ) -> [String: String] {
+        let archivedIDs = Set(boards.map { canonicalID($0.id) })
+        let archivedNames = Dictionary(
+            boards.filter { !$0.isSystem }.map { (foldedName($0.name), 1) },
+            uniquingKeysWith: +)
+        return preexisting.byFoldedName.compactMapValues { ids in
+            guard ids.count == 1, let id = ids.first, !archivedIDs.contains(canonicalID(id))
+            else { return nil }
+            return id
+        }.filter { archivedNames[$0.key] == 1 }
+    }
+
+    private static func foldedName(_ name: String) -> String {
+        name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
     }
 
     private static func reconcileBoards(
@@ -406,6 +427,7 @@ extension StoreSnapshotMerge {
         var boardIDMap: [String: String] = [:]
         var insertedBoardIDs: Set<String> = []
         let favoritesID = Pinboard.favoritesID.uuidString
+        let nameMatches = nameMatches(for: boards, in: preexisting)
 
         for board in boards {
             try Task.checkCancellation()
@@ -417,6 +439,16 @@ extension StoreSnapshotMerge {
             }
 
             if let canonical, preexisting.byID[canonical] != nil {
+                // A sync stub takes the archived look; its upload flag stays
+                // off, so the board's own record still wins when it arrives.
+                try db.execute(
+                    sql: """
+                        UPDATE pinboard SET name = ?, sfSymbol = ?, colorHex = ?, emoji = ?
+                        WHERE id = ? AND name = ''
+                        """,
+                    arguments: [
+                        board.name, board.sfSymbol, board.colorHex, board.emoji, canonical
+                    ])
                 boardIDMap[board.id] = canonical
                 boardIDMap[canonical] = canonical
                 continue
@@ -427,13 +459,9 @@ extension StoreSnapshotMerge {
                 continue
             }
 
-            let trimmedName = board.name.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !trimmedName.isEmpty,
-                let matches = preexisting.byFoldedName[trimmedName.lowercased()],
-                matches.count == 1
-            {
-                boardIDMap[board.id] = matches[0]
-                if let canonical { boardIDMap[canonical] = matches[0] }
+            if let match = nameMatches[foldedName(board.name)] {
+                boardIDMap[board.id] = match
+                if let canonical { boardIDMap[canonical] = match }
                 continue
             }
 
@@ -441,18 +469,16 @@ extension StoreSnapshotMerge {
             if try targetID == favoritesID || PinboardRow.filter(key: targetID).fetchCount(db) > 0 {
                 targetID = UUID().uuidString
             }
-            // Never mark unnamed sync placeholder stubs for CloudKit upload.
-            let needsUpload = trimmedName.isEmpty ? 0 : 1
             try db.execute(
                 sql: """
                     INSERT INTO pinboard
                         (id, name, sfSymbol, sortIndex, createdAt, isSystem,
                          colorHex, emoji, syncSystemFields, needsUpload)
-                    VALUES (?, ?, ?, ?, ?, 0, ?, ?, NULL, ?)
+                    VALUES (?, ?, ?, ?, ?, 0, ?, ?, NULL, 1)
                     """,
                 arguments: [
                     targetID, board.name, board.sfSymbol, nextSortIndex,
-                    board.createdAt, board.colorHex, board.emoji, needsUpload
+                    board.createdAt, board.colorHex, board.emoji
                 ])
             try db.execute(
                 sql: "DELETE FROM board_tombstone WHERE recordID = ?",
@@ -513,6 +539,23 @@ extension StoreSnapshotMerge {
         in db: Database
     ) throws -> Int {
         var added = 0
+        func assign(_ clipID: String, to boardID: String) throws {
+            try db.execute(
+                sql: "INSERT OR IGNORE INTO clip_board (clipID, boardID) VALUES (?, ?)",
+                arguments: [clipID, boardID])
+            guard db.changesCount > 0 else { return }
+            added += 1
+            // The newer stamp keeps the iCloud copy from undoing the membership.
+            try db.execute(
+                sql: """
+                    UPDATE clip
+                    SET isArchived = 0,
+                        needsUpload = CASE WHEN isSensitive = 0 THEN 1 ELSE 0 END,
+                        updatedAt = ?
+                    WHERE id = ?
+                    """,
+                arguments: [now, clipID])
+        }
         for membership in memberships {
             try Task.checkCancellation()
             guard
@@ -521,30 +564,11 @@ extension StoreSnapshotMerge {
                 let targetBoardID = boardIDMap[membership.boardID]
                     ?? boardIDMap[canonicalID(membership.boardID)]
             else { continue }
-            try db.execute(
-                sql: "INSERT OR IGNORE INTO clip_board (clipID, boardID) VALUES (?, ?)",
-                arguments: [targetClipID, targetBoardID])
-            if db.changesCount > 0 {
-                added += 1
-                if !clipState.insertedClipIDs.contains(targetClipID) {
-                    try db.execute(
-                        sql: """
-                            UPDATE clip
-                            SET isArchived = 0,
-                                needsUpload = CASE WHEN isSensitive = 0 THEN 1 ELSE 0 END,
-                                updatedAt = ?
-                            WHERE id = ?
-                            """,
-                        arguments: [now, targetClipID])
-                }
-            }
+            try assign(targetClipID, to: targetBoardID)
         }
         if let protectionBoardID {
             for clipID in clipState.insertedAtRiskClipIDs {
-                try db.execute(
-                    sql: "INSERT OR IGNORE INTO clip_board (clipID, boardID) VALUES (?, ?)",
-                    arguments: [clipID, protectionBoardID])
-                if db.changesCount > 0 { added += 1 }
+                try assign(clipID, to: protectionBoardID)
             }
         }
         return added

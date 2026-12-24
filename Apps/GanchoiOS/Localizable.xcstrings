@@ -6272,7 +6272,7 @@
         }
       }
     },
-    "%lld clips are older than your history limit and would be deleted after restoring.": {
+    "%lld clips are past your history limit or their own expiry date and would be deleted after restoring.": {
       "localizations": {
         "en": {
           "variations": {
@@ -6280,13 +6280,13 @@
               "one": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "%lld clip is older than your history limit and would be deleted after restoring."
+                  "value": "%lld clip is past your history limit or its own expiry date and would be deleted after restoring."
                 }
               },
               "other": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "%lld clips are older than your history limit and would be deleted after restoring."
+                  "value": "%lld clips are past your history limit or their own expiry date and would be deleted after restoring."
                 }
               }
             }
@@ -6298,13 +6298,13 @@
               "one": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "%lld clip es más antiguo que tu límite de historial y se eliminaría al restaurar."
+                  "value": "%lld clip superó tu límite de historial o su propia fecha de caducidad y se eliminaría después de restaurar."
                 }
               },
               "other": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "%lld clips son más antiguos que tu límite de historial y se eliminarían al restaurar."
+                  "value": "%lld clips superaron tu límite de historial o su propia fecha de caducidad y se eliminarían después de restaurar."
                 }
               }
             }

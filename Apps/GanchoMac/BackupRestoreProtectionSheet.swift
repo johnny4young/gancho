@@ -44,7 +44,7 @@ struct BackupRestoreProtectionSheet: View {
                 Text("Older clips would be deleted")
                     .font(.headline)
                 Text(
-                    "\(inspection.atRiskProtectable) clips are older than your history limit and would be deleted after restoring."
+                    "\(inspection.atRiskProtectable) clips are past your history limit or their own expiry date and would be deleted after restoring."
                 )
                 .font(.callout)
                 .foregroundStyle(.secondary)
@@ -58,9 +58,16 @@ struct BackupRestoreProtectionSheet: View {
         .accessibilityIdentifier("restore-protection-sheet")
     }
 
+    /// Keeping history forever saves nothing when only own expiry dates apply.
+    private var choices: [RestoreProtectionChoice] {
+        RestoreProtectionChoice.allCases.filter {
+            $0 != .keepForever || inspection.atRiskByWindow > 0
+        }
+    }
+
     private var optionsList: some View {
         VStack(alignment: .leading, spacing: GanchoTokens.Spacing.xs) {
-            ForEach(RestoreProtectionChoice.allCases) { choice in
+            ForEach(choices) { choice in
                 optionRow(choice)
             }
         }
