@@ -17,6 +17,7 @@ public final class ClipboardPasteGate {
     }
     private var pending: Pending?
     private var lastID = 0
+    private var panelClosings = 0
 
     public init() {}
 
@@ -55,8 +56,16 @@ public final class ClipboardPasteGate {
         pending?.isDelivering = true
     }
 
+    /// What a paste reads before it can `run`, nil if the panel closed meanwhile.
+    public func whilePanelOpen<Value>(_ read: @MainActor () async -> Value?) async -> Value? {
+        let before = panelClosings
+        let value = await read()
+        return panelClosings == before ? value : nil
+    }
+
     /// Cancels a pending paste that ends with the panel, so another can start.
     public func panelClosed() {
+        panelClosings += 1
         guard let pending, pending.endsWithPanel, !pending.isDelivering else { return }
         pending.task.cancel()
         self.pending = nil

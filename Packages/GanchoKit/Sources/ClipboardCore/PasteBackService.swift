@@ -84,6 +84,7 @@
         private let keyCodeForV: () -> CGKeyCode
         private let isAccessibilityTrusted: () -> Bool
         private let concealedLifetime: Duration
+        private var lastMirroringPaste: Task<PasteBackOutcome?, Never>?
 
         /// How long a concealed paste stays on the pasteboard before it is
         /// cleared — long enough to paste by hand after a copy-only outcome.
@@ -116,15 +117,34 @@
         /// Whether a paste posts ⌘V, or degrades to copy-only.
         public var canPostPaste: Bool { isAccessibilityTrusted() }
 
-        /// Whether a paste into `target` must be concealed, for `paste`. Nil
-        /// everywhere but iPhone Mirroring: `paste` starts out concealed there and
-        /// checks long text later, but a concealed write never reaches the iPhone.
-        public func concealment(
-            of content: ClipContent, parts: ClipParts? = nil, into target: String?
-        ) async -> Bool? {
-            guard target == PasteboardWritePolicy.iPhoneMirroringBundleID, canPostPaste
-            else { return nil }
-            return await copier.isSecret(content, parts: parts?.split(content) ?? [])
+        /// Pastes into the app in front, see `paste`. Only iPhone Mirroring waits
+        /// for the check, since a concealed write never reaches the iPhone. Its
+        /// pastes go out in order, each one only if it is still in front.
+        /// - Returns: nil when nothing was pasted because it no longer was.
+        public func pasteIntoFrontApp(
+            _ content: ClipContent, asPlainText: Bool, concealed: Bool?, parts: ClipParts?,
+            currentTarget: @escaping @MainActor () -> String?
+        ) async -> PasteBackOutcome? {
+            let target = currentTarget()
+            guard target == PasteboardWritePolicy.iPhoneMirroringBundleID, canPostPaste else {
+                return paste(
+                    content, asPlainText: asPlainText, concealed: concealed, parts: parts,
+                    into: target)
+            }
+            let previous = lastMirroringPaste
+            let task = Task { () -> PasteBackOutcome? in
+                _ = await previous?.value
+                var isSecret = concealed
+                if isSecret == nil {
+                    isSecret = await copier.isSecret(content, parts: parts?.split(content) ?? [])
+                }
+                guard currentTarget() == target else { return nil }
+                return paste(
+                    content, asPlainText: asPlainText, concealed: isSecret, parts: parts,
+                    into: target)
+            }
+            lastMirroringPaste = task
+            return await task.value
         }
 
         /// Writes the clip and pastes it into the frontmost app.
@@ -140,7 +160,7 @@
         ///   - parts: a merged clip's boundaries, so each part is checked too.
         ///   - target: bundle ID of the app that receives ⌘V, nil when unknown.
         @discardableResult
-        public func paste(
+        func paste(
             _ content: ClipContent,
             asPlainText: Bool = false,
             restorePrevious: Bool = false,

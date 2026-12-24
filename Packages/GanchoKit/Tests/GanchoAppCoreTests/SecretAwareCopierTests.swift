@@ -593,27 +593,54 @@
             #expect(clears == (isSecret ? 1 : 0))
         }
 
-        @Test("Only iPhone Mirroring gets its answer before the paste, at any length")
-        func pasteIntoMirroring() async throws {
-            let service = pasteService()
-            let mirroring = PasteboardWritePolicy.iPhoneMirroringBundleID
-            let merged = try await merge()
-            for (text, parts, concealed) in [
-                (FakeSecret.long, nil, true), (merged.text, merged.item.parts, true),
-                (FakeSecret.longText, nil, false)
-            ] {
-                let answer = await service.concealment(
-                    of: .text(text), parts: parts, into: mirroring)
-                #expect(answer == concealed)
-                service.paste(.text(text), concealed: answer, into: mirroring)
+        /// One paste per clip, all asked for at once, while `front` is in front.
+        private func pasteAll(
+            _ clips: [(text: String, parts: ClipParts?)], poster: OrderPoster,
+            front: @escaping @MainActor () -> String?
+        ) async -> [PasteBackOutcome?] {
+            let service = pasteService(poster: poster)
+            let pastes = clips.map { clip in
+                Task {
+                    await service.pasteIntoFrontApp(
+                        .text(clip.text), asPlainText: false, concealed: nil, parts: clip.parts,
+                        currentTarget: front)
+                }
             }
+            var outcomes: [PasteBackOutcome?] = []
+            for paste in pastes { outcomes.append(await paste.value) }
+            return outcomes
+        }
+
+        @Test("Pastes into iPhone Mirroring are checked first and keep their order")
+        func pasteIntoMirroring() async throws {
+            let merged = try await merge()
+            let outcomes = await pasteAll(
+                [
+                    (FakeSecret.longText, nil), ("lunch at noon", nil), (FakeSecret.long, nil),
+                    (merged.text, merged.item.parts)
+                ], poster: OrderPoster(board: board)
+            ) { PasteboardWritePolicy.iPhoneMirroringBundleID }
+            #expect(outcomes == [.pasted, .pasted, .pasted, .pasted])
             #expect(
-                board.policies == [
-                    .pasteBack(concealed: true), .pasteBack(concealed: true), .explicitCopy()
+                board.writes == [
+                    .init(content: .text(FakeSecret.longText), policy: .explicitCopy()),
+                    .init(content: .text("lunch at noon"), policy: .explicitCopy()),
+                    .init(content: .text(FakeSecret.long), policy: .pasteBack(concealed: true)),
+                    .init(content: .text(merged.text), policy: .pasteBack(concealed: true))
                 ])
-            #expect(
-                await service.concealment(of: .text(FakeSecret.jwt), into: "com.apple.TextEdit")
-                    == nil)
+        }
+
+        @Test("Nothing is pasted once iPhone Mirroring is no longer in front after the check")
+        func leavingMirroringDuringTheCheck() async {
+            var front: String? = PasteboardWritePolicy.iPhoneMirroringBundleID
+            let poster = OrderPoster(board: board)
+            let outcomes = await pasteAll([(FakeSecret.longText, nil)], poster: poster) {
+                defer { front = nil }
+                return front
+            }
+            #expect(outcomes == [nil])
+            #expect(board.writes.isEmpty)
+            #expect(poster.writesBefore.withLock { $0.isEmpty })
         }
 
         // MARK: Merged clips

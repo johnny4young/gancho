@@ -1162,7 +1162,12 @@ final class AppModel {
     private func pasteBackWorkflow(
         concealed: Bool?, parts: ClipParts? = nil
     ) -> PasteBackWorkflow {
-        PasteBackWorkflow(
+        // ⌘V would land in Gancho's own panel if it is open again.
+        let currentTarget: @MainActor () -> String? = { [weak self] in
+            guard let self, !panel.isVisible, !quickPaste.isVisible else { return nil }
+            return currentReuseTargetBundleID()
+        }
+        return PasteBackWorkflow(
             effects: .init(
                 hidePanel: { [quickPaste, panel, detachedPeekWindows] in
                     quickPaste.hide()
@@ -1174,12 +1179,12 @@ final class AppModel {
                 waitForFocusToReturn: {
                     try? await Task.sleep(for: .milliseconds(80))
                 },
-                currentTarget: { [weak self] in self?.currentReuseTargetBundleID() },
+                currentTarget: currentTarget,
                 // Read after the focus hand-back: ⌘V goes to the app in front now.
-                paste: { [pasteBack, weak self] content, asPlainText in
-                    pasteBack.paste(
+                paste: { [pasteBack] content, asPlainText in
+                    await pasteBack.pasteIntoFrontApp(
                         content, asPlainText: asPlainText, concealed: concealed, parts: parts,
-                        into: self?.currentReuseTargetBundleID())
+                        currentTarget: currentTarget)
                 },
                 noticeCopyOnly: { [weak self] in self?.showCopyOnlyToast() },
                 noticeSwitchedApps: { [toasts] in
@@ -1288,18 +1293,13 @@ final class AppModel {
             // unreadable clip closes it too, so it never reads as an eternal paste.
             let interval = Signpost.pasteDispatch.begin()
             let content = try? await store.content(for: item.id)
-            var concealed = ClipSafePresentation.requiresMasking(item) ? true : nil
-            var checkedFirst = false
-            if concealed == nil, let content {
-                concealed = await pasteBack.concealment(
-                    of: content, parts: item.parts, into: intendedTarget)
-                checkedFirst = concealed != nil
-            }
-            let delivery = await pasteBackWorkflow(concealed: concealed, parts: item.parts).deliver(
+            let delivery = await pasteBackWorkflow(
+                concealed: ClipSafePresentation.requiresMasking(item) ? true : nil,
+                parts: item.parts
+            ).deliver(
                 content,
                 asPlainText: asPlainText,
                 intendedTarget: intendedTarget,
-                onlyIntoIntended: checkedFirst,
                 endInterval: { Signpost.pasteDispatch.end(interval) },
                 recordReuse: { confirmedTarget in
                     await recordSuccessfulReuse(
@@ -1628,7 +1628,8 @@ final class AppModel {
         guard fullStore != nil else { return }
         let intendedTarget = currentReuseTargetBundleID()
         Task {
-            guard let body = await snippetBody(for: snippet), !Task.isCancelled else { return }
+            let body = await clipboardPastes.whilePanelOpen { await snippetBody(for: snippet) }
+            guard let body, !Task.isCancelled else { return }
             guard !snippet.isLiteralText, SnippetTemplate.clipboardOffsets(in: body).contains(0)
             else {
                 await deliverSnippet(

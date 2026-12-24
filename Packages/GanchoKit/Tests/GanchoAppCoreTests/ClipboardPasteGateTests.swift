@@ -51,6 +51,16 @@ struct ClipboardPasteGateTests {
         #expect(pasted.names == ["next"])
     }
 
+    @Test("Closing the panel while a snippet is read stops it before it can run")
+    func closingThePanelDuringTheRead() async {
+        #expect(await gate.whilePanelOpen { "body" } == "body")
+        let read = await gate.whilePanelOpen {
+            gate.panelClosed()
+            return "body"
+        }
+        #expect(read == nil)
+    }
+
     @Test("Closing the panel leaves a shortcut's paste alone")
     func shortcutOutlivesThePanel() async {
         let (ready, check) = AsyncStream<Void>.makeStream()

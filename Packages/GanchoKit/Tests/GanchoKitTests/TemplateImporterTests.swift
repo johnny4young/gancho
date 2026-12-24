@@ -285,10 +285,12 @@ struct ClipImporterTests {
             _ = try await ClipImporter.readMaccy(databaseAt: dbURL, busyTimeout: 0.05)
         }
 
-        async let document = ClipImporter.readMaccy(databaseAt: dbURL, busyTimeout: 30)
-        try await Task.sleep(for: .milliseconds(100))
-        try await maccy.writeWithoutTransaction { try $0.execute(sql: "ROLLBACK") }
-        #expect(try await document.candidates.map(\.text) == ["hello"])
+        // Off Swift's thread pool: the waiting read holds one of its threads.
+        DispatchQueue.global().asyncAfter(deadline: .now() + 0.1) {
+            try? maccy.writeWithoutTransaction { try $0.execute(sql: "ROLLBACK") }
+        }
+        let document = try await ClipImporter.readMaccy(databaseAt: dbURL, busyTimeout: 30)
+        #expect(document.candidates.map(\.text) == ["hello"])
     }
 
     @Test("Cancelling a Maccy preview preserves task cancellation")
