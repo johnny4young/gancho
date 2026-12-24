@@ -17405,7 +17405,7 @@
         }
       }
     },
-    "%lld clips in a preserved store can be merged into your history.": {
+    "%lld clips set aside on %@ can be merged into your history.": {
       "localizations": {
         "en": {
           "variations": {
@@ -17413,13 +17413,13 @@
               "one": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "%lld clip in a preserved store can be merged into your history."
+                  "value": "%lld clip set aside on %@ can be merged into your history."
                 }
               },
               "other": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "%lld clips in a preserved store can be merged into your history."
+                  "value": "%lld clips set aside on %@ can be merged into your history."
                 }
               }
             }
@@ -17431,16 +17431,76 @@
               "one": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "Se puede combinar %lld clip de una base conservada en tu historial."
+                  "value": "Se puede combinar en tu historial %lld clip apartado el %@."
                 }
               },
               "other": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "Se pueden combinar %lld clips de una base conservada en tu historial."
+                  "value": "Se pueden combinar en tu historial %lld clips apartados el %@."
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "Delete archived history?": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Eliminar el historial archivado?"
+          }
+        }
+      }
+    },
+    "Its %lld clips are permanently deleted from this Mac. Your current history stays.": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Its %lld clip is permanently deleted from this Mac. Your current history stays."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Its %lld clips are permanently deleted from this Mac. Your current history stays."
+                }
+              }
+            }
+          }
+        },
+        "es": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Su %lld clip se elimina permanentemente de este Mac. Tu historial actual se conserva."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Sus %lld clips se eliminan permanentemente de este Mac. Tu historial actual se conserva."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Delete…": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eliminar…"
           }
         }
       }

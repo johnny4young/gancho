@@ -19,6 +19,7 @@ struct PrivacyCenterView: View {
     @State private var confirmsUnrecoverableRemoval = false
     @State var pendingArchiveToRestore: RecoverableStoreArchive?
     @State var pendingUndoRestore: RecoverableStoreArchive?
+    @State var pendingArchiveDeletion: RecoverableStoreArchive?
     @State var confirmsArchivedCopiesDeletion = false
     @State private var mcpAccesses: [MCPAccessEvent] = []
     @State var mcpCalls = 0

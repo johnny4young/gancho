@@ -172,12 +172,15 @@ extension AppModel {
     /// Prunes expired superseded archived copies off the main actor during launch
     /// and retention ticks. Never touches `.unreadable-*` archives.
     func pruneExpiredArchivedCopiesIfNeeded(now: Date = .now) async {
-        guard isProductionStoreLaunch, !archiveActionInFlight else { return }
+        // Without an open store, a copy may be the only history left.
+        guard isProductionStoreLaunch, !archiveActionInFlight, let store = grdbForEngines
+        else { return }
         let directory = mcpConfigDirectory
         let floor = archivedCopyExpiryFloor(now: now)
         let deleted = await Task.detached(priority: .utility) {
-            (try? ArchivedStoreRecovery.pruneExpiredArchivedCopies(
-                in: directory, expiryFloor: floor, now: now))?.deleted.folders ?? 0
+            let result = try? await ArchivedStoreRecovery.pruneExpiredArchivedCopies(
+                in: directory, beside: store, expiryFloor: floor, now: now)
+            return result?.deleted.folders ?? 0
         }.value
         if deleted > 0 {
             await refreshRecoverableArchives()
@@ -417,15 +420,19 @@ extension AppModel {
         return cancelled
     }
 
-    /// Permanently deletes the archived copies, then refreshes the card. Refused
-    /// while a restore is scheduled or under way.
-    func deleteArchivedCopies() async {
+    /// Permanently deletes one archived copy, or all of them, then refreshes the
+    /// cards. Refused while a restore is scheduled or under way.
+    func deleteArchivedCopies(only archive: RecoverableStoreArchive? = nil) async {
         guard !archiveActionInFlight else { return }
         archiveActionInFlight = true
         defer { archiveActionInFlight = false }
         let directory = mcpConfigDirectory
         let result = await Task.detached(priority: .userInitiated) {
-            try? ArchivedStoreRecovery.deleteArchivedCopies(in: directory)
+            if let archive {
+                return try? ArchivedStoreRecovery.deleteArchivedCopy(
+                    named: archive.id, in: directory)
+            }
+            return try? ArchivedStoreRecovery.deleteArchivedCopies(in: directory)
         }.value
         if result == nil {
             diagnostics.record(

@@ -494,7 +494,8 @@ inside the decrypted database.
   added beside it. Sync state, pending deletions, search history, usage counts
   and MCP logs are not imported. Each blob is tried with every reachable key,
   and a clip whose blob does not arrive is left out, never merged as its
-  recognized text. The source is retired only after the blobs are synced and
+  recognized text; a blob the live store already holds is not needed from the
+  archive. The source is retired only after the blobs are synced and
   the WAL is checkpointed into the database file. It keeps its name, ready to
   merge again without duplicates, when a reader blocks that checkpoint or
   while it holds a blob that could not be read or opened; only a blob that is
@@ -503,12 +504,15 @@ inside the decrypted database.
   `.replaced-by-restore-*` and surface **Undo last restore** independently in
   Privacy Center; undoing swaps it back via the same two-phase journal and
   returns the displaced generation to `.unreadable-*` so it remains mergeable
-  without creating a redo loop. Superseded copies (`.replaced-by-restore-*`,
-  `.merged-archive-*`, `.set-aside-by-undo-*`, plus expired abandoned
-  `.deleting-*`) expire automatically on macOS 30 days after their suffix
-  epoch (floored by the first-run activation timestamp after updating);
-  unrecovered `.unreadable-*` archives never auto-expire. **Delete archived
-  copies** permanently removes the `.unreadable-*`, `.replaced-by-restore-*`,
+  without creating a redo loop. A displaced store that no reachable key opens
+  also becomes `.unreadable-*`. Superseded copies (`.replaced-by-restore-*`,
+  `.merged-archive-*`, plus expired abandoned `.deleting-*`) expire
+  automatically on macOS 30 days after their suffix epoch (floored by the
+  first-run activation timestamp after updating). Expiry deletes a copy only
+  when a reachable key opens it, and nothing at all unless the live store of
+  that folder is open and has clips; `.unreadable-*` and `.set-aside-by-undo-*`
+  never auto-expire. Each archive has its own card and **Delete…**. **Delete
+  archived copies** permanently removes the `.unreadable-*`, `.replaced-by-restore-*`,
   `.merged-archive-*`, and `.set-aside-by-undo-*` folders under a shared
   generation lease, and refuses while a restore or an archive is scheduled or
   under way. Each folder is renamed to `.deleting-*` before its files go, so

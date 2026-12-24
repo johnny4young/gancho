@@ -6,8 +6,8 @@ import Foundation
 public struct ArchivedCopies: Sendable, Equatable {
     public var folders: Int
     public var bytes: Int64
-    /// Earliest automatic removal date among superseded copies (`.replaced-by-restore-*`,
-    /// `.merged-archive-*`, `.set-aside-by-undo-*`). Nil when none auto-expire.
+    /// Earliest automatic removal date among superseded copies (`.replaced-by-restore-*`
+    /// and `.merged-archive-*`). Nil when none auto-expire.
     public var earliestExpiry: Date?
 
     public static let none = ArchivedCopies(folders: 0, bytes: 0, earliestExpiry: nil)
@@ -51,7 +51,9 @@ extension ArchivedStoreRecovery {
     static let setAsidePrefix = ".set-aside-by-undo-"
     /// A folder a delete renamed and had not finished removing.
     static let deletingPrefix = ".deleting-"
-    static let autoExpiringPrefixes = [replacedPrefix, mergedArchivePrefix, setAsidePrefix]
+    /// Copies something newer took over. Files an undo set aside never qualify:
+    /// nothing proves they exist anywhere else.
+    static let autoExpiringPrefixes = [replacedPrefix, mergedArchivePrefix]
     static let archivedCopyPrefixes = [
         unreadablePrefix, replacedPrefix, mergedArchivePrefix, setAsidePrefix, deletingPrefix
     ]
@@ -72,8 +74,8 @@ extension ArchivedStoreRecovery {
     }
 
     /// Computes the automatic expiry date for an auto-expiring superseded copy
-    /// (`.replaced-by-restore-*`, `.merged-archive-*`, `.set-aside-by-undo-*`).
-    /// Returns `nil` for `.unreadable-*`, `.deleting-*`, or folders without a valid epoch.
+    /// (`.replaced-by-restore-*`, `.merged-archive-*`). Returns `nil` for every
+    /// other copy and for folders without a valid epoch.
     public static func archivedCopyExpiryDate(
         forName name: String, expiryFloor: Date? = nil
     ) -> Date? {
@@ -95,7 +97,8 @@ extension ArchivedStoreRecovery {
         return Date(timeIntervalSince1970: epoch)
     }
 
-    /// Counts the archived copies without opening them.
+    /// Counts the archived copies without opening them, so its expiry goes by
+    /// name alone.
     public static func archivedCopies(
         in directory: URL, expiryFloor: Date? = nil
     ) -> ArchivedCopies {
@@ -123,44 +126,65 @@ extension ArchivedStoreRecovery {
     public static func deletableArchivedCopies(
         in directory: URL,
         keychain: KeychainPassphraseStore = KeychainPassphraseStore(),
+        expectedCipherMajor: Int = SQLCipherKeying.expectedMajorVersion,
         expiryFloor: Date? = nil
     ) -> ArchivedCopies {
         let folders = archivedCopyFolders(in: directory)
+        let keys = reachableKeys(from: keychain)
         if folders.contains(where: { $0.lastPathComponent.hasPrefix(unreadablePrefix) }),
-            reachableKeys(from: keychain).isEmpty
+            keys.isEmpty
         {
             return .none
         }
         return ArchivedCopies(
             folders: folders.count,
             bytes: folders.reduce(0) { $0 + GRDBClipboardStore.allocatedSize(of: $1) },
-            earliestExpiry: earliestExpiry(among: folders, expiryFloor: expiryFloor))
+            earliestExpiry: earliestExpiry(
+                among: folders.filter {
+                    archivedCopyExpiryDate(
+                        forName: $0.lastPathComponent, expiryFloor: expiryFloor) != nil
+                        && probeArchive(
+                            at: $0, keys: keys, expectedCipherMajor: expectedCipherMajor) != nil
+                }, expiryFloor: expiryFloor))
     }
 
-    /// Permanently prunes expired superseded copies (`.replaced-by-restore-*`,
-    /// `.merged-archive-*`, `.set-aside-by-undo-*`, and expired abandoned `.deleting-*`)
-    /// after `archivedCopyRetentionInterval`. Never deletes `.unreadable-*` archives,
-    /// folders without a valid suffix epoch, or folders named in a pending restore.
+    /// Permanently deletes the superseded copies past `archivedCopyRetentionInterval`
+    /// (`.replaced-by-restore-*`, `.merged-archive-*`) and the leftovers of an
+    /// interrupted delete. A copy goes only when a reachable key opens it, and none
+    /// goes unless `store` is the durable store of `directory` and has history to
+    /// read: otherwise a copy may be the only history left.
     @discardableResult
     public static func pruneExpiredArchivedCopies(
         in directory: URL,
+        beside store: GRDBClipboardStore?,
+        keychain: KeychainPassphraseStore = KeychainPassphraseStore(),
+        expectedCipherMajor: Int = SQLCipherKeying.expectedMajorVersion,
         expiryFloor: Date? = nil,
         now: Date = .now
-    ) throws -> ArchivedCopiesDeletion {
-        try deleteArchivedCopies(
+    ) async throws -> ArchivedCopiesDeletion {
+        guard let store,
+            try store.blobOwnershipDirectory().resolvingSymlinksInPath().path
+                == directory.resolvingSymlinksInPath().path,
+            try await store.totalRowCount() > 0
+        else { return ArchivedCopiesDeletion() }
+        return try deleteArchivedCopies(
             in: directory,
             keeping: { folders in
                 let scheduled = scheduledRestoreNames(in: directory)
-                var kept = KeptArchives()
-                for folder in folders {
+                let keys = reachableKeys(from: keychain)
+                let expired = folders.filter { folder in
                     let name = folder.lastPathComponent
-                    if scheduled.contains(name)
-                        || !isExpiredForPruning(name: name, expiryFloor: expiryFloor, now: now)
-                    {
-                        kept.folders.insert(name)
-                    }
+                    guard !scheduled.contains(name),
+                        isExpiredForPruning(name: name, expiryFloor: expiryFloor, now: now)
+                    else { return false }
+                    return name.hasPrefix(deletingPrefix)
+                        || probeArchive(
+                            at: folder, keys: keys, expectedCipherMajor: expectedCipherMajor)
+                            != nil
                 }
-                return kept
+                return KeptArchives(
+                    folders: Set(folders.map(\.lastPathComponent))
+                        .subtracting(expired.map(\.lastPathComponent)))
             },
             afterRenaming: { _ in })
     }
@@ -226,6 +250,19 @@ extension ArchivedStoreRecovery {
     @discardableResult
     public static func deleteArchivedCopies(in directory: URL) throws -> ArchivedCopiesDeletion {
         try deleteArchivedCopies(in: directory, afterRenaming: { _ in })
+    }
+
+    /// Permanently deletes one archived copy and leaves the others.
+    @discardableResult
+    public static func deleteArchivedCopy(
+        named name: String, in directory: URL
+    ) throws -> ArchivedCopiesDeletion {
+        try deleteArchivedCopies(
+            in: directory,
+            keeping: {
+                KeptArchives(folders: Set($0.map(\.lastPathComponent)).subtracting([name]))
+            },
+            afterRenaming: { _ in })
     }
 
     /// Each folder is renamed out of every restorable name before its files

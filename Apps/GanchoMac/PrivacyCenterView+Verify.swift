@@ -139,6 +139,23 @@ extension PrivacyCenterView {
                 )
             }
             .alert(
+                "Delete archived history?",
+                isPresented: Binding(
+                    get: { pendingArchiveDeletion != nil },
+                    set: { if !$0 { pendingArchiveDeletion = nil } }),
+                presenting: pendingArchiveDeletion
+            ) { archive in
+                Button("Delete", role: .destructive) {
+                    pendingArchiveDeletion = nil
+                    runArchiveRestoreAction { await model.deleteArchivedCopies(only: archive) }
+                }
+                Button("Cancel", role: .cancel) { pendingArchiveDeletion = nil }
+            } message: { archive in
+                Text(
+                    "Its \(archive.clipCount) clips are permanently deleted from this Mac. Your current history stays."
+                )
+            }
+            .alert(
                 "Undo last restore?",
                 isPresented: Binding(
                     get: { pendingUndoRestore != nil },
@@ -218,14 +235,17 @@ extension PrivacyCenterView {
             .accessibilityIdentifier("privacy-archive-restore-scheduled")
         } else {
             VStack(spacing: GanchoTokens.Spacing.sm) {
-                if let archive = model.recoverableArchives.first {
+                ForEach(model.recoverableArchives) { archive in
                     archiveRecoveryCard(
                         title: Text("Archived history found"),
                         detail: Text(
-                            "\(archive.clipCount) clips in a preserved store can be merged into your history."
+                            "\(archive.clipCount) clips set aside on \(archive.archivedAt.formatted(date: .abbreviated, time: .omitted)) can be merged into your history."
                         ),
                         stackedActions: true,
                         action: HStack(spacing: GanchoTokens.Spacing.xs) {
+                            Button("Delete…") { pendingArchiveDeletion = archive }
+                                .disabled(model.archiveActionInFlight)
+                                .accessibilityIdentifier("privacy-delete-archive-button")
                             Button("Replace history…") { pendingArchiveToRestore = archive }
                                 .disabled(model.archiveActionInFlight)
                                 .accessibilityIdentifier("privacy-restore-archive-button")

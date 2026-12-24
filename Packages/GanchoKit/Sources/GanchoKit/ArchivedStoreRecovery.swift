@@ -181,7 +181,8 @@ public enum ArchivedStoreRecovery {
     }
 
     /// Restores an archive under an exclusive generation lease; callers must not
-    /// hold an open store. The replaced generation goes to `.replaced-by-restore-*`.
+    /// hold an open store. The replaced generation goes to `.replaced-by-restore-*`,
+    /// or to `.unreadable-*` when no reachable key opens it.
     /// With `requiringPendingJournal`, returns false without moving anything
     /// unless the pending journal still names this archive once the lease is held.
     @discardableResult
@@ -221,11 +222,15 @@ public enum ArchivedStoreRecovery {
             named: name, in: directory, keychain: keychain,
             expectedCipherMajor: expectedCipherMajor)
 
-        // Undoing a completed restore returns the displaced generation to
-        // `.unreadable-*` so it stays mergeable, never auto-expires, and
-        // never triggers an infinite "Undo last restore" redo loop.
+        // Only a store that opens can be offered for Undo and expire. One that
+        // does not, or that an undo displaced, stays as an archive to merge.
         let isUndo = isSafeSiblingName(name, prefix: replacedPrefix)
-        let backupName = (isUndo ? unreadablePrefix : replacedPrefix) + uniqueSuffix()
+        let canUndo =
+            !isUndo
+            && probeArchive(
+                at: directory, keys: reachableKeys(from: keychain),
+                expectedCipherMajor: expectedCipherMajor) != nil
+        let backupName = (canUndo ? replacedPrefix : unreadablePrefix) + uniqueSuffix()
         let currentMembers = replacedMembers.filter {
             manager.fileExists(atPath: directory.appendingPathComponent($0).path)
         }
@@ -391,7 +396,7 @@ public enum ArchivedStoreRecovery {
         return result
     }
 
-    private static func probeArchive(
+    static func probeArchive(
         at archiveDirectory: URL,
         keys: [(RecoverableStoreArchive.KeySource, String)],
         expectedCipherMajor: Int

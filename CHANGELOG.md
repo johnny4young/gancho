@@ -13,11 +13,13 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
   Gancho finds a history it had set aside, **Merge clips** adds its clips,
   boards, pins, saved filters and recipes to the current one without
   relaunching, and asks first when some clips are past the history limit.
+  Each history it finds is listed with its date, and can be deleted on its own.
   **Replace history…** now shows how many clips each history has, and **Undo
   last restore** brings the replaced one back. A replaced or merged copy is
   removed after 30 days, counted from this update at the earliest, and the
-  Privacy Center shows the date. A history that was never merged or restored, or
-  that still holds images Gancho couldn’t open, is not removed.
+  Privacy Center shows the date. A history that was never merged or restored,
+  that Gancho can’t open, or that still holds images it couldn’t open is not
+  removed, and nothing is removed while the current history can’t be read.
 
 ### Fixed
 

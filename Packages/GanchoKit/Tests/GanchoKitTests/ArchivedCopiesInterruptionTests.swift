@@ -93,9 +93,10 @@ extension ArchivedCopiesDeletionTests {
         )
 
         #expect(ArchivedStoreRecovery.deletableArchivedCopies(in: dir, keychain: noKey) == .none)
-        #expect(
-            ArchivedStoreRecovery.deletableArchivedCopies(in: dir, keychain: withKey)
-                == ArchivedStoreRecovery.archivedCopies(in: dir))
+        let deletable = ArchivedStoreRecovery.deletableArchivedCopies(in: dir, keychain: withKey)
+        let all = ArchivedStoreRecovery.archivedCopies(in: dir)
+        #expect(deletable.folders == all.folders)
+        #expect(deletable.bytes == all.bytes)
 
         try FileManager.default.removeItem(at: dir.appendingPathComponent(Self.copyNames[0]))
         #expect(

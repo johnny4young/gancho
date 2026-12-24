@@ -83,6 +83,7 @@ final class PrivacyCenterArchiveRestoreUITests: XCTestCase {
         let replace = app.buttons["privacy-restore-archive-button"].firstMatch
         XCTAssertTrue(replace.exists)
         XCTAssertEqual(replace.label, "Replace history…")
+        XCTAssertEqual(app.buttons["privacy-delete-archive-button"].firstMatch.label, "Delete…")
 
         app.activate()
         try SynthesizedInput.requireForeground(app)

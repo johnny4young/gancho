@@ -396,4 +396,56 @@ struct ArchivedStoreMergeSafetyTests {
         #expect(offered.first?.clipCount == 1)
         #expect(offered.first?.expiresAt == nil)
     }
+
+    @Test("A picture the store already has needs none from the archive")
+    func livePictureCompletesMerge() async throws {
+        let fixture = try await makeFixture { archived in
+            try await archived.writer.write { db in
+                try db.execute(
+                    sql: "UPDATE clip SET isPinned = 1, updatedAt = ? WHERE kind = 'image'",
+                    arguments: [now.addingTimeInterval(60)])
+            }
+        }
+        defer { try? FileManager.default.removeItem(at: fixture.directory) }
+        _ = try await fixture.live.insert(
+            ClipItem(createdAt: now, kind: .image, preview: "image", contentHash: "image"),
+            content: picture)
+        // Sealed under a key nobody has any more.
+        try Data("damaged".utf8).write(to: blobURL(in: fixture))
+
+        let summary = try await merge(fixture)
+        #expect(summary.damagedBlobs == 0)
+        #expect(summary.skippedDuplicates == 1)
+        let pinned = try await fixture.live.writer.read { db in
+            try String.fetchAll(db, sql: "SELECT contentHash FROM clip WHERE isPinned = 1")
+        }
+        #expect(pinned == ["image"])
+        #expect(!isOffered(fixture))
+    }
+
+    @Test("A restore keeps a store it can’t open as an archive that never expires")
+    func displacedUnopenableStoreNeverExpires() async throws {
+        for (key, prefix) in [
+            (liveKey, ArchivedStoreRecovery.replacedPrefix),
+            (String(repeating: "c3", count: 32), ArchivedStoreRecovery.unreadablePrefix)
+        ] {
+            let (directory, archive) = try await makeArchive()
+            defer { try? FileManager.default.removeItem(at: directory) }
+            do {
+                let current = try GRDBClipboardStore(directory: directory, passphrase: key)
+                _ = try await current.insert(
+                    ClipItem(createdAt: now, kind: .text, preview: "live", contentHash: "live"),
+                    content: .text("live"))
+            }
+            try ArchivedStoreRecovery.restore(
+                archiveNamed: archive.id, into: directory, keychain: keychain)
+            let copies = try FileManager.default.contentsOfDirectory(atPath: directory.path)
+                .filter {
+                    $0 != archive.id
+                        && ($0.hasPrefix(".unreadable-") || $0.hasPrefix(".replaced-by-restore-"))
+                }
+            #expect(copies.count == 1)
+            #expect(copies.first?.hasPrefix(prefix) == true)
+        }
+    }
 }

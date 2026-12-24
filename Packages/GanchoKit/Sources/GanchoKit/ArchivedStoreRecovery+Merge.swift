@@ -348,7 +348,7 @@ extension ArchivedStoreRecovery {
         var statuses: [String: BlobTransferStatus] = [:]
         for hash in hashes.sorted() {
             try Task.checkCancellation()
-            let (status, plaintext) = readBlob(hash, in: folder, from: sources)
+            let (status, plaintext) = readBlob(hash, in: folder, from: [target] + sources)
             statuses[hash] = status
             guard let plaintext else { continue }
             try target.write(plaintext)
@@ -372,6 +372,7 @@ extension ArchivedStoreRecovery {
     ) -> (BlobTransferStatus, Data?) {
         // Not a hash, so it names no file.
         guard GanchoArchive.isLowercaseSHA256(hash) else { return (.missing, nil) }
+        // The store comes first: a picture it already has needs no archive.
         for source in sources {
             if let plaintext = try? source.read(hash: hash),
                 GanchoArchive.sha256(plaintext) == hash
