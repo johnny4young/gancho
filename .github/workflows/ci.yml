@@ -1,6 +1,7 @@
-# CI: lint + package tests on every event; app builds and UI regressions on
-# pull requests that touch the app, all in one wave of macOS runners.
-# Weekly run catches macOS runner-image drift before it bites a release.
+# CI: fast Linux lint/metadata gate on every event; macOS package tests run on
+# pushes to main (swift/contract changes), forks, bot/non-owner commits,
+# manifest changes, manual dispatches, and PRs labeled `ci: macos`. Heavy app
+# builds and UI regressions run via manual dispatch.
 name: CI
 
 on:
@@ -20,64 +21,162 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # Ubuntu decides whether the macOS app jobs run, so docs-only changes do not
-  # queue behind the account's few concurrent macOS runners. A skipped required
-  # job counts as passing. Pull requests build the apps and run the macOS UI
-  # regressions; the slow iOS simulator job runs on the weekly schedule.
+  # Classifies changed files and decides whether the macOS package suite runs.
+  # Fails open to run_macos=true on any API or classification error.
   changes:
-    name: Detect app changes
-    runs-on: ubuntu-latest
+    name: Detect changes and routing
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions:
       contents: read
       pull-requests: read
     outputs:
-      app: ${{ steps.diff.outputs.app }}
+      swift: ${{ steps.diff.outputs.swift }}
+      contract: ${{ steps.diff.outputs.contract }}
+      run_macos: ${{ steps.diff.outputs.run_macos }}
     steps:
+      - uses: actions/checkout@v7
+
       - id: diff
         env:
           GH_TOKEN: ${{ github.token }}
           EVENT: ${{ github.event_name }}
+          REPO: ${{ github.repository }}
+          OWNER: ${{ github.repository_owner }}
           PR: ${{ github.event.pull_request.number }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
           BEFORE: ${{ github.event.before }}
           AFTER: ${{ github.sha }}
         run: |
-          case "$EVENT" in
-            pull_request) endpoint="pulls/$PR/files" query='.[].filename' ;;
-            push) endpoint="compare/$BEFORE...$AFTER" query='.files[].filename' ;;
-            *) echo "app=true" >> "$GITHUB_OUTPUT"; exit 0 ;;
-          esac
-          # Fail open: an API error runs everything.
-          if ! files=$(gh api --paginate "repos/$GITHUB_REPOSITORY/$endpoint" --jq "$query"); then
-            echo "app=true" >> "$GITHUB_OUTPUT"
+          fail_open() {
+            echo "swift=true" >> "$GITHUB_OUTPUT"
+            echo "contract=true" >> "$GITHUB_OUTPUT"
+            echo "run_macos=true" >> "$GITHUB_OUTPUT"
             exit 0
+          }
+          if [ "$EVENT" = "workflow_dispatch" ]; then
+            fail_open
           fi
-          app=false
-          while IFS= read -r file; do
-            case "$file" in
-              *.md | docs/* | site/* | LICENSE) ;;
-              *) app=true ;;
-            esac
-          done <<< "$files"
-          echo "$files"
-          echo "app=$app" | tee -a "$GITHUB_OUTPUT"
+
+          tmp=$(mktemp -d)
+          trap 'rm -rf "$tmp"' EXIT
+
+          case "$EVENT" in
+            pull_request)
+              gh api --paginate "repos/$REPO/pulls/$PR/files" --jq '.[].filename' > "$tmp/files.txt" || fail_open
+              gh api --paginate "repos/$REPO/pulls/$PR/commits" --jq '.[].author.login // ""' > "$tmp/commits.txt" || fail_open
+              gh api "repos/$REPO/pulls/$PR" --jq '.labels[].name' > "$tmp/labels.txt" || fail_open
+              result=$(python3 scripts/classify-ci-changes.py \
+                --event "$EVENT" \
+                --repo "$REPO" \
+                --head-repo "$HEAD_REPO" \
+                --author "$PR_AUTHOR" \
+                --owner "$OWNER" \
+                --files-file "$tmp/files.txt" \
+                --commit-authors-file "$tmp/commits.txt" \
+                --labels-file "$tmp/labels.txt") || fail_open
+              ;;
+            push)
+              gh api --paginate "repos/$REPO/compare/$BEFORE...$AFTER" --jq '.files[].filename' > "$tmp/files.txt" || fail_open
+              result=$(python3 scripts/classify-ci-changes.py \
+                --event "$EVENT" \
+                --repo "$REPO" \
+                --owner "$OWNER" \
+                --files-file "$tmp/files.txt") || fail_open
+              ;;
+            *)
+              fail_open
+              ;;
+          esac
+
+          cat "$tmp/files.txt"
+          printf '%s\n' "$result" | tee -a "$GITHUB_OUTPUT"
+
+  linux-checks:
+    name: Linux lint & metadata checks
+    needs: [changes]
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    env:
+      SWIFTLINT_VERSION: "0.65.1"
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Record Linux toolchain
+        run: |
+          {
+            echo "### Linux Toolchain"
+            uname -sr
+            swift --version
+            swift format --version
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: CI change classifier self-test
+        run: python3 scripts/classify-ci-changes.py --self-test
+
+      - name: Release metadata sync
+        run: make release-check
+
+      - name: Dependency resolution locks
+        run: make dependency-check
+
+      - name: Sparkle fetch cache regressions
+        run: bash scripts/test-fetch-sparkle.sh
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          check-latest: true
+
+      - name: Website structure
+        run: make site-check
+
+      - name: Script and hook self-tests
+        run: |
+          python3 scripts/prepare-hosted-handoff-permissions.py --self-test
+          python3 scripts/restore-xcode-catalog-noise.py --self-test
+          ./scripts/test-hook-git-environment.sh
+          ./scripts/report-apps-coverage.sh --self-test
+
+      - name: Cache SwiftLint
+        id: swiftlint-cache
+        uses: actions/cache@v6
+        with:
+          path: ~/.local/swiftlint
+          key: swiftlint-linux-amd64-${{ env.SWIFTLINT_VERSION }}
+
+      - name: Install SwiftLint
+        if: steps.swiftlint-cache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p ~/.local/swiftlint
+          curl -fsSL "https://github.com/realm/SwiftLint/releases/download/${SWIFTLINT_VERSION}/swiftlint_linux_amd64.zip" \
+            -o "$RUNNER_TEMP/swiftlint.zip"
+          unzip -o "$RUNNER_TEMP/swiftlint.zip" -d ~/.local/swiftlint
+          chmod +x ~/.local/swiftlint/swiftlint
+
+      - name: Add SwiftLint to PATH
+        run: echo "$HOME/.local/swiftlint" >> "$GITHUB_PATH"
+
+      - name: Lint (swift-format)
+        run: |
+          swift format lint --strict --recursive \
+            Apps Packages/GanchoKit/Sources Packages/GanchoKit/Tests Tests \
+            scripts/check-dependency-resolution.swift
+
+      - name: Lint (SwiftLint)
+        run: swiftlint lint --strict --reporter github-actions-logging
 
   test:
     name: Lint, package tests & coverage
     needs: [changes]
-    # Run only on code-changing PRs and manual dispatch; pushes to main already passed PR CI.
-    if: >-
-      !cancelled() && (
-        github.event_name == 'workflow_dispatch' ||
-        (github.event_name == 'pull_request' && needs.changes.outputs.app != 'false')
-      )
-    # Builds for a macOS 15.0 / iOS 26 deployment target with the SDK-26 and
-    # Swift 6.2 toolchain, but runs on macOS 26: no job executes on macOS 15.
-    # macos-latest still cannot build this stack.
-    runs-on: ${{ vars.USE_LOCAL_MACOS_RUNNER == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'tart-macos-26' || 'macos-26' }}
+    if: needs.changes.outputs.run_macos == 'true'
+    # Builds for a macOS 15.0 / iOS 26 deployment target with the pinned Xcode 26
+    # toolchain on macOS 26.
+    runs-on: macos-26
     # Bounded so a hung xcodebuild or a stalled toolchain cannot hold one of
-    # the account's five shared macOS runners for the 6-hour default. Generous
-    # vs the ~4 min this job takes, so normal variance never trips it.
+    # the account's five shared macOS runners for the 6-hour default.
     timeout-minutes: 40
     # Pin the stable toolchain so weekly runner-image updates cannot silently
     # change the compiler or SDK used by required validation.
@@ -101,94 +200,101 @@ jobs:
           path: Packages/GanchoKit/.build
           key: spm-${{ runner.os }}-${{ runner.environment }}-${{ hashFiles('Packages/GanchoKit/Package.swift', 'Packages/GanchoKit/Package.resolved') }}
 
-      - name: Release metadata sync
-        run: make release-check
-
-      - name: Dependency resolution locks
-        run: make dependency-check
-
-      - name: Sparkle fetch cache regressions
-        run: bash scripts/test-fetch-sparkle.sh
-
-      - name: Set up Node.js
-        uses: actions/setup-node@v7
-        with:
-          node-version-file: .nvmrc
-          check-latest: true
-
-      - name: Website structure
-        run: make site-check
-
-      - name: Install SwiftLint
-        run: brew install swiftlint
-        env:
-          HOMEBREW_NO_AUTO_UPDATE: "1"
-          HOMEBREW_NO_INSTALL_CLEANUP: "1"
-
-      - name: Lint (swift-format)
-        run: swift format lint --strict --recursive Apps Packages/GanchoKit/Sources Packages/GanchoKit/Tests Tests
-
-      - name: Lint (SwiftLint)
-        run: swiftlint lint --strict --reporter github-actions-logging
+      - name: CLI signature check self-test
+        run: python3 scripts/check-cli-signature.py --self-test
 
       - name: Unit tests (Swift Testing, coverage on)
         run: |
           mkdir -p build
           set -o pipefail
-          swift test --disable-automatic-resolution \
+          swift test --disable-automatic-resolution --disable-index-store \
             --package-path Packages/GanchoKit --enable-code-coverage \
             2>&1 | tee build/package-test.log
           ./scripts/check-build-warnings.sh build/package-test.log
 
-      # Scoped to PACKAGE sources — everything under
-      # `Packages/GanchoKit/Sources/`, which is what `swift test` can reach.
-      # The name used to say "production sources", which read as a claim about
-      # the product: `Apps/**` is 19,021 lines, 46% of production code, and no
-      # part of it is measured here. The weekly UI-test workflow reports that
-      # half separately and does not gate on it.
-      #
-      # ~80.5% on this branch, so the 80% floor sits just below current
-      # coverage. Raise it as the suite grows; never lower it to pass a PR.
+      # Scoped to PACKAGE sources (`Packages/GanchoKit/Sources/`). Raise the
+      # floor as the suite grows; never lower it to pass a PR.
       - name: Coverage gate (package sources >=80%)
         env:
           COVERAGE_FLOOR: "80"
         run: |
           ./scripts/check-coverage.sh --self-test
           ./scripts/check-coverage.sh
-          # The app-half reporter runs only in the weekly UI workflow, so its
-          # parsing is verified here instead — where a break is seen in hours
-          # rather than the following Wednesday.
-          ./scripts/report-apps-coverage.sh --self-test
 
-      # Pull requests can restore only caches saved on main, and main no longer
-      # runs the app jobs, so save the resolved app packages here on a miss.
-      - name: Look up resolved app packages
-        id: app-packages
-        if: github.event_name == 'push'
-        uses: actions/cache/restore@v6
-        with:
-          path: build/xcode-packages
-          key: xcode-spm-${{ runner.os }}-${{ runner.environment }}-${{ hashFiles('Dependencies/Package.resolved') }}
-          lookup-only: true
-
-      - name: Resolve app packages for pull requests
-        if: github.event_name == 'push' && steps.app-packages.outputs.cache-hit != 'true'
+  # Required status check aggregator. Runs even on cancellation (`if: always()`
+  # without `!cancelled()`) so a cancelled run fails instead of passing as skipped.
+  pr-gate:
+    name: PR Gate (Linux)
+    needs: [changes, linux-checks, test]
+    if: always()
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - name: Verify required checks
         env:
-          HOMEBREW_NO_AUTO_UPDATE: "1"
-          HOMEBREW_NO_INSTALL_CLEANUP: "1"
+          CHANGES_RESULT: ${{ needs.changes.result }}
+          LINUX_RESULT: ${{ needs.linux-checks.result }}
+          TEST_RESULT: ${{ needs.test.result }}
         run: |
-          brew install xcodegen
-          make project
-          xcodebuild -resolvePackageDependencies -disableAutomaticPackageResolution \
-            -clonedSourcePackagesDirPath build/xcode-packages \
-            -project Gancho.xcodeproj -scheme Gancho
+          echo "changes=$CHANGES_RESULT linux-checks=$LINUX_RESULT test=$TEST_RESULT"
+          if [ "$CHANGES_RESULT" != "success" ]; then
+            echo "::error::changes job did not succeed ($CHANGES_RESULT)"
+            exit 1
+          fi
+          if [ "$LINUX_RESULT" != "success" ]; then
+            echo "::error::linux-checks job did not succeed ($LINUX_RESULT)"
+            exit 1
+          fi
+          if [ "$TEST_RESULT" != "success" ] && [ "$TEST_RESULT" != "skipped" ]; then
+            echo "::error::macOS package test job did not succeed ($TEST_RESULT)"
+            exit 1
+          fi
 
-      - name: Save resolved app packages
-        if: github.event_name == 'push' && steps.app-packages.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v6
-        with:
-          path: build/xcode-packages
-          key: xcode-spm-${{ runner.os }}-${{ runner.environment }}-${{ hashFiles('Dependencies/Package.resolved') }}
+  # Maintainer PRs rely on local pre-push plus this async main net; keep any red
+  # push to main visible in an idempotent issue and close it on full recovery.
+  report-main-failure:
+    name: Report CI failure on main
+    needs: [changes, linux-checks, test]
+    if: always() && github.event_name == 'push'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - name: Open, update, or close main CI failure issue
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CHANGES_RESULT: ${{ needs.changes.result }}
+          LINUX_RESULT: ${{ needs.linux-checks.result }}
+          TEST_RESULT: ${{ needs.test.result }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          title="CI failed on main"
+          existing=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open \
+            --search "in:title \"$title\"" --json number --jq '.[0].number')
+          failed=false
+          for res in "$CHANGES_RESULT" "$LINUX_RESULT" "$TEST_RESULT"; do
+            if [ "$res" = "failure" ] || [ "$res" = "cancelled" ]; then
+              failed=true
+            fi
+          done
+
+          if [ "$failed" = "true" ]; then
+            body="CI on \`main\` for ${GITHUB_SHA::12} finished with: changes=${CHANGES_RESULT}, linux-checks=${LINUX_RESULT}, test=${TEST_RESULT}.
+
+          ${RUN_URL}"
+            if [ -n "$existing" ]; then
+              gh issue comment "$existing" --repo "$GITHUB_REPOSITORY" --body "$body"
+            else
+              gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body "$body"
+            fi
+          elif [ "$CHANGES_RESULT" = "success" ] && [ "$LINUX_RESULT" = "success" ] && [ "$TEST_RESULT" = "success" ]; then
+            if [ -n "$existing" ]; then
+              gh issue close "$existing" --repo "$GITHUB_REPOSITORY" \
+                --comment "Resolved: full CI on \`main\` (${GITHUB_SHA::12}) passed (${RUN_URL})."
+            fi
+          fi
 
   build-apps:
     name: Build macOS + iOS apps
@@ -196,8 +302,8 @@ jobs:
     # Heavy app builds and UI regressions run locally and via manual dispatch;
     # keeping the job definition lets GitHub report it skipped for the ruleset check.
     if: github.event_name == 'workflow_dispatch' && needs.test.result == 'success'
-    # SDK-26 APIs and Swift 6.2 need the Xcode 26 runner image. Pin it explicitly.
-    runs-on: ${{ vars.USE_LOCAL_MACOS_RUNNER == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'tart-macos-26' || 'macos-26' }}
+    # SDK-26 APIs need the Xcode 26 runner image. Pin it explicitly.
+    runs-on: macos-26
     timeout-minutes: 60
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
@@ -331,7 +437,7 @@ jobs:
   ios-ui:
     name: iOS suggestion accessibility and toolbar
     if: github.event_name == 'workflow_dispatch'
-    runs-on: ${{ vars.USE_LOCAL_MACOS_RUNNER == 'true' && 'tart-macos-26' || 'macos-26' }}
+    runs-on: macos-26
     timeout-minutes: 30
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer

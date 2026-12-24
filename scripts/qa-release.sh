@@ -92,7 +92,35 @@ case "$artifact" in
 esac
 
 INFO_PLIST="$APP/Contents/Info.plist"
-plist_value() { plutil -extract "$1" raw -o - "$INFO_PLIST" 2>/dev/null || true; }
+plist_value() {
+	if command -v plutil >/dev/null 2>&1; then
+		plutil -extract "$1" raw -o - "$INFO_PLIST" 2>/dev/null || true
+	else
+		python3 - "$INFO_PLIST" "$1" 2>/dev/null <<'PY' || true
+import plistlib
+import sys
+
+with open(sys.argv[1], "rb") as handle:
+    data = plistlib.load(handle)
+value = data.get(sys.argv[2])
+if value is None:
+    sys.exit(0)
+if isinstance(value, bool):
+    print("true" if value else "false")
+else:
+    print(value)
+PY
+	fi
+}
+
+plist_is_valid() {
+	if command -v plutil >/dev/null 2>&1; then
+		plutil -lint "$INFO_PLIST" >/dev/null 2>&1
+	else
+		python3 -c 'import plistlib, sys; plistlib.load(open(sys.argv[1], "rb"))' \
+			"$INFO_PLIST" >/dev/null 2>&1
+	fi
+}
 
 APP_VERSION="$(plist_value CFBundleShortVersionString)"
 BUILD_VERSION="$(plist_value CFBundleVersion)"
@@ -104,7 +132,12 @@ SIGN_IDENTITY="$(codesign --display --verbose=2 "$APP" 2>&1 | awk -F'Authority='
 [ -n "$SIGN_IDENTITY" ] || SIGN_IDENTITY="(none — unsigned or ad-hoc)"
 
 section "QA environment"
-note "macOS version : $(sw_vers -productName) $(sw_vers -productVersion) ($(sw_vers -buildVersion))"
+if command -v sw_vers >/dev/null 2>&1; then
+	HOST_OS="$(sw_vers -productName) $(sw_vers -productVersion) ($(sw_vers -buildVersion))"
+else
+	HOST_OS="$(uname -sr)"
+fi
+note "macOS version : $HOST_OS"
 note "Architecture  : $(uname -m)"
 note "Artifact      : $artifact"
 note "App bundle    : $APP"
@@ -114,7 +147,7 @@ note "Signing id    : $SIGN_IDENTITY"
 note "Tested at     : $(date -u '+%Y-%m-%dT%H:%M:%SZ')"
 
 section "Artifact structure"
-if plutil -lint "$INFO_PLIST" >/dev/null 2>&1; then pass "Info.plist is valid"; else fail_app "Info.plist failed plutil -lint"; fi
+if plist_is_valid; then pass "Info.plist is valid"; else fail_app "Info.plist failed plutil -lint"; fi
 [ -n "$APP_VERSION" ] && pass "CFBundleShortVersionString is present" || fail_app "CFBundleShortVersionString is missing"
 [ -n "$BUILD_VERSION" ] && pass "CFBundleVersion is present" || fail_app "CFBundleVersion is missing"
 [ "$BUNDLE_ID" = "com.johnny4young.gancho" ] && pass "Bundle identifier is com.johnny4young.gancho" || fail_app "unexpected bundle identifier: ${BUNDLE_ID:-missing}"
