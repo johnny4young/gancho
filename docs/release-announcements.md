@@ -12,6 +12,62 @@ Mac (iPhone and iPad apps in the repository, not distributed yet). Free and
 FSL-1.1-MIT source-available; Pro is a perpetual direct purchase via Polar with
 1 year of included updates. Site: https://gancho.app.
 
+## v0.15.0 — 2026-12-23
+
+Cursor-anchored Quick Paste mini-list, Open in browser (⇧⌘O) and Reveal in Finder (⇧⌘R), offline domain markers, lossless JSON formatting with Sort JSON keys, Literal text snippets, fuller Maccy imports, and Universal Clipboard secret hardening.
+
+![Gancho panel in graphite showing offline domain monograms, redesigned header and Peek Information block, and Open in browser quick action](https://gancho.app/assets/v0.15.0-release.png) (local asset — attach when publishing)
+
+### X / Bluesky — 266 characters
+
+Gancho 0.15.0 (macOS 15+, Apple Silicon): cursor Quick Paste mini-list, Open in browser/Finder (⇧⌘O/⇧⌘R), offline URL monograms, lossless JSON + Sort keys, Literal text snippets, fuller Maccy imports, and stricter Universal Clipboard privacy. https://gancho.app
+
+### Hacker News
+
+**Title:** `Show HN: Gancho 0.15 – local-first Mac clipboard manager with cursor Quick Paste, lossless JSON, and strict paste-back privacy`
+
+**Text:**
+
+Gancho is a local-first, SQLCipher-encrypted clipboard history and snippet library for macOS (Apple Silicon, macOS 15.0+): no intermediary sync server, optional sync through your own private iCloud database, source-available under FSL-1.1-MIT.
+
+0.15 focuses on daily recall speed and tightening the boundary between your Mac's clipboard and Universal Clipboard:
+
+- **Cursor-anchored Quick Paste mini-list:** Optional global shortcut opens a compact 9-item popover right at the cursor in pure recency order (honoring the new Move pasted item to top preference without floating pins), with instant `1`–`9` / `⌥1`–`⌥9` plain-text paste and live Private Mode / secret masking.
+- **Zero-network convenience:** `⇧⌘O` opens `http`/`https` clips in your browser, `⇧⌘R` reveals local file paths in Finder without ever executing files, and standard URL rows get 1-letter domain monograms computed 100% locally with zero favicon fetches.
+- **Lossless JSON formatting + Sort JSON keys:** Pretty-print and Minify now edit only insignificant whitespace instead of round-tripping through `JSONSerialization`, keeping original key order, duplicate keys, and exact numeric literals (`1.0`, `19.99`, large integers), bounded to 1 MiB across Mac, iOS, and Shortcuts.
+- **Code snippets keep their braces & richer Maccy imports:** A per-snippet Literal text switch (auto-enabled for code clips and `gancho save --language`) pastes verbatim, template mode adds `\{`/`\}` escapes, and Maccy imports now keep pins, custom titles, and original copy dates.
+- **Universal Clipboard & unflagged-secret boundaries:** Paste-backs stay off Universal Clipboard (while ordinary clips still paste into iPhone Mirroring), unflagged secrets and secret parts of merged clips write concealed on both copy and paste with 60 s / quit auto-clear, and `gancho copy --local-only` keeps ordinary CLI copies on one Mac.
+
+Limits, honestly: Apple Silicon only (Intel Macs stay on 0.10.2). Model-backed AI and Liquid Glass require macOS 26. Physical-device acceptance (two-Mac sync matrix, VoiceOver walkthrough, macOS 15 physical/VM checks) remains tracked against the published bytes; iOS/iPadOS apps are in the repo and not yet on the App Store.
+
+### Reddit (r/macapps)
+
+**Title:** `Gancho 0.15.0 — local-first, encrypted Mac clipboard manager (cursor Quick Paste, Open/Reveal actions, lossless JSON, literal code snippets, Universal Clipboard privacy)`
+
+**Text:**
+
+Gancho 0.15.0 is out for Apple Silicon Macs on **macOS 15.0 (Sequoia) and later**:
+
+- **Cursor-anchored Quick Paste mini-list:** Optional global shortcut pops a compact 9-clip list right at your mouse cursor with instant `1`–`9` / `⌥1`–`⌥9` pasting.
+- **Open in browser (`⇧⌘O`) & Reveal in Finder (`⇧⌘R`):** Act on URLs and local file paths directly from the panel or Detached Peek without ever executing files.
+- **Readable panel & typography:** 100% offline domain monograms for URL rows, Move pasted item to top, Geist/System/Monospace content fonts, 4 text sizes with `⌘+`/`⌘-`/`⌘0` zoom, fresh-open reset, and progressive `Esc`.
+- **Lossless JSON + Sort JSON keys:** Pretty-print and Minify preserve key order, duplicate keys, and exact numbers; Sort JSON keys is now an explicit action.
+- **Literal text snippets & fuller Maccy imports:** Code snippets keep their `{braces}` automatically, and Maccy imports keep pins, custom titles, and copy dates.
+- **Stricter pasteboard privacy:** Paste-backs and unflagged secrets stay off Universal Clipboard with 60 s / quit auto-clear, plus `gancho copy --local-only`, Sparkle `2.11.0`, and macOS 27.2 pasteboard access alignment.
+
+Local history and manual OCR stay free forever. Direct Pro via Polar is a perpetual license + 1 year of included updates ($19.99 Early Adopter through March 15, 2027, $25 regular; renewing after 12 months is optional). Signed, notarized DMG and Homebrew cask (`brew tap johnny4young/tap && brew install --cask gancho`). Source-available under FSL-1.1-MIT.
+
+### Platform notes
+
+> Do not post before `v0.15.0` is tagged and the signed DMG + Sparkle appcast are published.
+
+### Links
+
+- Release: https://github.com/johnny4young/gancho/releases/tag/v0.15.0
+- Site: https://gancho.app
+- `brew tap johnny4young/tap && brew install --cask gancho`
+- Direct download: signed, notarized DMG on the release page (macOS 15+, Apple Silicon)
+
 ## v0.14.0 — 2026-12-19
 
 macOS 15.0 (Sequoia) support restored on Apple Silicon, compact high-density list mode (⌘D), detachable floating peek windows (⌘O), chained ⌘K developer actions, GitHub-flavored Markdown tables on Mac and iOS, and keyed-hash "Not a secret" overrides.

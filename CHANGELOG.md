@@ -7,6 +7,8 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-23
+
 ### Added
 
 - **Sort JSON keys** developer action (macOS, iOS, text recipes, and Shortcuts):
@@ -38,9 +40,23 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
   copy leaves it in place. Pinned clips keep their order, and opening the panel
   still selects the newest copy. Capture timestamps, secret expiry, and
   Free-tier archiving are unchanged.
+- **Configurable panel typography and zoom** (macOS, `Settings` → `General` →
+  `Panel`, plus `⌘+`/`⌘-`/`⌘0` in the panel): pick between **Geist**, **System**,
+  and **Monospace** content fonts and four text sizes (**Small**, **Standard**,
+  **Comfortable**, **Large**).
+- **Fresh-open panel reset and progressive `Esc`** (macOS): reopening the panel
+  after a paste or idle timeout starts cleanly on the newest clip, while `Esc`
+  unwinds overlays, search mode, query, and filters step by step before hiding
+  the panel.
 
 ### Changed
 
+- **Cleaner panel rows, toolbar, footer, and Peek Information block** (macOS):
+  deduplicated file paths and titles in rows, consolidated header filters and
+  footer hints, and organized clip provenance into a structured Information
+  block in the peek.
+- **Recopying an existing clip moves it back to the top** (macOS) with its
+  timestamp updated without resetting live secret expiry or duplicating rows.
 - Upgraded the direct-download Sparkle auto-updater framework from `2.10.1` to
   `2.11.0` and set `SUAllowsPackageUpdates = false` in `Info.plist`.
 - The Large panel text size is now 1.25×. A Large saved by an earlier version,
@@ -48,6 +64,11 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
   Large again keeps it.
 
 ### Fixed
+
+- **macOS 27.2 pasteboard access policy** (macOS): aligned permission checks
+  and consent-wait states with macOS 27.2's `NSPasteboard.accessBehavior`
+  without restarting stopped monitors or leaking permission-window polling
+  timers.
 
 - **Pasted secrets are always concealed** (macOS): pasting a clip that was never
   flagged as a secret, or a merged clip with a secret in one of its parts, now

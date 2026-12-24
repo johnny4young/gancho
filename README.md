@@ -17,16 +17,16 @@
 ![Swift 6.2](https://img.shields.io/badge/Swift-6.2-orange)
 
 **Status: public v0.14.0; in active development toward 1.0.**
-**Source version: v0.14.0.** The published direct download (build 26) supports
-Apple Silicon Macs on macOS 15.0 (Sequoia) and later (including macOS 15.0–15.3,
-which had no installable release prior to v0.14.0), with model-backed AI and
-Liquid Glass gated on macOS 26+. Intel Macs stay on v0.10.2.
-Local history and manual OCR are Free; Pro activation through Polar is
+**Source version: v0.15.0 (unreleased).** The published direct download (v0.14.0,
+build 26) supports Apple Silicon Macs on macOS 15.0 (Sequoia) and later
+(including macOS 15.0–15.3, which had no installable release prior to v0.14.0),
+with model-backed AI and Liquid Glass gated on macOS 26+. Intel Macs stay on
+v0.10.2. Local history and manual OCR are Free; Pro activation through Polar is
 included.
 
-![The Gancho panel in graphite showing compact high-density rows, a rendered GitHub-flavored Markdown table preview, and the detach floating peek control](site/assets/v0.14.0-release.png)
+![The Gancho panel in graphite showing offline domain monograms, the redesigned header and Peek Information block, and Open in browser quick action](site/assets/v0.15.0-release.png)
 
-*v0.14.0 with synthetic fixtures.*
+*v0.15.0 source with synthetic fixtures (unreleased).*
 
 [Download v0.14.0](https://github.com/johnny4young/gancho/releases/tag/v0.14.0)
 for macOS 15.0 (Sequoia) support on Apple Silicon, compact high-density list
