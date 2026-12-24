@@ -1,17 +1,13 @@
 import UIKit
 import XCTest
 
-/// iOS UI coverage for the capture→enrich path the GanchoAppCore refactor
-/// touched. XCTest lives ONLY in UI-test targets; package unit tests are Swift
-/// Testing. These run under `make test-ui-ios` / Xcode and on the weekly hosted
-/// UI workflow, outside the pull-request gate. Reaching a screen self-skips
-/// where a headless runner doesn't expose it, like `PrivacyCenterUITests`; the
-/// presence of an app-owned accessibility identifier is asserted, because a
-/// missing one is a product regression, not an environment limitation. The
-/// paste handoff runs only on a pasteboard the test can own. Every `-seed-*`,
-/// `-pin-*` and `-ui-test-*` launch argument these tests pass is a DEBUG-only
-/// hook (the GanchoiOS scheme tests the Debug configuration); a Release build
-/// ignores them.
+/// iOS UI coverage for the capture→enrich path. XCTest lives ONLY in UI-test
+/// targets; package unit tests are Swift Testing. These tests assert on the
+/// iPhone capture screen and skip only on non-iPhone idioms or when the
+/// simulator pasteboard is already occupied by synced content the test does not
+/// own. Every `-seed-*`, `-pin-*` and `-ui-test-*` launch argument these tests
+/// pass is a DEBUG-only hook (the GanchoiOS scheme tests the Debug
+/// configuration); a Release build ignores them.
 final class CaptureFlowUITests: XCTestCase {
     /// Capture→saved via the deterministic seed path, independent of the system
     /// paste control exercised below: drives the SAME `IOSAppModel.ingest`
@@ -19,6 +15,7 @@ final class CaptureFlowUITests: XCTestCase {
     /// lands in the history list.
     @MainActor
     func testSeededCaptureAppearsInHistory() throws {
+        try requirePhoneIdiom()
         let app = XCUIApplication()
         app.launchArguments = [
             "-skip-welcome-on-launch", "-force-ephemeral-store", "-seed-sample-clips"
@@ -27,9 +24,8 @@ final class CaptureFlowUITests: XCTestCase {
         defer { app.terminate() }
 
         let capture = app.descendants(matching: .any)["capture-screen"].firstMatch
-        guard capture.appears(within: 10) else {
-            throw XCTSkip("capture screen not exposed to the UI runner in this environment")
-        }
+        try capture.requireAppearance(
+            within: 10, "capture screen must appear on iPhone")
 
         // The seeded clips flow through the real capture path (ingest → store
         // insert → search), so a `clip-row` must appear in the list. 15s, not
@@ -53,6 +49,7 @@ final class CaptureFlowUITests: XCTestCase {
 
     @MainActor
     private func firstRowHeight(contentSize: String) throws -> CGFloat {
+        try requirePhoneIdiom()
         let app = XCUIApplication()
         app.launchArguments = [
             "-skip-welcome-on-launch", "-force-ephemeral-store", "-seed-sample-clips",
@@ -61,9 +58,8 @@ final class CaptureFlowUITests: XCTestCase {
         app.launch()
         defer { app.terminate() }
         let capture = app.descendants(matching: .any)["capture-screen"].firstMatch
-        guard capture.appears(within: 10) else {
-            throw XCTSkip("capture screen not exposed to the UI runner in this environment")
-        }
+        try capture.requireAppearance(
+            within: 10, "capture screen must appear on iPhone")
         // Let the seed land before scrolling: rows arrive at the top of a lazy
         // list, and larger text can push them below the status area.
         let row = app.descendants(matching: .any).matching(identifier: "clip-row").firstMatch
@@ -78,6 +74,7 @@ final class CaptureFlowUITests: XCTestCase {
     /// prove the value survived the durable store write and model refresh.
     @MainActor
     func testBoardAppearancePersistsPaletteSelection() throws {
+        try requirePhoneIdiom()
         let app = XCUIApplication()
         app.launchArguments = [
             "-skip-welcome-on-launch", "-use-temp-durable-store", "-seed-sample-boards",
@@ -88,19 +85,19 @@ final class CaptureFlowUITests: XCTestCase {
         defer { app.terminate() }
 
         let capture = app.descendants(matching: .any)["capture-screen"].firstMatch
-        guard capture.appears(within: 10) else {
-            throw XCTSkip("capture screen not exposed to the UI runner in this environment")
-        }
-        let board = app.buttons["Seed board 1"].firstMatch
-        guard board.waitForHittable(timeout: 8) else {
-            throw XCTSkip("seeded board chip is not reachable on this runner")
-        }
+        try capture.requireAppearance(
+            within: 10, "capture screen must appear on iPhone")
+        let board = app.buttons.matching(
+            NSPredicate(
+                format: "label == %@ OR label BEGINSWITH %@", "Seed board 1", "Seed board 1,")
+        ).firstMatch
+        try board.requireHittable(
+            within: 8, "seeded board chip must be reachable on iPhone")
 
         try openAppearanceEditor(for: board, in: app)
         let blue = app.buttons["board-color-2E70D1"].firstMatch
-        guard blue.waitForHittable(timeout: 4) else {
-            throw XCTSkip("board color controls are not reachable on this runner")
-        }
+        try blue.requireHittable(
+            within: 4, "board color controls must be reachable on iPhone")
         blue.tap()
         XCTAssertTrue(waitForSelected(blue), "tapping a swatch must select it")
 
@@ -136,9 +133,8 @@ final class CaptureFlowUITests: XCTestCase {
     ) throws {
         board.press(forDuration: 1)
         let customize = app.buttons["Customize board…"].firstMatch
-        guard customize.waitForHittable(timeout: 4) else {
-            throw XCTSkip("board appearance context action is not reachable on this runner")
-        }
+        try customize.requireHittable(
+            within: 4, "board appearance context action must be reachable on iPhone")
         customize.tap()
         XCTAssertTrue(
             app.buttons["board-color-automatic"].firstMatch.appears(within: 4),
@@ -168,6 +164,7 @@ final class CaptureFlowUITests: XCTestCase {
     /// the dismissal, so the product's own timer stays covered.
     @MainActor
     func testPasteControlTapSavesPasteboardContent() throws {
+        try requirePhoneIdiom()
         let sample = "gancho paste-drive sample"
         let noteLifetime = 15
         let pasteboard = UIPasteboard.general
@@ -198,9 +195,8 @@ final class CaptureFlowUITests: XCTestCase {
         defer { app.terminate() }
 
         let capture = app.descendants(matching: .any)["capture-screen"].firstMatch
-        guard capture.appears(within: 10) else {
-            throw XCTSkip("capture screen not exposed to the UI runner in this environment")
-        }
+        try capture.requireAppearance(
+            within: 10, "capture screen must appear on iPhone")
         // The control's identity and label are the app's, whatever the
         // pasteboard holds, so they are asserted before any skip.
         let paste = app.descendants(matching: .any)["paste-control"].firstMatch
@@ -280,6 +276,7 @@ final class CaptureFlowUITests: XCTestCase {
 
     @MainActor
     private func assertStatusRowReflows(pinningLongNote: Bool) throws {
+        try requirePhoneIdiom()
         let app = XCUIApplication()
         // The durable throwaway store keeps the "history isn't being saved"
         // banner away, which at this size would fill the screen on its own.
@@ -293,9 +290,8 @@ final class CaptureFlowUITests: XCTestCase {
         defer { app.terminate() }
 
         let capture = app.descendants(matching: .any)["capture-screen"].firstMatch
-        guard capture.appears(within: 10) else {
-            throw XCTSkip("capture screen not exposed to the UI runner in this environment")
-        }
+        try capture.requireAppearance(
+            within: 10, "capture screen must appear on iPhone")
         let info = app.buttons["pasteboard-info"].firstMatch
         guard info.appears(within: 5) else {
             XCTFail("the clipboard privacy info button must be on the capture screen")

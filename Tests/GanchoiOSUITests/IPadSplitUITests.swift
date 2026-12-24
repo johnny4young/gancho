@@ -171,13 +171,8 @@ final class IPadSplitUITests: XCTestCase {
                 "-ui-test-hardware-keyboard", keyboard ? "YES" : "NO", "-AppleLanguages", "(en)"
             ] + extra
         app.launch()
-        guard
-            app.descendants(matching: .any)["sidebar-board-row"].firstMatch
-                .appears(within: 10)
-        else {
-            app.terminate()
-            throw XCTSkip("the sidebar is not reachable on this runner")
-        }
+        try app.descendants(matching: .any)["sidebar-board-row"].firstMatch
+            .requireAppearance(within: 10, "the sidebar must appear on iPad")
         return app
     }
 }

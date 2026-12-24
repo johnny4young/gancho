@@ -77,6 +77,7 @@ final class ImageTextUITests: XCTestCase {
 
     @MainActor
     private func launchSeededApp() throws -> XCUIApplication {
+        try requirePhoneIdiom("detail sheet drag flow is iPhone only")
         let app = XCUIApplication()
         for _ in 0..<2 {
             app.terminate()
