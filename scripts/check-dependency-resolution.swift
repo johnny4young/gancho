@@ -1,7 +1,12 @@
 // Verify Gancho's package-only and app-wide SwiftPM locks stay coherent.
 
-import Darwin
 import Foundation
+
+#if canImport(Darwin)
+    import Darwin
+#elseif canImport(Glibc)
+    import Glibc
+#endif
 
 private struct PinState: Decodable, Equatable {
     let branch: String?
@@ -23,7 +28,7 @@ private struct LockDocument: Decodable {
 
 private struct LoadedLock {
     let pins: [String: Pin]
-    let rawDocument: NSDictionary
+    let canonicalData: Data
 }
 
 private let expectedAppOnlyDependencies: Set<String> = ["keyboardshortcuts"]
@@ -89,13 +94,16 @@ private func loadLock(at path: String) throws -> LoadedLock {
     }
 
     let document: LockDocument
-    let rawDocument: NSDictionary
+    let canonicalData: Data
     do {
         document = try JSONDecoder().decode(LockDocument.self, from: data)
-        guard let dictionary = try JSONSerialization.jsonObject(with: data) as? NSDictionary else {
+        let rawObject = try JSONSerialization.jsonObject(with: data)
+        guard rawObject is [String: Any] else {
             throw ValidationError("dependency lock is not a JSON object: \(path)")
         }
-        rawDocument = dictionary
+        canonicalData = try JSONSerialization.data(
+            withJSONObject: rawObject,
+            options: [.sortedKeys])
     } catch let error as ValidationError {
         throw error
     } catch {
@@ -108,7 +116,7 @@ private func loadLock(at path: String) throws -> LoadedLock {
             throw ValidationError("dependency lock repeats \(pin.identity): \(path)")
         }
     }
-    return LoadedLock(pins: pins, rawDocument: rawDocument)
+    return LoadedLock(pins: pins, canonicalData: canonicalData)
 }
 
 private func validate(_ arguments: Arguments) throws -> (packageCount: Int, appCount: Int) {
@@ -148,7 +156,7 @@ private func validate(_ arguments: Arguments) throws -> (packageCount: Int, appC
                 "generated Xcode workspace lock is missing: \(arguments.generatedLock)")
         }
         let generated = try loadLock(at: arguments.generatedLock)
-        guard generated.rawDocument.isEqual(app.rawDocument) else {
+        guard generated.canonicalData == app.canonicalData else {
             throw ValidationError(
                 "generated Xcode workspace lock differs from Dependencies/Package.resolved; "
                     + "run make project to restore it or make resolve-dependencies after an "

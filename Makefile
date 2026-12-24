@@ -41,9 +41,11 @@ export GANCHO_POLAR_CHECKOUT_URL ?=
 # When xcode-select points at CommandLineTools, `swift test` cannot find the
 # Swift Testing module and `xcodebuild` is unavailable. Prefer the full Xcode
 # toolchain whenever it is installed, without requiring `sudo xcode-select`.
+ifeq ($(shell uname -s),Darwin)
 ifeq ($(shell xcode-select -p),/Library/Developer/CommandLineTools)
 ifneq ($(wildcard /Applications/Xcode.app),)
 export DEVELOPER_DIR := /Applications/Xcode.app/Contents/Developer
+endif
 endif
 endif
 
@@ -201,6 +203,7 @@ format: ## Format Swift sources in place
 		scripts/check-dependency-resolution.swift
 
 lint: dependency-check ## Verify formatting, SwiftLint rules, and dependency locks
+	python3 scripts/classify-ci-changes.py --self-test
 	python3 scripts/prepare-hosted-handoff-permissions.py --self-test
 	python3 scripts/restore-xcode-catalog-noise.py --self-test
 	python3 scripts/check-cli-signature.py --self-test
