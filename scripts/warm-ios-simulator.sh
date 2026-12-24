@@ -56,7 +56,7 @@ warm() {
 		fi
 		printf 'Warm-up attempt %s failed after %ss\n' "$attempt" "$((SECONDS - started))"
 		# Only a launch stall is worth another cold start.
-		grep -qE 'exceeded execution time allowance|Failed to (launch|terminate)' "$log" || break
+		grep -qE 'exceeded execution time allowance|Failed to (launch|terminate|initialize for UI testing)' "$log" || break
 	done
 	printf '::warning::The simulator warm-up never passed; the measured run may start cold\n'
 }
@@ -93,6 +93,13 @@ case "$FAKE_SCENARIO" in
 		printf "Test Case '-[A.B testX]' passed (20.1 seconds).\n"
 		;;
 	stalled) printf 'Failed to launch com.johnny4young.gancho\n'; exit 65 ;;
+	ax-timeout)
+		if [[ "$count" == 1 ]]; then
+			printf 'Failed to initialize for UI testing: Timed out waiting for AX loaded notification\n'
+			exit 65
+		fi
+		printf "Test Case '-[A.B testX]' passed (15.0 seconds).\n"
+		;;
 esac
 EOF
 	cat >"$fake_simctl" <<'EOF'
@@ -126,6 +133,7 @@ EOF
 	expect_warm_up broken 1 '::warning::'
 	expect_warm_up stall 2 'attempt 2 passed'
 	expect_warm_up stalled 2 '::warning::'
+	expect_warm_up ax-timeout 2 'attempt 2 passed'
 
 	scenario="$fixture_directory/stop"
 	mkdir -p "$scenario"

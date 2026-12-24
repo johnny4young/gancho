@@ -36,6 +36,7 @@ extension ClipDetailView {
         smartResult = nil
         translationFailed = false
         smartPasteFailed = false
+        actionError = nil
         isThinking = true
         translationTask = Task {
             let result = await model.smartPaste(fullText, action: action)
@@ -53,6 +54,7 @@ extension ClipDetailView {
         smartResult = nil
         translationFailed = false
         smartPasteFailed = false
+        actionError = nil
         isThinking = true
         translationTask = Task {
             let result = await model.smartTranslate(fullText, to: target)

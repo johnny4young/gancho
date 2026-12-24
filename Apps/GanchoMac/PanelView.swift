@@ -282,9 +282,7 @@ struct PanelView: View {
         .accessibilityHidden(true)
     }
 
-    var body: some View {
-        // Keep lifecycle, surface, search updates, and sheets in separate expressions
-        // so the panel type-checks in reasonable time.
+    private var panelFocusContent: some View {
         panelContent
             .environment(\.panelTypeScale, PanelTextSize.resolved(panelTextSizeRaw).scale)
             .environment(\.panelContentFont, PanelContentFont.resolved(panelContentFontRaw))
@@ -322,6 +320,10 @@ struct PanelView: View {
                 NSWorkspace.shared.notificationCenter.publisher(
                     for: NSWorkspace.didActivateApplicationNotification)
             ) { _ in model.refreshPasteTarget() }
+    }
+
+    private var panelVisibilityContent: some View {
+        panelFocusContent
             // Posted by the controller only on a hidden → shown transition, so a
             // panel that merely regains key keeps the user's place.
             .onReceive(NotificationCenter.default.publisher(for: .ganchoPanelDidShow)) {
@@ -391,7 +393,16 @@ struct PanelView: View {
                 model.panel.freshOpen.noteHidden()
                 search.cancelMeaningSearch()
                 cancelPendingPaste()
+                model.clipboardPastes.panelClosed()
+                showShortcuts = false
+                showBoardPicker = false
             }
+    }
+
+    var body: some View {
+        // Keep lifecycle, surface, search updates, and sheets in separate expressions
+        // so the panel type-checks in reasonable time.
+        panelVisibilityContent
             .onReceive(NotificationCenter.default.publisher(for: .ganchoToggleShortcuts)) {
                 notification in
                 guard let window = notification.object as? NSWindow,
@@ -488,7 +499,7 @@ struct PanelView: View {
         .animation(GanchoMotion.smooth(reduceMotion: reduceMotion), value: showShortcuts)
     }
 
-    private var panelSearchContent: some View {
+    private var panelLifecycleContent: some View {
         panelSurface
             .task {
                 await search.refresh()
@@ -518,6 +529,10 @@ struct PanelView: View {
                 search.cancelMeaningSearch()
                 cancelPendingPaste()
             }
+    }
+
+    private var panelOptionsContent: some View {
+        panelLifecycleContent
             .onChange(of: search.meaningEnabled) { _, _ in Task { await search.refresh() } }
             // A stack queued later opens only when asked.
             .onChange(of: model.pasteStackEntries.isEmpty) { _, isEmpty in
@@ -544,6 +559,10 @@ struct PanelView: View {
             .onChange(of: search.mode) { _, _ in Task { await search.refresh() } }
             .onChange(of: search.deviceName) { _, _ in Task { await search.refresh() } }
             .onChange(of: search.createdBefore) { _, _ in Task { await search.refresh() } }
+    }
+
+    private var panelSearchContent: some View {
+        panelOptionsContent
             .onChange(of: search.query) { _, newValue in
                 if newValue.last?.isWhitespace == true { search.commitTokens(with: tokenParser) }
                 // A new query invalidates a previous answer and drops rail focus
@@ -597,44 +616,53 @@ struct PanelView: View {
             }
     }
 
-    private var panelContent: some View {
-        panelSearchContent
-            .modifier(
-                PanelSheetPresentations(
-                    boardSheetTitle: boardSheetTitle,
-                    boardSheetConfirm: boardSheetConfirm,
-                    boardSheetPresented: boardSheetPresented,
-                    boardNameField: $boardNameField,
-                    boardPendingDeletion: $boardPendingDeletion,
-                    presentedSheet: $presentedSheet,
-                    commitBoardSheet: commitBoardSheet,
-                    deleteBoard: { board in
-                        Task {
-                            // Leave the board only once it is actually gone. This
-                            // used to clear first, so a failed delete dropped the
-                            // panel on All clips with the board still in the rail —
-                            // the same mismatch `LibraryView.deleteBoard` fixes.
-                            // Clearing the id is itself what refreshes the list
-                            // (the `onChange` above), so nothing else is needed.
-                            let deleted = await model.deleteBoard(board)
-                            if deleted, search.selectedBoardID == board.id {
-                                search.selectedBoardID = nil
-                            }
-                        }
-                    },
-                    pasteSnippet: { request, values, dates in
-                        model.pasteSnippet(request.snippet, values: values, dates: dates)
-                    },
-                    updateBoardIdentity: { board, colorHex, emoji in
-                        await model.updateBoardIdentity(board, colorHex: colorHex, emoji: emoji)
-                    },
-                    reviewSheet: reviewSheet)
-            )
+    private var sheetPresentations: PanelSheetPresentations {
+        PanelSheetPresentations(
+            boardSheetTitle: boardSheetTitle,
+            boardSheetConfirm: boardSheetConfirm,
+            boardSheetPresented: boardSheetPresented,
+            boardNameField: $boardNameField,
+            boardPendingDeletion: $boardPendingDeletion,
+            presentedSheet: $presentedSheet,
+            commitBoardSheet: commitBoardSheet,
+            deleteBoard: { board in
+                Task {
+                    // Leave the board only once it is actually gone. This
+                    // used to clear first, so a failed delete dropped the
+                    // panel on All clips with the board still in the rail —
+                    // the same mismatch `LibraryView.deleteBoard` fixes.
+                    // Clearing the id is itself what refreshes the list
+                    // (the `onChange` above), so nothing else is needed.
+                    let deleted = await model.deleteBoard(board)
+                    if deleted, search.selectedBoardID == board.id {
+                        search.selectedBoardID = nil
+                    }
+                }
+            },
+            pasteSnippet: { request, values, dates in
+                model.pasteSnippet(request.snippet, values: values, dates: dates)
+            },
+            updateBoardIdentity: { board, colorHex, emoji in
+                await model.updateBoardIdentity(board, colorHex: colorHex, emoji: emoji)
+            },
+            reviewSheet: reviewSheet)
+    }
+
+    private var panelSheetContent: some View {
+        panelSearchContent.modifier(sheetPresentations)
+    }
+
+    private var notSecretPresented: Binding<Bool> {
+        Binding(
+            get: { model.clipPendingNotSecret != nil },
+            set: { if !$0 { model.clipPendingNotSecret = nil } })
+    }
+
+    private var panelDialogContent: some View {
+        panelSheetContent
             .confirmationDialog(
                 "Treat this clip as not a secret?",
-                isPresented: Binding(
-                    get: { model.clipPendingNotSecret != nil },
-                    set: { if !$0 { model.clipPendingNotSecret = nil } }),
+                isPresented: notSecretPresented,
                 presenting: model.clipPendingNotSecret
             ) { item in
                 Button("Not a secret") { model.markNotSecret(item) }
@@ -643,6 +671,10 @@ struct PanelView: View {
             } message: { _ in
                 Text("It will sync, and copies of the same text won’t be masked.")
             }
+    }
+
+    private var panelContent: some View {
+        panelDialogContent
             // Load the peek for the selected clip, keyed on its id and debounced:
             // arrowing fast cancels the in-flight load, so only the clip you land on
             // is read and rendered — keeps navigation responsive.
@@ -1541,7 +1573,7 @@ struct PanelView: View {
     /// The choices a key offers, shown next to it in the popover.
     private func tokenHint(_ key: SearchTokenKey) -> String {
         switch key {
-        case .before: String(localized: "today · 7d · a date")
+        case .before: AppLanguage.localizedString("today · 7d · a date")
         case .type: SearchTokenParser.typeCandidates.map(\.title).joined(separator: " · ")
         default:
             tokenParser.completions(for: key.spelling).prefix(3).compactMap {
@@ -1861,7 +1893,6 @@ struct PanelView: View {
             search.clearFilters()
             DispatchQueue.main.async { focus = .search }
         case .hidePanel:
-            model.clipboardPastes.panelClosed()
             model.panel.hide()
         }
     }
@@ -2102,7 +2133,7 @@ struct PanelView: View {
         guard let body = await model.snippetBody(for: snippet),
             !Task.isCancelled, search.pasteInteractionID == interaction
         else { return }
-        if SnippetTemplate.needsFilling(body) {
+        if !snippet.isLiteralText, SnippetTemplate.needsFilling(body) {
             presentedSheet = .snippet(SnippetFillRequest(snippet: snippet, body: body))
         } else {
             model.pasteSnippet(snippet, values: [:])

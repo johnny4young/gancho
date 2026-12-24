@@ -36,10 +36,12 @@ struct ArchivedStoreRecoveryMergeTests {
         let archived = try GRDBClipboardStore(directory: archiveDir, passphrase: key)
         let workBoard = try await archived.createPinboard(name: "Archived Work", sfSymbol: "folder")
         for idx in 0..<10 {
+            // The live store has all of these; only the first is newer in the archive.
             let item = ClipItem(
                 createdAt: now.addingTimeInterval(-Double(idx + 10)),
+                updatedAt: now.addingTimeInterval(idx == 0 ? 60 : -60),
                 kind: .text, preview: "shared \(idx)", contentHash: "shared-dup-\(idx)",
-                sourceDeviceName: "Mac", isPinned: idx == 0)
+                sourceDeviceName: "Mac", isPinned: idx == 0 || idx == 2)
             let inserted = try await archived.insert(item, content: .text("shared \(idx)"))
             if idx == 1 { try await archived.assign(clipID: inserted.id, toBoard: workBoard.id) }
         }
@@ -76,7 +78,7 @@ struct ArchivedStoreRecoveryMergeTests {
         let live = try GRDBClipboardStore(directory: dir, passphrase: key)
         for idx in 0..<10 {
             let item = ClipItem(
-                createdAt: now.addingTimeInterval(-Double(idx + 1)),
+                createdAt: now.addingTimeInterval(-Double(idx + 1)), updatedAt: now,
                 kind: .text, preview: "shared \(idx)", contentHash: "shared-dup-\(idx)",
                 sourceDeviceName: "Mac", isPinned: false)
             _ = try await live.insert(item, content: .text("shared \(idx)"))
@@ -133,12 +135,10 @@ struct ArchivedStoreRecoveryMergeTests {
                     membershipsAdded: 3, skippedSensitive: 0, missingBlobs: 0, damagedBlobs: 0))
         #expect(try await live.totalRowCount() == 140)
 
-        let promotedPinned = try await live.writer.read { db in
-            try Bool.fetchOne(
-                db, sql: "SELECT isPinned FROM clip WHERE contentHash = ?",
-                arguments: ["shared-dup-0"])
+        let pinned = try await live.writer.read { db in
+            try String.fetchAll(db, sql: "SELECT contentHash FROM clip WHERE isPinned = 1")
         }
-        #expect(promotedPinned == true)
+        #expect(pinned == ["shared-dup-0"])
         if case .binary(let data, _) = try await live.content(for: imageClipID) {
             #expect(data == imagePayload)
         } else {

@@ -24,7 +24,8 @@ struct DatabaseRowMappingTests {
             expiresAt: Date(timeIntervalSince1970: 1_800_000_000),
             tags: ["release", "safe"],
             keyword: "ship",
-            uses: 7)
+            uses: 7,
+            isLiteralText: true)
         var row = ClipRow(item: clip)
         row.contentText = "Full payload"
         row.contentBlobHash = "blob-hash"

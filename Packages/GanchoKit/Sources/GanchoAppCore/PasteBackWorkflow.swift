@@ -13,6 +13,9 @@
         case delivered(PasteBackOutcome)
         /// The user moved to another app before the paste, so nothing was written.
         case switchedApps
+        /// The content is a secret and iPhone Mirroring was in front, so nothing
+        /// was written.
+        case secretNotPasted
 
         /// Whether this paste action stamps the clip's paste time: also when
         /// Accessibility left it on the pasteboard for the user to paste.
@@ -49,20 +52,27 @@
             public var waitForFocusToReturn: @MainActor () async -> Void
             /// The app that would receive ⌘V now, nil when unknown.
             public var currentTarget: @MainActor () -> String?
-            /// Writes the content and posts ⌘V when Accessibility allows it.
-            public var paste: @MainActor (ClipContent, _ asPlainText: Bool) -> PasteBackOutcome
+            /// Writes the content and posts ⌘V when Accessibility allows it. Nil
+            /// when the app in front changed before it could.
+            public var paste:
+                @MainActor (ClipContent, _ asPlainText: Bool) async -> PasteBackOutcome?
             /// Tells the user the clip was copied rather than pasted, and why.
             public var noticeCopyOnly: @MainActor () -> Void
             /// Tells the user nothing was pasted because they switched apps.
             public var noticeSwitchedApps: @MainActor () -> Void
+            /// Tells the user a secret was not pasted into iPhone Mirroring.
+            public var noticeSecretNotPasted: @MainActor () -> Void
 
             public init(
                 hidePanel: @escaping @MainActor () -> Void,
                 waitForFocusToReturn: @escaping @MainActor () async -> Void,
                 currentTarget: @escaping @MainActor () -> String?,
-                paste: @escaping @MainActor (ClipContent, _ asPlainText: Bool) -> PasteBackOutcome,
+                paste:
+                    @escaping @MainActor (ClipContent, _ asPlainText: Bool) async ->
+                    PasteBackOutcome?,
                 noticeCopyOnly: @escaping @MainActor () -> Void,
-                noticeSwitchedApps: @escaping @MainActor () -> Void
+                noticeSwitchedApps: @escaping @MainActor () -> Void,
+                noticeSecretNotPasted: @escaping @MainActor () -> Void
             ) {
                 self.hidePanel = hidePanel
                 self.waitForFocusToReturn = waitForFocusToReturn
@@ -70,6 +80,7 @@
                 self.paste = paste
                 self.noticeCopyOnly = noticeCopyOnly
                 self.noticeSwitchedApps = noticeSwitchedApps
+                self.noticeSecretNotPasted = noticeSecretNotPasted
             }
         }
 
@@ -108,13 +119,19 @@
             }
             effects.hidePanel()
             await effects.waitForFocusToReturn()
-            if onlyIntoIntended, let intendedTarget, effects.currentTarget() != intendedTarget {
+            let switchedApps =
+                onlyIntoIntended && intendedTarget != nil
+                && effects.currentTarget() != intendedTarget
+            guard !switchedApps, let outcome = await effects.paste(content, asPlainText) else {
                 endInterval()
                 effects.noticeSwitchedApps()
                 return .switchedApps
             }
-            let outcome = effects.paste(content, asPlainText)
             endInterval()
+            guard outcome != .secretNotPasted else {
+                effects.noticeSecretNotPasted()
+                return .secretNotPasted
+            }
             if outcome == .copiedOnly {
                 effects.noticeCopyOnly()
             }

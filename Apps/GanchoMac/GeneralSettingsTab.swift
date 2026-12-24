@@ -20,19 +20,9 @@ struct GeneralSettingsTab: View {
     @State private var listDensity: PanelListDensity = .standard
     @State private var movePastedToTop = false
     @State private var shortcutWarning: String?
-    @State private var loginNote: String?
-    @State private var transferNote: String?
-    @State private var restoreInFlight = false
-    @State private var pendingRestore: PendingBackupRestore?
-    @State private var appliedUITestRestore = false
-    @State private var uiTestArchiveDir: URL?
+    @State private var loginNote: LocalizedStringResource?
+    @State private var transferNote: LocalizedStringResource?
     @AppStorage(AppLanguage.storageKey) private var appLanguage = AppLanguage.system.rawValue
-
-    private struct PendingBackupRestore: Identifiable {
-        let id = UUID()
-        let url: URL
-        let inspection: GanchoArchive.RestoreInspection
-    }
 
     var body: some View {
         @Bindable var model = model
@@ -71,7 +61,7 @@ struct GeneralSettingsTab: View {
                 syncLaunchAtLogin()
             }
             if let loginNote {
-                Text(verbatim: loginNote)
+                Text(loginNote)
                     .font(.footnote).foregroundStyle(.secondary)
                     .accessibilityIdentifier("launch-at-login-note")
             }
@@ -210,14 +200,14 @@ struct GeneralSettingsTab: View {
                     Button("Back up history…") { backupHistory() }
                         .accessibilityIdentifier("general-backup-history")
                     Button("Restore from backup…") { restoreHistory() }
-                        .disabled(restoreInFlight || pendingRestore != nil)
+                        .disabled(model.backupRestore.isBusy)
                         .accessibilityIdentifier("general-restore-history")
                 }
                 Text("Backups are portable archives on YOUR disk — never uploaded.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
-                if let transferNote {
-                    Text(verbatim: transferNote)
+                if let note = transferNote ?? restoreNote {
+                    Text(note)
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                         .accessibilityIdentifier("backup-transfer-note")
@@ -234,24 +224,6 @@ struct GeneralSettingsTab: View {
         }
         .formStyle(.grouped)
         .padding(GanchoTokens.Spacing.md)
-        .sheet(item: $pendingRestore) { pending in
-            BackupRestoreProtectionSheet(
-                inspection: pending.inspection,
-                onConfirm: { choice in
-                    pendingRestore = nil
-                    executeRestore(from: pending.url, choice: choice)
-                },
-                onCancel: {
-                    pendingRestore = nil
-                })
-        }
-        .task { await triggerUITestRestoreIfRequested() }
-        .onDisappear {
-            if let dir = uiTestArchiveDir {
-                try? FileManager.default.removeItem(at: dir)
-                uiTestArchiveDir = nil
-            }
-        }
     }
 
     private var positionBinding: Binding<PanelPosition> {
@@ -271,14 +243,13 @@ struct GeneralSettingsTab: View {
                 try SMAppService.mainApp.unregister()
             }
         } catch {
-            loginNote = String(localized: "Launch at login couldn’t be updated. Try again.")
+            loginNote = "Launch at login couldn’t be updated. Try again."
         }
         let status = SMAppService.mainApp.status
         launchAtLogin = status == .enabled
         if enabled, loginNote == nil, status == .requiresApproval {
-            loginNote = String(
-                localized:
-                    "Allow Gancho in Login Items in System Settings to enable automatic launch.")
+            loginNote =
+                "Allow Gancho in Login Items in System Settings to enable automatic launch."
         }
     }
 
@@ -355,12 +326,12 @@ extension GeneralSettingsTab {
         // discipline as backup: no path, no payload.
         do {
             try model.settingsSnapshot().encoded().write(to: url, options: .atomic)
-            transferNote = String(localized: "Settings exported.")
+            transferNote = "Settings exported."
         } catch {
-            transferNote = String(localized: "Those settings couldn’t be exported.")
+            transferNote = "Those settings couldn’t be exported."
             model.diagnostics.record(
-                String(localized: "Settings"),
-                String(localized: "Settings couldn’t be exported."))
+                AppLanguage.localizedString("Settings"),
+                AppLanguage.localizedString("Settings couldn’t be exported."))
         }
     }
 
@@ -378,14 +349,14 @@ extension GeneralSettingsTab {
                 try await GanchoArchive.export(
                     from: store, to: url, options: .init(excludeSensitive: true),
                     replacement: .replaceExisting)
-                transferNote = String(localized: "Backup saved.")
+                transferNote = "Backup saved."
             } catch {
                 // Same content-free discipline as restore: no paths, no
                 // payloads — one actionable note plus a diagnostics entry.
-                transferNote = String(localized: "That backup couldn’t be created.")
+                transferNote = "That backup couldn’t be created."
                 model.diagnostics.record(
-                    String(localized: "Backup"),
-                    String(localized: "A backup couldn’t be created."))
+                    AppLanguage.localizedString("Backup"),
+                    AppLanguage.localizedString("A backup couldn’t be created."))
                 // The exporter owns and cleans its private stage. The selected
                 // destination may be the user's last usable backup.
             }
@@ -393,143 +364,24 @@ extension GeneralSettingsTab {
     }
 
     private func restoreHistory() {
-        guard !restoreInFlight, pendingRestore == nil, model.grdbForEngines != nil else { return }
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true
         panel.canChooseFiles = false
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        beginRestore(from: url)
-    }
-
-    private func beginRestore(from url: URL) {
-        guard !restoreInFlight, pendingRestore == nil, let store = model.grdbForEngines else {
-            return
-        }
-        restoreInFlight = true
         transferNote = nil
-        let policy = model.retentionPolicy
-        Task { @MainActor in
-            do {
-                let inspection = try await GanchoArchive.inspectRestore(
-                    from: url, into: store, policy: policy)
-                if inspection.atRiskProtectable > 0 {
-                    restoreInFlight = false
-                    pendingRestore = PendingBackupRestore(url: url, inspection: inspection)
-                    return
-                }
-                restoreInFlight = false
-                executeRestore(from: url, choice: .restoreAnyway)
-            } catch {
-                restoreInFlight = false
-                recordRestoreFailure()
-            }
-        }
+        model.restoreBackup(from: url)
     }
 
-    private func executeRestore(from url: URL, choice: RestoreProtectionChoice) {
-        guard !restoreInFlight, let store = model.grdbForEngines else { return }
-        restoreInFlight = true
-        transferNote = nil
-        let previousPolicy = model.retentionPolicy
-        if choice == .keepForever {
-            model.retentionPolicy = previousPolicy.keepingHistoryForever()
-        }
-        let effectivePolicy = model.retentionPolicy
-        let protection: GanchoArchive.RestoreProtection =
-            switch choice {
-            case .restoredBoard: .putAtRiskInBoard(name: String(localized: "Restored"))
-            case .pin: .pinAtRisk
-            case .keepForever, .restoreAnyway: .none
-            }
-        Task { @MainActor in
-            defer { restoreInFlight = false }
-            do {
-                let summary = try await GanchoArchive.restore(
-                    from: url, into: store, protection: protection, policy: effectivePolicy)
-                await model.refreshRecents()
-                await model.refreshBoards()
-                model.notifyStoreChanged(for: .clips)
-                model.notifyStoreChanged(for: .boards)
-                model.syncController.syncNow()
-                if summary.boardsCreated > 0 {
-                    transferNote = String(
-                        localized:
-                            "Restored \(summary.inserted) clips and \(summary.boardsCreated) boards (\(summary.skippedDuplicates) already here)."
-                    )
-                } else {
-                    transferNote = String(
-                        localized:
-                            "Restored \(summary.inserted) clips (\(summary.skippedDuplicates) already here)."
-                    )
-                }
-            } catch {
-                if choice == .keepForever {
-                    model.retentionPolicy = previousPolicy
-                }
-                recordRestoreFailure()
-            }
+    private var restoreNote: LocalizedStringResource? {
+        switch model.backupRestore.outcome {
+        case .restored(let summary) where summary.boardsCreated > 0:
+            "Restored \(summary.inserted) clips and \(summary.boardsCreated) boards (\(summary.skippedDuplicates) already here)."
+        case .restored(let summary):
+            "Restored \(summary.inserted) clips (\(summary.skippedDuplicates) already here)."
+        case .failed: "That backup couldn’t be restored."
+        case nil: nil
         }
     }
-
-    private func recordRestoreFailure() {
-        // The selected path and decoder/storage details can contain private
-        // filesystem metadata. UI gets one actionable, content-free result.
-        transferNote = String(localized: "That backup couldn’t be restored.")
-        model.diagnostics.record(
-            String(localized: "Backup"),
-            String(localized: "A backup couldn’t be restored."))
-    }
-
-    private func triggerUITestRestoreIfRequested() async {
-        #if DEBUG
-            let arguments = CommandLine.arguments
-            guard !appliedUITestRestore,
-                arguments.contains("-use-temp-durable-store"),
-                arguments.contains("-ui-test-restore-expired-backup")
-            else { return }
-            appliedUITestRestore = true
-            guard let archiveURL = await makeUITestExpiredBackup() else {
-                recordRestoreFailure()
-                return
-            }
-            uiTestArchiveDir = archiveURL
-            beginRestore(from: archiveURL)
-        #endif
-    }
-
-    #if DEBUG
-        private func makeUITestExpiredBackup() async -> URL? {
-            let root = FileManager.default.temporaryDirectory
-                .appendingPathComponent("ui-restore-\(UUID().uuidString)", isDirectory: true)
-            let storeDir = root.appendingPathComponent("source-store", isDirectory: true)
-            let archiveURL = root.appendingPathComponent("backup.ganchoarchive", isDirectory: true)
-            do {
-                let tempStore = try GRDBClipboardStore(directory: storeDir)
-                let now = Date()
-                let oldDate = now.addingTimeInterval(-400 * 86_400)
-                let items = [
-                    ClipItem(
-                        createdAt: oldDate, updatedAt: oldDate,
-                        preview: "older backup clip one", contentHash: "ui-old-1"),
-                    ClipItem(
-                        createdAt: oldDate, updatedAt: oldDate,
-                        preview: "older backup clip two", contentHash: "ui-old-2"),
-                    ClipItem(
-                        createdAt: now.addingTimeInterval(-60),
-                        preview: "fresh backup clip", contentHash: "ui-fresh-1")
-                ]
-                for item in items {
-                    try await tempStore.insert(item, content: .text(item.preview))
-                }
-                try await GanchoArchive.export(from: tempStore, to: archiveURL)
-                try? FileManager.default.removeItem(at: storeDir)
-                return archiveURL
-            } catch {
-                try? FileManager.default.removeItem(at: root)
-                return nil
-            }
-        }
-    #endif
 
     private func importSettings() {
         let panel = NSOpenPanel()
@@ -539,12 +391,12 @@ extension GeneralSettingsTab {
         guard let data = try? Data(contentsOf: url),
             let snapshot = try? SettingsSnapshot.decode(data)
         else {
-            transferNote = String(localized: "Those settings couldn’t be imported.")
+            transferNote = "Those settings couldn’t be imported."
             return
         }
         model.apply(snapshot)
         panelSize = PanelSizePreset.matching(model.panel.preferredContentSize)
         syncPanelDisplay()
-        transferNote = String(localized: "Settings imported.")
+        transferNote = "Settings imported."
     }
 }

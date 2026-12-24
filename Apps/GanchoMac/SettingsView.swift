@@ -1,4 +1,5 @@
 import AppKit
+import GanchoAppCore
 import GanchoDesign
 import SwiftUI
 
@@ -12,6 +13,7 @@ struct SettingsView: View {
 
     @State private var tab: SettingsTab = .general
     @State private var showMigrationImporter = false
+    @State private var shownRestoreID: UUID?
     @State private var appliedMigrationUITestLaunch = false
 
     var body: some View {
@@ -36,10 +38,39 @@ struct SettingsView: View {
         // `settings-tab-<id>` to it).
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("settings")
-        .sheet(isPresented: $showMigrationImporter) {
-            MigrationImportView()
+        .sheet(item: activeSheet) { sheet in
+            switch sheet {
+            case .migration: MigrationImportView()
+            case .restore(let pending):
+                BackupRestoreProtectionSheet(
+                    inspection: pending.inspection,
+                    onConfirm: { model.confirmBackupRestore(from: pending.url, choice: $0) },
+                    onCancel: { model.cancelBackupRestore(from: pending.url) }
+                )
+                .onAppear { shownRestoreID = pending.id }
+            }
         }
         .onAppear { showMigrationImporterForUITestIfRequested() }
+    }
+
+    /// One presenter for both sheets, since SwiftUI can drop a second one. The
+    /// restore question waits until the importer closes.
+    private var activeSheet: Binding<SettingsSheet?> {
+        Binding(
+            get: {
+                if showMigrationImporter { return .migration }
+                return model.backupRestore.pending.map(SettingsSheet.restore)
+            },
+            set: {
+                guard $0 == nil else { return }
+                if showMigrationImporter {
+                    showMigrationImporter = false
+                } else if model.backupRestore.pending?.id == shownRestoreID {
+                    // A late dismissal of the importer must not cancel a
+                    // question nobody has seen yet.
+                    model.backupRestore.cancel()
+                }
+            })
     }
 
     @ViewBuilder private var selectedTab: some View {
@@ -64,6 +95,18 @@ struct SettingsView: View {
             appliedMigrationUITestLaunch = true
             showMigrationImporter = true
         #endif
+    }
+}
+
+private enum SettingsSheet: Identifiable {
+    case migration
+    case restore(BackupRestoreSession.Pending)
+
+    var id: String {
+        switch self {
+        case .migration: "migration"
+        case .restore(let pending): pending.id.uuidString
+        }
     }
 }
 

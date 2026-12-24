@@ -6,6 +6,11 @@ import SwiftUI
 final class SettingsWindowController {
     private var window: NSWindow?
 
+    /// Leaves an open window where it is instead of taking the focus.
+    func showIfHidden(model: AppModel) {
+        if window?.isVisible != true { show(model: model) }
+    }
+
     func show(model: AppModel) {
         if let window {
             window.title = AppLanguage.localizedString("Settings")

@@ -49,8 +49,13 @@ public enum DevActions {
         public let transform: @Sendable (String) throws -> String
     }
 
+    /// Input and formatted-output byte ceiling for JSON actions (1 MiB, matching
+    /// `TextRecipeExecutor.maximumUTF8Bytes`).
+    public static let maximumJSONBytes = 1_048_576
+
     public enum ActionError: Error, Equatable {
         case notApplicable(String)
+        case tooLarge
     }
 
     /// The actions that make sense for a clip kind, in display order.
@@ -205,14 +210,17 @@ public enum DevActions {
     }
 
     private static func reformatJSON(
-        _ text: String, with format: (String) -> String
+        _ text: String, with format: (String) throws -> String
     ) throws
         -> String
     {
+        guard text.utf8.count <= maximumJSONBytes else {
+            throw ActionError.tooLarge
+        }
         guard jsonObject(text) != nil else {
             throw ActionError.notApplicable("not valid JSON")
         }
-        return format(text)
+        return try format(text)
     }
 
     static func base64Encode(_ text: String) throws -> String {

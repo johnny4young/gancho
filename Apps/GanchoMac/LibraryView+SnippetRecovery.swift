@@ -34,11 +34,14 @@ extension LibraryView {
                     return
                 }
                 guard before.updatedAt == current.updatedAt,
-                    before.contentHash == current.contentHash
+                    before.contentHash == current.contentHash,
+                    before.isLiteralText == current.isLiteralText
                 else { continue }
                 draft.reload(
                     snippetID: id,
-                    stored: .init(title: current.title, keyword: current.keyword ?? "", body: body))
+                    stored: .init(
+                        title: current.title, keyword: current.keyword ?? "", body: body,
+                        isLiteralText: current.isLiteralText))
                 editingSnippet = snippet
                 return
             }
@@ -71,7 +74,7 @@ extension LibraryView {
         selectionTask = Task {
             defer { isSavingDraft = false }
             if let id = leaving.snippetID, leaving.isDirty {
-                guard await writeDraft(id: id, fields: leaving.edited) else {
+                guard await commitDraft(id: id, fields: leaving.edited) else {
                     if draft.requiresRecovery {
                         pendingDraftSelection = next ?? .allClips
                         showsDraftResolution = true
@@ -90,12 +93,29 @@ extension LibraryView {
         guard let id = draft.snippetID, draft.isDirty, !draft.isMissing, !isSavingDraft else {
             return
         }
-        let fields = draft.edited
+        let edited = draft.edited
         isSavingDraft = true
         selectionTask = Task {
             defer { isSavingDraft = false }
-            _ = await writeDraft(id: id, fields: fields)
+            _ = await commitDraft(id: id, fields: edited)
         }
+    }
+
+    /// Writes the draft, then again if Literal text was flipped meanwhile:
+    /// `save()` ignores a click that lands during another save.
+    private func commitDraft(id: UUID, fields: SnippetDraft.Fields) async -> Bool {
+        var fields = fields
+        while await writeDraft(id: id, fields: fields) {
+            guard draft.needsFollowUpSave(snippetID: id) else { return true }
+            fields = draft.edited
+        }
+        return false
+    }
+
+    /// Saves a flip that landed while something other than the draft was written.
+    private func commitLiteralFlip() async {
+        guard let id = draft.snippetID, draft.needsFollowUpSave(snippetID: id) else { return }
+        _ = await commitDraft(id: id, fields: draft.edited)
     }
 
     private func writeDraft(id: UUID, fields: SnippetDraft.Fields) async -> Bool {
@@ -165,7 +185,7 @@ extension LibraryView {
                     snippetID: recovered.id,
                     stored: .init(
                         title: recovered.title, keyword: recovered.keyword ?? "",
-                        body: prepared.text))
+                        body: prepared.text, isLiteralText: recovered.isLiteralText))
                 selection = destination ?? .snippet(recovered.id)
                 model.recordActivationMilestone(.firstSnippetCreated)
                 model.notifyStoreChanged()
@@ -198,7 +218,7 @@ extension LibraryView {
         isSavingDraft = true
         selectionTask = Task {
             defer { isSavingDraft = false }
-            if dirty, !(await writeDraft(id: editingSnippet.id, fields: fields)) { return }
+            if dirty, !(await commitDraft(id: editingSnippet.id, fields: fields)) { return }
             do {
                 guard draft.snippetID == editingSnippet.id, draft.edited == fields else { return }
                 try await model.fullStore?.demoteFromSnippet(id: editingSnippet.id)
@@ -214,6 +234,7 @@ extension LibraryView {
             } catch {
                 model.diagnostics.record(
                     String(localized: "Snippets"), String(localized: "Couldn’t save that snippet."))
+                await commitLiteralFlip()
             }
         }
     }
@@ -229,7 +250,7 @@ extension LibraryView {
         selectionTask = Task {
             defer { isSavingDraft = false }
             if let id = leaving.snippetID, leaving.isDirty,
-                !(await writeDraft(id: id, fields: leaving.edited))
+                !(await commitDraft(id: id, fields: leaving.edited))
             {
                 return
             }
@@ -247,6 +268,7 @@ extension LibraryView {
                     isPro: model.tier == .pro, store: store, engine: model.syncController.engine)
                 snippets.insert(item, at: 0)
                 guard draft.snippetID == leaving.snippetID, draft.edited == leaving.edited else {
+                    await commitLiteralFlip()
                     return
                 }
                 selection = .snippet(item.id)
@@ -254,9 +276,11 @@ extension LibraryView {
                 model.notifyStoreChanged()
             } catch SnippetDraftSaveError.freeLimitReached {
                 model.paywallWindow.show(trigger: .freeLimitReached, model: model)
+                await commitLiteralFlip()
             } catch {
                 model.diagnostics.record(
                     String(localized: "Snippets"), String(localized: "Couldn’t save that snippet."))
+                await commitLiteralFlip()
             }
         }
     }

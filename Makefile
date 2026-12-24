@@ -25,6 +25,7 @@ TEST_UI_SIGNING_FLAGS ?= CODE_SIGNING_ALLOWED=YES CODE_SIGNING_REQUIRED=YES \
 	ENABLE_HARDENED_RUNTIME=NO
 MAC_UI_RESULT_BUNDLE ?= build/macos-ui-tests.xcresult
 IOS_UI_RESULT_BUNDLE ?= build/ios-ui-tests.xcresult
+IPAD_UI_RESULT_BUNDLE ?= build/ipad-ui-tests.xcresult
 SNAPSHOT_RESULT_BUNDLE ?= build/macos-snapshot-tests.xcresult
 UI_EVIDENCE_DIR ?= build/ui-test-evidence
 # The direct-download build flavor. Empty by default; the release DMG lane sets
@@ -46,7 +47,7 @@ export DEVELOPER_DIR := /Applications/Xcode.app/Contents/Developer
 endif
 endif
 
-.PHONY: help catalog-noise project fetch-sparkle resolve-dependencies dependency-check build build-signed build-ios install-ios test check-pr test-storekit coverage coverage-check test-ui capture-snapshots test-snapshots record-snapshots bench-ui test-ui-ios test-sync-e2e test-shortcuts-menu test-shortcuts-recorder ui-evidence bench format lint swiftlint warnings-check release-check package-macos package-dmg appcast qa-release site-check hooks clean open
+.PHONY: help catalog-noise project fetch-sparkle resolve-dependencies dependency-check build build-signed build-ios install-ios test check-pr test-storekit coverage coverage-check test-ui capture-snapshots test-snapshots record-snapshots bench-ui test-ui-ios test-ui-ipad test-sync-e2e test-shortcuts-menu test-shortcuts-recorder ui-evidence bench format lint swiftlint warnings-check release-check package-macos package-dmg appcast qa-release site-check hooks clean open
 
 help: ## List available targets
 	@grep -E '^[a-zA-Z0-9_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  make %-24s %s\n", $$1, $$2}'
@@ -190,6 +191,10 @@ test-ui-ios: project ## Run the iOS XCUITest smoke suite on a simulator
 		-only-testing:GanchoiOSUITests \
 		-destination '$(IOS_SIM_DEST)' -resultBundlePath $(IOS_UI_RESULT_BUNDLE) \
 		CODE_SIGNING_ALLOWED=NO
+
+IPAD_SIM_DEST ?= platform=iOS Simulator,name=iPad Pro 13-inch (M5)
+test-ui-ipad: ## Run the iOS XCUITest suite on an iPad simulator, where iPhone-only tests skip
+	$(MAKE) test-ui-ios IOS_SIM_DEST='$(IPAD_SIM_DEST)' IOS_UI_RESULT_BUNDLE='$(IPAD_UI_RESULT_BUNDLE)'
 
 format: ## Format Swift sources in place
 	swift format --in-place --recursive Apps $(PACKAGE)/Sources $(PACKAGE)/Tests Tests \

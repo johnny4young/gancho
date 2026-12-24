@@ -3,6 +3,16 @@
     <channel>
         <title>Gancho</title>
         <item>
+            <title>0.15.0</title>
+            <pubDate>Thu, 24 Dec 2026 18:02:27 +0000</pubDate>
+            <link>https://johnny4young.github.io/gancho/</link>
+            <sparkle:version>27</sparkle:version>
+            <sparkle:shortVersionString>0.15.0</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
+            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+            <enclosure url="https://github.com/johnny4young/gancho/releases/download/v0.15.0/Gancho-0.15.0.dmg" length="16172816" type="application/octet-stream" sparkle:edSignature="NdPOb+IUAn21pBRdCvAnH1ZIG4XUOJ8iic0vwYrMlVnuFjHfMT+ge6FkS9YyoW/VeOAb8TmOjttAJoUatulEBQ=="/>
+        </item>
+        <item>
             <title>0.14.0</title>
             <pubDate>Sat, 19 Dec 2026 17:38:45 +0000</pubDate>
             <link>https://johnny4young.github.io/gancho/</link>

@@ -57,18 +57,21 @@ final class SnippetBodyEditorHandle {
 /// longer exposes under the default TextKit 2 path.
 struct SyntaxTextView: NSViewRepresentable {
     @Binding var text: String
+    var highlightsPlaceholders: Bool
     var accessibilityID: String
     var accessibilityLabel: String?
     var accessibilityHelp: String?
     var handle: SnippetBodyEditorHandle?
 
     init(
-        text: Binding<String>, accessibilityID: String = "snippet-editor",
+        text: Binding<String>, highlightsPlaceholders: Bool = true,
+        accessibilityID: String = "snippet-editor",
         accessibilityLabel: String? = nil,
         accessibilityHelp: String? = nil,
         handle: SnippetBodyEditorHandle? = nil
     ) {
         self._text = text
+        self.highlightsPlaceholders = highlightsPlaceholders
         self.accessibilityID = accessibilityID
         self.accessibilityLabel = accessibilityLabel
         self.accessibilityHelp = accessibilityHelp
@@ -139,21 +142,33 @@ struct SyntaxTextView: NSViewRepresentable {
             accessibilityHelp ?? AppLanguage.localizedString("Command-S saves changes"))
         // Only push external (model-driven) changes back into the view — never
         // the value the user is typing, which would fight the cursor.
-        if textView.string != text {
+        let textChanged = textView.string != text
+        let highlightChanged =
+            context.coordinator.lastHighlightsPlaceholders != highlightsPlaceholders
+        if textChanged {
             textView.string = text
+        }
+        if textChanged || highlightChanged {
+            context.coordinator.lastHighlightsPlaceholders = highlightsPlaceholders
             context.coordinator.applyHighlight()
-            context.coordinator.ruler?.needsDisplay = true
+            if textChanged {
+                context.coordinator.ruler?.needsDisplay = true
+            }
         }
     }
 
     @MainActor
     final class Coordinator: NSObject, NSTextViewDelegate {
         var parent: SyntaxTextView
+        var lastHighlightsPlaceholders: Bool
         weak var textView: NSTextView?
         weak var scrollView: NSScrollView?
         weak var ruler: LineNumberRulerView?
 
-        init(_ parent: SyntaxTextView) { self.parent = parent }
+        init(_ parent: SyntaxTextView) {
+            self.parent = parent
+            self.lastHighlightsPlaceholders = parent.highlightsPlaceholders
+        }
 
         func refreshAppearance() {
             textView?.backgroundColor = GanchoTokens.Syntax.editorSurface
@@ -183,7 +198,9 @@ struct SyntaxTextView: NSViewRepresentable {
             storage.setAttributes(
                 [.font: SyntaxTextView.editorFont, .foregroundColor: NSColor.textColor],
                 range: whole)
-            for token in GanchoSyntax.tokens(in: string) {
+            for token in GanchoSyntax.tokens(
+                in: string, includePlaceholders: parent.highlightsPlaceholders)
+            {
                 let nsRange = NSRange(token.range, in: string)
                 storage.addAttribute(
                     .foregroundColor, value: GanchoTokens.Syntax.nsColor(for: token.kind),
@@ -200,13 +217,15 @@ struct SyntaxTextView: NSViewRepresentable {
                     break
                 }
             }
-            // Over the code tint: these spans can hold spaces the tokenizer skips.
-            for token in SnippetTemplate.tokens(in: string) {
-                let color = GanchoTokens.Syntax.nsColor(for: token.placeholder)
-                let background = GanchoTokens.Syntax.nsBackgroundColor(for: token.placeholder)
-                let nsRange = NSRange(token.range, in: string)
-                storage.addAttribute(.foregroundColor, value: color, range: nsRange)
-                storage.addAttribute(.backgroundColor, value: background, range: nsRange)
+            if parent.highlightsPlaceholders {
+                // Over the code tint: these spans can hold spaces the tokenizer skips.
+                for token in SnippetTemplate.tokens(in: string) {
+                    let color = GanchoTokens.Syntax.nsColor(for: token.placeholder)
+                    let background = GanchoTokens.Syntax.nsBackgroundColor(for: token.placeholder)
+                    let nsRange = NSRange(token.range, in: string)
+                    storage.addAttribute(.foregroundColor, value: color, range: nsRange)
+                    storage.addAttribute(.backgroundColor, value: background, range: nsRange)
+                }
             }
             storage.endEditing()
         }

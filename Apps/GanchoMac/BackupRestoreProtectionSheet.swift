@@ -16,6 +16,8 @@ enum RestoreProtectionChoice: String, CaseIterable, Identifiable, Sendable {
 /// Pre-restore protection sheet shared by Backup restore and Privacy Center
 /// archived-store merges on macOS.
 struct BackupRestoreProtectionSheet: View {
+    @Environment(AppModel.self) private var model
+
     let inspection: GanchoArchive.RestoreInspection
     let onConfirm: @MainActor (RestoreProtectionChoice) -> Void
     let onCancel: @MainActor () -> Void
@@ -44,7 +46,7 @@ struct BackupRestoreProtectionSheet: View {
                 Text("Older clips would be deleted")
                     .font(.headline)
                 Text(
-                    "\(inspection.atRiskProtectable) clips are older than your history limit and would be deleted after restoring."
+                    "\(inspection.atRiskProtectable) clips are past your history limit or their own expiry date and would be deleted after restoring."
                 )
                 .font(.callout)
                 .foregroundStyle(.secondary)
@@ -58,9 +60,17 @@ struct BackupRestoreProtectionSheet: View {
         .accessibilityIdentifier("restore-protection-sheet")
     }
 
+    private var choices: [RestoreProtectionChoice] {
+        RestoreProtectionChoice.allCases.filter {
+            $0 != .keepForever
+                || inspection.offersKeepForever(
+                    tier: model.tier, syncEnabled: model.syncController.isEnabled)
+        }
+    }
+
     private var optionsList: some View {
         VStack(alignment: .leading, spacing: GanchoTokens.Spacing.xs) {
-            ForEach(RestoreProtectionChoice.allCases) { choice in
+            ForEach(choices) { choice in
                 optionRow(choice)
             }
         }
@@ -82,10 +92,11 @@ struct BackupRestoreProtectionSheet: View {
                     Text(title(for: choice))
                         .font(.body.weight(isSelected ? .semibold : .regular))
                         .foregroundStyle(.primary)
-                    Text(detail(for: choice))
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
+                    if choice == .keepForever, inspection.atRiskByExplicitExpiry > 0 {
+                        Text("Clips with their own expiry date aren’t covered.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
                 }
                 Spacer(minLength: 0)
             }
@@ -130,23 +141,6 @@ struct BackupRestoreProtectionSheet: View {
         case .keepForever: "Keep history forever"
         case .pin: "Pin them"
         case .restoreAnyway: "Restore without keeping expired clips"
-        }
-    }
-
-    private func detail(for choice: RestoreProtectionChoice) -> LocalizedStringKey {
-        switch choice {
-        case .restoredBoard:
-            "Keeps them safe without changing your history limit."
-        case .keepForever:
-            if inspection.atRiskByExplicitExpiry > 0 {
-                "Turns off automatic history expiry. Clips with their own expiry date aren’t covered."
-            } else {
-                "Turns off automatic history expiry for all clips."
-            }
-        case .pin:
-            "Pins each older clip so it never expires."
-        case .restoreAnyway:
-            "Restores as-is; expired clips will be cleaned up automatically."
         }
     }
 

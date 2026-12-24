@@ -47,6 +47,6 @@ struct UITestFocusWorkflowTests {
         let workflow = try source(".github/workflows/ui-tests.yml")
         #expect(
             workflow.contains("group: ui-tests-${{ github.sha }}-${{ inputs.scope || 'full' }}"))
-        #expect(workflow.components(separatedBy: "Xcode_26.6.app").count == 3)
+        #expect(workflow.components(separatedBy: "Xcode_26.6.app").count == 4)
     }
 }

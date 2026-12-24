@@ -144,11 +144,16 @@ struct EnrichmentServiceTests {
         #expect(await store.titleCallbackCalls == 0)
     }
 
-    @Test("Recognized text that reads as a secret is never stored")
+    @Test("Recognized text that reads as a secret or bare JWT is never stored")
     func secretOCRTextIsDropped() {
+        let jwt =
+            "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9."
+            + "eyJzdWIiOiIxMjM0NTY3ODkwIn0."
+            + "c2lnbmF0dXJl"
         #expect(
             // Split so the synthetic fixture is not a contiguous credential in source.
             EnrichmentService.storableExtractedText("Wi-Fi pass" + "word: hunter2-is-bad") == nil)
+        #expect(EnrichmentService.storableExtractedText(jwt) == nil)
         #expect(EnrichmentService.storableExtractedText("receipt total 42") == "receipt total 42")
     }
 }

@@ -87,6 +87,39 @@
             concealed: Bool = false, insteadOfPaste: Bool = false
         ) -> Notice {
             latestCopy += 1
+            let isSecret = write(
+                content, parts: parts, asPlainText: asPlainText, concealed: concealed,
+                policy: { .explicitCopy(concealed: $0) },
+                onSecret: { [onSecret] in onSecret(insteadOfPaste) }
+            ).isSecret
+            return isSecret == true ? .secret : .copied
+        }
+
+        /// Writes what ⌘V is about to paste, checked the way a copy is. Nobody is
+        /// told about a secret: the paste itself is what they asked for.
+        func writeForPaste(
+            _ content: ClipContent, parts: [String], asPlainText: Bool, into target: String?
+        ) -> Int {
+            write(
+                content, parts: parts, asPlainText: asPlainText, concealed: false,
+                policy: { .paste(into: target, concealed: $0) },
+                // The target app may still be reading what was just pasted.
+                rewriteDelay: PasteBackService.readingTime, onSecret: {}
+            ).change
+        }
+
+        /// The whole check, for a paste that cannot start out concealed.
+        func isSecret(_ content: ClipContent, parts: [String]) async -> Bool {
+            await Self.checkInBackground(content, parts, conceals())
+        }
+
+        /// - Returns: the write's change count, and whether the content is a
+        ///   secret: nil while that is checked.
+        private func write(
+            _ content: ClipContent, parts: [String], asPlainText: Bool, concealed: Bool,
+            policy: @escaping (_ concealed: Bool) -> PasteboardWritePolicy,
+            rewriteDelay: Duration = .zero, onSecret: @escaping @MainActor () -> Void
+        ) -> (change: Int, isSecret: Bool?) {
             pending?.task.cancel()
             pending = nil
             let conceals = conceals()
@@ -100,28 +133,27 @@
                     nil
                 }
             let written = writer.write(
-                content, asPlainText: asPlainText,
-                policy: .explicitCopy(concealed: isSecret ?? true))
-            switch isSecret {
-            case true?:
-                keepSecret(written, insteadOfPaste)
-                return .secret
-            case false?: break
-            case nil:
+                content, asPlainText: asPlainText, policy: policy(isSecret ?? true))
+            if isSecret == true {
+                keepSecret(written, onSecret)
+            } else if isSecret == nil {
                 let task = Task {
                     let isSecret = await Self.checkInBackground(content, parts, conceals)
+                    if !isSecret { try? await Task.sleep(for: rewriteDelay) }
                     guard !Task.isCancelled else { return }
                     pending = nil
                     guard writer.changeCount == written else { return }
                     if isSecret {
-                        keepSecret(written, insteadOfPaste)
+                        keepSecret(written, onSecret)
                     } else {
-                        publish(content, asPlainText: asPlainText, replacing: written)
+                        publish(
+                            content, asPlainText: asPlainText, policy: policy(false),
+                            replacing: written)
                     }
                 }
                 pending = PendingCheck(written: written, bytes: bytes, task: task)
             }
-            return .copied
+            return (written, isSecret)
         }
 
         /// Waits until a copy of up to `maximumBytes` that is still on the
@@ -153,15 +185,18 @@
             }
         }
 
-        private func keepSecret(_ written: Int, _ insteadOfPaste: Bool) {
+        private func keepSecret(_ written: Int, _ onSecret: () -> Void) {
             scheduleClear(ofSecretWrittenAt: written, after: concealedLifetime)
-            onSecret(insteadOfPaste)
+            onSecret()
         }
 
-        private func publish(_ content: ClipContent, asPlainText: Bool, replacing written: Int) {
+        private func publish(
+            _ content: ClipContent, asPlainText: Bool, policy: PasteboardWritePolicy,
+            replacing written: Int
+        ) {
             guard
                 let published = writer.writeIfUnchanged(
-                    content, asPlainText: asPlainText, policy: .explicitCopy(), since: written)
+                    content, asPlainText: asPlainText, policy: policy, since: written)
             else { return }
             publishedChanges += published - written
         }

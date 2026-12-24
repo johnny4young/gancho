@@ -17,11 +17,13 @@ struct SnippetTemplateTests {
         #expect(SnippetTemplate.isTemplate("plain text") == false)
     }
 
-    @Test("Fill applies values everywhere, defaults fill the gaps")
+    @Test("Fill applies values everywhere, defaults fill the gaps, omitted fields stay literal")
     func filling() {
         let template = "Hi {name:World}, {greeting} {name:World}. Count: {n}"
         let filled = SnippetTemplate.fill(template, values: ["greeting": "hola"])
-        #expect(filled == "Hi World, hola World. Count: ")
+        #expect(filled == "Hi World, hola World. Count: {n}")
+        let cleared = SnippetTemplate.fill(template, values: ["greeting": "hola", "n": ""])
+        #expect(cleared == "Hi World, hola World. Count: ")
         let full = SnippetTemplate.fill(
             template, values: ["name": "Ana", "greeting": "q", "n": "3"])
         #expect(full == "Hi Ana, q Ana. Count: 3")
@@ -246,15 +248,49 @@ struct ClipImporterTests {
         return dbURL
     }
 
-    @Test("Corrupt Maccy source returns a stable content-free reason")
+    @Test("Corrupt Maccy source returns cannotOpenMaccyDatabase rather than schema mismatch")
     func corruptMaccy() async throws {
         let url = FileManager.default.temporaryDirectory
             .appendingPathComponent("corrupt-\(UUID().uuidString).sqlite")
         try Data("not sqlite".utf8).write(to: url)
         defer { try? FileManager.default.removeItem(at: url) }
-        await #expect(throws: ClipImporter.ImportError.self) {
+        await #expect(throws: ClipImporter.ImportError.unreadable(.cannotOpenMaccyDatabase)) {
             _ = try await ClipImporter.readMaccy(databaseAt: url)
         }
+
+        // The schema, on the first page, still reads; the rows don't.
+        let damaged = try await makeMaccyDatabase(
+            [MaccyFixtureItem(contents: [.text("hello")])])
+        defer { try? FileManager.default.removeItem(at: damaged.deletingLastPathComponent()) }
+        var bytes = try Data(contentsOf: damaged)
+        bytes.replaceSubrange(4_096..., with: Data(repeating: 0xFF, count: bytes.count - 4_096))
+        try bytes.write(to: damaged)
+        await #expect(throws: ClipImporter.ImportError.unreadable(.cannotOpenMaccyDatabase)) {
+            _ = try await ClipImporter.readMaccy(databaseAt: damaged)
+        }
+    }
+
+    @Test("A locked Maccy database is waited for, then reported as one that can't be opened")
+    func lockedMaccy() async throws {
+        let dbURL = try await makeMaccyDatabase(
+            [MaccyFixtureItem(contents: [.text("hello")])])
+        defer { try? FileManager.default.removeItem(at: dbURL.deletingLastPathComponent()) }
+        // Keeps the lock between calls, so no thread has to block on it.
+        var configuration = Configuration()
+        configuration.allowsUnsafeTransactions = true
+        let maccy = try DatabaseQueue(path: dbURL.path, configuration: configuration)
+        try await maccy.writeWithoutTransaction { try $0.execute(sql: "BEGIN EXCLUSIVE") }
+
+        await #expect(throws: ClipImporter.ImportError.unreadable(.cannotOpenMaccyDatabase)) {
+            _ = try await ClipImporter.readMaccy(databaseAt: dbURL, busyTimeout: 0.05)
+        }
+
+        // Off Swift's thread pool: the waiting read holds one of its threads.
+        DispatchQueue.global().asyncAfter(deadline: .now() + 0.1) {
+            try? maccy.writeWithoutTransaction { try $0.execute(sql: "ROLLBACK") }
+        }
+        let document = try await ClipImporter.readMaccy(databaseAt: dbURL, busyTimeout: 30)
+        #expect(document.candidates.map(\.text) == ["hello"])
     }
 
     @Test("Cancelling a Maccy preview preserves task cancellation")

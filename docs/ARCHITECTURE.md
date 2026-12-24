@@ -807,9 +807,12 @@ remove only the generated media-bearing artifacts, and regenerate evidence on
 an isolated runner. Do not publish the unsafe media or call a skipped capture a
 successful visual check.
 
-The manual `ui-tests.yml` workflow defaults to the complete macOS/iOS suites.
-Its explicit `interaction-stress` scope runs the fixed native interaction suites
-ten times on a clean hosted Mac. The `ios-interaction-stress` scope repeats the
+The manual `ui-tests.yml` workflow defaults to the complete macOS and iPhone suites.
+The iPad suite runs only with the `ipad-full` scope: its drag test has failed
+intermittently on a simulator, so it stays out of full and weekly runs until it
+proves stable on the hosted runner. The explicit `interaction-stress` scope runs
+the fixed native interaction suites ten times on a clean hosted Mac. The
+`ios-interaction-stress` scope repeats the
 safe and protected context-menu tests ten times on an iPhone simulator. Each
 commit and scope has a separate concurrency group, so runs on two commits of a
 branch can be compared. Each scope skips the other platform only for that

@@ -195,4 +195,13 @@ struct SelectedContextRecognizedTextTests {
             SelectedContextDelivery.retainedApprovals(
                 [kept, changed, note], reviewed: reviewed, current: current) == [kept])
     }
+
+    @Test("Bare JWT recognized text is treated as protected in selected context")
+    func bareJWTRecognizedTextIsProtected() {
+        let jwt =
+            "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9."
+            + "eyJzdWIiOiIxMjM0NTY3ODkwIn0."
+            + "c2lnbmF0dXJl"
+        #expect(CombinedTextService.recognizedContent(jwt) == .protected)
+    }
 }

@@ -56,6 +56,37 @@ The **Insert placeholder** row in the editor writes these at the caret.
 `{clipboard | trim}`, and they run in the order written. Anything else in braces
 is pasted as written.
 
+Blank braces such as `{ }` and CSS-style blocks with a leading space before a
+colon such as `{ color: red }` stay literal and never open the fill sheet.
+Outside the fill sheet, a field with neither a provided value nor a default
+keeps its `{field}` braces intact instead of turning into an empty string.
+
+### Escaping braces
+
+Prefix a brace with a backslash to paste it literally inside a template:
+
+- `\{name\}` pastes `{name}` without opening the fill sheet.
+- Backslash runs directly before `{` or `}` collapse in pairs (`\\{name}` emits
+  `\` followed by the filled `{name}`, `\\\{name\}` pastes `\{name}`, and
+  `\\\\{name}` emits `\\` followed by the filled `{name}`).
+- Backslashes not immediately followed by `{` or `}` (such as `\n`, `\t`,
+  `C:\Users\alice`, or `\frac{a}{b}`) stay untouched.
+
+### Literal text mode
+
+Each snippet has a **Literal text** switch in the Library editor. When enabled,
+Gancho skips placeholder parsing, hides the field strip and placeholder chips,
+turns off placeholder tinting in the editor, and pastes the snippet body
+byte-for-byte without opening the fill sheet.
+
+Code clips saved as snippets, and text saved with `gancho save --language` or the
+VS Code extension, start with **Literal text** on unless they already use a
+reserved placeholder (`{clipboard}`, `{date}`, or `{cursor}`). So does any text
+with `\{` or `\}` and nothing to fill, such as a regular expression. Otherwise
+`gancho save` without a language and **New snippet** in the Library start with
+it off. The setting is device-local alongside snippet status and keyword, so
+CloudKit sync updates preserve your choice on each Mac.
+
 The fill sheet appears only when there is a field to type or a date to pick. Its
 preview shows `{clipboard}` and `{cursor}` as written, because the clipboard is
 read only when you insert.

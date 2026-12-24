@@ -217,7 +217,7 @@ struct GanchoArchiveBoardRetentionTests {
         #expect(try await pinTarget.pinnedCount() == 2)
     }
 
-    @Test("Restoring clears isArchived on new clips and on promoted or re-boarded duplicates")
+    @Test("Restoring clears isArchived on new clips and on duplicates that take newer curation")
     func restoreClearsIsArchived() async throws {
         let dir = tempArchiveDir()
         defer { try? FileManager.default.removeItem(at: dir) }
@@ -247,7 +247,8 @@ struct GanchoArchiveBoardRetentionTests {
         try await target.insert(localPinDup, content: .text(localPinDup.preview))
         try await target.insert(localBoardDup, content: .text(localBoardDup.preview))
         try await target.writer.write { db in
-            try db.execute(sql: "UPDATE clip SET isArchived = 1")
+            try db.execute(
+                sql: "UPDATE clip SET isArchived = 1, updatedAt = datetime('now', '-1 day')")
         }
         #expect(try await target.count() == 0)
 
@@ -267,51 +268,13 @@ struct GanchoArchiveBoardRetentionTests {
         #expect(needsUpload == 1)
     }
 
-    @Test("Restoring clears clip sync_tombstone and board_tombstone so CloudKit won't re-delete")
-    func restoreClearsTombstones() async throws {
-        let source = try makeStore()
-        let board = try await source.createPinboard(name: "Projects")
-        let clip = ClipItem(
-            createdAt: now.addingTimeInterval(-60), preview: "revived", contentHash: "h-revived")
-        try await source.insert(clip, content: .text("revived"))
-        try await source.assign(clipID: clip.id, toBoard: board.id)
-
-        let dir = tempArchiveDir()
-        defer { try? FileManager.default.removeItem(at: dir) }
-        try await GanchoArchive.export(from: source, to: dir)
-
-        let target = try makeStore()
-        // Seed tombstones simulating prior synced deletions of the exact same UUIDs.
-        try await target.writer.write { db in
-            try db.execute(
-                sql: "INSERT INTO sync_tombstone (recordID, deletedAt) VALUES (?, ?)",
-                arguments: [clip.id.uuidString, now])
-            try db.execute(
-                sql: "INSERT INTO board_tombstone (recordID, deletedAt) VALUES (?, ?)",
-                arguments: [board.id.uuidString, now])
-        }
-
-        let summary = try await GanchoArchive.restore(from: dir, into: target)
-        #expect(summary.inserted == 1)
-        #expect(summary.boardsCreated == 1)
-        #expect(try await target.pendingDeletionRecordIDs().isEmpty)
-        #expect(try await target.pendingBoardDeletionRecordIDs().isEmpty)
-
-        // Restored rows must not carry stale system fields.
-        let syncFieldsCount = try await target.writer.read { db in
-            try Int.fetchOne(
-                db, sql: "SELECT COUNT(*) FROM clip WHERE syncSystemFields IS NOT NULL")
-        }
-        #expect(syncFieldsCount == 0)
-    }
-
     private func seedPlaceholderBoard(id: String, in store: GRDBClipboardStore) async throws {
         try await store.writer.write { db in
             try db.execute(
                 sql: """
                     INSERT INTO pinboard
                         (id, name, sfSymbol, sortIndex, createdAt, isSystem, syncSystemFields, needsUpload)
-                    VALUES (?, '   ', 'square.stack', 99, ?, 0, NULL, 0)
+                    VALUES (?, '', 'square.stack', 99, ?, 0, NULL, 0)
                     """,
                 arguments: [id, now])
         }
@@ -442,6 +405,337 @@ struct GanchoArchiveBoardRetentionTests {
         try encoder.encode(badV1).write(to: badV1ManifestURL)
         await #expect(throws: GanchoArchive.ArchiveError.self) {
             try await GanchoArchive.restore(from: badV1Dir, into: try makeStore())
+        }
+    }
+}
+
+extension GanchoArchiveBoardRetentionTests {
+    @Test("A deletion still queued for iCloud cannot remove what a restore brings back")
+    func queuedDeletionsSpareRestoredRows() async throws {
+        let source = try makeStore()
+        // Two boards with one name: only their IDs can tell them apart.
+        let board = try await source.createPinboard(name: "Notes")
+        let twin = try await source.createPinboard(name: "Notes")
+        let clip = ClipItem(preview: "revived", contentHash: "h-revived")
+        try await source.insert(clip, content: .text("revived"))
+        // Without a hash, only the ID identifies the clip.
+        let hashless = ClipItem(preview: "hashless", contentHash: "")
+        try await source.insert(hashless, content: .text("hashless"))
+        for id in [clip.id, hashless.id] { try await source.assign(clipID: id, toBoard: board.id) }
+        try await source.writer.write { db in
+            try db.execute(sql: "UPDATE clip SET contentHash = '' WHERE preview = 'hashless'")
+        }
+        let dir = tempArchiveDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        try await GanchoArchive.export(from: source, to: dir)
+
+        let target = try makeStore()
+        let clipIDs = [clip.id.uuidString, hashless.id.uuidString].sorted()
+        let boardIDs = [board.id.uuidString, twin.id.uuidString].sorted()
+        try await target.writer.write { [now] db in
+            for id in clipIDs {
+                try db.execute(
+                    sql: "INSERT INTO sync_tombstone (recordID, deletedAt) VALUES (?, ?)",
+                    arguments: [id, now])
+            }
+            for id in boardIDs {
+                try db.execute(
+                    sql: "INSERT INTO board_tombstone (recordID, deletedAt) VALUES (?, ?)",
+                    arguments: [id, now])
+            }
+        }
+
+        let summary = try await GanchoArchive.restore(from: dir, into: target)
+        #expect(summary.inserted == 2)
+        #expect(summary.boardsCreated == 2)
+        #expect(try await target.pendingDeletionRecordIDs().sorted() == clipIDs)
+        #expect(try await target.pendingBoardDeletionRecordIDs().sorted() == boardIDs)
+
+        // iCloud reports the deletions, then acknowledges them.
+        _ = try await target.applyRemoteChanges(
+            clips: [], boards: [], clipDeletions: clipIDs, boardDeletions: boardIDs)
+        #expect(try await target.count() == 2)
+        let notes = try await target.pinboards().filter { $0.name == "Notes" }
+        #expect(notes.count == 2)
+        var members: [Int] = []
+        for note in notes { members.append(try await target.count(inBoard: note.id)) }
+        #expect(members.sorted() == [0, 2])
+
+        let pendingAgain = try await GanchoArchive.restore(from: dir, into: target)
+        #expect(pendingAgain == .init(inserted: 0, skippedDuplicates: 2))
+        for id in clipIDs { try await target.clearTombstone(recordID: id) }
+        for id in boardIDs { try await target.clearBoardTombstone(recordID: id) }
+        let settledAgain = try await GanchoArchive.restore(from: dir, into: target)
+        #expect(settledAgain == .init(inserted: 0, skippedDuplicates: 2))
+    }
+
+    @Test(
+        "Archived pins and boards reach a clip already here only when the archive is newer",
+        arguments: [(-1.0, true), (0.4, false), (60, false)])
+    func olderArchiveLeavesLocalCurationAlone(localOffset: Double, applies: Bool) async throws {
+        let dir = tempArchiveDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let source = try makeStore()
+        let board = try await source.createPinboard(name: "Work")
+        // The backup keeps whole seconds, so +0.4 s looks like the same instant.
+        let row = makeRow(preview: "curated", isPinned: true)
+        try await source.writer.write { db in
+            try row.insert(db)
+            try db.execute(
+                sql: "INSERT INTO clip_board (clipID, boardID) VALUES (?, ?)",
+                arguments: [row.id, board.id.uuidString])
+        }
+        try await GanchoArchive.export(from: source, to: dir)
+
+        let target = try makeStore()
+        var local = row
+        local.isPinned = false
+        local.updatedAt = row.updatedAt.addingTimeInterval(localOffset)
+        let seeded = local
+        try await target.writer.write { db in try seeded.insert(db) }
+        try await seedNamedBoard(id: board.id, name: "Work", in: target)
+        try await GanchoArchive.restore(from: dir, into: target)
+
+        let id = try #require(UUID(uuidString: row.id))
+        #expect(try await target.item(id: id)?.isPinned == applies)
+        #expect(try await target.boardIDs(forClip: id) == (applies ? [board.id] : []))
+    }
+
+    @Test(
+        "Clips already here that would expire are counted and take the protection",
+        arguments: [GanchoArchive.RestoreProtection.putAtRiskInBoard(name: "Restored"), .pinAtRisk])
+    func protectionReachesClipsAlreadyHere(
+        _ protection: GanchoArchive.RestoreProtection
+    ) async throws {
+        let dir = tempArchiveDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        try writeV1Archive(rows: [makeRow(preview: "old", age: 400 * 86_400)], to: dir)
+        let target = try makeStore()
+        let policy = RetentionPolicy(global: .year)
+        // First without protection, by mistake.
+        try await GanchoArchive.restore(from: dir, into: target)
+
+        let inspection = try await GanchoArchive.inspectRestore(
+            from: dir, into: target, policy: policy, now: now)
+        #expect(inspection.newClips == 0)
+        #expect(inspection.atRiskProtectable == 1)
+        let summary = try await GanchoArchive.restore(
+            from: dir, into: target, protection: protection, policy: policy, now: now)
+        #expect(summary.inserted == 0)
+
+        let purge = try await RetentionEngine(store: target).runPurge(policy: policy, now: now)
+        #expect(purge.totalRowsPurged == 0)
+        let after = try await GanchoArchive.inspectRestore(
+            from: dir, into: target, policy: policy, now: now)
+        #expect(after.atRiskProtectable == 0)
+    }
+
+    @Test("Keep history forever is offered only when the clips would stay in view")
+    func keepForeverOffer() async throws {
+        let dir = tempArchiveDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let target = try makeStore()
+        func offers(
+            ageInDays: Double, window: RetentionPolicy.Window, tier: UserTier,
+            syncEnabled: Bool = false
+        ) async throws
+            -> Bool
+        {
+            try? FileManager.default.removeItem(at: dir)
+            try writeV1Archive(
+                rows: [makeRow(preview: "old", age: ageInDays * 86_400)], to: dir)
+            return try await GanchoArchive.inspectRestore(
+                from: dir, into: target, policy: RetentionPolicy(global: window), now: now
+            ).offersKeepForever(tier: tier, syncEnabled: syncEnabled)
+        }
+        #expect(try await offers(ageInDays: 400, window: .year, tier: .pro))
+        #expect(try await !offers(ageInDays: 400, window: .year, tier: .free))
+        // An iPhone keeps its own one-year limit and syncs what it deletes.
+        #expect(
+            try await !offers(ageInDays: 400, window: .year, tier: .pro, syncEnabled: true))
+        #expect(try await offers(ageInDays: 60, window: .month, tier: .free))
+        #expect(try await !offers(ageInDays: 60, window: .never, tier: .pro))
+
+        // A full Free history leaves no room for the restored clip.
+        let seed = makeRow(preview: "seed")
+        try await target.writer.write { db in
+            for index in 0..<FreeTierLimits.historyItems {
+                var row = seed
+                row.id = UUID().uuidString
+                row.contentHash = "seed-\(index)"
+                try row.insert(db)
+            }
+        }
+        #expect(try await !offers(ageInDays: 60, window: .month, tier: .free))
+    }
+
+    @Test("A deleted board comes back with its clips; one still here keeps the local choice")
+    func recreatedBoardsRegainTheirClips() async throws {
+        let dir = tempArchiveDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = try makeStore()
+        let deleted = try await store.createPinboard(name: "Deleted")
+        let kept = try await store.createPinboard(name: "Kept")
+        let row = makeRow(preview: "old", age: 400 * 86_400)
+        try await store.writer.write { db in try row.insert(db) }
+        let clipID = try #require(UUID(uuidString: row.id))
+        for board in [deleted, kept] { try await store.assign(clipID: clipID, toBoard: board.id) }
+        try await GanchoArchive.export(from: store, to: dir)
+        try await store.deletePinboardForSync(id: deleted.id)
+        try await store.unassign(clipID: clipID, fromBoard: kept.id)
+
+        let policy = RetentionPolicy(global: .year)
+        let inspection = try await GanchoArchive.inspectRestore(
+            from: dir, into: store, policy: policy, now: now)
+        #expect(inspection.atRiskProtectable == 0)
+        #expect(try await GanchoArchive.restore(from: dir, into: store).boardsCreated == 1)
+
+        let restored = try #require(try await store.pinboards().first { $0.name == "Deleted" })
+        #expect(try await store.boardIDs(forClip: clipID) == [restored.id])
+
+        // Once it is back, taking the clip off again is respected.
+        try await store.unassign(clipID: clipID, fromBoard: restored.id)
+        try await GanchoArchive.restore(from: dir, into: store)
+        #expect(try await store.boardIDs(forClip: clipID).isEmpty)
+    }
+
+    @Test(
+        "A stale iCloud copy cannot undo the protection chosen on restore",
+        arguments: [GanchoArchive.RestoreProtection.putAtRiskInBoard(name: "Restored"), .pinAtRisk])
+    func staleRemoteCopyKeepsProtection(_ protection: GanchoArchive.RestoreProtection) async throws
+    {
+        let dir = tempArchiveDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let row = makeRow(preview: "old", age: 400 * 86_400)
+        try writeV1Archive(rows: [row], to: dir)
+        let target = try makeStore()
+        let policy = RetentionPolicy(global: .year)
+        try await GanchoArchive.restore(
+            from: dir, into: target, protection: protection, policy: policy, now: now)
+
+        try await applyStaleCopy(of: row, to: target)
+
+        let purge = try await RetentionEngine(store: target).runPurge(policy: policy, now: now)
+        #expect(purge.totalRowsPurged == 0)
+    }
+
+    @Test("A stale iCloud copy cannot undo a restored board membership")
+    func staleRemoteCopyKeepsMembership() async throws {
+        let dir = tempArchiveDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let source = try makeStore()
+        let row = makeRow(preview: "old", age: 400 * 86_400)
+        let board = try await source.createPinboard(name: "Work")
+        try await source.writer.write { db in
+            try row.insert(db)
+            try db.execute(
+                sql: "INSERT INTO clip_board (clipID, boardID) VALUES (?, ?)",
+                arguments: [row.id, board.id.uuidString])
+        }
+        try await GanchoArchive.export(from: source, to: dir)
+        let target = try makeStore()
+        try await GanchoArchive.restore(from: dir, into: target)
+
+        try await applyStaleCopy(of: row, to: target)
+
+        let clipID = try #require(UUID(uuidString: row.id))
+        #expect(try await target.boardIDs(forClip: clipID) == [board.id])
+    }
+
+    private func applyStaleCopy(of row: ClipRow, to store: GRDBClipboardStore) async throws {
+        _ = try await store.applyRemoteChanges(
+            clips: [
+                RemoteClipChange(
+                    item: row.item, content: .text(row.preview), systemFields: Data([1]),
+                    boardIDs: [])
+            ],
+            boards: [], clipDeletions: [], boardDeletions: [])
+    }
+
+    @Test("Restoring a secret keeps the pending deletion of its iCloud copy")
+    func restoredSecretKeepsTombstone() async throws {
+        let dir = tempArchiveDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let row = makeRow(preview: "secret", isSensitive: true)
+        try writeV1Archive(rows: [row], to: dir)
+        let target = try makeStore()
+        try await target.writer.write { [now] db in
+            try db.execute(
+                sql: "INSERT INTO sync_tombstone (recordID, deletedAt) VALUES (?, ?)",
+                arguments: [row.id, now])
+        }
+        #expect(try await GanchoArchive.restore(from: dir, into: target).inserted == 1)
+        #expect(try await target.pendingDeletionRecordIDs() == [row.id])
+    }
+
+    @Test("Archived boards that share a name never merge into one local board")
+    func sameNameBoardsStaySeparate() async throws {
+        let dir = tempArchiveDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let source = try makeStore()
+        let kept = try await source.createPinboard(name: "Notes")
+        let deleted = try await source.createPinboard(name: "Notes")
+        try await GanchoArchive.export(from: source, to: dir)
+
+        // One of the two is still there.
+        let sameLibrary = try makeStore()
+        try await seedNamedBoard(id: kept.id, name: "Notes", in: sameLibrary)
+        #expect(try await GanchoArchive.restore(from: dir, into: sameLibrary).boardsCreated == 1)
+        #expect(try await sameLibrary.pinboards().contains { $0.id == deleted.id })
+
+        // An unrelated board has the same name.
+        let otherLibrary = try makeStore()
+        _ = try await otherLibrary.createPinboard(name: "Notes")
+        #expect(try await GanchoArchive.restore(from: dir, into: otherLibrary).boardsCreated == 2)
+
+        // The remaining board was renamed to the deleted board's name.
+        let renamedDir = tempArchiveDir()
+        defer { try? FileManager.default.removeItem(at: renamedDir) }
+        let renamedSource = try makeStore()
+        let work = try await renamedSource.createPinboard(name: "Work")
+        _ = try await renamedSource.createPinboard(name: "Notes")
+        try await GanchoArchive.export(from: renamedSource, to: renamedDir)
+        let renamedLibrary = try makeStore()
+        try await seedNamedBoard(id: work.id, name: "Notes", in: renamedLibrary)
+        #expect(
+            try await GanchoArchive.restore(from: renamedDir, into: renamedLibrary).boardsCreated
+                == 1)
+    }
+
+    @Test("A blank-named board the person made survives, and a sync stub takes the archived name")
+    func blankBoardsAndStubs() async throws {
+        let dir = tempArchiveDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let source = try makeStore()
+        let blankID = UUID()
+        try await seedNamedBoard(id: blankID, name: "  ", in: source)
+        let work = try await source.createPinboard(name: "Work", sfSymbol: "briefcase")
+        try await GanchoArchive.export(from: source, to: dir)
+
+        let target = try makeStore()
+        try await seedPlaceholderBoard(id: work.id.uuidString, in: target)
+        try await GanchoArchive.restore(from: dir, into: target)
+
+        let boards = try await target.pinboards()
+        #expect(boards.contains { $0.id == blankID })
+        let adopted = try #require(boards.first { $0.id == work.id })
+        #expect(adopted.name == "Work")
+        #expect(adopted.sfSymbol == "briefcase")
+    }
+
+    @Test("A row whose blob the archive lacks still takes the blob lease")
+    func undeclaredBlobTakesTheLease() async throws {
+        let dir = tempArchiveDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        var row = makeRow(preview: "image", kind: .image)
+        row.contentText = nil
+        row.contentBlobHash = String(repeating: "a", count: 64)
+        try writeV1Archive(rows: [row], to: dir)
+        let target = try makeStore()
+        let held = try await target.acquireBlobOwnership()
+        defer { held.release() }
+        await #expect(throws: StoreProcessOwnership.Failure.self) {
+            try await GanchoArchive.restore(from: dir, into: target)
         }
     }
 }

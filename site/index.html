@@ -12,13 +12,13 @@
 <meta property="og:title" content="gancho — your clipboard, everywhere" />
 <meta property="og:description" content="A private-by-design, native clipboard history and snippet library for Mac, iPhone, and iPad. Local-first, encrypted, on-device AI." />
 <meta property="og:url" content="https://gancho.app/" />
-<meta property="og:image" content="https://gancho.app/assets/v0.14.0-release.png" />
+<meta property="og:image" content="https://gancho.app/assets/v0.15.0-release.png" />
 <meta property="og:image:width" content="1200" />
 <meta property="og:image:height" content="750" />
-<meta property="og:image:alt" content="Gancho v0.14.0 on macOS" />
+<meta property="og:image:alt" content="Gancho v0.15.0 on macOS" />
 <meta name="twitter:card" content="summary_large_image" />
-<meta name="twitter:image" content="https://gancho.app/assets/v0.14.0-release.png" />
-<meta name="twitter:image:alt" content="Gancho v0.14.0 on macOS" />
+<meta name="twitter:image" content="https://gancho.app/assets/v0.15.0-release.png" />
+<meta name="twitter:image:alt" content="Gancho v0.15.0 on macOS" />
 <link rel="icon" href="assets/gancho-mark.svg" type="image/svg+xml" />
 <link rel="alternate" type="application/rss+xml" title="Gancho Releases" href="/rss.xml" />
 <link rel="stylesheet" href="styles.css" />
@@ -616,13 +616,13 @@
 <section class="hero" id="top">
   <div class="wrap hero-grid">
     <div>
-      <span class="eyebrow"><span class="dot"></span><span data-i18n="hero.badge">Privado por diseño · versión pública 0.14</span></span>
+      <span class="eyebrow"><span class="dot"></span><span data-i18n="hero.badge">Privado por diseño · versión pública 0.15</span></span>
       <h1 class="display"><span data-i18n="hero.title">Tu portapapeles, en todas partes</span><span style="color:var(--text-tertiary)" data-i18n="hero.title2"> — privado por diseño.</span></h1>
       <p class="lede" data-i18n="hero.lede">Memoria cifrada y buscable al instante para lo que copias en tu Mac. App nativa de Swift y SwiftUI con huella mínima: local-first, OCR gratuito y sin telemetría de contenido.</p>
       <div class="hero-cta">
         <a class="btn btn-accent btn-dl" href="https://github.com/johnny4young/gancho/releases/latest">
           <span data-i18n="hero.cta1">Descargar para macOS</span>
-          <span class="btn-meta">DMG · <span data-dmg-size>15.7 MB</span></span>
+          <span class="btn-meta">DMG · <span data-dmg-size>16.2 MB</span></span>
         </a>
         <a class="btn btn-ghost" href="#features" data-i18n="hero.cta2">Ver las funciones</a>
       </div>
@@ -727,21 +727,21 @@
 <section class="band band-tint" id="latest-release">
   <div class="wrap release-grid">
     <div class="release-copy">
-      <span class="kicker" data-i18n="rel.kicker">Disponible · v0.14.0</span>
-      <h2 class="h2" data-i18n="rel.title">macOS 15 Sequoia, modo compacto, vistas desprendibles y acciones encadenadas.</h2>
-      <p class="lede" data-i18n="rel.lede">v0.14.0 recupera el soporte para Apple Silicon desde macOS 15.0 (Sequoia) manteniendo la IA en el dispositivo y Liquid Glass acotados a macOS 26, suma lista compacta de alta densidad, vistas previas flotantes desprendibles, transformaciones encadenadas en ⌘K, tablas Markdown GFM y controles interactivos contra falsos positivos en secretos. Los Mac con Intel siguen en v0.10.2.</p>
+      <span class="kicker" data-i18n="rel.kicker">Disponible · v0.15.0</span>
+      <h2 class="h2" data-i18n="rel.title">Quick Paste junto al cursor, JSON sin pérdida, snippets literales y privacidad endurecida.</h2>
+      <p class="lede" data-i18n="rel.lede">v0.15.0 acelera el uso diario con una minilista Quick Paste anclada al cursor, abrir URLs y revelar archivos con un atajo, monogramas de dominio sin red, formateo JSON que conserva enteros de 64 bits, snippets de texto literal, importación más fiel desde Maccy y protección de secretos frente a Universal Clipboard. Sigue disponible para Apple Silicon desde macOS 15.0; los Mac con Intel continúan en v0.10.2.</p>
       <ul class="release-list">
-        <li data-i18n="rel.1"><b>macOS 15.0 Sequoia en Apple Silicon:</b> vuelve el piso macOS 15.0 con superficies opacas nítidas y OCR de pantalla con respaldo <code>SCShareableContent</code> en 15.0–15.1; IA con modelo y Liquid Glass quedan en macOS 26+.</li>
-        <li data-i18n="rel.2"><b>Modo de lista compacta (⌘D):</b> filas de una sola línea desde Ajustes › General o el botón de la barra para ver 25–30 clips recientes a la vez sin perder teclado, resaltado ni VoiceOver.</li>
-        <li data-i18n="rel.3"><b>Vistas previas flotantes (⌘O) y ⌘K encadenado:</b> desprende cualquier clip no sensible o pipeline activo en una ventana flotante «Siempre encima», y encadena hasta 8 transformaciones de desarrollador desde ⌘K.</li>
-        <li data-i18n="rel.4"><b>Tablas Markdown GFM en Mac e iOS:</b> vista previa renderizada con alineación, desplazamiento horizontal y cambio instantáneo entre <b>Vista previa</b> y <b>Sin formato</b> sin alterar copias ni edición.</li>
-        <li data-i18n="rel.5"><b>Detección de secretos refinada y modo Claro:</b> marca falsos positivos como «No es un secreto» (solo hashes HMAC-SHA256 locales), activa categorías por tipo, y mejora contraste, foco y VoiceOver en Ajustes y editores.</li>
+        <li data-i18n="rel.1"><b>Quick Paste junto al cursor y reordenar al pegar:</b> un atajo global opcional abre una minilista compacta de 9 clips en el puntero por recencia pura (<code>1</code>–<code>9</code> pega, <code>⌥1</code>–<code>⌥9</code> pega texto plano), con Modo privado y enmascarado de secretos en vivo, junto a la nueva preferencia «Mover el clip pegado al inicio».</li>
+        <li data-i18n="rel.2"><b>Abrir en navegador (⇧⌘O) y Mostrar en Finder (⇧⌘R):</b> abre enlaces válidos y revela archivos locales directo desde el panel, Peek o ⌘K, acompañado de monogramas de dominio generados localmente sin consultas de red.</li>
+        <li data-i18n="rel.3"><b>JSON sin pérdida y Ordenar claves JSON:</b> <b>Formatear JSON</b> y <b>Minificar JSON</b> solo cambian espacios (y quitan comas finales): conservan los números, las claves duplicadas y su orden. La nueva acción <b>Ordenar claves JSON</b> ordena las claves sin reescribir los valores.</li>
+        <li data-i18n="rel.4"><b>Snippets literales, panel más limpio y mejor importación de Maccy:</b> marca snippets con <b>Texto literal</b> para conservar <code>{llaves}</code> tal cual, elige la fuente y el tamaño del texto del panel, disfruta filas y Peek más claros, e importa desde Maccy tu texto con sus pines, títulos propios y fechas de copia.</li>
+        <li data-i18n="rel.5"><b>Privacidad endurecida al pegar en Mac:</b> pegar ya no reemplaza el portapapeles de tus otros dispositivos (un clip normal aún se pega en Duplicación del iPhone) y los secretos, marcados o no, se quedan en este Mac, se borran tras un minuto y no se pegan en Duplicación del iPhone.</li>
       </ul>
-      <a class="btn btn-ghost" href="https://github.com/johnny4young/gancho/releases/tag/v0.14.0" data-i18n="rel.cta">Ver notas de v0.14.0</a>
+      <a class="btn btn-ghost" href="https://github.com/johnny4young/gancho/releases/tag/v0.15.0" data-i18n="rel.cta">Ver notas de v0.15.0</a>
     </div>
     <figure class="release-shot">
-      <img src="assets/v0.14.0-release.png" width="1200" height="750" loading="lazy" decoding="async" alt="Panel de Gancho en grafito con lista compacta de alta densidad, vista previa de tabla Markdown y botón para desprender la ventana" data-i18n-alt="rel.img_alt" />
-      <figcaption data-i18n="rel.caption">Gancho v0.14.0 en macOS con datos sintéticos.</figcaption>
+      <img src="assets/v0.15.0-release.png" width="1200" height="750" loading="lazy" decoding="async" alt="Panel de Gancho en grafito con una fila de enlace y su monograma de dominio sin red, la vista previa del enlace y el bloque Información" data-i18n-alt="rel.img_alt" />
+      <figcaption data-i18n="rel.caption">Gancho v0.15.0 en macOS con datos sintéticos.</figcaption>
     </figure>
   </div>
 </section>
@@ -752,20 +752,20 @@
     <div class="sec-head">
       <span class="kicker" data-i18n="evo.kicker">Evolución reciente</span>
       <h2 class="h2" data-i18n="evo.title">Cada versión amplía lo que Gancho puede recordar por ti.</h2>
-      <p class="lede" data-i18n="evo.lede">0.12.0 redibujó Gancho en grafito con un solo acento lima y 0.13.0 blindó Polar Pro, recuperación y privacidad; sobre esa base, 0.14.0 recupera macOS 15 Sequoia y acelera el panel diario.</p>
+      <p class="lede" data-i18n="evo.lede">0.13.0 blindó Polar Pro, recuperación y privacidad, y 0.14.0 recuperó macOS 15 Sequoia con modo compacto, peeks flotantes y acciones encadenadas; sobre esa base, 0.15.0 afina el uso diario en el cursor, JSON sin pérdida y la privacidad al pegar.</p>
     </div>
     <div class="evolution-grid">
+      <article class="milestone-card">
+        <div class="milestone-meta"><span class="milestone-version">0.14.0</span><span class="milestone-date" data-i18n="evo.v0140.d">19 dic 2026</span></div>
+        <h3 data-i18n="evo.v0140.t">macOS 15 Sequoia, modo compacto, vistas desprendibles y acciones encadenadas.</h3>
+        <p data-i18n="evo.v0140.p">Soporte Apple Silicon desde macOS 15.0, lista compacta de una línea (⌘D), vistas previas flotantes (⌘O), hasta 8 transformaciones encadenadas en ⌘K, tablas Markdown GFM y control de falsos positivos en secretos.</p>
+        <a class="milestone-link" href="#release-0-14-0" data-i18n="evo.v0140.cta">Ver notas de 0.14.0 →</a>
+      </article>
       <article class="milestone-card">
         <div class="milestone-meta"><span class="milestone-version">0.13.0</span><span class="milestone-date" data-i18n="evo.v0130.d">16 dic 2026</span></div>
         <h3 data-i18n="evo.v0130.t">Pro por Polar, recuperación de historial y privacidad blindada.</h3>
         <p data-i18n="evo.v0130.p">Licencia Pro perpetua por Polar, restauración y borrado de copias archivadas en Mac e iOS, broker verificado para la CLI con MCP en un paso y límites inteligentes de captura.</p>
         <a class="milestone-link" href="#release-0-13-0" data-i18n="evo.v0130.cta">Ver notas de 0.13.0 →</a>
-      </article>
-      <article class="milestone-card">
-        <div class="milestone-meta"><span class="milestone-version">0.12.0</span><span class="milestone-date" data-i18n="evo.v0120.d">21 nov 2026</span></div>
-        <h3 data-i18n="evo.v0120.t">Un solo acento, y un Mac que trabaja menos.</h3>
-        <p data-i18n="evo.v0120.p">Rediseño completo en grafito donde el lima marca solo lo que hace Retorno, todas las acciones en ⌘K y una fracción del trabajo de CPU en cada copia.</p>
-        <a class="milestone-link" href="#release-0-12-0" data-i18n="evo.v0120.cta">Ver notas de 0.12.0 →</a>
       </article>
     </div>
   </div>
@@ -839,7 +839,7 @@
       <div class="card">
         <div class="ic" style="background:color-mix(in srgb,var(--sync-ok) 16%,transparent);color:var(--accent-text)"><svg aria-hidden="true" class="i" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 15a4 4 0 0 1 1-7.7A5.5 5.5 0 0 1 16 6.6 4 4 0 0 1 19 15Z"/><path d="M12 11v7M9 15l3 3 3-3"/></svg></div>
         <h3 data-i18n="feat.6.t">Sync por tu iCloud</h3>
-        <p data-i18n="feat.6.p">Sync Pro con CKSyncEngine en tu cuenta privada de iCloud, sin servidores intermedios. La activación está disponible en v0.14.0; la matriz real de sync sigue pendiente.</p>
+        <p data-i18n="feat.6.p">Sync Pro con CKSyncEngine en tu cuenta privada de iCloud, sin servidores intermedios. La activación está disponible en v0.15.0; la matriz real de sync sigue pendiente.</p>
       </div>
     </div>
   </div>
@@ -1134,7 +1134,7 @@
           <span class="t" data-i18n="intel.f4.t">Capturas buscables</span>
           <span class="tier" data-i18n="intel.f4.tier">Visión · OCR</span>
         </div>
-        <p data-i18n="intel.f4.p">El OCR en el dispositivo (Vision) lee el texto de los clips de imagen y lo adjunta al mismo índice de texto completo — así una captura se encuentra por las palabras que contiene. Sin red, como en cada etapa. Copiar texto manualmente desde imágenes o una región de pantalla es gratis en v0.14.0 y no activa esta indexación.</p>
+        <p data-i18n="intel.f4.p">El OCR en el dispositivo (Vision) lee el texto de los clips de imagen y lo adjunta al mismo índice de texto completo — así una captura se encuentra por las palabras que contiene. Sin red, como en cada etapa. Copiar texto manualmente desde imágenes o una región de pantalla es gratis en v0.15.0 y no activa esta indexación.</p>
         <div class="ba">
           <div class="line"><span class="tag" data-i18n="intel.f4.l1">Imagen</span><span class="raw">screenshot.png · 1640×1024</span></div>
           <div class="line"><span class="tag" data-i18n="intel.f4.l2">Texto OCR</span><svg class="arrow i" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h13M12 6l6 6-6 6"/></svg><span class="good" data-i18n="intel.f4.ocr">“Release checklist · v0.6”</span></div>
@@ -1220,7 +1220,7 @@
       </aside>
       <div class="price-free">
         <svg class="mk i" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v5c0 4.5-3 7.6-7 9-4-1.4-7-4.5-7-9V6l7-3Z"/></svg>
-        <span data-i18n="pro.free">El DMG v0.14.0 mantiene gratis el historial local y el OCR manual. Pro desbloquea hoy historial, pins, boards, OCR automático e IA on-device, e incluye sincronización iCloud y las apps de iOS/iPadOS sin costo extra al salir.</span>
+        <span data-i18n="pro.free">El DMG v0.15.0 mantiene gratis el historial local y el OCR manual. Pro desbloquea hoy historial, pins, boards, OCR automático e IA on-device, e incluye sincronización iCloud y las apps de iOS/iPadOS sin costo extra al salir.</span>
       </div>
     </div>
   </div>
@@ -1235,6 +1235,10 @@
       <p class="lede" data-i18n="log.lede">Explora cada versión, de la más reciente a la primera. Abre solo el hito que quieras conocer; sus metadatos y artefactos se verifican juntos en CI.</p>
     </div>
     <div class="log">
+      <details class="release-detail" id="release-0-14-0">
+        <summary><span class="log-meta"><span class="ver">0.14.0</span><span class="dt" data-i18n="evo.v0140.d">19 dic 2026</span></span><span class="release-summary-title" data-i18n="evo.v0140.t">macOS 15 Sequoia, modo compacto, vistas desprendibles y acciones encadenadas.</span><svg class="release-chevron i" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
+        <div class="log-body"><ul><li data-i18n="evo.v0140.p">Soporte Apple Silicon desde macOS 15.0, lista compacta de una línea (⌘D), vistas previas flotantes (⌘O), hasta 8 transformaciones encadenadas en ⌘K, tablas Markdown GFM y control de falsos positivos en secretos.</li><li><a href="https://github.com/johnny4young/gancho/releases/tag/v0.14.0" data-i18n="evo.v0140.cta">Ver notas de 0.14.0 →</a></li></ul></div>
+      </details>
       <details class="release-detail" id="release-0-13-0">
         <summary><span class="log-meta"><span class="ver">0.13.0</span><span class="dt" data-i18n="evo.v0130.d">16 dic 2026</span></span><span class="release-summary-title" data-i18n="evo.v0130.t">Pro por Polar, recuperación de historial y privacidad blindada.</span><svg class="release-chevron i" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
         <div class="log-body"><ul><li data-i18n="evo.v0130.p">Licencia Pro perpetua por Polar, restauración y borrado de copias archivadas en Mac e iOS, broker verificado para la CLI con MCP en un paso y límites inteligentes de captura.</li><li><a href="https://github.com/johnny4young/gancho/releases/tag/v0.13.0" data-i18n="evo.v0130.cta">Ver notas de 0.13.0 →</a></li></ul></div>
@@ -1295,7 +1299,7 @@
         </summary>
         <div class="log-body"><ul>
           <li data-i18n="log.v080.1"><b>Ajusta el panel a tu pantalla</b>: la ventana de historial se redimensiona desde los bordes, ofrece presets Compacto, Estándar y Grande, recuerda la geometría manual entre relanzamientos y escala cada estilo de texto con una preferencia Pequeño, Estándar o Grande.</li>
-          <li data-i18n="log.v080.2"><b>Importa un historial existente con vista previa segura</b>: el Mac acepta archivos de Maccy y CSV, muestra qué se importará sin escribir, rechaza filas protegidas o corruptas, deduplica en una sola transacción y reporta los totales exactos de importadas y omitidas.</li>
+          <li data-i18n="log.v080.2"><b>Importa un historial existente con vista previa segura</b>: el Mac acepta archivos de Maccy y CSV, muestra qué se importará sin escribir, omite filas no compatibles o corruptas, importa enmascaradas las filas protegidas sin título, pin ni fecha de origen, deduplica en una sola transacción y reporta los totales exactos de importadas y omitidas.</li>
           <li data-i18n="log.v080.3"><b>Aprueba cada cliente de IA local de uno en uno</b>: todo proceso MCP requiere un grant revocable y con caducidad, con contexto explícito de board y tiempo y una política independiente de solo lectura o lectura-escritura; los clips sensibles quedan siempre excluidos.</li>
           <li data-i18n="log.v080.4"><b>Entiende la activación sin rastrear contenido</b>: Gancho registra un conjunto cerrado de hitos locales de primer valor antes del consentimiento de diagnóstico; si luego optas por participar, recibe un agregado grueso, no una repetición de tus acciones previas.</li>
           <li data-i18n="log.v080.5"><b>Revisa tu actividad privada en cada dispositivo</b>: los Centros de Privacidad de Mac e iOS muestran totales por app de captura, reutilización y expiración desde un recibo on-device de 13 meses que nunca sincroniza ni exporta.</li>
@@ -1483,11 +1487,11 @@
   <div class="wrap">
     <div class="cta-inner">
       <h2 class="h2" data-i18n="cta.title">Prueba gancho hoy.</h2>
-      <p class="lede"><span data-i18n="cta.lede1">Un DMG notarizado de </span><span data-dmg-size>15.7 MB</span><span data-i18n="cta.lede2">: app nativa de Swift, local-first desde el primer arranque. TestFlight y App Store siguen en preparación.</span></p>
+      <p class="lede"><span data-i18n="cta.lede1">Un DMG notarizado de </span><span data-dmg-size>16.2 MB</span><span data-i18n="cta.lede2">: app nativa de Swift, local-first desde el primer arranque. TestFlight y App Store siguen en preparación.</span></p>
       <div class="cta-actions">
         <a class="btn btn-accent btn-dl" href="https://github.com/johnny4young/gancho/releases/latest">
           <span data-i18n="cta.1">Descargar para macOS</span>
-          <span class="btn-meta">DMG · <span data-dmg-size>15.7 MB</span></span>
+          <span class="btn-meta">DMG · <span data-dmg-size>16.2 MB</span></span>
         </a>
         <a class="btn btn-ghost" href="https://github.com/johnny4young/gancho" data-i18n="cta.2">Ver en GitHub</a>
       </div>
@@ -1504,7 +1508,7 @@
         <svg class="mark" viewBox="0 0 96 96" fill="none" aria-hidden="true"><circle cx="50" cy="24" r="8" stroke="currentColor" stroke-width="7"/><path d="M50 32 L50 57 A15 15 0 1 1 35 57 L31.5 47.5" stroke="currentColor" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/></svg>
         gancho
       </a>
-      <p class="foot-note" data-i18n="foot.note">Código fuente disponible bajo FSL-1.1-MIT · versión pública 0.14. Sin analítica de contenido ni rastreadores publicitarios; los diagnósticos anónimos de la app son opcionales y están desactivados por defecto.</p>
+      <p class="foot-note" data-i18n="foot.note">Código fuente disponible bajo FSL-1.1-MIT · versión pública 0.15. Sin analítica de contenido ni rastreadores publicitarios; los diagnósticos anónimos de la app son opcionales y están desactivados por defecto.</p>
     </div>
     <div class="foot-links">
       <a href="#privacy" data-i18n="nav.privacy">Privacidad</a>
@@ -1528,7 +1532,7 @@
       "theme.aria": "Theme", "theme.auto": "Auto theme", "theme.light": "Light theme", "theme.dark": "Dark theme",
       "lang.aria": "Language",
       "nav.privacy": "Privacy", "nav.features": "Features", "nav.worlds": "How it works", "nav.platforms": "Platforms", "nav.pricing": "Pricing", "nav.changelog": "Changelog", "nav.download": "Download",
-      "hero.badge": "Private by design · public v0.14",
+      "hero.badge": "Private by design · public v0.15",
       "hero.title": "Your clipboard, everywhere", "hero.title2": " — private by design.",
       "hero.lede": "Encrypted, instantly searchable memory for what you copy on Mac. A native Swift and SwiftUI app with a minimal footprint: local-first storage, free OCR, and no content telemetry.",
       "hero.cta1": "Download for macOS", "hero.cta2": "See the features",
@@ -1539,15 +1543,15 @@
       "panel.search": "Search your clipboard…", "panel.foot": "Local · encrypted on this Mac",
       "clip.code.t": "useEffect cleanup", "clip.secret.t": "OpenAI API key", "clip.url.t": "Privacy policy", "clip.color.t": "Brand green", "clip.image.t": "Launch mark", "clip.image.p": "PNG · 248 KB · 1640×1024 · encrypted",
       "trust.1": "Local-first", "trust.2": "Encrypted on device", "trust.3": "No middle servers", "trust.4": "No content telemetry",
-      "rel.kicker": "Available now · v0.14.0", "rel.title": "macOS 15 Sequoia, compact density, detachable peeks, and chained actions.",
-      "rel.lede": "v0.14.0 restores Apple Silicon support from macOS 15.0 (Sequoia) while keeping model-backed AI and Liquid Glass gated on macOS 26, adds compact high-density list mode, detachable floating peek windows, chained ⌘K dev actions, GFM Markdown tables, and interactive secret false-positive controls. Intel Macs stay on v0.10.2.",
-      "rel.1": "<b>macOS 15.0 Sequoia on Apple Silicon:</b> restores the macOS 15.0 floor with crisp opaque surfaces and an <code>SCShareableContent</code> screen-OCR fallback on 15.0–15.1; model-backed AI and Liquid Glass stay gated on macOS 26+.",
-      "rel.2": "<b>Compact high-density list mode (⌘D):</b> single-line rows from Settings › General or the toolbar toggle fit 25–30 recent clips on screen at once while keeping keyboard navigation, selection, and VoiceOver intact.",
-      "rel.3": "<b>Detachable floating peeks (⌘O) & chained ⌘K actions:</b> pop any non-sensitive clip or active transform into a persistent Always-on-top window, and chain up to 8 developer transforms directly from ⌘K.",
-      "rel.4": "<b>GitHub-flavored Markdown tables (Mac + iOS):</b> aligned, horizontally scrollable table previews with an instant <b>Preview</b> / <b>Raw</b> toggle that keeps copy, paste, and inline editing exact.",
-      "rel.5": "<b>Refined secret detection & Light Mode polish:</b> override false positives with \"Not a secret\" (local keyed HMAC-SHA256 hashes only), toggle categories per kind, and enjoy sharper Light Mode, Increased Contrast, focus rings, and VoiceOver labels.",
-      "rel.cta": "Read v0.14.0 release notes",
-      "rel.img_alt": "Gancho panel in graphite showing compact high-density clip rows, a rendered Markdown table preview, and the detach floating peek button",
+      "rel.kicker": "Available now · v0.15.0", "rel.title": "Cursor Quick Paste, lossless JSON, literal snippets, and stricter paste-back privacy.",
+      "rel.lede": "v0.15.0 speeds up daily recall with a cursor-anchored Quick Paste mini-list, one-keystroke Open in browser and Reveal in Finder, offline domain monograms, lossless 64-bit JSON formatting, Literal text snippets, fuller Maccy imports, and Universal Clipboard secret hardening. Apple Silicon support stays on macOS 15.0+; Intel Macs stay on v0.10.2.",
+      "rel.1": "<b>Cursor Quick Paste & move-on-paste:</b> an optional global shortcut opens a compact 9-item mini-list at the pointer in pure recency order (<code>1</code>–<code>9</code> pastes, <code>⌥1</code>–<code>⌥9</code> pastes plain text), with live Private Mode and secret masking, plus the new Move pasted item to top preference.",
+      "rel.2": "<b>Open in browser (⇧⌘O) & Reveal in Finder (⇧⌘R):</b> launch valid URLs and reveal local files directly from the panel, Peek, or ⌘K, paired with deterministic offline domain monograms that make zero network requests.",
+      "rel.3": "<b>Lossless JSON & Sort JSON keys:</b> <b>Pretty-print JSON</b> and <b>Minify JSON</b> change only whitespace (and drop trailing commas), keeping exact numbers, duplicate keys, and key order. The new <b>Sort JSON keys</b> action orders keys without rewriting values.",
+      "rel.4": "<b>Literal snippets, cleaner panel, and better Maccy imports:</b> mark snippets as <b>Literal text</b> to keep <code>{braces}</code> untouched, pick the panel's font and text size, enjoy calmer rows and Peek, and import your Maccy text with its pins, custom titles, and copy dates.",
+      "rel.5": "<b>Hardened paste-back privacy on Mac:</b> pasting no longer replaces the clipboard on your other devices (an ordinary clip still pastes into iPhone Mirroring), and secrets, flagged or not, stay on this Mac, clear after a minute, and are not pasted into iPhone Mirroring.",
+      "rel.cta": "Read v0.15.0 release notes",
+      "rel.img_alt": "Gancho panel in graphite showing a link row with its offline domain monogram, the link preview, and the Information block",
       "shots.1.alt": "Text recognized from an image beside the panel preview",
       "shots.2.alt": "Library cards for code, color, image and a protected clip",
       "shots.3.alt": "Gancho privacy settings on Mac",
@@ -1555,6 +1559,7 @@
       "shots.n1.alt": "Redesigned panel with one toolbar, kind rows and a link peek",
       "shots.n2.alt": "Gallery of cards in dark mode",
       "shots.n3.alt": "Panel with ambient color behind an image",
+      "evo.v0140.d": "Dec 19, 2026",
       "evo.v0130.d": "Dec 16, 2026",
       "evo.v0120.d": "Nov 21, 2026",
       "evo.v0111.d": "Nov 7, 2026",
@@ -1568,7 +1573,7 @@
       "evo.v083.d": "Sep 20, 2026",
       "evo.v082.d": "Jul 25, 2026",
       "evo.v081.d": "Jul 22, 2026",
-      "rel.caption": "Gancho v0.14.0 on macOS with synthetic data.",
+      "rel.caption": "Gancho v0.15.0 on macOS with synthetic data.",
       "shots.kicker": "What it looks like", "shots.title": "Real app screens, with synthetic data.",
       "shots.lede": "Captured from the app's UI tests: only Gancho's own window, and only sample content.",
       "shots.1": "Free manual OCR: the image's text appears beside it, ready to copy, open or translate.",
@@ -1580,6 +1585,9 @@
       "shots.n1": "A link names its parts, decodes each parameter and lists what Return and ⌥Return paste, parsed on your Mac without fetching anything. With Accessibility granted, the main button names the app it pastes into.",
       "shots.n2": "⌘G shows the history as cards; a color opens with its HEX, RGB, HSL and Swift values and its contrast.",
       "shots.n3": "Optional ambient colour: a faint wash of the selected image's own colour, off by default. An image's peek lists its dominant colours.",
+      "evo.v0140.t": "macOS 15 Sequoia, compact density, detachable peeks, and chained actions.",
+      "evo.v0140.p": "Apple Silicon support from macOS 15.0, single-line compact mode (⌘D), floating peek windows (⌘O), up to 8 chained ⌘K transforms, GFM Markdown tables, and interactive secret false-positive controls.",
+      "evo.v0140.cta": "Read 0.14.0 release notes →",
       "evo.v0130.t": "Polar Pro, archived history recovery, and tighter privacy.",
       "evo.v0130.p": "Perpetual Pro licensing via Polar, archived encrypted-store recovery and deletion on Mac and iOS, a verified CLI key broker with one-step MCP setup, and smarter capture limits.",
       "evo.v0130.cta": "Read 0.13.0 release notes →",
@@ -1620,7 +1628,7 @@
       "evo.v081.p": "A Pro purchase survives transient StoreKit gaps, with more predictable CloudKit recovery.",
       "evo.v081.cta": "Read 0.8.1 release notes →",
       "evo.kicker": "Recent evolution", "evo.title": "Every release expands what Gancho can remember for you.",
-      "evo.lede": "0.12.0 redrew Gancho in graphite with one lime accent and 0.13.0 hardened Polar Pro, recovery, and privacy; on that base, 0.14.0 brings back macOS 15 Sequoia and speeds up daily recall.",
+      "evo.lede": "0.13.0 hardened Polar Pro, recovery, and privacy, and 0.14.0 brought back macOS 15 Sequoia with compact density, floating peeks, and chained actions; on that base, 0.15.0 sharpens cursor-first recall, lossless JSON, and paste-back privacy.",
       "priv.kicker": "Privacy invariants", "priv.title": "It earns your trust before it earns your convenience.",
       "priv.lede": "gancho treats what you copy as private data. It observes metadata first, vetoes sensitive pasteboards before reading them, and keeps logs and diagnostics content-free.",
       "priv.c1.t": "Veto before read", "priv.c1.p": "Password-manager, transient, concealed, and auto-generated types are rejected before gancho reads a payload.", "priv.c1.tag": "Sensitive → skipped",
@@ -1633,7 +1641,7 @@
       "feat.3.t": "Developer actions", "feat.3.p": "Pure, offline per-kind transforms: decode a JWT, pretty-print JSON, base64, parse a URL, convert a color. No network, ever.",
       "feat.4.t": "Promote to Library", "feat.4.p": "The signature gesture: one shortcut turns an ephemeral history clip into a permanent, curated snippet. <i>It hooks you.</i>",
       "feat.5.t": "Paste stack", "feat.5.p": "Add clips from the panel, inspect the queue in its footer strip, and paste them in order with the configurable stack shortcut.",
-      "feat.6.t": "Sync via your iCloud", "feat.6.p": "Pro sync with CKSyncEngine in your private iCloud account, with no intermediary servers. Activation is available in v0.14.0; the real sync matrix remains pending.",
+      "feat.6.t": "Sync via your iCloud", "feat.6.p": "Pro sync with CKSyncEngine in your private iCloud account, with no intermediary servers. Activation is available in v0.15.0; the real sync matrix remains pending.",
       "worlds.kicker": "How it works", "worlds.title": "Two worlds, one gesture that joins them.",
       "worlds.lede": "History captures only; the Library saves with intent. One shortcut promotes the ephemeral into the permanent.",
       "worlds.h.lab": "Ephemeral · automatic", "worlds.h.t": "History", "worlds.h.p": "Everything you copy, captured in the background and sorted by kind. Instantly searchable, with retention you control.",
@@ -1662,7 +1670,7 @@
       "intel.f3.p": "A 512-dim embedding indexes history on-device for Ask your clipboard and board suggestions. Main history search remains FTS exact, fuzzy, and regex.",
       "intel.f3.l1": "You search", "intel.f3.l2": "It finds", "intel.f3.q": "“that error about aborting”",
       "intel.f4.t": "Searchable screenshots", "intel.f4.tier": "Vision · OCR",
-      "intel.f4.p": "On-device OCR (Vision) reads text out of image clips and attaches it to the same full-text index — so a screenshot is findable by the words inside it. No network, like every tier. Manually copying text from images or a screen region is free in v0.14.0 and does not enable this indexing.",
+      "intel.f4.p": "On-device OCR (Vision) reads text out of image clips and attaches it to the same full-text index — so a screenshot is findable by the words inside it. No network, like every tier. Manually copying text from images or a screen region is free in v0.15.0 and does not enable this indexing.",
       "intel.f4.l1": "Image", "intel.f4.l2": "OCR text", "intel.f4.ocr": "“Release checklist · v0.6”",
       "intel.foot": "Every intelligence stage runs on this device. Model processing sends no clip text to analytics or AI servers.",
       "sa.kicker": "Developer actions", "sa.title": "The right clip knows what you can do with it.",
@@ -1683,7 +1691,7 @@
       "log.lede": "Explore every release from newest to first. Open only the milestone you want to know; its metadata and artifacts are verified together in CI.",
       "log.v080.d": "Jul 2026 · daily driver", "log.v080.t": "A panel that fits your day and a distribution lane that fails closed",
       "log.v080.1": "<b>Fit the panel to your screen</b>: the history window resizes from its edges, offers Compact, Standard, and Large presets, remembers manual geometry across relaunches, and scales every text style with a Small, Standard, or Large preference.",
-      "log.v080.2": "<b>Import an existing history with a safe preview</b>: the Mac accepts Maccy archives and CSV, shows what will import without writing, rejects protected or malformed rows, deduplicates in one transaction, and reports exact imported and skipped totals.",
+      "log.v080.2": "<b>Import an existing history with a safe preview</b>: the Mac accepts Maccy archives and CSV, shows what will import without writing, skips unsupported or malformed rows, imports protected rows masked without foreign titles, pins, or copy dates, deduplicates in one transaction, and reports exact imported and skipped totals.",
       "log.v080.3": "<b>Approve each local AI client one at a time</b>: every MCP process requires an expiring, revocable grant with explicit board and time context and an independent read-only or read-write policy; sensitive clips stay excluded.",
       "log.v080.4": "<b>Understand activation without tracking content</b>: Gancho records a closed set of local first-value milestones before diagnostics consent; if you later opt in, it receives one coarse aggregate, not a replay of your prior actions.",
       "log.v080.5": "<b>Review your private activity on every device</b>: the Mac and iOS Privacy Centers show per-app capture, reuse, and expiry totals from a 13-month on-device receipt that never syncs or exports.",
@@ -1749,7 +1757,7 @@
       "pro.l3": "<b>Full on-device AI</b> — Ask your clipboard, semantic board suggestions, automatic screenshot OCR indexing, and unlimited AI titles.",
       "pro.cta": "Get Gancho Pro on Polar", "pro.cta2": "Download for free",
       "pro.fine": "The license is validated by Polar; no private signing key is distributed with Gancho.",
-      "pro.free": "The v0.14.0 DMG keeps local history and manual OCR free. Pro unlocks unlimited history, pins, boards, automatic OCR, and on-device AI today — and includes iCloud sync and upcoming iOS/iPadOS apps at no extra cost.",
+      "pro.free": "The v0.15.0 DMG keeps local history and manual OCR free. Pro unlocks unlimited history, pins, boards, automatic OCR, and on-device AI today — and includes iCloud sync and upcoming iOS/iPadOS apps at no extra cost.",
       "bundle.title": "Mac Local-First Suite",
       "bundle.summary": "Gancho Pro + Vitrine PRO + Portavoz PRO — 3 perpetual licenses + 1 year of updates each.",
       "bundle.meta": "Early Adopter through March 15, 2027 · $88.98 early / $119 separately.",
@@ -1764,7 +1772,7 @@
       "updates.privacy": "Your email goes to updates.johnny4young.dev, run by the maintainer, and is only used for release updates (Cloudflare Turnstile loads on interaction for spam protection). Every email has an unsubscribe link.",
       "cta.title": "Try gancho today.", "cta.lede1": "A ", "cta.lede2": " notarized DMG of a native Swift app, local-first out of the box. TestFlight and the App Store launch remain in preparation.",
       "cta.1": "Download for macOS", "cta.2": "View on GitHub",
-      "foot.note": "Source-available under FSL-1.1-MIT · public v0.14. No content analytics or ad trackers; optional anonymous app diagnostics are off by default."
+      "foot.note": "Source-available under FSL-1.1-MIT · public v0.15. No content analytics or ad trackers; optional anonymous app diagnostics are off by default."
     }
   };
 
@@ -1809,16 +1817,16 @@
       color: "var(--kind-json)",
       icon: '<svg class="i" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 4S5 4 5 8s-2 4-2 4 2 0 2 4 3 4 3 4M16 4s3 0 3 4 2 4 2 4-2 0-2 4-3 4-3 4"/></svg>',
       title: { es: "JSON · payload de API", en: "JSON · API payload" },
-      sub: '{"app":"gancho","v":"0.14.0","local":true}',
+      sub: '{"app":"gancho","v":"0.15.0","local":true}',
       badge: null,
       actions: [
         {
           label: { es: "Formatear", en: "Pretty-print" },
-          html: '{\n  <span class="k">"app"</span>:   <span class="v">"gancho"</span>,\n  <span class="k">"v"</span>:     <span class="v">"0.14.0"</span>,\n  <span class="k">"local"</span>: <span class="v">true</span>\n}'
+          html: '{\n  <span class="k">"app"</span>:   <span class="v">"gancho"</span>,\n  <span class="k">"v"</span>:     <span class="v">"0.15.0"</span>,\n  <span class="k">"local"</span>: <span class="v">true</span>\n}'
         },
         {
           label: { es: "Minificar", en: "Minify" },
-          html: '{<span class="k">"app"</span>:<span class="v">"gancho"</span>,<span class="k">"v"</span>:<span class="v">"0.14.0"</span>,<span class="k">"local"</span>:<span class="v">true</span>}'
+          html: '{<span class="k">"app"</span>:<span class="v">"gancho"</span>,<span class="k">"v"</span>:<span class="v">"0.15.0"</span>,<span class="k">"local"</span>:<span class="v">true</span>}'
         },
         {
           label: { es: "Base64", en: "Base64" },
@@ -1830,12 +1838,12 @@
       color: "var(--kind-url)",
       icon: '<svg class="i" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7 0l2-2a5 5 0 0 0-7-7l-1 1"/><path d="M14 11a5 5 0 0 0-7 0l-2 2a5 5 0 0 0 7 7l1-1"/></svg>',
       title: { es: "URL · enlace con parámetros", en: "URL · link with query params" },
-      sub: "https://gancho.app/release?v=0.14&arch=arm64",
+      sub: "https://gancho.app/release?v=0.15&arch=arm64",
       badge: null,
       actions: [
         {
           label: { es: "Parsear URL", en: "Parse URL" },
-          html: '<span class="k">host</span>:  <span class="v">gancho.app</span>\n<span class="k">path</span>:  <span class="v">/release</span>\n<span class="k">v</span>:     <span class="v">0.14</span>\n<span class="k">arch</span>:  <span class="v">arm64</span>'
+          html: '<span class="k">host</span>:  <span class="v">gancho.app</span>\n<span class="k">path</span>:  <span class="v">/release</span>\n<span class="k">v</span>:     <span class="v">0.15</span>\n<span class="k">arch</span>:  <span class="v">arm64</span>'
         },
         {
           label: { es: "Base64", en: "Base64" },

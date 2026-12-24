@@ -98,7 +98,7 @@ extension GRDBClipboardStore: ClipMerging {
                     UPDATE clip
                     SET contentText = ?, preview = ?, kind = ?, contentHash = ?, parts = ?,
                         updatedAt = ?, lastUsedAt = CASE WHEN ? THEN ? ELSE lastUsedAt END,
-                        needsUpload = 1\(clearing)
+                        needsUpload = \(UploadMark.queued)\(clearing)
                     WHERE id = ? AND \(predicate)
                       AND isSensitive = 0 AND isSnippet = 0
                       AND kind NOT IN (\(kindPlaceholders))

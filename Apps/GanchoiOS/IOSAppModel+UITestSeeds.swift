@@ -18,6 +18,14 @@ extension IOSAppModel {
         seedOutboundPrivacyIfRequested()
         seedIntentionalCaptureIfRequested()
         seedMarketingShowcaseIfRequested()
+        #if DEBUG
+            Task {
+                guard let backup = await BackupRestoreUITestFixture.requestedBackup() else {
+                    return
+                }
+                restoreBackup(from: backup)
+            }
+        #endif
         return seedPrivateActivityReceiptIfRequested()
     }
 

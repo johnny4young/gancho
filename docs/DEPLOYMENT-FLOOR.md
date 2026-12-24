@@ -2,7 +2,7 @@
 
 Gancho's source floor is `macOS 15.0 / iOS 26`, and the Mac app builds for Apple
 Silicon only (`ARCHS[sdk=macosx*]: arm64` in `project.yml`; platforms in
-`Packages/GanchoKit/Package.swift`). The published v0.14.0 DMG, signed Sparkle
+`Packages/GanchoKit/Package.swift`). The published v0.15.0 DMG, signed Sparkle
 feed, and Homebrew cask declare `macOS 15.0` on Apple Silicon (`:sequoia`), with
 macOS 26+ enhancements gated by availability. v0.10.2 was the last universal DMG
 and remains the final release for Intel Macs.

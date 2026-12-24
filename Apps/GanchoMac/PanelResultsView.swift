@@ -210,6 +210,7 @@ struct PanelResultsView<RowContent: View>: View {
                 Image(systemName: "sparkles")
                     .panelFont(.caption, .medium)
                     .foregroundStyle(GanchoTokens.Palette.ink2)
+                    .accessibilityHidden(true)
                 Text("Search by meaning")
                     .panelFont(.callout, .medium)
                     .foregroundStyle(GanchoTokens.Palette.ink)
@@ -238,7 +239,9 @@ struct PanelResultsView<RowContent: View>: View {
     private func sectionHeader(_ section: ClipSection, count: Int) -> some View {
         HStack(spacing: 4) {
             if section == .pinned {
-                Image(systemName: "pin.fill").panelFont(size: 8)
+                Image(systemName: "pin.fill")
+                    .panelFont(size: 8)
+                    .accessibilityHidden(true)
             }
             Text(sectionTitle(section))
             Spacer()
@@ -289,6 +292,7 @@ struct PanelResultsView<RowContent: View>: View {
 }
 
 private struct PanelResultsEmptyState: View {
+    @Environment(\.locale) private var locale
     let query: String
     let hasActiveFilter: Bool
     let firstRunHint: LocalizedStringKey?
@@ -359,7 +363,8 @@ private struct PanelResultsEmptyState: View {
             // A filter alone can empty the list: quoting an empty query back
             // would read as a bug.
             Text(
-                PanelNoMatches.caption(query: query, scopeName: scopeName).text(mode: searchMode)
+                PanelNoMatches.caption(query: query, scopeName: scopeName)
+                    .text(mode: searchMode, locale: locale)
             )
             .panelFont(.callout)
             .foregroundStyle(GanchoTokens.Palette.ink2)
