@@ -89,7 +89,8 @@ struct SettingsView: View {
     private func showMigrationImporterForUITestIfRequested() {
         #if DEBUG
             guard !appliedMigrationUITestLaunch,
-                model.storageIsEphemeral,
+                model.storageIsEphemeral
+                    || CommandLine.arguments.contains("-use-temp-durable-store"),
                 CommandLine.arguments.contains("-show-migration-importer")
             else { return }
             appliedMigrationUITestLaunch = true
