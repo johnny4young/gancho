@@ -145,7 +145,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: ~/.local/swiftlint
-          key: swiftlint-linux-amd64-${{ env.SWIFTLINT_VERSION }}
+          key: swiftlint-static-linux-amd64-${{ env.SWIFTLINT_VERSION }}
 
       - name: Install SwiftLint
         if: steps.swiftlint-cache.outputs.cache-hit != 'true'
@@ -153,7 +153,8 @@ jobs:
           mkdir -p ~/.local/swiftlint
           curl -fsSL "https://github.com/realm/SwiftLint/releases/download/${SWIFTLINT_VERSION}/swiftlint_linux_amd64.zip" \
             -o "$RUNNER_TEMP/swiftlint.zip"
-          unzip -o "$RUNNER_TEMP/swiftlint.zip" -d ~/.local/swiftlint
+          unzip -o "$RUNNER_TEMP/swiftlint.zip" swiftlint-static -d ~/.local/swiftlint
+          mv ~/.local/swiftlint/swiftlint-static ~/.local/swiftlint/swiftlint
           chmod +x ~/.local/swiftlint/swiftlint
 
       - name: Add SwiftLint to PATH
