@@ -53,7 +53,9 @@ jobs:
         uses: actions/cache@v6
         with:
           path: build/xcode-packages
-          key: xcode-spm-${{ runner.os }}-${{ runner.environment }}-${{ hashFiles('Dependencies/Package.resolved') }}
+          key: xcode-spm-${{ runner.os }}-${{ hashFiles('Dependencies/Package.resolved') }}
+          restore-keys: |
+            xcode-spm-${{ runner.os }}-
 
       - name: Generate project
         run: |
@@ -128,7 +130,9 @@ jobs:
         uses: actions/cache@v6
         with:
           path: build/xcode-packages
-          key: xcode-spm-${{ runner.os }}-${{ runner.environment }}-${{ hashFiles('Dependencies/Package.resolved') }}
+          key: xcode-spm-${{ runner.os }}-${{ hashFiles('Dependencies/Package.resolved') }}
+          restore-keys: |
+            xcode-spm-${{ runner.os }}-
 
       # Before the boot: starting a simulator stalls Homebrew for about three minutes.
       - name: Generate project

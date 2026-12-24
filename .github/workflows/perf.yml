@@ -40,8 +40,13 @@ jobs:
       - name: Cache SwiftPM
         uses: actions/cache@v6
         with:
-          path: Packages/GanchoKit/.build
+          path: |
+            Packages/GanchoKit/.build
+            !Packages/GanchoKit/.build/*/index
+            !Packages/GanchoKit/.build/out/Index.noindex
           key: spm-${{ runner.os }}-${{ hashFiles('Packages/GanchoKit/Package.swift', 'Packages/GanchoKit/Package.resolved') }}
+          restore-keys: |
+            spm-${{ runner.os }}-
 
       - name: Run performance harness
         env:

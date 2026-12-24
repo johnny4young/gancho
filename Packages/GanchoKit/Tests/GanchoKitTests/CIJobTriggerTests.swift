@@ -47,6 +47,29 @@ struct CIJobTriggerTests {
         #expect(job.contains("needs: [changes, linux-checks, test]"))
         #expect(job.contains("if: always() && github.event_name == 'push'"))
         #expect(job.contains("issues: write"))
+        #expect(
+            job.contains(#"[ "$TEST_RESULT" != "success" ] && [ "$TEST_RESULT" != "skipped" ]"#),
+            "must use allowlist semantics so abandoned runs also open an issue")
+    }
+
+    @Test("SwiftPM and Xcode cache keys stay unified across workflows")
+    func cacheKeysAreUnifiedAcrossWorkflows() throws {
+        let workflows = [
+            "ci.yml", "ui-test-focus.yml", "release.yml", "perf.yml", "ui-tests.yml",
+            "signed-handoff.yml"
+        ]
+        for file in workflows {
+            let content = try String(
+                contentsOf: LocalizationTests.repoRoot.appendingPathComponent(
+                    ".github/workflows/\(file)"),
+                encoding: .utf8)
+            #expect(
+                !content.contains("spm-${{ runner.os }}-${{ runner.environment }}-"),
+                "\(file) fragments SwiftPM cache keys by runner.environment")
+            #expect(
+                !content.contains("xcode-spm-${{ runner.os }}-${{ runner.environment }}-"),
+                "\(file) fragments Xcode package cache keys by runner.environment")
+        }
     }
 
     private func jobBlock(_ job: String) throws -> String {
