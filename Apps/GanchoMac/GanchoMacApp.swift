@@ -361,6 +361,12 @@ final class GanchoAppDelegate: NSObject, NSApplicationDelegate {
         GanchoRuntime.model?.presentLaunchWindows()
 
         #if DEBUG
+            Task { @MainActor in
+                guard let backup = await BackupRestoreUITestFixture.requestedBackup() else {
+                    return
+                }
+                GanchoRuntime.model?.restoreBackup(from: backup)
+            }
             if let deepLink = GanchoRuntime.deepLinkForUITests {
                 Task { @MainActor in
                     try? await Task.sleep(for: .milliseconds(300))

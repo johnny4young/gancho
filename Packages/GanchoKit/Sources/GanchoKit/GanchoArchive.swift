@@ -65,8 +65,8 @@ public enum GanchoArchive {
         }
     }
 
-    /// Read-only preview of what restoring an archive will insert and what the
-    /// active retention policy would purge afterward.
+    /// Read-only preview of what restoring an archive will insert and which of
+    /// its clips, new or already here, the retention policy would purge afterward.
     public struct RestoreInspection: Sendable, Equatable {
         public var archiveVersion: Int
         public var totalClips: Int
@@ -77,6 +77,15 @@ public enum GanchoArchive {
         public var atRiskByWindow: Int
         public var atRiskByExplicitExpiry: Int
         public var atRiskBySensitive: Int
+
+        /// Whether "Keep history forever" also keeps the at-risk clips in view on
+        /// Free, which archives what is past its own limits.
+        public var foreverKeepsVisibleOnFree: Bool
+
+        /// "Keep history forever" is only worth offering when it would work.
+        public func offersKeepForever(tier: UserTier) -> Bool {
+            atRiskByWindow > 0 && (tier == .pro || foreverKeepsVisibleOnFree)
+        }
 
         public var atRiskProtectable: Int {
             atRiskByWindow + atRiskByExplicitExpiry
@@ -90,7 +99,8 @@ public enum GanchoArchive {
             boardsInArchive: Int,
             atRiskByWindow: Int,
             atRiskByExplicitExpiry: Int,
-            atRiskBySensitive: Int
+            atRiskBySensitive: Int,
+            foreverKeepsVisibleOnFree: Bool = true
         ) {
             self.archiveVersion = archiveVersion
             self.totalClips = totalClips
@@ -100,11 +110,12 @@ public enum GanchoArchive {
             self.atRiskByWindow = atRiskByWindow
             self.atRiskByExplicitExpiry = atRiskByExplicitExpiry
             self.atRiskBySensitive = atRiskBySensitive
+            self.foreverKeepsVisibleOnFree = foreverKeepsVisibleOnFree
         }
     }
 
-    /// How restore protects newly inserted clips that would otherwise expire
-    /// under the active retention policy.
+    /// How restore protects the archive's clips that would otherwise expire
+    /// under the active retention policy, including those already in the store.
     public enum RestoreProtection: Sendable, Equatable {
         case none
         case putAtRiskInBoard(name: String)

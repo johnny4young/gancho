@@ -39,6 +39,16 @@ struct SettingsView: View {
         .sheet(isPresented: $showMigrationImporter) {
             MigrationImportView()
         }
+        .sheet(
+            item: Binding(
+                get: { model.backupRestore.pending },
+                set: { if $0 == nil { model.backupRestore.cancel() } })
+        ) { pending in
+            BackupRestoreProtectionSheet(
+                inspection: pending.inspection,
+                onConfirm: { model.confirmBackupRestore(from: pending.url, choice: $0) },
+                onCancel: { model.cancelBackupRestore(from: pending.url) })
+        }
         .onAppear { showMigrationImporterForUITestIfRequested() }
     }
 

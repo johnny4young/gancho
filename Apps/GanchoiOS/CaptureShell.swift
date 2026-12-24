@@ -42,6 +42,12 @@ struct CaptureShell: ViewModifier {
             .sheet(item: $activeSheet) { sheet in
                 CaptureSheetContent(sheet: sheet) { activeSheet = nil }
             }
+            // Settings asks about a restore's older clips; reopen it if it closed.
+            .onChange(
+                of: model.backupRestore.pending != nil && activeSheet == nil, initial: true
+            ) { _, needsSettings in
+                if needsSettings { activeSheet = .settings }
+            }
             .onChange(of: model.proGateTick) { _, _ in
                 // A free-tier limit was hit somewhere — show the Pro screen
                 // rather than letting a vanishing note dead-end the user.

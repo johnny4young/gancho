@@ -25,7 +25,6 @@ final class BackupRestoreProtectionUITests: XCTestCase {
 
         for identifier in [
             "restore-protection-option-board",
-            "restore-protection-option-forever",
             "restore-protection-option-pin",
             "restore-protection-option-none"
         ] {
@@ -33,6 +32,11 @@ final class BackupRestoreProtectionUITests: XCTestCase {
                 app.buttons[identifier].firstMatch.exists,
                 "Missing protection option: \(identifier)")
         }
+
+        XCTAssertFalse(
+            app.buttons["restore-protection-option-forever"].firstMatch.exists,
+            "Free would archive clips this old, so keeping history forever is not offered")
+        try keepRender(of: "Settings", in: app, named: "Restore protection sheet")
 
         let confirm = app.buttons["restore-protection-confirm"].firstMatch
         XCTAssertTrue(confirm.appears(within: 3))
@@ -62,5 +66,20 @@ final class BackupRestoreProtectionUITests: XCTestCase {
         XCTAssertFalse(
             app.staticTexts["backup-transfer-note"].firstMatch.exists,
             "Cancelled restore must not report a restore summary")
+    }
+
+    @MainActor
+    func testQuestionArrivesWithSettingsClosed() {
+        let app = GanchoUITestApplication()
+        app.launchArguments = [
+            "-regular-activation-for-ui-tests", "-has-seen-welcome", "YES",
+            "-ui-test-restore-expired-backup", "-AppleLanguages", "(en)"
+        ]
+        app.launch()
+        defer { app.terminate() }
+
+        XCTAssertTrue(
+            app.buttons["restore-protection-confirm"].firstMatch.appears(within: 10),
+            "The question must open Settings when its window is closed")
     }
 }

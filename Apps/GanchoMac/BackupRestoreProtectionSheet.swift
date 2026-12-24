@@ -16,6 +16,8 @@ enum RestoreProtectionChoice: String, CaseIterable, Identifiable, Sendable {
 /// Pre-restore protection sheet shared by Backup restore and Privacy Center
 /// archived-store merges on macOS.
 struct BackupRestoreProtectionSheet: View {
+    @Environment(AppModel.self) private var model
+
     let inspection: GanchoArchive.RestoreInspection
     let onConfirm: @MainActor (RestoreProtectionChoice) -> Void
     let onCancel: @MainActor () -> Void
@@ -58,10 +60,9 @@ struct BackupRestoreProtectionSheet: View {
         .accessibilityIdentifier("restore-protection-sheet")
     }
 
-    /// Keeping history forever saves nothing when only own expiry dates apply.
     private var choices: [RestoreProtectionChoice] {
         RestoreProtectionChoice.allCases.filter {
-            $0 != .keepForever || inspection.atRiskByWindow > 0
+            $0 != .keepForever || inspection.offersKeepForever(tier: model.tier)
         }
     }
 

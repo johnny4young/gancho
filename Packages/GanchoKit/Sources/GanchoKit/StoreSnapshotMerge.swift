@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import GRDB
 
@@ -77,21 +78,12 @@ enum StoreSnapshotMerge {
         var protectableAtRiskClipIDs: Set<String>
     }
 
-    private struct CopyKey: Hashable {
-        let contentHash: String
-        let sourceDeviceName: String?
-    }
-
-    private struct SimulatedNewClip {
-        let row: ClipRow
-        var effectivePinned: Bool
-    }
-
-    private struct PreexistingBoards {
+    struct PreexistingBoards {
         let byID: [String: PinboardRow]
         let byFoldedName: [String: [String]]
 
-        init(rows: [PinboardRow]) {
+        init(in db: Database) throws {
+            let rows = try PinboardRow.filter(Column("isSystem") == false).fetchAll(db)
             var idMap: [String: PinboardRow] = [:]
             var nameMap: [String: [String]] = [:]
             for board in rows {
@@ -103,88 +95,23 @@ enum StoreSnapshotMerge {
             byID = idMap
             byFoldedName = nameMap
         }
+
+        func match(for archivedID: String) -> String? {
+            StoreSnapshotMerge.restoredIDs(for: archivedID).first { byID[$0] != nil }
+        }
     }
 
     private struct ClipMergeState {
+        /// Archived clip ID to row, for clips that take the archived curation.
         var clipIDMap: [String: String] = [:]
-        var insertedAtRiskClipIDs: [String] = []
+        /// The rest: clips already here with a curation at least as recent.
+        var keptClipIDMap: [String: String] = [:]
+        var insertedClipIDs: Set<String> = []
+        var atRiskClipIDs: [String] = []
+        /// Archived boards the merge brings back.
+        var createdBoardIDs: Set<String> = []
         var inserted = 0
         var skippedDuplicates = 0
-    }
-
-    // swiftlint:disable function_parameter_count
-    /// Read-only simulation of `merge` against `store`, predicting duplicates
-    /// and which newly inserted clips `RetentionEngine.runPurge` would delete.
-    static func inspect(
-        clips: [ClipRow],
-        boards: [BoardArchiveRow],
-        memberships: [BoardMembershipRow],
-        archiveVersion: Int,
-        into store: GRDBClipboardStore,
-        policy: RetentionPolicy,
-        now: Date
-    ) async throws -> InspectionResult {
-        // swiftlint:enable function_parameter_count
-        try await store.writer.read { db in
-            var newClips: [SimulatedNewClip] = []
-            var duplicateCount = 0
-            var seenNewByID: [String: Int] = [:]
-            var seenNewBlankHashByID: [String: Int] = [:]
-            var seenNewByCopy: [CopyKey: Int] = [:]
-            var clipToNewIndex: [String: Int] = [:]
-
-            for row in clips {
-                try Task.checkCancellation()
-                let canonical = canonicalID(row.id)
-                if let matchedIndex = findIntraArchiveDuplicate(
-                    for: row, canonical: canonical, seenByID: seenNewByID,
-                    seenByCopy: seenNewByCopy, seenBlankByID: seenNewBlankHashByID)
-                {
-                    duplicateCount += 1
-                    clipToNewIndex[row.id] = matchedIndex
-                    clipToNewIndex[canonical] = matchedIndex
-                    if row.isPinned { newClips[matchedIndex].effectivePinned = true }
-                    continue
-                }
-                if try findExistingDuplicate(for: row, in: db) != nil {
-                    duplicateCount += 1
-                    continue
-                }
-                let index = newClips.count
-                newClips.append(SimulatedNewClip(row: row, effectivePinned: row.isPinned))
-                clipToNewIndex[row.id] = index
-                clipToNewIndex[canonical] = index
-                if seenNewByID[canonical] == nil { seenNewByID[canonical] = index }
-                if row.contentHash.isEmpty {
-                    if seenNewBlankHashByID[canonical] == nil {
-                        seenNewBlankHashByID[canonical] = index
-                    }
-                } else {
-                    let key = CopyKey(
-                        contentHash: row.contentHash, sourceDeviceName: row.sourceDeviceName)
-                    if seenNewByCopy[key] == nil { seenNewByCopy[key] = index }
-                }
-            }
-
-            let validBoardIDs = validBoardIdentifierSet(from: boards)
-            var newIndicesInBoard: Set<Int> = []
-            for membership in memberships {
-                let boardMatches =
-                    validBoardIDs.contains(membership.boardID)
-                    || validBoardIDs.contains(canonicalID(membership.boardID))
-                guard boardMatches else { continue }
-                if let index = clipToNewIndex[membership.clipID]
-                    ?? clipToNewIndex[canonicalID(membership.clipID)]
-                {
-                    newIndicesInBoard.insert(index)
-                }
-            }
-
-            return buildInspectionResult(
-                newClips: newClips, totalClips: clips.count, duplicateCount: duplicateCount,
-                boardsInArchive: boards.count, archiveVersion: archiveVersion,
-                newIndicesInBoard: newIndicesInBoard, policy: policy, now: now)
-        }
     }
 
     /// Merges clips, boards, and memberships in one atomic write transaction.
@@ -199,9 +126,9 @@ enum StoreSnapshotMerge {
         now: Date = .now
     ) async throws -> Summary {
         try await store.writer.write { db in
-            let preexisting = PreexistingBoards(
-                rows: try PinboardRow.filter(Column("isSystem") == false).fetchAll(db))
-            let clipState = try mergeClips(clips, options: options, now: now, in: db)
+            let preexisting = try PreexistingBoards(in: db)
+            var clipState = try mergeClips(clips, options: options, now: now, in: db)
+            clipState.createdBoardIDs = createdBoardIDs(from: boards, in: preexisting)
             var nextSortIndex =
                 (try Int.fetchOne(db, sql: "SELECT MAX(sortIndex) FROM pinboard") ?? -1) + 1
             var boardsCreated = 0
@@ -210,7 +137,7 @@ enum StoreSnapshotMerge {
                 boardsCreated: &boardsCreated, in: db)
             let protectionBoardID = try resolveProtectionBoardID(
                 name: options.protectionBoardName,
-                hasAtRiskInserts: !clipState.insertedAtRiskClipIDs.isEmpty,
+                hasAtRiskClips: !clipState.atRiskClipIDs.isEmpty,
                 nextSortIndex: &nextSortIndex, boardsCreated: &boardsCreated, now: now, in: db)
             let membershipsAdded = try applyMemberships(
                 memberships, clipState: clipState, boardIDMap: boardIDMap,
@@ -231,27 +158,10 @@ extension StoreSnapshotMerge {
         UUID(uuidString: raw)?.uuidString ?? raw
     }
 
-    private static func findIntraArchiveDuplicate(
-        for row: ClipRow,
-        canonical: String,
-        seenByID: [String: Int],
-        seenByCopy: [CopyKey: Int],
-        seenBlankByID: [String: Int]
-    ) -> Int? {
-        if row.contentHash.isEmpty {
-            return seenByID[canonical]
-        }
-        let copyKey = CopyKey(
-            contentHash: row.contentHash, sourceDeviceName: row.sourceDeviceName)
-        if let match = seenByCopy[copyKey] { return match }
-        return seenBlankByID[canonical]
-    }
-
-    private static func findExistingDuplicate(
+    static func findExistingDuplicate(
         for row: ClipRow, in db: Database
     ) throws -> ClipRow? {
-        let canonical = canonicalID(row.id)
-        let sameID = ClipRow.filter(key: canonical)
+        let sameID = ClipRow.filter(keys: restoredIDs(for: row.id))
         if row.contentHash.isEmpty {
             return try sameID.fetchOne(db)
         }
@@ -266,69 +176,51 @@ extension StoreSnapshotMerge {
         return try sameID.filter(sql: "contentHash = ''").fetchOne(db)
     }
 
-    private static func validBoardIdentifierSet(from boards: [BoardArchiveRow]) -> Set<String> {
-        var result: Set<String> = []
-        result.reserveCapacity(boards.count * 2)
-        for board in boards {
-            result.insert(board.id)
-            result.insert(canonicalID(board.id))
-        }
-        return result
+    /// Archives drop fractions of a second, so a tie is not newer: the choice
+    /// made in the library stays.
+    static func isNewer(_ archived: ClipRow, than local: ClipRow) -> Bool {
+        archived.updatedAt > local.updatedAt
     }
 
-    // swiftlint:disable:next function_parameter_count
-    private static func buildInspectionResult(
-        newClips: [SimulatedNewClip],
-        totalClips: Int,
-        duplicateCount: Int,
-        boardsInArchive: Int,
-        archiveVersion: Int,
-        newIndicesInBoard: Set<Int>,
-        policy: RetentionPolicy,
-        now: Date
-    ) -> InspectionResult {
-        var atRiskByWindow = 0
-        var atRiskByExplicitExpiry = 0
-        var atRiskBySensitive = 0
-        var protectableIDs: Set<String> = []
-
-        for (index, entry) in newClips.enumerated() {
-            let reason = policy.purgeReason(
-                kind: ClipContentKind(rawValue: entry.row.kind),
-                createdAt: entry.row.createdAt,
-                expiresAt: entry.row.expiresAt,
-                isPinned: entry.effectivePinned,
-                isSnippet: entry.row.isSnippet,
-                isSensitive: entry.row.isSensitive,
-                isInBoard: newIndicesInBoard.contains(index),
-                now: now)
-            switch reason {
-            case .window:
-                atRiskByWindow += 1
-                protectableIDs.insert(entry.row.id)
-                protectableIDs.insert(canonicalID(entry.row.id))
-            case .explicitExpiry:
-                atRiskByExplicitExpiry += 1
-                protectableIDs.insert(entry.row.id)
-                protectableIDs.insert(canonicalID(entry.row.id))
-            case .sensitive:
-                atRiskBySensitive += 1
-            case nil:
-                break
-            }
+    /// The archived ID, then the ones a restore uses while an earlier one is
+    /// still being deleted from iCloud. Derived, so restoring again finds the
+    /// same row instead of adding another.
+    private static func restoredIDs(for archivedID: String) -> [String] {
+        guard var id = UUID(uuidString: archivedID) else { return [] }
+        var ids = [id.uuidString]
+        while ids.count < 4 {
+            let digest = Array(SHA256.hash(data: Data("restored:\(id.uuidString)".utf8)).prefix(16))
+            id = digest.withUnsafeBytes { NSUUID(uuidBytes: $0.baseAddress) as UUID }
+            ids.append(id.uuidString)
         }
+        return ids
+    }
 
-        let inspection = GanchoArchive.RestoreInspection(
-            archiveVersion: archiveVersion,
-            totalClips: totalClips,
-            newClips: newClips.count,
-            duplicateClips: duplicateCount,
-            boardsInArchive: boardsInArchive,
-            atRiskByWindow: atRiskByWindow,
-            atRiskByExplicitExpiry: atRiskByExplicitExpiry,
-            atRiskBySensitive: atRiskBySensitive)
-        return InspectionResult(
-            inspection: inspection, protectableAtRiskClipIDs: protectableIDs)
+    /// The first of those IDs without a pending iCloud deletion. A queued
+    /// deletion would remove a row that reused its ID.
+    private static func insertionID(
+        for archivedID: String, tombstones table: String, in db: Database
+    ) throws -> String {
+        for id in restoredIDs(for: archivedID) {
+            let isTombstoned =
+                try Bool.fetchOne(
+                    db, sql: "SELECT EXISTS (SELECT 1 FROM \(table) WHERE recordID = ?)",
+                    arguments: [id]) ?? false
+            if !isTombstoned { return id }
+        }
+        return UUID().uuidString
+    }
+
+    private static func pin(_ clipID: String, now: Date, in db: Database) throws {
+        try db.execute(
+            sql: """
+                UPDATE clip
+                SET isPinned = 1, isArchived = 0,
+                    needsUpload = CASE WHEN isSensitive = 0 THEN 1 ELSE 0 END,
+                    updatedAt = ?
+                WHERE id = ?
+                """,
+            arguments: [now, clipID])
     }
 
     private static func mergeClips(
@@ -338,20 +230,26 @@ extension StoreSnapshotMerge {
         for row in clips {
             try Task.checkCancellation()
             let canonical = canonicalID(row.id)
+            let isAtRisk =
+                options.atRiskClipIDs.contains(row.id)
+                || options.atRiskClipIDs.contains(canonical)
+            let pinsAtRisk =
+                options.pinAtRiskClipIDs.contains(row.id)
+                || options.pinAtRiskClipIDs.contains(canonical)
             if let existing = try findExistingDuplicate(for: row, in: db) {
-                state.clipIDMap[row.id] = existing.id
-                state.clipIDMap[canonical] = existing.id
                 state.skippedDuplicates += 1
-                if row.isPinned, !existing.isPinned {
-                    try db.execute(
-                        sql: """
-                            UPDATE clip
-                            SET isPinned = 1, isArchived = 0,
-                                needsUpload = CASE WHEN isSensitive = 0 THEN 1 ELSE 0 END,
-                                updatedAt = ?
-                            WHERE id = ?
-                            """,
-                        arguments: [now, existing.id])
+                if isAtRisk { state.atRiskClipIDs.append(existing.id) }
+                let appliesCuration =
+                    state.insertedClipIDs.contains(existing.id) || isNewer(row, than: existing)
+                if appliesCuration {
+                    state.clipIDMap[row.id] = existing.id
+                    state.clipIDMap[canonical] = existing.id
+                } else {
+                    state.keptClipIDMap[row.id] = existing.id
+                    state.keptClipIDMap[canonical] = existing.id
+                }
+                if !existing.isPinned, pinsAtRisk || (appliesCuration && row.isPinned) {
+                    try pin(existing.id, now: now, in: db)
                 }
                 continue
             }
@@ -367,50 +265,56 @@ extension StoreSnapshotMerge {
             // Reset Free-tier archival so restored clips stay visible on the
             // target device until its own TierEnforcement runs.
             fresh.isArchived = false
-            fresh.id = UUID(uuidString: row.id)?.uuidString ?? UUID().uuidString
+            // A secret never uploads, so it can share its ID with the deletion.
+            fresh.id =
+                row.isSensitive && UUID(uuidString: row.id) != nil
+                ? canonical
+                : try insertionID(for: row.id, tombstones: "sync_tombstone", in: db)
             if try ClipRow.filter(key: fresh.id).fetchCount(db) > 0 {
                 fresh.id = UUID().uuidString
             }
-            if options.pinAtRiskClipIDs.contains(row.id)
-                || options.pinAtRiskClipIDs.contains(canonical)
-            {
+            if pinsAtRisk {
                 fresh.isPinned = true
                 // Without a newer stamp, the iCloud copy would undo the pin.
                 fresh.updatedAt = now
             }
             try fresh.insert(db)
-            // Clear any tombstone for a previously purged synced clip so the
-            // next sync pass uploads the restored copy instead of deleting it.
-            // A secret keeps its tombstone: that is what removes it from iCloud.
-            if !fresh.isSensitive {
-                try db.execute(
-                    sql: "DELETE FROM sync_tombstone WHERE recordID = ?",
-                    arguments: [fresh.id])
-            }
             state.clipIDMap[row.id] = fresh.id
             state.clipIDMap[canonical] = fresh.id
-            if options.atRiskClipIDs.contains(row.id) || options.atRiskClipIDs.contains(canonical) {
-                state.insertedAtRiskClipIDs.append(fresh.id)
-            }
+            if isAtRisk { state.atRiskClipIDs.append(fresh.id) }
+            state.insertedClipIDs.insert(fresh.id)
             state.inserted += 1
         }
         return state
     }
 
     /// Local boards that archived boards may join by name. The name must be unique
-    /// on both sides, and the local board must not already match an archived ID.
+    /// on both sides, and the local board must not already match by ID.
     private static func nameMatches(
         for boards: [BoardArchiveRow], in preexisting: PreexistingBoards
     ) -> [String: String] {
-        let archivedIDs = Set(boards.map { canonicalID($0.id) })
+        let claimed = Set(boards.compactMap { preexisting.match(for: $0.id) })
         let archivedNames = Dictionary(
             boards.filter { !$0.isSystem }.map { (foldedName($0.name), 1) },
             uniquingKeysWith: +)
         return preexisting.byFoldedName.compactMapValues { ids in
-            guard ids.count == 1, let id = ids.first, !archivedIDs.contains(canonicalID(id))
+            guard ids.count == 1, let id = ids.first, !claimed.contains(canonicalID(id))
             else { return nil }
             return id
         }.filter { archivedNames[$0.key] == 1 }
+    }
+
+    /// Archived boards, by canonical ID, that have no counterpart here.
+    static func createdBoardIDs(
+        from boards: [BoardArchiveRow], in preexisting: PreexistingBoards
+    ) -> Set<String> {
+        let nameMatches = nameMatches(for: boards, in: preexisting)
+        return Set(
+            boards.filter {
+                !$0.isSystem && canonicalID($0.id) != Pinboard.favoritesID.uuidString
+                    && preexisting.match(for: $0.id) == nil
+                    && nameMatches[foldedName($0.name)] == nil
+            }.map { canonicalID($0.id) })
     }
 
     private static func foldedName(_ name: String) -> String {
@@ -425,7 +329,6 @@ extension StoreSnapshotMerge {
         in db: Database
     ) throws -> [String: String] {
         var boardIDMap: [String: String] = [:]
-        var insertedBoardIDs: Set<String> = []
         let favoritesID = Pinboard.favoritesID.uuidString
         let nameMatches = nameMatches(for: boards, in: preexisting)
 
@@ -438,7 +341,7 @@ extension StoreSnapshotMerge {
                 continue
             }
 
-            if let canonical, preexisting.byID[canonical] != nil {
+            if let canonical, let match = preexisting.match(for: canonical) {
                 // A sync stub takes the archived look; its upload flag stays
                 // off, so the board's own record still wins when it arrives.
                 try db.execute(
@@ -447,15 +350,14 @@ extension StoreSnapshotMerge {
                         WHERE id = ? AND name = ''
                         """,
                     arguments: [
-                        board.name, board.sfSymbol, board.colorHex, board.emoji, canonical
+                        board.name, board.sfSymbol, board.colorHex, board.emoji, match
                     ])
-                boardIDMap[board.id] = canonical
-                boardIDMap[canonical] = canonical
+                boardIDMap[board.id] = match
+                boardIDMap[canonical] = match
                 continue
             }
-            if let canonical, insertedBoardIDs.contains(canonical) {
-                boardIDMap[board.id] = canonical
-                boardIDMap[canonical] = canonical
+            if let canonical, let inserted = boardIDMap[canonical] {
+                boardIDMap[board.id] = inserted
                 continue
             }
 
@@ -465,7 +367,8 @@ extension StoreSnapshotMerge {
                 continue
             }
 
-            var targetID = canonical ?? UUID().uuidString
+            var targetID = try insertionID(
+                for: board.id, tombstones: "board_tombstone", in: db)
             if try targetID == favoritesID || PinboardRow.filter(key: targetID).fetchCount(db) > 0 {
                 targetID = UUID().uuidString
             }
@@ -480,11 +383,7 @@ extension StoreSnapshotMerge {
                     targetID, board.name, board.sfSymbol, nextSortIndex,
                     board.createdAt, board.colorHex, board.emoji
                 ])
-            try db.execute(
-                sql: "DELETE FROM board_tombstone WHERE recordID = ?",
-                arguments: [targetID])
             nextSortIndex += 1
-            insertedBoardIDs.insert(targetID)
             boardIDMap[board.id] = targetID
             if let canonical { boardIDMap[canonical] = targetID }
             boardsCreated += 1
@@ -494,13 +393,13 @@ extension StoreSnapshotMerge {
 
     private static func resolveProtectionBoardID(
         name: String?,
-        hasAtRiskInserts: Bool,
+        hasAtRiskClips: Bool,
         nextSortIndex: inout Int,
         boardsCreated: inout Int,
         now: Date,
         in db: Database
     ) throws -> String? {
-        guard hasAtRiskInserts, let rawName = name else { return nil }
+        guard hasAtRiskClips, let rawName = name else { return nil }
         let trimmed = rawName.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
 
@@ -558,16 +457,19 @@ extension StoreSnapshotMerge {
         }
         for membership in memberships {
             try Task.checkCancellation()
+            // Nobody took a clip off a board that is only now coming back.
+            let clipID = canonicalID(membership.clipID)
+            let isNewBoard = clipState.createdBoardIDs.contains(canonicalID(membership.boardID))
             guard
-                let targetClipID = clipState.clipIDMap[membership.clipID]
-                    ?? clipState.clipIDMap[canonicalID(membership.clipID)],
+                let targetClipID = clipState.clipIDMap[clipID]
+                    ?? (isNewBoard ? clipState.keptClipIDMap[clipID] : nil),
                 let targetBoardID = boardIDMap[membership.boardID]
                     ?? boardIDMap[canonicalID(membership.boardID)]
             else { continue }
             try assign(targetClipID, to: targetBoardID)
         }
         if let protectionBoardID {
-            for clipID in clipState.insertedAtRiskClipIDs {
+            for clipID in clipState.atRiskClipIDs {
                 try assign(clipID, to: protectionBoardID)
             }
         }
