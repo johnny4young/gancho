@@ -6322,26 +6322,6 @@
         }
       }
     },
-    "Keeps them safe without changing your history limit.": {
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Los protege sin cambiar tu límite de historial."
-          }
-        }
-      }
-    },
-    "Keep history forever": {
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Guardar el historial para siempre"
-          }
-        }
-      }
-    },
     "Pin them": {
       "localizations": {
         "es": {
@@ -6352,42 +6332,12 @@
         }
       }
     },
-    "Pins each older clip so it never expires.": {
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Fija cada clip antiguo para que nunca caduque."
-          }
-        }
-      }
-    },
     "Restore without keeping expired clips": {
       "localizations": {
         "es": {
           "stringUnit": {
             "state": "translated",
             "value": "Restaurar sin conservar los clips caducados"
-          }
-        }
-      }
-    },
-    "Restores as-is; expired clips will be cleaned up automatically.": {
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Restaura tal cual; los clips caducados se limpiarán automáticamente."
-          }
-        }
-      }
-    },
-    "Restore": {
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Restaurar"
           }
         }
       }
@@ -6498,26 +6448,6 @@
                 }
               }
             }
-          }
-        }
-      }
-    },
-    "Saves this setting on this device so history stops expiring automatically. Clips with their own expiry date aren’t covered.": {
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Guarda este ajuste en este dispositivo para que el historial deje de caducar automáticamente. Los clips con su propia fecha de caducidad no están cubiertos."
-          }
-        }
-      }
-    },
-    "Saves this setting on this device so history stops expiring automatically.": {
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Guarda este ajuste en este dispositivo para que el historial deje de caducar automáticamente."
           }
         }
       }

@@ -410,21 +410,10 @@ struct RetentionEngineTests {
                 isInBoard: entry.isInBoard,
                 now: now)
             #expect(predicted == entry.expectedReason, "\(entry.label)")
-            let wouldPurge = entry.policy.wouldPurge(
-                kind: ClipContentKind(rawValue: entry.rawKind),
-                createdAt: seeded.createdAt,
-                expiresAt: seeded.expiresAt,
-                isPinned: seeded.isPinned,
-                isSnippet: seeded.isSnippet,
-                isSensitive: seeded.isSensitive,
-                isInBoard: entry.isInBoard,
-                now: now)
-            #expect(wouldPurge == (entry.expectedReason != nil), "\(entry.label)")
-
             let summary = try await RetentionEngine(store: store)
                 .runPurge(policy: entry.policy, now: now)
             let deleted = summary.totalRowsPurged == 1
-            #expect(deleted == wouldPurge, "SQL parity failed for \(entry.label)")
+            #expect(deleted == (predicted != nil), "SQL parity failed for \(entry.label)")
         }
     }
 }

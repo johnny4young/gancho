@@ -89,21 +89,6 @@ public struct RetentionPolicy: Sendable, Equatable, Codable {
         return nil
     }
 
-    public func wouldPurge(
-        kind: ClipContentKind?,
-        createdAt: Date,
-        expiresAt: Date?,
-        isPinned: Bool,
-        isSnippet: Bool,
-        isSensitive: Bool,
-        isInBoard: Bool,
-        now: Date
-    ) -> Bool {
-        purgeReason(
-            kind: kind, createdAt: createdAt, expiresAt: expiresAt,
-            isPinned: isPinned, isSnippet: isSnippet, isSensitive: isSensitive,
-            isInBoard: isInBoard, now: now) != nil
-    }
     // swiftlint:enable function_parameter_count
 
     /// Returns a policy with automatic window expiry turned off (global set to

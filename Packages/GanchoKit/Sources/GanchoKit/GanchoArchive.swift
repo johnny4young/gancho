@@ -245,15 +245,6 @@ public enum GanchoArchive {
             stored.membershipCount == manifest.membershipCount,
             stored.checksums == manifest.checksums
         else { throw ArchiveError.corruptArchive("staged manifest does not match the export") }
-        if stored.version == 2 {
-            guard stored.boardCount != nil, stored.membershipCount != nil else {
-                throw ArchiveError.corruptArchive("v2 manifest missing board counts")
-            }
-        } else {
-            guard stored.boardCount == nil, stored.membershipCount == nil else {
-                throw ArchiveError.corruptArchive("v1 manifest must not declare board counts")
-            }
-        }
         for (path, expected) in manifest.checksums {
             guard try fileDigest(directory.appendingPathComponent(path)) == expected else {
                 throw ArchiveError.checksumMismatch(path)

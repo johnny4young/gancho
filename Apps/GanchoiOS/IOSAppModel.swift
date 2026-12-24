@@ -1317,55 +1317,19 @@ final class IOSAppModel {
         return inspection
     }
 
-    /// Starts a backup restore after acquiring its own security-scoped URL
-    /// access synchronously so the caller can release any pending sheet handle
-    /// without cutting off an in-flight restore if Settings closes.
-    func startRestoreBackup(
-        from url: URL,
-        protection: GanchoArchive.RestoreProtection = .none,
-        keepHistoryForever: Bool = false
-    ) -> Task<GanchoArchive.RestoreSummary?, Never> {
-        let scoped = url.startAccessingSecurityScopedResource()
-        return Task { @MainActor in
-            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-            return await runRestoreBackup(
-                from: url, protection: protection, keepHistoryForever: keepHistoryForever)
-        }
-    }
-
     /// Restore a `.ganchoarchive` (merge + dedupe by hash+device; checksummed,
-    /// transactional). Returns the summary; refreshes boards and history on success.
-    @discardableResult
+    /// transactional). Returns the summary; refreshes boards and the list on success.
     func restoreBackup(
-        from url: URL,
-        protection: GanchoArchive.RestoreProtection = .none,
-        keepHistoryForever: Bool = false
-    ) async -> GanchoArchive.RestoreSummary? {
-        let scoped = url.startAccessingSecurityScopedResource()
-        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-        return await runRestoreBackup(
-            from: url, protection: protection, keepHistoryForever: keepHistoryForever)
-    }
-
-    private func runRestoreBackup(
-        from url: URL,
-        protection: GanchoArchive.RestoreProtection,
-        keepHistoryForever: Bool
+        from url: URL, protection: GanchoArchive.RestoreProtection
     ) async -> GanchoArchive.RestoreSummary? {
         guard let grdb = grdbForEngines else { return nil }
-        let previousPolicy = RetentionPolicy.load(from: SharedCapture.preferences)
-        let effectivePolicy =
-            keepHistoryForever ? previousPolicy.keepingHistoryForever() : previousPolicy
-        if keepHistoryForever {
-            effectivePolicy.save(to: SharedCapture.preferences)
-        }
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        let policy = RetentionPolicy.load(from: SharedCapture.preferences)
         guard
             let summary = try? await GanchoArchive.restore(
-                from: url, into: grdb, protection: protection, policy: effectivePolicy)
+                from: url, into: grdb, protection: protection, policy: policy)
         else {
-            if keepHistoryForever {
-                previousPolicy.save(to: SharedCapture.preferences)
-            }
             diagnostics.record(
                 String(localized: "Backup"), String(localized: "A backup couldn’t be restored."))
             return nil

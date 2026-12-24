@@ -19,11 +19,9 @@ struct IOSSettingsView: View {
     @State private var pendingRestore: PendingBackupRestore?
     @State private var transferNote: String?
 
-    private struct PendingBackupRestore: Identifiable {
-        let id = UUID()
+    private struct PendingBackupRestore {
         let url: URL
         let inspection: GanchoArchive.RestoreInspection
-        let hasSecurityScope: Bool
     }
     @State var snippetCount = 0
     @State var maskedCount = 0
@@ -86,13 +84,7 @@ struct IOSSettingsView: View {
                     }
                     .disabled(backupTask != nil)
                     .accessibilityIdentifier("backup-history")
-                    Button {
-                        showImporter = true
-                    } label: {
-                        Label("Restore from backup…", systemImage: "arrow.up.doc")
-                    }
-                    .disabled(restoreInFlight || pendingRestore != nil)
-                    .accessibilityIdentifier("restore-history")
+                    restoreButton
                     Text("Backups are .ganchoarchive files on your device — never uploaded.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
@@ -125,16 +117,6 @@ struct IOSSettingsView: View {
             }
             .navigationTitle(Text("Settings"))
             .sheet(item: $guide) { IOSOnboardingGuideSheet(guide: $0) }
-            .sheet(item: $pendingRestore, onDismiss: releasePendingRestore) { pending in
-                IOSBackupRestoreProtectionSheet(
-                    inspection: pending.inspection,
-                    onConfirm: { choice in
-                        confirmPendingRestore(pending, choice: choice)
-                    },
-                    onCancel: {
-                        releasePendingRestore()
-                    })
-            }
             .task {
                 snippetCount = await model.snippetList().count
                 maskedCount = await model.maskedCount()
@@ -163,7 +145,39 @@ struct IOSSettingsView: View {
         .onDisappear {
             backupTask?.cancel()
             if !showExporter { discardStagedBackup() }
-            releasePendingRestore()
+        }
+    }
+
+    private var restoreButton: some View {
+        Button {
+            showImporter = true
+        } label: {
+            Label("Restore from backup…", systemImage: "arrow.up.doc")
+        }
+        .disabled(restoreInFlight || pendingRestore != nil)
+        .accessibilityIdentifier("restore-history")
+        .confirmationDialog(
+            "Older clips would be deleted",
+            isPresented: Binding(
+                get: { pendingRestore != nil },
+                set: { if !$0 { pendingRestore = nil } }),
+            titleVisibility: .visible,
+            presenting: pendingRestore
+        ) { pending in
+            Button("Put them in a “Restored” board") {
+                restore(
+                    from: pending.url,
+                    protection: .putAtRiskInBoard(name: String(localized: "Restored")))
+            }
+            Button("Pin them") { restore(from: pending.url, protection: .pinAtRisk) }
+            Button("Restore without keeping expired clips", role: .destructive) {
+                restore(from: pending.url, protection: .none)
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { pending in
+            Text(
+                "\(pending.inspection.atRiskProtectable) clips are older than your history limit and would be deleted after restoring."
+            )
         }
     }
 
@@ -171,59 +185,26 @@ struct IOSSettingsView: View {
         guard !restoreInFlight, pendingRestore == nil else { return }
         restoreInFlight = true
         transferNote = nil
-        // Hold security-scoped access across inspection and while the protection
-        // sheet stays open; released deterministically on Confirm, Cancel,
-        // onDismiss, or onDisappear.
-        let scoped = url.startAccessingSecurityScopedResource()
-        Task { @MainActor in
-            guard let inspection = await model.inspectBackup(from: url) else {
-                if scoped { url.stopAccessingSecurityScopedResource() }
-                restoreInFlight = false
-                transferNote = String(localized: "That backup couldn’t be restored.")
+        Task {
+            let inspection = await model.inspectBackup(from: url)
+            restoreInFlight = false
+            guard let inspection else {
+                applyRestoreSummary(nil)
                 return
             }
             if inspection.atRiskProtectable > 0 {
-                restoreInFlight = false
-                pendingRestore = PendingBackupRestore(
-                    url: url, inspection: inspection, hasSecurityScope: scoped)
-                return
+                pendingRestore = PendingBackupRestore(url: url, inspection: inspection)
+            } else {
+                restore(from: url, protection: .none)
             }
-            let task = model.startRestoreBackup(from: url)
-            if scoped { url.stopAccessingSecurityScopedResource() }
-            let summary = await task.value
-            restoreInFlight = false
-            applyRestoreSummary(summary)
         }
     }
 
-    private func confirmPendingRestore(
-        _ pending: PendingBackupRestore, choice: IOSRestoreProtectionChoice
-    ) {
-        let protection: GanchoArchive.RestoreProtection =
-            switch choice {
-            case .restoredBoard: .putAtRiskInBoard(name: String(localized: "Restored"))
-            case .pin: .pinAtRisk
-            case .keepForever, .restoreAnyway: .none
-            }
+    private func restore(from url: URL, protection: GanchoArchive.RestoreProtection) {
         restoreInFlight = true
-        transferNote = nil
-        // Start restoreBackup synchronously so its own security scope overlaps
-        // before releasing the pending sheet's scope handle.
-        let task = model.startRestoreBackup(
-            from: pending.url, protection: protection, keepHistoryForever: choice == .keepForever)
-        releasePendingRestore()
-        Task { @MainActor in
-            let summary = await task.value
+        Task {
+            applyRestoreSummary(await model.restoreBackup(from: url, protection: protection))
             restoreInFlight = false
-            applyRestoreSummary(summary)
-        }
-    }
-
-    private func releasePendingRestore() {
-        guard let pending = pendingRestore else { return }
-        pendingRestore = nil
-        if pending.hasSecurityScope {
-            pending.url.stopAccessingSecurityScopedResource()
         }
     }
 
