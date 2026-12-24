@@ -70,11 +70,13 @@ extension AppModel {
     }
 
     /// "Copied · from Figma", or "Copied" when the source app is unknown.
-    private static func copiedCaption(sourceAppBundleID bundleID: String?) -> String {
+    private static func copiedCaption(
+        sourceAppBundleID bundleID: String?
+    ) -> LocalizedStringResource {
         guard let bundleID, !bundleID.isEmpty else {
-            return String(localized: "Copied")
+            return "Copied"
         }
-        return String(localized: "Copied · from \(SourceApp.displayName(forBundleID: bundleID))")
+        return "Copied · from \(SourceApp.displayName(forBundleID: bundleID))"
     }
 
     /// Deletes the code's clip at once, with its sync tombstone; the copy on

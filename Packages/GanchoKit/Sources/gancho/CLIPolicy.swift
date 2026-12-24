@@ -10,8 +10,16 @@ enum CLIPolicy {
         for text: String, allowSecret: Bool,
         detector: SensitiveDataDetector = SensitiveDataDetector()
     ) -> String? {
-        guard !allowSecret, let category = detector.detect(text) else { return nil }
-        return "gancho save: the content looks like a secret (\(category.rawValue)); "
+        guard !allowSecret else { return nil }
+        let label: String
+        if let category = detector.detect(text) {
+            label = category.rawValue
+        } else if detector.shouldConceal(text) {
+            label = RuleClassifier().classify(text).rawValue
+        } else {
+            return nil
+        }
+        return "gancho save: the content looks like a secret (\(label)); "
             + "pass --allow-secret to save it anyway."
     }
 
@@ -57,7 +65,10 @@ enum CLIPolicy {
     static func copyWritePolicy(
         for item: ClipItem, content: ClipContent, localOnly: Bool
     ) -> PasteboardWritePolicy {
-        let hasSecret = content.plainText.map { SensitiveDataDetector().shouldConceal($0) } ?? false
+        let detector = SensitiveDataDetector()
+        let candidates =
+            [content.plainText].compactMap(\.self) + (item.parts?.split(content) ?? [])
+        let hasSecret = candidates.contains { detector.shouldConceal($0) }
         return .explicitCopy(
             concealed: ClipSafePresentation.requiresMasking(item) || hasSecret,
             localOnly: localOnly)

@@ -66,6 +66,15 @@ public enum AppLanguage: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
+extension LocalizedStringResource {
+    /// The text in `locale`: `String(localized:)` alone ignores the override.
+    public func string(in locale: Locale) -> String {
+        var resource = self
+        resource.locale = locale
+        return String(localized: resource)
+    }
+}
+
 /// Applies the manual app-language override to a view tree as `\.locale`,
 /// re-rendering live when the choice changes (it observes the stored value).
 public struct AppLocaleModifier: ViewModifier {

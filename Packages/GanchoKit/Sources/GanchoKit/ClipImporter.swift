@@ -109,10 +109,17 @@ public enum ClipImporter {
     /// are reported as unsupported. SQLite errors are collapsed to stable
     /// reasons so no source path or content escapes into diagnostics.
     public static func readMaccy(databaseAt url: URL) async throws -> Document {
+        try await readMaccy(databaseAt: url, busyTimeout: 2)
+    }
+
+    static func readMaccy(
+        databaseAt url: URL, busyTimeout: TimeInterval
+    ) async throws -> Document {
         let source: DatabaseQueue
         do {
             var configuration = Configuration()
             configuration.readonly = true
+            configuration.busyMode = .timeout(busyTimeout)
             source = try DatabaseQueue(path: url.path, configuration: configuration)
         } catch {
             throw ImportError.unreadable(.cannotOpenMaccyDatabase)
@@ -124,8 +131,22 @@ public enum ClipImporter {
             }
         } catch is CancellationError {
             throw CancellationError()
+        } catch let error as DatabaseError
+            where Self.isUnopenableMaccyCode(error.resultCode)
+        {
+            throw ImportError.unreadable(.cannotOpenMaccyDatabase)
         } catch {
             throw ImportError.unreadable(.unexpectedMaccySchema)
+        }
+    }
+
+    private static func isUnopenableMaccyCode(_ code: ResultCode) -> Bool {
+        switch code {
+        case .SQLITE_BUSY, .SQLITE_LOCKED, .SQLITE_CANTOPEN, .SQLITE_IOERR, .SQLITE_PERM,
+            .SQLITE_NOTADB, .SQLITE_CORRUPT:
+            true
+        default:
+            false
         }
     }
 

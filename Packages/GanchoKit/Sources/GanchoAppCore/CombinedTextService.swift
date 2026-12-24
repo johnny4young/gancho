@@ -121,7 +121,7 @@ public struct CombinedTextService: Sendable {
         _ text: String, detector: SensitiveDataDetector = SensitiveDataDetector()
     ) -> CombinedTextPart.Content {
         guard text.utf8.count <= SelectedContextFormatter.maximumUTF8Bytes else { return .tooLarge }
-        return detector.detect(text) == nil ? .recognizedText(text) : .protected
+        return detector.shouldConceal(text) ? .protected : .recognizedText(text)
     }
 
     public func compose(_ parts: [CombinedTextPart], separator: String) throws -> String? {

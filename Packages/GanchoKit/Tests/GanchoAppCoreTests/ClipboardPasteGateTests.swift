@@ -51,6 +51,16 @@ struct ClipboardPasteGateTests {
         #expect(pasted.names == ["next"])
     }
 
+    @Test("Closing the panel while a snippet is read stops it before it can run")
+    func closingThePanelDuringTheRead() async {
+        #expect(await gate.whilePanelOpen { "body" } == "body")
+        let read = await gate.whilePanelOpen {
+            gate.panelClosed()
+            return "body"
+        }
+        #expect(read == nil)
+    }
+
     @Test("Closing the panel leaves a shortcut's paste alone")
     func shortcutOutlivesThePanel() async {
         let (ready, check) = AsyncStream<Void>.makeStream()
@@ -59,5 +69,37 @@ struct ClipboardPasteGateTests {
         check.finish()
         await recipe?.value
         #expect(pasted.names == ["recipe"])
+    }
+
+    @Test("beginDelivery protects only the matching token from panelClosed")
+    func beginDeliveryProtectsMatchingTokenOnly() async {
+        let (waitDeliver, finishDeliver) = AsyncStream<Void>.makeStream()
+        let (started, markStarted) = AsyncStream<Void>.makeStream()
+        var capturedToken: ClipboardPasteGate.Token?
+        let delivering = gate.run(endsWithPanel: true) { [gate, pasted] token in
+            capturedToken = token
+            gate.beginDelivery(token)
+            markStarted.finish()
+            await Task { for await _ in waitDeliver {} }.value
+            guard !Task.isCancelled else { return }
+            pasted.names.append("delivered")
+        }
+        for await _ in started {}
+        // Panel self-hides during delivery; must not cancel the active paste.
+        gate.panelClosed()
+        finishDeliver.finish()
+        await delivering?.value
+        #expect(pasted.names == ["delivered"])
+
+        // A stale token from an earlier paste cannot protect a newer waiting paste.
+        let (secondWait, finishSecond) = AsyncStream<Void>.makeStream()
+        let waiting = paste("waiting", endsWithPanel: true, after: secondWait)
+        if let stale = capturedToken {
+            gate.beginDelivery(stale)
+        }
+        gate.panelClosed()
+        finishSecond.finish()
+        await waiting?.value
+        #expect(pasted.names == ["delivered"])
     }
 }

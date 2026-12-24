@@ -140,8 +140,8 @@
             #expect(poster.posted.isEmpty)
         }
 
-        @Test("A paste is posted without waiting for a check; a copy instead of it is checked")
-        func onlyTheCopyIsChecked() {
+        @Test("Unchecked text is checked by the paste, and by the copy instead of it")
+        func uncheckedText() {
             let writer = SpyWriter()
             var notices: [Bool] = []
             for (trusted, outcome) in [(true, PasteBackOutcome.pasted), (false, .copiedSecret)] {
@@ -150,8 +150,11 @@
                     conceals: { _ in true }, onSecret: { notices.append($0) })
                 #expect(service.paste(.text("unflagged")) == outcome)
             }
-            #expect(writer.writes.map(\.policy) == [.pasteBack(), .explicitCopy(concealed: true)])
-            #expect(notices == [true])
+            #expect(
+                writer.writes.map(\.policy) == [
+                    .pasteBack(concealed: true), .explicitCopy(concealed: true)
+                ])
+            #expect(notices == [true], "only the copy says so")
         }
 
         @Test(

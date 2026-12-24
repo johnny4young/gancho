@@ -29,6 +29,9 @@ struct AppLanguageTests {
         #expect(
             AppLanguage.spanish.localizedString("Quit Gancho", in: bundle) == "Salir de Gancho")
         #expect(AppLanguage.spanish.localizedString("Missing Key", in: bundle) == "Missing Key")
+        let quit = LocalizedStringResource("Quit Gancho", bundle: .atURL(bundle.bundleURL))
+        #expect(quit.string(in: AppLanguage.english.resolvedLocale) == "Quit Gancho")
+        #expect(quit.string(in: AppLanguage.spanish.resolvedLocale) == "Salir de Gancho")
         #expect(AppLanguage.english.resolvedLocale.identifier == "en")
         #expect(AppLanguage.spanish.resolvedLocale.identifier == "es")
     }

@@ -393,6 +393,9 @@ struct PanelView: View {
                 model.panel.freshOpen.noteHidden()
                 search.cancelMeaningSearch()
                 cancelPendingPaste()
+                model.clipboardPastes.panelClosed()
+                showShortcuts = false
+                showBoardPicker = false
             }
     }
 
@@ -1570,7 +1573,7 @@ struct PanelView: View {
     /// The choices a key offers, shown next to it in the popover.
     private func tokenHint(_ key: SearchTokenKey) -> String {
         switch key {
-        case .before: String(localized: "today · 7d · a date")
+        case .before: AppLanguage.localizedString("today · 7d · a date")
         case .type: SearchTokenParser.typeCandidates.map(\.title).joined(separator: " · ")
         default:
             tokenParser.completions(for: key.spelling).prefix(3).compactMap {
@@ -1890,7 +1893,6 @@ struct PanelView: View {
             search.clearFilters()
             DispatchQueue.main.async { focus = .search }
         case .hidePanel:
-            model.clipboardPastes.panelClosed()
             model.panel.hide()
         }
     }

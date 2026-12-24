@@ -49,6 +49,30 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Pasted secrets are always concealed** (macOS): pasting a clip that was never
+  flagged as a secret, or a merged clip with a secret in one of its parts, now
+  marks it concealed, keeps it on this Mac and clears it after a minute, as
+  copying it already did. Long text is pasted at once and checked afterwards;
+  only a paste into iPhone Mirroring waits for the check, and that paste is
+  dropped if you leave iPhone Mirroring or open Gancho again meanwhile.
+- **Tokens are treated alike everywhere** (macOS, iOS, CLI): `gancho save`, text
+  recognized in images and selected context now refuse a bare JWT, and
+  `gancho copy` checks each part of a merged clip.
+- **Closing the panel cancels a waiting snippet** (macOS): a `{clipboard}` snippet
+  still waiting for the clipboard no longer pastes after the panel closes,
+  however it was closed. The shortcuts and board-picker overlays no longer
+  reappear when it opens again.
+- **JSON actions stop at 1 MiB** (macOS, iOS, Shortcuts): deeply nested JSON can
+  no longer grow into hundreds of megabytes, and iOS says when a clip is too
+  large instead of showing nothing.
+- **The in-app language reaches every surface** (macOS): toasts, the copy
+  confirmation and their VoiceOver announcements, General settings notes, empty
+  search results, the Quick Paste title and the import file pickers. VoiceOver
+  skips decorative icons in the results list.
+- **Move pasted item to top** (macOS) also reorders the open panel after a Smart
+  Paste or other text derived from a clip.
+- **Importing from Maccy** (macOS) waits up to 2 seconds while Maccy is writing,
+  and a damaged database is no longer reported as an unknown format.
 - **Code snippets keep their braces** (macOS): `{ }` and blocks such as
   `{ color: red }` are pasted as written, and a field that was never filled
   keeps its braces instead of disappearing. A field with a default now needs
@@ -95,11 +119,6 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
   bar and action dock inside the window frame; lifted measured Peek viewport
   height outside the per-clip identity so switching to image clips no longer
   jumps from a fallback height.
-
-- Align post-release documentation, the bilingual website, the Sparkle feed
-  mirror, and Homebrew cask metadata with the published v0.14.0 DMG.
-  Physical-device and macOS 15 VM acceptance remain pending; the published app,
-  tag, and checksum are unchanged.
 
 ## [0.14.0] - 2026-12-19
 

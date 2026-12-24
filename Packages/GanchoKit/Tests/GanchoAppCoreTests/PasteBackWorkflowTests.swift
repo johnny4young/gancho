@@ -23,7 +23,7 @@
 
         private func deliver(
             _ content: ClipContent?,
-            answering outcome: PasteBackOutcome,
+            answering outcome: PasteBackOutcome?,
             asPlainText: Bool = false,
             intendedTarget target: String? = "com.example.editor",
             inFront front: String? = "com.example.editor",
@@ -59,6 +59,13 @@
             #expect(PasteBackDelivery.delivered(.pasted).stampsPasteTime)
             #expect(PasteBackDelivery.delivered(.copiedOnly).stampsPasteTime)
             #expect(!PasteBackDelivery.unavailable.stampsPasteTime)
+        }
+
+        @Test("A paste given up because the app in front changed records no use")
+        func givenUpDuringPaste() async {
+            let log = Log()
+            #expect(await deliver(.text("hello"), answering: nil, into: log) == .switchedApps)
+            #expect(log.steps == ["hide", "wait", "paste", "end", "switched"])
         }
 
         @Test("A clip that could not be loaded changes nothing but closes the interval")

@@ -12,7 +12,7 @@ final class QuickPasteSession {
     var items: [ClipItem] = []
     var selectedIndex = 0
     var orderByLastUsed = false
-    private var pasteInFlight = false
+    private var pasteInFlight: UUID?
     private var revision = 0
 
     var selectedItem: ClipItem? {
@@ -21,6 +21,8 @@ final class QuickPasteSession {
 
     func replaceItems(_ newItems: [ClipItem], orderByLastUsed: Bool) {
         items = newItems
+        // A paste into iPhone Mirroring may still be waiting for its check.
+        pasteInFlight = nil
         self.orderByLastUsed = orderByLastUsed
         selectedIndex = 0
         revision &+= 1
@@ -54,12 +56,13 @@ final class QuickPasteSession {
     /// Keys, Return and clicks share one paste at a time: the panel only hides
     /// once the clip's content has loaded.
     func paste(_ item: ClipItem, asPlainText: Bool, using model: AppModel) {
-        guard !pasteInFlight else { return }
-        pasteInFlight = true
+        guard pasteInFlight == nil else { return }
+        let request = UUID()
+        pasteInFlight = request
         let delivery = model.pasteDelivering(item, asPlainText: asPlainText)
         Task { [weak self] in
             let result = await delivery.value
-            self?.pasteInFlight = false
+            if self?.pasteInFlight == request { self?.pasteInFlight = nil }
             // The clip could not be read, so the list is stale: show what is left.
             if result == .unavailable { await self?.refresh(using: model) }
         }
@@ -182,6 +185,7 @@ final class QuickPasteController: NSObject, NSWindowDelegate {
     ) {
         session.replaceItems(items, orderByLastUsed: model.panel.movePastedToTop)
         let panel = ensurePanel(model: model)
+        panel.title = AppLanguage.localizedString("Quick Paste")
         panel.holdHotkeyModifiers(heldModifiers)
         anchorCursor = cursor
         applyBackground(to: panel)
