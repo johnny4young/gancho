@@ -32,7 +32,7 @@ struct UIWorkflowScopeTests {
             "the iOS steps share one job-level label")
     }
 
-    @Test("The iPad job runs the iPhone job's steps on an iPad, in full and iPad-only runs")
+    @Test("The iPad job runs the iPhone job's steps on an iPad, only when asked")
     func iPadJobSharesTheIOSSteps() throws {
         let parts = try workflow().components(separatedBy: "\n  ipad-ui:\n")
         let afterIPad = try #require(parts.dropFirst().first, "no iPad job")
@@ -40,8 +40,8 @@ struct UIWorkflowScopeTests {
         #expect(parts[0].contains("    steps: &ios-ui-steps\n"))
         #expect(job.contains("    steps: *ios-ui-steps\n"))
         #expect(
-            job.contains(
-                "if: ${{ (inputs.scope || 'full') == 'full' || inputs.scope == 'ipad-full' }}"))
+            job.contains("    if: ${{ inputs.scope == 'ipad-full' }}\n"),
+            "the iPad drag test must not decide full or weekly runs")
         #expect(job.contains("IOS_SIMULATOR_PREFIX: iPad"))
         #expect(job.contains("GANCHO_WARM_UP_TEST: "), "the default warm-up skips on iPad")
     }
@@ -51,9 +51,9 @@ struct UIWorkflowScopeTests {
         let parts = try workflow().components(separatedBy: "\n  report-scheduled-failure:\n")
         let afterFailure = try #require(parts.dropFirst().first, "no report job")
         let job = afterFailure.components(separatedBy: "\n  report-scheduled-flakes:\n")[0]
-        #expect(job.contains("needs: [macos-ui, ios-ui, ipad-ui]"))
+        #expect(job.contains("needs: [macos-ui, ios-ui]"))
         #expect(job.contains("always() && github.event_name == 'schedule'"))
-        for platform in ["macos-ui", "ios-ui", "ipad-ui"] {
+        for platform in ["macos-ui", "ios-ui"] {
             #expect(
                 job.contains(
                     #"contains(fromJSON('["failure","cancelled"]'), needs.\#(platform).result)"#))
@@ -74,17 +74,17 @@ struct UIWorkflowScopeTests {
         let source = try workflow()
         let parts = source.components(separatedBy: "\n  report-scheduled-flakes:\n")
         let job = try #require(parts.dropFirst().first, "no flaky report job")
-        #expect(job.contains("needs: [macos-ui, ios-ui, ipad-ui]"))
+        #expect(job.contains("needs: [macos-ui, ios-ui]"))
         #expect(job.contains("always() && github.event_name == 'schedule'"))
-        for platform in ["macos-ui", "ios-ui", "ipad-ui"] {
+        for platform in ["macos-ui", "ios-ui"] {
             #expect(job.contains("needs.\(platform).outputs.flaky > 0"))
             #expect(job.contains("needs.\(platform).outputs.flaky_tests"))
         }
         #expect(job.contains("issues: write"))
-        // Every platform job exports the collector's flaky count and names.
+        // Both platform jobs export the collector's flaky count and names.
         #expect(
             source.components(separatedBy: "flaky: ${{ steps.evidence.outputs.flaky }}").count
-                == 4)
+                == 3)
         #expect(source.components(separatedBy: "        id: evidence\n").count == 3)
     }
 

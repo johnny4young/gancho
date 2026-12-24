@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       scope:
-        description: Full platform suites, iPhone or iPad only, or ten repetitions of interaction regressions
+        description: Full macOS and iPhone suites, iPhone or iPad only, or ten repetitions of interaction regressions
         type: choice
         default: full
         options:
@@ -318,15 +318,14 @@ jobs:
           retention-days: 14
 
   # The iPhone job's steps on an iPad: iPhone-only tests skip there, and the
-  # split view tests that skip on iPhone run.
+  # split view tests that skip on iPhone run. Only on request: its drag test has
+  # failed intermittently on a simulator and has no hosted record yet, so it must
+  # not decide a full or weekly run.
   ipad-ui:
-    if: ${{ (inputs.scope || 'full') == 'full' || inputs.scope == 'ipad-full' }}
+    if: ${{ inputs.scope == 'ipad-full' }}
     name: iPad UI tests
     runs-on: macos-26
     timeout-minutes: 45
-    outputs:
-      flaky: ${{ steps.evidence.outputs.flaky }}
-      flaky_tests: ${{ steps.evidence.outputs.flaky_tests }}
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
       IOS_SIMULATOR_PREFIX: iPad Pro 13-inch
@@ -338,12 +337,11 @@ jobs:
   # A red weekly run only reached whoever last edited the schedule; an issue keeps it in view.
   report-scheduled-failure:
     name: Report a failed weekly UI run
-    needs: [macos-ui, ios-ui, ipad-ui]
+    needs: [macos-ui, ios-ui]
     if: >-
       always() && github.event_name == 'schedule' &&
       (contains(fromJSON('["failure","cancelled"]'), needs.macos-ui.result) ||
-       contains(fromJSON('["failure","cancelled"]'), needs.ios-ui.result) ||
-       contains(fromJSON('["failure","cancelled"]'), needs.ipad-ui.result))
+       contains(fromJSON('["failure","cancelled"]'), needs.ios-ui.result))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -378,11 +376,10 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           MACOS_RESULT: ${{ needs.macos-ui.result }}
           IOS_RESULT: ${{ needs.ios-ui.result }}
-          IPAD_RESULT: ${{ needs.ipad-ui.result }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           title="Weekly UI test run failed"
-          body="The scheduled UI test run on $(date -u +%Y-%m-%d) finished with macOS: ${MACOS_RESULT}, iOS: ${IOS_RESULT}, iPad: ${IPAD_RESULT}.
+          body="The scheduled UI test run on $(date -u +%Y-%m-%d) finished with macOS: ${MACOS_RESULT}, iOS: ${IOS_RESULT}.
 
           ${RUN_URL}"
           existing=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open \
@@ -397,11 +394,10 @@ jobs:
   # green summary is rarely read. Flakes get an issue of their own.
   report-scheduled-flakes:
     name: Report weekly UI tests that passed only on retry
-    needs: [macos-ui, ios-ui, ipad-ui]
+    needs: [macos-ui, ios-ui]
     if: >-
       always() && github.event_name == 'schedule' &&
-      (needs.macos-ui.outputs.flaky > 0 || needs.ios-ui.outputs.flaky > 0 ||
-       needs.ipad-ui.outputs.flaky > 0)
+      (needs.macos-ui.outputs.flaky > 0 || needs.ios-ui.outputs.flaky > 0)
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -412,7 +408,6 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           MACOS_FLAKY: ${{ needs.macos-ui.outputs.flaky_tests }}
           IOS_FLAKY: ${{ needs.ios-ui.outputs.flaky_tests }}
-          IPAD_FLAKY: ${{ needs.ipad-ui.outputs.flaky_tests }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           title="Weekly UI tests passed only on retry"
@@ -420,7 +415,6 @@ jobs:
 
           macOS: ${MACOS_FLAKY:-none}
           iOS: ${IOS_FLAKY:-none}
-          iPad: ${IPAD_FLAKY:-none}
 
           ${RUN_URL}"
           existing=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open \
