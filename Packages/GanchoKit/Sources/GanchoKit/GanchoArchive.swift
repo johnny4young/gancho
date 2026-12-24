@@ -354,28 +354,9 @@ public enum GanchoArchive {
             }
             try emit(Data("]".utf8))
 
-            // Leave out sync stubs, not blank-named boards the person made.
-            let boardRows = try PinboardRow.filter(
-                sql: "NOT (isSystem = 0 AND name = '' AND needsUpload = 0 "
-                    + "AND syncSystemFields IS NULL)"
-            ).order(
-                Column("isSystem").desc, Column("sortIndex").asc,
-                Column("createdAt").asc, Column("id").asc
-            ).fetchAll(db)
-            let boards = boardRows.map(BoardArchiveRow.init(row:))
-            let exportedBoardIDs = Set(boards.map(\.id))
-
-            let membershipRows = try Row.fetchAll(
-                db,
-                sql: "SELECT clipID, boardID FROM clip_board ORDER BY clipID ASC, boardID ASC")
-            let memberships = membershipRows.compactMap { row -> BoardMembershipRow? in
-                let clipID: String = row["clipID"]
-                let boardID: String = row["boardID"]
-                guard exportedClipIDs.contains(clipID), exportedBoardIDs.contains(boardID) else {
-                    return nil
-                }
-                return BoardMembershipRow(clipID: clipID, boardID: boardID)
-            }
+            let boards = try BoardArchiveRow.fetchAll(db)
+            let memberships = try BoardMembershipRow.fetchAll(
+                db, clipIDs: exportedClipIDs, boardIDs: Set(boards.map(\.id)))
 
             return StreamedSnapshot(
                 clipCount: count,

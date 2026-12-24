@@ -15,7 +15,6 @@ extension StoreSnapshotMerge {
         policy: RetentionPolicy,
         now: Date
     ) async throws -> InspectionResult {
-        // swiftlint:enable function_parameter_count
         try await store.writer.read { db in
             var simulation = Simulation()
             for row in clips {
@@ -41,6 +40,28 @@ extension StoreSnapshotMerge {
             return InspectionResult(
                 inspection: inspection, protectableAtRiskClipIDs: risk.protectableIDs)
         }
+    }
+
+    /// Merge options that keep, as `protection` asks, the clips a purge would delete.
+    static func options(
+        for protection: GanchoArchive.RestoreProtection,
+        clips: [ClipRow],
+        boards: [BoardArchiveRow],
+        memberships: [BoardMembershipRow],
+        into store: GRDBClipboardStore,
+        policy: RetentionPolicy,
+        now: Date
+    ) async throws -> Options {
+        // swiftlint:enable function_parameter_count
+        if protection == .none { return Options() }
+        let atRisk = try await inspect(
+            clips: clips, boards: boards, memberships: memberships,
+            archiveVersion: GanchoArchive.currentVersion, into: store, policy: policy, now: now
+        ).protectableAtRiskClipIDs
+        if case .putAtRiskInBoard(let name) = protection {
+            return Options(protectionBoardName: name, atRiskClipIDs: atRisk)
+        }
+        return Options(pinAtRiskClipIDs: atRisk, atRiskClipIDs: atRisk)
     }
 
     private struct CopyKey: Hashable {

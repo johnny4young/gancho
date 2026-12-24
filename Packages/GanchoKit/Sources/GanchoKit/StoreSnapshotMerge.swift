@@ -47,6 +47,35 @@ struct BoardMembershipRow: Codable, Sendable, Equatable {
     var boardID: String
 }
 
+extension BoardArchiveRow {
+    /// The boards of a store to carry over: every one but the unnamed stubs sync
+    /// creates. Boards a person left without a name are kept.
+    static func fetchAll(_ db: Database) throws -> [BoardArchiveRow] {
+        try PinboardRow.filter(
+            sql: "NOT (isSystem = 0 AND name = '' AND needsUpload = 0 "
+                + "AND syncSystemFields IS NULL)"
+        ).order(
+            Column("isSystem").desc, Column("sortIndex").asc,
+            Column("createdAt").asc, Column("id").asc
+        ).fetchAll(db).map(BoardArchiveRow.init(row:))
+    }
+}
+
+extension BoardMembershipRow {
+    static func fetchAll(
+        _ db: Database, clipIDs: Set<String>, boardIDs: Set<String>
+    ) throws -> [BoardMembershipRow] {
+        try Row.fetchAll(
+            db, sql: "SELECT clipID, boardID FROM clip_board ORDER BY clipID ASC, boardID ASC"
+        ).compactMap { row in
+            let clipID: String = row["clipID"]
+            let boardID: String = row["boardID"]
+            guard clipIDs.contains(clipID), boardIDs.contains(boardID) else { return nil }
+            return BoardMembershipRow(clipID: clipID, boardID: boardID)
+        }
+    }
+}
+
 /// Transactional clip + board + membership merge engine shared across portable
 /// archive restores and archived-store recovery merges.
 enum StoreSnapshotMerge {
