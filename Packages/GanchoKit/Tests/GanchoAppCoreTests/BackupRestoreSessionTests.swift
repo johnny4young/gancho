@@ -19,9 +19,9 @@ struct BackupRestoreSessionTests {
     @Test("At-risk clips leave a question that waits for an answer")
     func atRiskWaits() async {
         let session = BackupRestoreSession()
-        await session.begin(url) {
+        await session.begin(url, in: 0) { _ in
             inspection(atRisk: 2)
-        } restore: {
+        } restore: { _ in
             Issue.record("must ask first")
             return summary
         }
@@ -30,16 +30,16 @@ struct BackupRestoreSessionTests {
         #expect(session.isBusy)
         #expect(session.outcome == nil)
 
-        await session.begin(url) {
+        await session.begin(url, in: 0) { _ in
             Issue.record("busy")
             return inspection(atRisk: 0)
-        } restore: {
+        } restore: { _ in
             summary
         }
 
         // The dialog clears the question before its action runs.
         session.cancel()
-        await session.confirm { summary }
+        await session.confirm(in: 0) { _ in summary }
         #expect(session.pending == nil)
         #expect(!session.isBusy)
         #expect(session.outcome == .restored(summary))
@@ -48,15 +48,27 @@ struct BackupRestoreSessionTests {
     @Test("With nothing at risk it restores right away, and failures are reported")
     func restoresOrFails() async {
         let session = BackupRestoreSession()
-        await session.begin(url) {
+        await session.begin(url, in: 0) { _ in
             inspection(atRisk: 0)
-        } restore: {
+        } restore: { _ in
             summary
         }
         #expect(session.outcome == .restored(summary))
-        await session.begin(url) {
+        await session.begin(url, in: 0) { _ in
             throw CocoaError(.fileReadCorruptFile)
-        } restore: {
+        } restore: { _ in
+            summary
+        }
+        #expect(session.outcome == .failed)
+        #expect(!session.isBusy)
+    }
+
+    @Test("A history that never opened reports a failure instead of doing nothing")
+    func missingStoreFails() async {
+        let session = BackupRestoreSession()
+        await session.begin(url, in: Int?.none) { _ in
+            inspection(atRisk: 0)
+        } restore: { _ in
             summary
         }
         #expect(session.outcome == .failed)

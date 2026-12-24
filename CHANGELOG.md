@@ -13,11 +13,11 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
   so a clip that a board protected from the history limit stays protected after
   you restore it. If other clips are older than the limit, including clips already
   in your history, Gancho asks first and can put them in a **Restored** board, pin
-  them or, on the Mac, keep history forever when your plan would still show them.
-  Closing Settings no longer loses that question. A backup no longer undoes newer
-  pins and boards, and a deletion still waiting for iCloud no longer removes what
-  you restored. Older backups still restore; an older Gancho version refuses a new
-  one.
+  them or, on the Mac with iCloud sync off, keep history forever when your plan
+  would still show them. Closing Settings no longer loses that question. A backup no
+  longer undoes newer pins and boards, or newer text and titles in iCloud, and a
+  deletion still waiting for iCloud no longer removes what you restored. Older
+  backups still restore; an older Gancho version refuses a new one.
 - Align post-release documentation, the bilingual website, the Sparkle feed
   mirror, and Homebrew cask metadata with the published v0.15.0 DMG.
   Physical-device and macOS 15 VM acceptance remain pending; the published app,

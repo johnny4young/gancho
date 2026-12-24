@@ -127,7 +127,7 @@ enum StoreSnapshotMerge {
     ) async throws -> Summary {
         try await store.writer.write { db in
             let preexisting = try PreexistingBoards(in: db)
-            var clipState = try mergeClips(clips, options: options, now: now, in: db)
+            var clipState = try mergeClips(clips, options: options, in: db)
             clipState.createdBoardIDs = createdBoardIDs(from: boards, in: preexisting)
             var nextSortIndex =
                 (try Int.fetchOne(db, sql: "SELECT MAX(sortIndex) FROM pinboard") ?? -1) + 1
@@ -141,7 +141,7 @@ enum StoreSnapshotMerge {
                 nextSortIndex: &nextSortIndex, boardsCreated: &boardsCreated, now: now, in: db)
             let membershipsAdded = try applyMemberships(
                 memberships, clipState: clipState, boardIDMap: boardIDMap,
-                protectionBoardID: protectionBoardID, now: now, in: db)
+                protectionBoardID: protectionBoardID, in: db)
             return Summary(
                 inserted: clipState.inserted,
                 skippedDuplicates: clipState.skippedDuplicates,
@@ -211,20 +211,32 @@ extension StoreSnapshotMerge {
         return UUID().uuidString
     }
 
-    private static func pin(_ clipID: String, now: Date, in db: Database) throws {
+    /// Queues restored curation for upload without making the archived text and
+    /// title look newer than the iCloud copy. `mark` says what must survive it.
+    private static func queueUpload(
+        _ clipID: String, mark: Int, isInserted: Bool, in db: Database
+    ) throws {
         try db.execute(
             sql: """
                 UPDATE clip
-                SET isPinned = 1, isArchived = 0,
-                    needsUpload = CASE WHEN isSensitive = 0 THEN 1 ELSE 0 END,
-                    updatedAt = ?
+                SET isArchived = 0,
+                    needsUpload = CASE WHEN isSensitive = 0 THEN MAX(needsUpload, ?) ELSE 0 END
                 WHERE id = ?
                 """,
-            arguments: [now, clipID])
+            arguments: [mark, clipID])
+        guard !isInserted,
+            let updatedAt = try Date.fetchOne(
+                db, sql: "SELECT updatedAt FROM clip WHERE id = ?", arguments: [clipID])
+        else { return }
+        // The next stored millisecond: a new revision for an upload in flight,
+        // and the same order in its boards.
+        try db.execute(
+            sql: "UPDATE clip SET updatedAt = ? WHERE id = ?",
+            arguments: [updatedAt.addingTimeInterval(0.0015), clipID])
     }
 
     private static func mergeClips(
-        _ clips: [ClipRow], options: Options, now: Date, in db: Database
+        _ clips: [ClipRow], options: Options, in db: Database
     ) throws -> ClipMergeState {
         var state = ClipMergeState()
         for row in clips {
@@ -249,7 +261,11 @@ extension StoreSnapshotMerge {
                     state.keptClipIDMap[canonical] = existing.id
                 }
                 if !existing.isPinned, pinsAtRisk || (appliesCuration && row.isPinned) {
-                    try pin(existing.id, now: now, in: db)
+                    try db.execute(
+                        sql: "UPDATE clip SET isPinned = 1 WHERE id = ?", arguments: [existing.id])
+                    try queueUpload(
+                        existing.id, mark: pinsAtRisk ? UploadMark.restoredPin : UploadMark.pending,
+                        isInserted: state.insertedClipIDs.contains(existing.id), in: db)
                 }
                 continue
             }
@@ -273,12 +289,12 @@ extension StoreSnapshotMerge {
             if try ClipRow.filter(key: fresh.id).fetchCount(db) > 0 {
                 fresh.id = UUID().uuidString
             }
-            if pinsAtRisk {
-                fresh.isPinned = true
-                // Without a newer stamp, the iCloud copy would undo the pin.
-                fresh.updatedAt = now
-            }
+            if pinsAtRisk { fresh.isPinned = true }
             try fresh.insert(db)
+            if pinsAtRisk {
+                try queueUpload(
+                    fresh.id, mark: UploadMark.restoredPin, isInserted: true, in: db)
+            }
             state.clipIDMap[row.id] = fresh.id
             state.clipIDMap[canonical] = fresh.id
             if isAtRisk { state.atRiskClipIDs.append(fresh.id) }
@@ -434,7 +450,6 @@ extension StoreSnapshotMerge {
         clipState: ClipMergeState,
         boardIDMap: [String: String],
         protectionBoardID: String?,
-        now: Date,
         in db: Database
     ) throws -> Int {
         var added = 0
@@ -444,16 +459,9 @@ extension StoreSnapshotMerge {
                 arguments: [clipID, boardID])
             guard db.changesCount > 0 else { return }
             added += 1
-            // The newer stamp keeps the iCloud copy from undoing the membership.
-            try db.execute(
-                sql: """
-                    UPDATE clip
-                    SET isArchived = 0,
-                        needsUpload = CASE WHEN isSensitive = 0 THEN 1 ELSE 0 END,
-                        updatedAt = ?
-                    WHERE id = ?
-                    """,
-                arguments: [now, clipID])
+            try queueUpload(
+                clipID, mark: UploadMark.restoredBoards,
+                isInserted: clipState.insertedClipIDs.contains(clipID), in: db)
         }
         for membership in memberships {
             try Task.checkCancellation()

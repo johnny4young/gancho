@@ -112,7 +112,10 @@ struct IOSSettingsView: View {
             .navigationTitle(Text("Settings"))
             .sheet(item: $guide) { IOSOnboardingGuideSheet(guide: $0) }
             // On the form: a row scrolled out of view could not present it.
-            .modifier(RestoreProtectionDialog())
+            .modifier(
+                RestoreProtectionDialog(
+                    isBlocked: showImporter || showExporter || guide != nil)
+            )
             .task {
                 snippetCount = await model.snippetList().count
                 maskedCount = await model.maskedCount()
@@ -245,14 +248,36 @@ struct GanchoArchiveDocument: FileDocument {
 
 private struct RestoreProtectionDialog: ViewModifier {
     @Environment(IOSAppModel.self) private var model
+    /// Another sheet is up; the question waits for it.
+    let isBlocked: Bool
+    @State private var isPresented = false
+
+    private struct Trigger: Equatable {
+        let pendingID: UUID?
+        let isBlocked: Bool
+    }
 
     func body(content: Content) -> some View {
         content
+            .task(id: Trigger(pendingID: model.backupRestore.pending?.id, isBlocked: isBlocked)) {
+                guard model.backupRestore.pending != nil, !isBlocked else {
+                    isPresented = false
+                    return
+                }
+                // The file picker reports its result before it leaves the
+                // screen, and a dialog shown over it would be dropped.
+                try? await Task.sleep(for: .milliseconds(600))
+                guard !Task.isCancelled else { return }
+                isPresented = true
+            }
             .confirmationDialog(
                 "Older clips would be deleted",
                 isPresented: Binding(
-                    get: { model.backupRestore.pending != nil },
-                    set: { if !$0 { model.backupRestore.cancel() } }),
+                    get: { isPresented },
+                    set: {
+                        isPresented = $0
+                        if !$0 { model.backupRestore.cancel() }
+                    }),
                 titleVisibility: .visible,
                 presenting: model.backupRestore.pending
             ) { pending in

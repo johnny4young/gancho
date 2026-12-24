@@ -99,7 +99,7 @@ extension GRDBClipboardStore: ClipSensitivityMutating {
                     INSERT OR REPLACE INTO sync_tombstone (recordID, deletedAt)
                     SELECT id, ? FROM clip
                     WHERE id = ? AND isSensitive = 0
-                      AND (syncSystemFields IS NOT NULL OR needsUpload = 1)
+                      AND (syncSystemFields IS NOT NULL OR needsUpload > 0)
                     """,
                 arguments: [now, id.uuidString])
             let retracted = db.changesCount == 1

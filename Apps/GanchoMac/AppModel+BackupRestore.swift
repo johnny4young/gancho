@@ -7,12 +7,13 @@ import GanchoKit
 /// clips still arrives after that window closes or shows another section.
 extension AppModel {
     func restoreBackup(from url: URL) {
-        guard !backupRestore.isBusy, let store = grdbForEngines else { return }
+        guard !backupRestore.isBusy else { return }
+        let store = grdbForEngines
         let policy = retentionPolicy
         Task {
-            await backupRestore.begin(url) {
+            await backupRestore.begin(url, in: store) { store in
                 try await GanchoArchive.inspectRestore(from: url, into: store, policy: policy)
-            } restore: {
+            } restore: { store in
                 try await GanchoArchive.restore(from: url, into: store)
             }
             if backupRestore.pending != nil {
@@ -24,7 +25,7 @@ extension AppModel {
     }
 
     func confirmBackupRestore(from url: URL, choice: RestoreProtectionChoice) {
-        guard let store = grdbForEngines else { return }
+        let store = grdbForEngines
         let previousPolicy = retentionPolicy
         if choice == .keepForever {
             retentionPolicy = previousPolicy.keepingHistoryForever()
@@ -37,7 +38,7 @@ extension AppModel {
             case .keepForever, .restoreAnyway: .none
             }
         Task {
-            await backupRestore.confirm {
+            await backupRestore.confirm(in: store) { store in
                 try await GanchoArchive.restore(
                     from: url, into: store, protection: protection, policy: policy)
             }

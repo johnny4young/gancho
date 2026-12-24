@@ -28,22 +28,28 @@ public final class BackupRestoreSession {
     public var isBusy: Bool { isRunning || pending != nil }
 
     /// Restores right away when nothing is at risk; otherwise leaves `pending` set.
-    /// Does nothing while another restore is busy.
-    public func begin(
+    /// Does nothing while another restore is busy, and fails when the history
+    /// itself could not be opened.
+    public func begin<Store: Sendable>(
         _ url: URL,
-        inspect: () async throws -> GanchoArchive.RestoreInspection,
-        restore: () async throws -> GanchoArchive.RestoreSummary
+        in store: Store?,
+        inspect: (Store) async throws -> GanchoArchive.RestoreInspection,
+        restore: (Store) async throws -> GanchoArchive.RestoreSummary
     ) async {
         guard !isBusy else { return }
+        guard let store else {
+            outcome = .failed
+            return
+        }
         isRunning = true
         outcome = nil
         defer { isRunning = false }
         do {
-            let inspection = try await inspect()
+            let inspection = try await inspect(store)
             if inspection.atRiskProtectable > 0 {
                 pending = Pending(url: url, inspection: inspection)
             } else {
-                outcome = .restored(try await restore())
+                outcome = .restored(try await restore(store))
             }
         } catch {
             outcome = .failed
@@ -51,14 +57,19 @@ public final class BackupRestoreSession {
     }
 
     /// Runs the restore the person confirmed.
-    public func confirm(
-        restore: () async throws -> GanchoArchive.RestoreSummary
+    public func confirm<Store: Sendable>(
+        in store: Store?,
+        restore: (Store) async throws -> GanchoArchive.RestoreSummary
     ) async {
         guard !isRunning else { return }
-        isRunning = true
         pending = nil
+        guard let store else {
+            outcome = .failed
+            return
+        }
+        isRunning = true
         defer { isRunning = false }
-        do { outcome = .restored(try await restore()) } catch { outcome = .failed }
+        do { outcome = .restored(try await restore(store)) } catch { outcome = .failed }
     }
 
     public func cancel() { pending = nil }

@@ -41,6 +41,15 @@ A restore is a merge. It never deletes a clip or a board.
 - **Clips at risk:** `inspectRestore` counts clips that the history limit or their
   own expiry would delete, both archived clips and their copies already here. The
   protection chosen by the person applies to all of them.
+- **iCloud copies:** a restored clip keeps its archived `updatedAt`, so a newer
+  iCloud copy still brings its text, title and pin. The boards the restore gave the
+  clip, and the pin when the person chose it as protection, are added to that copy
+  and uploaded. `clip.needsUpload` holds this as a mark above 1 (`UploadMark`) that
+  survives an iCloud account reset and is cleared once iCloud has the result. After
+  that, later changes from other devices win as usual.
+- **Keep history forever:** offered only on the Mac, when sync is off and the plan
+  would still show the clips. With sync on, an iPhone would still apply its own
+  one-year limit and sync the deletions.
 - **Known limit:** a deletion that iCloud already confirmed, but that this device
   has not fetched yet, has no local tombstone. The next fetch can still delete the
   restored row.

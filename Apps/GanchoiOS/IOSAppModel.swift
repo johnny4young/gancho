@@ -1303,14 +1303,15 @@ final class IOSAppModel {
     /// Starts on the model, so the question about older clips still arrives
     /// after Settings closes.
     func restoreBackup(from url: URL) {
-        guard !backupRestore.isBusy, let grdb = grdbForEngines else { return }
+        guard !backupRestore.isBusy else { return }
+        let store = grdbForEngines
         let policy = RetentionPolicy.load(from: SharedCapture.preferences)
         Task {
-            await backupRestore.begin(url) {
+            await backupRestore.begin(url, in: store) { grdb in
                 try await Self.accessing(url) {
                     try await GanchoArchive.inspectRestore(from: url, into: grdb, policy: policy)
                 }
-            } restore: {
+            } restore: { grdb in
                 try await Self.accessing(url) {
                     try await GanchoArchive.restore(from: url, into: grdb)
                 }
@@ -1320,10 +1321,10 @@ final class IOSAppModel {
     }
 
     func confirmBackupRestore(from url: URL, protection: GanchoArchive.RestoreProtection) {
-        guard let grdb = grdbForEngines else { return }
+        let store = grdbForEngines
         let policy = RetentionPolicy.load(from: SharedCapture.preferences)
         Task {
-            await backupRestore.confirm {
+            await backupRestore.confirm(in: store) { grdb in
                 try await Self.accessing(url) {
                     try await GanchoArchive.restore(
                         from: url, into: grdb, protection: protection, policy: policy)

@@ -217,12 +217,22 @@ extension SyncLocalStore {
     }
 }
 
+/// Values of `clip.needsUpload` above a plain edit. A restored clip takes a
+/// newer iCloud copy like any other, but keeps what its restore must protect.
+enum UploadMark {
+    static let none = 0
+    static let pending = 1
+    static let restoredBoards = 2
+    /// The boards and the pin.
+    static let restoredPin = 3
+}
+
 extension GRDBClipboardStore: SyncLocalStore {
     /// A clip the cloud has not seen, or has seen an older version of.
     /// Sensitive clips never leave the device, and a clip too large to sync
     /// (`needsUpload = -1`) waits for its next edit.
     static let pendingUploadPredicate =
-        "isSensitive = 0 AND ((syncSystemFields IS NULL AND needsUpload != -1) OR needsUpload = 1)"
+        "isSensitive = 0 AND ((syncSystemFields IS NULL AND needsUpload != -1) OR needsUpload > 0)"
 
     public func pendingUploads() async throws -> [(item: ClipItem, content: ClipContent?)] {
         let rows = try await writer.read { db in
@@ -297,9 +307,13 @@ extension GRDBClipboardStore: SyncLocalStore {
                 unchanged = Self.isSameRevision(current, uploadedAt)
             }
             try db.execute(
-                sql:
-                    "UPDATE clip SET syncSystemFields = ?, needsUpload = ? WHERE id = ? AND isSensitive = 0",
-                arguments: [systemFields, unchanged ? 0 : 1, id.uuidString])
+                sql: """
+                    UPDATE clip
+                    SET syncSystemFields = ?,
+                        needsUpload = CASE WHEN ? THEN 0 ELSE MAX(needsUpload, 1) END
+                    WHERE id = ? AND isSensitive = 0
+                    """,
+                arguments: [systemFields, unchanged, id.uuidString])
             guard db.changesCount == 0 else { return }
             // The upload landed after the clip became a secret: retract it.
             try db.execute(
@@ -328,7 +342,8 @@ extension GRDBClipboardStore: SyncLocalStore {
     public func markNeedsUpload(id: UUID) async throws {
         try await writer.write { db in
             try db.execute(
-                sql: "UPDATE clip SET needsUpload = 1 WHERE id = ? AND isSensitive = 0",
+                sql:
+                    "UPDATE clip SET needsUpload = MAX(needsUpload, 1) WHERE id = ? AND isSensitive = 0",
                 arguments: [id.uuidString])
         }
     }
@@ -460,7 +475,7 @@ extension GRDBClipboardStore: SyncLocalStore {
                     sql: """
                         UPDATE clip
                         SET syncSystemFields = ?,
-                            needsUpload = CASE WHEN needsUpload = -1 THEN -1 ELSE 1 END
+                            needsUpload = CASE WHEN needsUpload = -1 THEN -1 ELSE MAX(needsUpload, 1) END
                         WHERE id = ?
                         """,
                     arguments: [systemFields, item.id.uuidString])
@@ -482,10 +497,13 @@ extension GRDBClipboardStore: SyncLocalStore {
                         lastUsedAt = COALESCE(MAX(lastUsedAt, ?), lastUsedAt, ?), kind = ?,
                         title = ?, preview = ?, contentHash = ?,
                         sourceAppBundleID = ?, sourceDeviceName = ?,
-                        isPinned = ?, isSensitive = ?, expiresAt = ?, tags = ?,
+                        isPinned = CASE WHEN needsUpload = \(UploadMark.restoredPin) THEN 1 ELSE ? END,
+                        isSensitive = ?, expiresAt = ?, tags = ?,
                         parts = CASE WHEN ? IS NOT NULL THEN ? WHEN contentText IS ? THEN parts
                             ELSE NULL END,
-                        syncSystemFields = ?, needsUpload = 0
+                        syncSystemFields = ?,
+                        needsUpload = CASE WHEN needsUpload >= \(UploadMark.restoredBoards)
+                            THEN needsUpload ELSE 0 END
                     WHERE id = ?
                     """,
                 arguments: [
@@ -640,14 +658,37 @@ extension GRDBClipboardStore: SyncLocalStore {
             guard applied else { continue }
             do {
                 try db.inSavepoint {
-                    try setBoardMembership(
-                        clipID: change.item.id, boardIDs: change.boardIDs, in: db)
+                    let boardIDs = try mergeRestoredBoards(into: change, in: db)
+                    try setBoardMembership(clipID: change.item.id, boardIDs: boardIDs, in: db)
                     return .commit
                 }
             } catch {
                 summary.failed += 1
             }
         }
+    }
+
+    /// The remote boards plus the ones a restore put this clip in. Clears the
+    /// mark when the remote already has everything the restore wanted to keep.
+    private func mergeRestoredBoards(
+        into change: RemoteClipChange, in db: Database
+    ) throws -> Set<UUID> {
+        let id = change.item.id.uuidString
+        let mark =
+            try Int.fetchOne(db, sql: "SELECT needsUpload FROM clip WHERE id = ?", arguments: [id])
+            ?? UploadMark.none
+        guard mark >= UploadMark.restoredBoards else { return change.boardIDs }
+        let restored = Set(
+            try String.fetchAll(
+                db, sql: "SELECT boardID FROM clip_board WHERE clipID = ?", arguments: [id]
+            ).compactMap(UUID.init(uuidString:)))
+        let hasPin = mark != UploadMark.restoredPin || change.item.isPinned
+        if hasPin, restored.isSubset(of: change.boardIDs) {
+            try db.execute(
+                sql: "UPDATE clip SET needsUpload = ? WHERE id = ?",
+                arguments: [UploadMark.none, id])
+        }
+        return change.boardIDs.union(restored)
     }
 
     private func applyRemoteBoards(
@@ -741,7 +782,8 @@ extension GRDBClipboardStore: SyncLocalStore {
                 sql: """
                     UPDATE clip
                     SET syncSystemFields = NULL,
-                        needsUpload = CASE WHEN isSensitive = 0 THEN 1 ELSE 0 END
+                        needsUpload = CASE WHEN isSensitive = 0
+                            THEN MAX(needsUpload, 1) ELSE 0 END
                     """)
         }
     }

@@ -291,7 +291,7 @@ extension GRDBClipboardStore {
         // other devices take an equal-timestamp remote, so the upload wins.
         if eligibleBoardIDs.count != boardIDs.count {
             try db.execute(
-                sql: "UPDATE clip SET needsUpload = 1 WHERE id = ?",
+                sql: "UPDATE clip SET needsUpload = MAX(needsUpload, 1) WHERE id = ?",
                 arguments: [clipID.uuidString])
         }
     }

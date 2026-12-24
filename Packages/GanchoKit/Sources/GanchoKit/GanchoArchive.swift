@@ -82,9 +82,11 @@ public enum GanchoArchive {
         /// Free, which archives what is past its own limits.
         public var foreverKeepsVisibleOnFree: Bool
 
-        /// "Keep history forever" is only worth offering when it would work.
-        public func offersKeepForever(tier: UserTier) -> Bool {
-            atRiskByWindow > 0 && (tier == .pro || foreverKeepsVisibleOnFree)
+        /// "Keep history forever" is only worth offering when it would work. With
+        /// sync on, another device's own limit still deletes the clips everywhere.
+        public func offersKeepForever(tier: UserTier, syncEnabled: Bool) -> Bool {
+            !syncEnabled && atRiskByWindow > 0
+                && (tier == .pro || foreverKeepsVisibleOnFree)
         }
 
         public var atRiskProtectable: Int {

@@ -62,7 +62,9 @@ struct BackupRestoreProtectionSheet: View {
 
     private var choices: [RestoreProtectionChoice] {
         RestoreProtectionChoice.allCases.filter {
-            $0 != .keepForever || inspection.offersKeepForever(tier: model.tier)
+            $0 != .keepForever
+                || inspection.offersKeepForever(
+                    tier: model.tier, syncEnabled: model.syncController.isEnabled)
         }
     }
 
