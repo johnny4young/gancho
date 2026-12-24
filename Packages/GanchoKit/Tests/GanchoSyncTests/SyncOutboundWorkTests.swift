@@ -437,7 +437,9 @@ extension SyncOutboundWorkTests {
             source.clean()
             target.clean()
         }
-        let old = Date().addingTimeInterval(-400 * 86_400)
+        // Whole seconds: the store keeps milliseconds, and a rounded-up date
+        // would make the same server copy look older.
+        let old = Date(timeIntervalSince1970: 1_600_000_000)
         let item = ClipItem(
             createdAt: old, updatedAt: old, preview: "synthetic", contentHash: "old")
         try await source.store.insert(item, content: .text("synthetic"))
