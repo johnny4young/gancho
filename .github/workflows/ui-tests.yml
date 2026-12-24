@@ -6,12 +6,13 @@ on:
   workflow_dispatch:
     inputs:
       scope:
-        description: Full platform suites, iOS only, or ten repetitions of interaction regressions
+        description: Full macOS and iPhone suites, iPhone or iPad only, or ten repetitions of interaction regressions
         type: choice
         default: full
         options:
           - full
           - ios-full
+          - ipad-full
           - interaction-stress
           - ios-interaction-stress
           - feature-stress
@@ -26,7 +27,7 @@ concurrency:
 
 jobs:
   macos-ui:
-    if: ${{ inputs.scope != 'ios-interaction-stress' && inputs.scope != 'ios-full' }}
+    if: ${{ inputs.scope != 'ios-interaction-stress' && inputs.scope != 'ios-full' && inputs.scope != 'ipad-full' }}
     name: ${{ inputs.scope == 'feature-stress' && 'macOS feature stress (10x)' || inputs.scope == 'interaction-stress' && 'macOS interaction stress (10x)' || 'macOS UI tests' }}
     runs-on: macos-26
     # The full suite outgrew 45 minutes, and ten stress rounds need as long.
@@ -164,7 +165,7 @@ jobs:
 
   ios-ui:
     # Stress is additional evidence, never a replacement for a full platform run.
-    if: ${{ inputs.scope != 'interaction-stress' }}
+    if: ${{ inputs.scope != 'interaction-stress' && inputs.scope != 'ipad-full' }}
     name: ${{ inputs.scope == 'feature-stress' && 'iOS feature stress (10x)' || inputs.scope == 'ios-interaction-stress' && 'iOS context interaction stress (10x)' || 'iOS UI tests' }}
     runs-on: macos-26
     timeout-minutes: 45
@@ -173,7 +174,9 @@ jobs:
       flaky_tests: ${{ steps.evidence.outputs.flaky_tests }}
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
-    steps:
+      IOS_SIMULATOR_PREFIX: iPhone
+      UI_EVIDENCE_LABEL: ${{ inputs.scope == 'feature-stress' && 'iOS feature stress (10x)' || inputs.scope == 'ios-interaction-stress' && 'iOS context interaction stress (10x)' || 'iOS UI tests' }}
+    steps: &ios-ui-steps
       - uses: actions/checkout@v7
 
       - name: Record toolchain
@@ -201,16 +204,16 @@ jobs:
           ./scripts/fetch-sparkle.sh
           xcodegen generate
 
-      - name: Select newest available iPhone simulator
+      - name: Select newest available simulator
         run: |
           runtime=$(xcrun simctl list runtimes available -j \
             | jq -r '[.runtimes[] | select(.platform == "iOS")] | sort_by(.version) | last | .identifier')
           simulator=$(xcrun simctl list devices available -j \
-            | jq -r --arg runtime "$runtime" \
-              '.devices[$runtime] | map(select(.name | startswith("iPhone"))) | first | .udid')
+            | jq -r --arg runtime "$runtime" --arg prefix "$IOS_SIMULATOR_PREFIX" \
+              '.devices[$runtime] | map(select(.name | startswith($prefix))) | first | .udid')
           if [[ -z "$runtime" || "$runtime" == "null" || \
                 -z "$simulator" || "$simulator" == "null" ]]; then
-            echo "::error::No available iOS iPhone simulator was found"
+            echo "::error::No available $IOS_SIMULATOR_PREFIX simulator was found"
             exit 1
           fi
           echo "Selected runtime: $runtime"
@@ -250,7 +253,7 @@ jobs:
           mkdir -p build
           set -o pipefail
           case "$GANCHO_IOS_UI_SCOPE" in
-            full|ios-full)
+            full|ios-full|ipad-full)
               # Same single retry as the macOS full suite; stress scopes never retry.
               test_arguments=(-retry-tests-on-failure -test-iterations 2 \
                 -only-testing:GanchoiOSUITests)
@@ -282,8 +285,7 @@ jobs:
         if: always()
         env:
           # Only the full suites retry a failed test; see the test step.
-          UI_EVIDENCE_RETRIED: ${{ ((inputs.scope || 'full') == 'full' || inputs.scope == 'ios-full') && '1' || '0' }}
-          UI_EVIDENCE_LABEL: ${{ inputs.scope == 'feature-stress' && 'iOS feature stress (10x)' || inputs.scope == 'ios-interaction-stress' && 'iOS context interaction stress (10x)' || 'iOS UI tests' }}
+          UI_EVIDENCE_RETRIED: ${{ ((inputs.scope || 'full') == 'full' || inputs.scope == 'ios-full' || inputs.scope == 'ipad-full') && '1' || '0' }}
         run: |
           ./scripts/collect-ui-test-evidence.sh \
             build/ios-ui.xcresult "$UI_EVIDENCE_LABEL" build/ios-ui-evidence
@@ -291,8 +293,6 @@ jobs:
       - name: Report iOS app-target coverage
         if: always()
         continue-on-error: true
-        env:
-          UI_EVIDENCE_LABEL: ${{ inputs.scope == 'feature-stress' && 'iOS feature stress (10x)' || inputs.scope == 'ios-interaction-stress' && 'iOS context interaction stress (10x)' || 'iOS UI tests' }}
         run: |
           # pipefail so a broken reporter shows as a failed step
           # instead of inheriting tee's exit 0.
@@ -306,7 +306,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: ios-ui-${{ github.run_id }}-${{ github.run_attempt }}
+          name: ${{ github.job }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
             build/ios-ui.xcresult
             build/ios-ui.log
@@ -316,6 +316,23 @@ jobs:
             build/ios-ui-evidence
           if-no-files-found: warn
           retention-days: 14
+
+  # The iPhone job's steps on an iPad: iPhone-only tests skip there, and the
+  # split view tests that skip on iPhone run. Only on request: its drag test has
+  # failed intermittently on a simulator and has no hosted record yet, so it must
+  # not decide a full or weekly run.
+  ipad-ui:
+    if: ${{ inputs.scope == 'ipad-full' }}
+    name: iPad UI tests
+    runs-on: macos-26
+    timeout-minutes: 45
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+      IOS_SIMULATOR_PREFIX: iPad Pro 13-inch
+      UI_EVIDENCE_LABEL: iPad UI tests
+      # The default warm-up case is iPhone only.
+      GANCHO_WARM_UP_TEST: GanchoiOSUITests/IOSOnboardingUITests
+    steps: *ios-ui-steps
 
   # A red weekly run only reached whoever last edited the schedule; an issue keeps it in view.
   report-scheduled-failure:

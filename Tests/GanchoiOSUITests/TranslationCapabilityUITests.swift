@@ -3,6 +3,7 @@ import XCTest
 final class TranslationCapabilityUITests: XCTestCase {
     @MainActor
     func testInstalledPairOfferedWithoutGenerativeModel() throws {
+        try requirePhoneIdiom("detail sheet grabber flow is iPhone only")
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchArguments = [
