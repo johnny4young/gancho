@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 import GRDB
 
@@ -11,23 +12,26 @@ extension ArchivedStoreRecovery {
         public var membershipsAdded: Int
         public var skippedSensitive: Int
         public var missingBlobs: Int
-        /// Blobs no key here opens, or that could not be read this time.
+        /// Blobs that no reachable key opened, or that could not be read. They keep
+        /// the archive from being retired.
         public var damagedBlobs: Int
+        public var savedFiltersAdded: Int
+        public var recipesAdded: Int
     }
 
     private struct ExtractedArchive {
         let clips: [ClipRow]
         let boards: [BoardArchiveRow]
         let memberships: [BoardMembershipRow]
-        let passphrase: String
+        let definitions: StoreSnapshotMerge.SavedDefinitions
     }
 
     private enum BlobTransferStatus {
         case ok
+        /// The archive does not have it.
         case missing
-        case damaged
-        /// Its file could not be read; another try may.
-        case unreadable
+        /// The archive has it, but it can't be read with the keys in reach.
+        case unrecovered
     }
 
     private struct PreparedClips {
@@ -79,7 +83,8 @@ extension ArchivedStoreRecovery {
 
     /// Transactionally merges clips, boards, memberships, and re-sealed blobs
     /// from an archived store into the live store, then retires the archive to
-    /// `.merged-archive-*`. Never imports sync state, tombstones, or MCP logs.
+    /// `.merged-archive-*`. Saved filters and recipes come too; sync state,
+    /// tombstones, search history, usage counts, and MCP logs do not.
     @discardableResult
     public static func merge(
         archive: RecoverableStoreArchive,
@@ -129,7 +134,8 @@ extension ArchivedStoreRecovery {
         defer { ownership?.release() }
 
         let prepared = try transferBlobs(
-            for: filteredClips, from: archiveURL, passphrase: extracted.passphrase, into: store)
+            for: filteredClips, from: archiveURL, keys: reachableKeys(from: keychain).map(\.1),
+            into: store)
 
         let mergeOptions = try await StoreSnapshotMerge.options(
             for: protection, clips: prepared.clips, boards: extracted.boards,
@@ -140,9 +146,11 @@ extension ArchivedStoreRecovery {
 
         let merged = try await StoreSnapshotMerge.merge(
             clips: prepared.clips, boards: extracted.boards, memberships: extracted.memberships,
-            into: store, options: mergeOptions, now: now)
+            definitions: extracted.definitions, into: store, options: mergeOptions, now: now)
 
-        if prepared.count(.unreadable) == 0 {
+        // Retiring starts the countdown to deletion, so an archive that still
+        // holds something waits for the person to merge again or delete it.
+        if prepared.count(.unrecovered) == 0 {
             await retire(archiveURL, in: directory, mergedInto: store)
         }
         return MergeSummary(
@@ -152,7 +160,9 @@ extension ArchivedStoreRecovery {
             membershipsAdded: merged.membershipsAdded,
             skippedSensitive: skippedSensitive,
             missingBlobs: prepared.count(.missing),
-            damagedBlobs: prepared.count(.damaged) + prepared.count(.unreadable))
+            damagedBlobs: prepared.count(.unrecovered),
+            savedFiltersAdded: merged.savedFiltersAdded,
+            recipesAdded: merged.recipesAdded)
     }
 
     // MARK: - Helpers
@@ -226,7 +236,7 @@ extension ArchivedStoreRecovery {
                 try manager.copyItem(at: src, to: folder.appendingPathComponent(name))
             }
             let copyPath = folder.appendingPathComponent(GRDBClipboardStore.databaseFilename).path
-            let (queue, passphrase) = try openMigratedArchive(
+            let queue = try openMigratedArchive(
                 at: copyPath, keys: keys, expectedCipherMajor: expectedCipherMajor,
                 tryingRawForm: tryingRawForm)
             return try queue.read { db in
@@ -235,7 +245,8 @@ extension ArchivedStoreRecovery {
                 let memberships = try BoardMembershipRow.fetchAll(
                     db, clipIDs: Set(clips.map(\.id)), boardIDs: Set(boards.map(\.id)))
                 return ExtractedArchive(
-                    clips: clips, boards: boards, memberships: memberships, passphrase: passphrase)
+                    clips: clips, boards: boards, memberships: memberships,
+                    definitions: try StoreSnapshotMerge.SavedDefinitions(in: db))
             }
         }
     }
@@ -245,7 +256,7 @@ extension ArchivedStoreRecovery {
         keys: [(RecoverableStoreArchive.KeySource, String)],
         expectedCipherMajor: Int,
         tryingRawForm: Bool
-    ) throws -> (queue: DatabaseQueue, passphrase: String) {
+    ) throws -> DatabaseQueue {
         var cipherFailure: (any Error)?
         for (_, passphrase) in keys {
             var candidates = [passphrase]
@@ -279,7 +290,7 @@ extension ArchivedStoreRecovery {
                     continue
                 }
                 try GanchoDatabaseMigrator.make().migrate(queue)
-                return (queue, passphrase)
+                return queue
             }
         }
         if let cipherFailure { throw cipherFailure }
@@ -311,31 +322,33 @@ extension ArchivedStoreRecovery {
         return (surviving, skipped)
     }
 
-    /// Copies the archive's blobs into the store, sealed under its key, and drops
-    /// the clips whose only payload could not come. A failed write stops the merge:
-    /// skipping it would lose a clip the archive still has.
+    /// Copies the archive's blobs into the store, sealed under its key, and leaves
+    /// out the clips whose blob did not come: beside a blob, `contentText` is only
+    /// recognized text, never another form of the clip. A failed write stops the
+    /// merge, since skipping it would lose a clip the archive still has.
     private static func transferBlobs(
-        for clips: [ClipRow], from archiveURL: URL, passphrase: String,
-        into store: GRDBClipboardStore
+        for clips: [ClipRow], from archiveURL: URL, keys: [String], into store: GRDBClipboardStore
     ) throws -> PreparedClips {
         let hashes = Set(clips.compactMap(\.contentBlobHash))
         guard !hashes.isEmpty else { return PreparedClips(clips: clips) }
 
+        let folder = archiveURL.appendingPathComponent("blobs", isDirectory: true)
         #if SQLITE_HAS_CODEC
-            // The passphrase, never its raw-key literal, derives the blob key.
-            let sourceKey: Data? = BlobStore.encryptionKeyData(for: passphrase)
+            // Every key: a reset can leave blobs sealed under an earlier one. The
+            // passphrase, never its raw-key literal, derives the blob key.
+            let sources = keys.map {
+                BlobStore(
+                    directory: folder, encryptionKeyData: BlobStore.encryptionKeyData(for: $0))
+            }
         #else
-            let sourceKey: Data? = nil
+            let sources = [BlobStore(directory: folder)]
         #endif
-        let source = BlobStore(
-            directory: archiveURL.appendingPathComponent("blobs", isDirectory: true),
-            encryptionKeyData: sourceKey)
         let target = store.blobsForMaintenance
 
         var statuses: [String: BlobTransferStatus] = [:]
         for hash in hashes.sorted() {
             try Task.checkCancellation()
-            let (status, plaintext) = readBlob(hash, from: source)
+            let (status, plaintext) = readBlob(hash, in: folder, from: sources)
             statuses[hash] = status
             guard let plaintext else { continue }
             try target.write(plaintext)
@@ -348,29 +361,27 @@ extension ArchivedStoreRecovery {
             try StoreGenerationRecovery.synchronizeDirectory(target.directory)
         }
 
-        let kept = clips.compactMap { clip -> ClipRow? in
-            guard let hash = clip.contentBlobHash, statuses[hash] != .ok else { return clip }
-            guard clip.contentText != nil else { return nil }
-            var textOnly = clip
-            textOnly.contentBlobHash = nil
-            return textOnly
-        }
-        return PreparedClips(clips: kept, blobs: Array(statuses.values))
+        return PreparedClips(
+            clips: clips.filter { $0.contentBlobHash.map { statuses[$0] == .ok } ?? true },
+            blobs: Array(statuses.values))
     }
 
     /// The verified plaintext, only when the status is `.ok`.
     private static func readBlob(
-        _ hash: String, from source: BlobStore
+        _ hash: String, in folder: URL, from sources: [BlobStore]
     ) -> (BlobTransferStatus, Data?) {
-        guard GanchoArchive.isLowercaseSHA256(hash) else { return (.damaged, nil) }
-        guard source.contains(hash: hash) else { return (.missing, nil) }
-        do {
-            guard let plaintext = try source.read(hash: hash),
+        // Not a hash, so it names no file.
+        guard GanchoArchive.isLowercaseSHA256(hash) else { return (.missing, nil) }
+        for source in sources {
+            if let plaintext = try? source.read(hash: hash),
                 GanchoArchive.sha256(plaintext) == hash
-            else { return (.damaged, nil) }
-            return (.ok, plaintext)
-        } catch {
-            return (source.isSealedUnderAnotherKey(hash: hash) ? .damaged : .unreadable, nil)
+            {
+                return (.ok, plaintext)
+            }
         }
+        var info = stat()
+        let isAbsent =
+            lstat(folder.appendingPathComponent(hash).path, &info) != 0 && errno == ENOENT
+        return (isAbsent ? .missing : .unrecovered, nil)
     }
 }

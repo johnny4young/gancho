@@ -86,6 +86,8 @@ extension AppModel {
     func refreshAfterRestore() async {
         await refreshRecents()
         await refreshBoards()
+        await savedFilters.load()
+        await registerRecipeShortcuts()
         notifyStoreChanged(for: .clips)
         notifyStoreChanged(for: .boards)
         syncController.syncNow()

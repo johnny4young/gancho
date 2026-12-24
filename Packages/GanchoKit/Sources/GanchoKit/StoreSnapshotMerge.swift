@@ -100,6 +100,8 @@ enum StoreSnapshotMerge {
         var skippedDuplicates: Int
         var boardsCreated: Int
         var membershipsAdded: Int
+        var savedFiltersAdded: Int
+        var recipesAdded: Int
     }
 
     struct InspectionResult: Sendable, Equatable {
@@ -150,13 +152,15 @@ enum StoreSnapshotMerge {
         clips: [ClipRow],
         boards: [BoardArchiveRow],
         memberships: [BoardMembershipRow],
+        definitions: SavedDefinitions = SavedDefinitions(),
         into store: GRDBClipboardStore,
         options: Options = Options(),
         now: Date = .now
     ) async throws -> Summary {
-        try await store.writer.write { db in
+        let blobs = store.blobsForMaintenance
+        return try await store.writer.write { db in
             let preexisting = try PreexistingBoards(in: db)
-            var clipState = try mergeClips(clips, options: options, in: db)
+            var clipState = try mergeClips(clips, options: options, blobs: blobs, in: db)
             clipState.createdBoardIDs = createdBoardIDs(from: boards, in: preexisting)
             var nextSortIndex =
                 (try Int.fetchOne(db, sql: "SELECT MAX(sortIndex) FROM pinboard") ?? -1) + 1
@@ -175,7 +179,10 @@ enum StoreSnapshotMerge {
                 inserted: clipState.inserted,
                 skippedDuplicates: clipState.skippedDuplicates,
                 boardsCreated: boardsCreated,
-                membershipsAdded: membershipsAdded)
+                membershipsAdded: membershipsAdded,
+                savedFiltersAdded: try add(
+                    definitions.filters(movingBoards: boardIDMap), to: "saved_filter", in: db),
+                recipesAdded: try add(definitions.recipes, to: "text_recipe", in: db))
         }
     }
 }
@@ -214,7 +221,7 @@ extension StoreSnapshotMerge {
     /// The archived ID, then the ones a restore uses while an earlier one is
     /// still being deleted from iCloud. Derived, so restoring again finds the
     /// same row instead of adding another.
-    private static func restoredIDs(for archivedID: String) -> [String] {
+    static func restoredIDs(for archivedID: String) -> [String] {
         guard var id = UUID(uuidString: archivedID) else { return [] }
         var ids = [id.uuidString]
         while ids.count < 4 {
@@ -264,8 +271,32 @@ extension StoreSnapshotMerge {
             arguments: [updatedAt.addingTimeInterval(0.0015), clipID])
     }
 
+    /// Gives a clip already here the image or file it lacks. A clip with text of
+    /// its own is left alone; for an image that text was only recognized in it.
+    private static func fillMissingBlob(
+        of existing: ClipRow, from row: ClipRow, blobs: BlobStore, isInserted: Bool,
+        in db: Database
+    ) throws {
+        guard existing.contentBlobHash == nil, let hash = row.contentBlobHash,
+            existing.kind == row.kind,
+            existing.contentText == nil || row.kind == ClipContentKind.image.rawValue,
+            blobs.contains(hash: hash)
+        else { return }
+        try db.execute(
+            sql: """
+                UPDATE clip SET contentBlobHash = ?, contentTypeIdentifier = ?,
+                    imageWidth = ?, imageHeight = ?, contentText = COALESCE(contentText, ?)
+                WHERE id = ?
+                """,
+            arguments: [
+                hash, row.contentTypeIdentifier, row.imageWidth, row.imageHeight,
+                row.contentText, existing.id
+            ])
+        try queueUpload(existing.id, mark: UploadMark.pending, isInserted: isInserted, in: db)
+    }
+
     private static func mergeClips(
-        _ clips: [ClipRow], options: Options, in db: Database
+        _ clips: [ClipRow], options: Options, blobs: BlobStore, in db: Database
     ) throws -> ClipMergeState {
         var state = ClipMergeState()
         for row in clips {
@@ -279,9 +310,11 @@ extension StoreSnapshotMerge {
                 || options.pinAtRiskClipIDs.contains(canonical)
             if let existing = try findExistingDuplicate(for: row, in: db) {
                 state.skippedDuplicates += 1
+                let isInserted = state.insertedClipIDs.contains(existing.id)
+                try fillMissingBlob(
+                    of: existing, from: row, blobs: blobs, isInserted: isInserted, in: db)
                 if isAtRisk { state.atRiskClipIDs.append(existing.id) }
-                let appliesCuration =
-                    state.insertedClipIDs.contains(existing.id) || isNewer(row, than: existing)
+                let appliesCuration = isInserted || isNewer(row, than: existing)
                 if appliesCuration {
                     state.clipIDMap[row.id] = existing.id
                     state.clipIDMap[canonical] = existing.id
@@ -294,7 +327,7 @@ extension StoreSnapshotMerge {
                         sql: "UPDATE clip SET isPinned = 1 WHERE id = ?", arguments: [existing.id])
                     try queueUpload(
                         existing.id, mark: pinsAtRisk ? UploadMark.restoredPin : UploadMark.pending,
-                        isInserted: state.insertedClipIDs.contains(existing.id), in: db)
+                        isInserted: isInserted, in: db)
                 }
                 continue
             }

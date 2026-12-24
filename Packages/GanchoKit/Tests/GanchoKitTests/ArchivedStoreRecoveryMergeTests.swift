@@ -132,7 +132,8 @@ struct ArchivedStoreRecoveryMergeTests {
             summary
                 == ArchivedStoreRecovery.MergeSummary(
                     insertedClips: 40, skippedDuplicates: 10, boardsCreated: 1,
-                    membershipsAdded: 3, skippedSensitive: 0, missingBlobs: 0, damagedBlobs: 0))
+                    membershipsAdded: 3, skippedSensitive: 0, missingBlobs: 0, damagedBlobs: 0,
+                    savedFiltersAdded: 0, recipesAdded: 0))
         #expect(try await live.totalRowCount() == 140)
 
         let pinned = try await live.writer.read { db in
@@ -340,7 +341,7 @@ struct ArchivedStoreRecoveryMergeTests {
 
     private func seedBrokenBlobArchive(
         at archiveDir: URL, key: String, now: Date,
-        validClipID: UUID, validPayload: Data, textWithDamagedBlobID: UUID
+        validClipID: UUID, validPayload: Data, recognizedImageID: UUID
     ) async throws {
         try FileManager.default.createDirectory(at: archiveDir, withIntermediateDirectories: true)
         let archived = try GRDBClipboardStore(directory: archiveDir, passphrase: key)
@@ -365,12 +366,12 @@ struct ArchivedStoreRecoveryMergeTests {
         corrupt[corrupt.count - 1] ^= 0xFF
         try corrupt.write(to: damagedBlobURL)
 
-        var hybridRow = ClipRow(
+        var recognizedRow = ClipRow(
             item: ClipItem(
-                id: textWithDamagedBlobID, createdAt: now.addingTimeInterval(-50),
-                kind: .text, preview: "hybrid", contentHash: "hybrid-1"))
-        hybridRow.contentText = "preserved text"
-        hybridRow.contentBlobHash = damagedHash
+                id: recognizedImageID, createdAt: now.addingTimeInterval(-50),
+                kind: .image, preview: "recognized", contentHash: "recognized-1"))
+        recognizedRow.contentText = "recognized text"
+        recognizedRow.contentBlobHash = damagedHash
 
         var missingRow = ClipRow(
             item: ClipItem(
@@ -378,10 +379,10 @@ struct ArchivedStoreRecoveryMergeTests {
                 kind: .image, preview: "missing img", contentHash: "missing-img"))
         missingRow.contentBlobHash = String(repeating: "1", count: 64)
 
-        let finalHybridRow = hybridRow
+        let finalRecognizedRow = recognizedRow
         let finalMissingRow = missingRow
         try await archived.writer.write { db in
-            try finalHybridRow.insert(db)
+            try finalRecognizedRow.insert(db)
             try finalMissingRow.insert(db)
         }
     }
@@ -398,11 +399,11 @@ struct ArchivedStoreRecoveryMergeTests {
             ".unreadable-\(Int(now.timeIntervalSince1970))-wal1", isDirectory: true)
         let validPayload = makePNGBytes(seed: 0x88)
         let validClipID = UUID()
-        let textWithDamagedBlobID = UUID()
+        let recognizedImageID = UUID()
 
         try await seedBrokenBlobArchive(
             at: archiveDir, key: keyA, now: now, validClipID: validClipID,
-            validPayload: validPayload, textWithDamagedBlobID: textWithDamagedBlobID)
+            validPayload: validPayload, recognizedImageID: recognizedImageID)
         removeOwnershipFiles(in: archiveDir)
 
         let dbURL = archiveDir.appendingPathComponent(GRDBClipboardStore.databaseFilename)
@@ -421,17 +422,18 @@ struct ArchivedStoreRecoveryMergeTests {
         let summary = try await ArchivedStoreRecovery.merge(
             archive: archive, in: dir, into: live, policy: RetentionPolicy(), now: now,
             keychain: keychain)
-        #expect(summary.insertedClips == 2)
+        #expect(summary.insertedClips == 1)
         #expect(summary.missingBlobs == 1)
         #expect(summary.damagedBlobs == 1)
-        #expect(try await live.totalRowCount() == 2)
+        #expect(try await live.totalRowCount() == 1)
+        #expect(try Data(contentsOf: dbURL) == dbBefore)
 
         if case .binary(let data, _) = try await live.content(for: validClipID) {
             #expect(data == validPayload)
         } else {
             Issue.record("Expected valid image payload")
         }
-        #expect(try await live.content(for: textWithDamagedBlobID) == .text("preserved text"))
+        #expect(try await live.content(for: recognizedImageID) == nil)
     }
 }
 

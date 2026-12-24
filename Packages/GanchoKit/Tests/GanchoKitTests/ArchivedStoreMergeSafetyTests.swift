@@ -65,6 +65,19 @@ struct ArchivedStoreMergeSafetyTests {
             policy: RetentionPolicy(), now: now, keychain: keychain)
     }
 
+    private var picture: ClipContent { .binary(data: image, typeIdentifier: "public.png") }
+
+    private func blobURL(in fixture: Fixture) -> URL {
+        fixture.archive.url.appendingPathComponent("blobs/\(GanchoArchive.sha256(image))")
+    }
+
+    private func imageContents(in store: GRDBClipboardStore) async throws -> [ClipContent] {
+        let rows = try await store.writer.read { db in
+            try ClipRow.filter(Column("kind") == "image").fetchAll(db)
+        }
+        return try rows.compactMap { try store.content(from: $0) }
+    }
+
     private func isOffered(_ fixture: Fixture) -> Bool {
         ArchivedStoreRecovery.discover(in: fixture.directory, keychain: keychain)
             .contains { $0.id == fixture.archive.id }
@@ -91,8 +104,7 @@ struct ArchivedStoreMergeSafetyTests {
     func unreadableBlobFileKeepsArchive() async throws {
         let fixture = try await makeFixture()
         defer { try? FileManager.default.removeItem(at: fixture.directory) }
-        let blob = fixture.archive.url.appendingPathComponent(
-            "blobs/\(GanchoArchive.sha256(image))")
+        let blob = blobURL(in: fixture)
         try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: blob.path)
 
         let first = try await merge(fixture)
@@ -105,6 +117,148 @@ struct ArchivedStoreMergeSafetyTests {
         #expect(second.insertedClips == 1)
         #expect(second.skippedDuplicates == 1)
         #expect(!isOffered(fixture))
+    }
+
+    @Test("An image is never merged as its recognized text, and a retry brings the picture")
+    func unreadableImageKeepsItsPicture() async throws {
+        let fixture = try await makeFixture { archived in
+            try await archived.writer.write { db in
+                try db.execute(
+                    sql: "UPDATE clip SET contentText = 'recognized' WHERE kind = 'image'")
+            }
+        }
+        defer { try? FileManager.default.removeItem(at: fixture.directory) }
+        let blob = blobURL(in: fixture)
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: blob.path)
+        #expect(try await merge(fixture).insertedClips == 1)
+        #expect(try await fixture.live.pendingUploads().map(\.content) == [.text("text")])
+        #expect(isOffered(fixture))
+
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: blob.path)
+        #expect(try await merge(fixture).insertedClips == 1)
+        #expect(try await imageContents(in: fixture.live) == [picture])
+        #expect(!isOffered(fixture))
+    }
+
+    @Test("A merge gives a clip already here the picture it lacks")
+    func fillsMissingPicture() async throws {
+        let fixture = try await makeFixture()
+        defer { try? FileManager.default.removeItem(at: fixture.directory) }
+        var broken = ClipRow(
+            item: ClipItem(createdAt: now, kind: .image, preview: "image", contentHash: "image"))
+        broken.contentText = "recognized here"
+        var edited = ClipRow(
+            item: ClipItem(createdAt: now, kind: .text, preview: "text", contentHash: "text"))
+        edited.contentText = "edited here"
+        try await fixture.live.writer.write { [broken, edited] db in
+            try broken.insert(db)
+            try edited.insert(db)
+            try db.execute(sql: "UPDATE clip SET needsUpload = 0, syncSystemFields = x'00'")
+        }
+
+        #expect(try await merge(fixture).skippedDuplicates == 2)
+        #expect(try await imageContents(in: fixture.live) == [picture])
+        // Only the repaired clip changed, so only it uploads.
+        #expect(try await fixture.live.pendingUploads().map(\.content) == [picture])
+        let texts = try await fixture.live.writer.read { db in
+            try String.fetchAll(db, sql: "SELECT contentText FROM clip ORDER BY contentText")
+        }
+        #expect(texts == ["edited here", "recognized here"])
+    }
+
+    @Test("Each blob is tried with every key; one under a lost key keeps the archive")
+    func triesEveryKeyPerBlob() async throws {
+        for (key, isReachable) in [
+            (liveKey, true), (String(repeating: "c3", count: 32), false)
+        ] {
+            let fixture = try await makeFixture()
+            defer { try? FileManager.default.removeItem(at: fixture.directory) }
+            let blob = blobURL(in: fixture)
+            try FileManager.default.removeItem(at: blob)
+            try BlobStore(
+                directory: blob.deletingLastPathComponent(),
+                encryptionKeyData: BlobStore.encryptionKeyData(for: key)
+            ).write(image)
+
+            let summary = try await merge(fixture)
+            #expect(summary.insertedClips == (isReachable ? 2 : 1))
+            #expect(summary.damagedBlobs == (isReachable ? 0 : 1))
+            #expect(try await imageContents(in: fixture.live) == (isReachable ? [picture] : []))
+            #expect(isOffered(fixture) == !isReachable)
+        }
+    }
+
+    @Test("Only a blob that is not there counts as missing")
+    func unreadableBlobFolderKeepsArchive() async throws {
+        let fixture = try await makeFixture()
+        let blobs = blobURL(in: fixture).deletingLastPathComponent()
+        defer {
+            try? FileManager.default.setAttributes(
+                [.posixPermissions: 0o700], ofItemAtPath: blobs.path)
+            try? FileManager.default.removeItem(at: fixture.directory)
+        }
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: blobs.path)
+        let locked = try await merge(fixture)
+        #expect(locked.damagedBlobs == 1)
+        #expect(locked.missingBlobs == 0)
+        #expect(isOffered(fixture))
+
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: blobs.path)
+        try FileManager.default.removeItem(at: blobs)
+        let gone = try await merge(fixture)
+        #expect(gone.missingBlobs == 1)
+        #expect(!isOffered(fixture))
+    }
+
+    @Test("Saved filters and recipes come across once and never replace the ones here")
+    func mergesFiltersAndRecipes() async throws {
+        let archivedBoard = UUID()
+        let shared = SmartCollectionRule(name: "Shared", textContains: "archived")
+        let filter = SmartCollectionRule(name: "Work", boardID: archivedBoard)
+        let recipe = TextRecipe(
+            name: "Mine", steps: [TextActionStep(actionID: TextActionCatalog.trimLines)])
+        var preset = TextRecipePresets.all[0]
+        preset.name = "My OCR"
+        // An unreadable image keeps the archive, so the merge can run twice.
+        let fixture = try await makeFixture { [preset] archived in
+            try await archived.writer.write { db in
+                try db.execute(
+                    sql: """
+                        INSERT INTO pinboard
+                            (id, name, sfSymbol, sortIndex, createdAt, isSystem, needsUpload)
+                        VALUES (?, 'Work', 'folder', 1, ?, 0, 1)
+                        """, arguments: [archivedBoard.uuidString, now])
+            }
+            for rule in [shared, filter] { try await archived.saveFilter(rule) }
+            for each in [recipe, preset] { try await archived.saveTextRecipe(each) }
+        }
+        defer { try? FileManager.default.removeItem(at: fixture.directory) }
+        try FileManager.default.setAttributes(
+            [.posixPermissions: 0], ofItemAtPath: blobURL(in: fixture).path)
+        let board = try await fixture.live.createPinboard(name: "Work", sfSymbol: "folder")
+        var localShared = shared
+        localShared.textContains = "local"
+        try await fixture.live.saveFilter(localShared)
+        let deletedPreset = TextRecipePresets.all[1]
+        try await fixture.live.deleteTextRecipe(id: deletedPreset.id.uuidString)
+
+        let first = try await merge(fixture)
+        #expect(first.savedFiltersAdded == 2)
+        #expect(first.recipesAdded == 2)
+        let second = try await merge(fixture)
+        #expect(second.savedFiltersAdded == 0)
+        #expect(second.recipesAdded == 0)
+
+        let filters = try await fixture.live.savedFilters()
+        #expect(filters.count == 3)
+        #expect(filters.contains(localShared))
+        #expect(filters.contains { $0.name == "Shared" && $0.textContains == "archived" })
+        #expect(filters.first { $0.name == "Work" }?.boardID == board.id)
+        let recipes = try await fixture.live.textRecipes().compactMap(\.recipe)
+        #expect(recipes.contains(recipe))
+        #expect(recipes.contains(TextRecipePresets.all[0]))
+        #expect(recipes.contains { $0.name == "My OCR" })
+        #expect(!recipes.contains(deletedPreset))
     }
 
     @Test("Merged clips are in the database file, not only its WAL, when the archive is retired")
