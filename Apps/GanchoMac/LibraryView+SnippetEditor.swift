@@ -59,31 +59,33 @@ extension LibraryView {
                 kindPill(snippet.kind)
                 keywordField
                 Spacer(minLength: 0)
+                literalTextToggle
             }
 
-            SyntaxTextView(text: $draft.edited.body, handle: snippetBodyEditor)
-                .frame(minHeight: 220)
-                .clipShape(roundedCard)
-                .overlay(
-                    roundedCard.strokeBorder(
-                        GanchoTokens.Palette.hairline2, lineWidth: GanchoTokens.Stroke.hairline
-                    )
-                    .allowsHitTesting(false)
-                )
-
-            Text(
-                // swiftlint:disable:next line_length
-                "Type the keyword in the panel to insert this snippet. Add {field} placeholders to fill in before pasting."
+            SyntaxTextView(
+                text: $draft.edited.body,
+                highlightsPlaceholders: !draft.edited.isLiteralText,
+                handle: snippetBodyEditor
             )
-            .font(.caption2)
-            .foregroundStyle(GanchoTokens.Palette.ink3)
+            .frame(minHeight: 220)
+            .clipShape(roundedCard)
+            .overlay(
+                roundedCard.strokeBorder(
+                    GanchoTokens.Palette.hairline2, lineWidth: GanchoTokens.Stroke.hairline
+                )
+                .allowsHitTesting(false)
+            )
 
-            let fields = SnippetTemplate.fields(in: draft.edited.body)
-            if !fields.isEmpty {
-                fieldStrip(fields)
+            snippetHelpText
+
+            if !draft.edited.isLiteralText {
+                let fields = SnippetTemplate.fields(in: draft.edited.body)
+                if !fields.isEmpty {
+                    fieldStrip(fields)
+                }
+
+                InsertPlaceholderChips(editor: snippetBodyEditor)
             }
-
-            InsertPlaceholderChips(editor: snippetBodyEditor)
 
             snippetFooter(for: snippet)
         }
@@ -104,6 +106,42 @@ extension LibraryView {
             // no need to hunt for Save for those quick edits.
             if previous == .title || previous == .keyword { save() }
         }
+    }
+
+    private var literalTextToggle: some View {
+        Toggle(
+            "Literal text",
+            isOn: Binding(
+                get: { draft.edited.isLiteralText },
+                set: { next in
+                    guard next != draft.edited.isLiteralText else { return }
+                    draft.edited.isLiteralText = next
+                    save()
+                })
+        )
+        .toggleStyle(.switch)
+        .controlSize(.small)
+        .font(.caption)
+        .foregroundStyle(GanchoTokens.Palette.ink2)
+        .accessibilityIdentifier("snippet-literal-toggle")
+    }
+
+    private var snippetHelpText: some View {
+        Group {
+            if draft.edited.isLiteralText {
+                Text(
+                    // swiftlint:disable:next line_length
+                    "Type the keyword in the panel to insert this snippet. Text is pasted verbatim without filling placeholders."
+                )
+            } else {
+                Text(
+                    // swiftlint:disable:next line_length
+                    "Type the keyword in the panel to insert this snippet. Add {field} placeholders to fill in before pasting."
+                )
+            }
+        }
+        .font(.caption2)
+        .foregroundStyle(GanchoTokens.Palette.ink3)
     }
 
     func kindPill(_ kind: ClipContentKind) -> some View {
@@ -194,8 +232,9 @@ extension LibraryView {
                 .disabled(draft.isMissing)
                 Spacer(minLength: 0)
                 ActionButton("Copy", systemImage: "doc.on.doc", identifier: "snippet-copy") {
-                    SystemPasteboardWriter().write(.text(draft.edited.body), asPlainText: true)
-                    model.toasts.show(GanchoToast(message: "Copied"))
+                    let body = draft.edited.body
+                    let parts = snippet.parts?.kept(from: draft.stored.body, in: body)
+                    model.copyText(body, parts: parts ?? [])
                 }
                 ActionButton("Save", systemImage: "checkmark", identifier: "snippet-save") {
                     save()

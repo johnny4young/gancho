@@ -15,10 +15,13 @@ struct GeneralSettingsTab: View {
     @State private var ambientTint = false
     @State private var translucentBackground = false
     @State private var panelSize: PanelSizePreset?
+    @State private var textSize: PanelTextSize = .standard
+    @State private var contentFont: PanelContentFont = .geist
     @State private var listDensity: PanelListDensity = .standard
+    @State private var movePastedToTop = false
     @State private var shortcutWarning: String?
-    @State private var loginNote: String?
-    @State private var transferNote: String?
+    @State private var loginNote: LocalizedStringResource?
+    @State private var transferNote: LocalizedStringResource?
     @AppStorage(AppLanguage.storageKey) private var appLanguage = AppLanguage.system.rawValue
 
     var body: some View {
@@ -58,11 +61,14 @@ struct GeneralSettingsTab: View {
                 syncLaunchAtLogin()
             }
             if let loginNote {
-                Text(verbatim: loginNote)
+                Text(loginNote)
                     .font(.footnote).foregroundStyle(.secondary)
                     .accessibilityIdentifier("launch-at-login-note")
             }
 
+            ShortcutRecorder(
+                "Quick paste list shortcut:", name: .quickPaste,
+                accessibilityIdentifier: "general-quick-paste-shortcut")
             ShortcutRecorder(
                 "Cyclic paste shortcut:", name: .cyclicPaste,
                 accessibilityIdentifier: "general-cyclic-paste-shortcut")
@@ -93,26 +99,25 @@ struct GeneralSettingsTab: View {
                 Picker("Text size", selection: textSizeBinding) {
                     Text("Small").tag(PanelTextSize.small)
                     Text("Standard").tag(PanelTextSize.standard)
+                    Text("Comfortable").tag(PanelTextSize.comfortable)
                     Text("Large").tag(PanelTextSize.large)
                 }
                 .ganchoSegmented()
                 .accessibilityIdentifier("panel-text-size")
+
+                Picker("Content font", selection: contentFontBinding) {
+                    Text("Geist").tag(PanelContentFont.geist)
+                    Text("System").tag(PanelContentFont.system)
+                    Text("Monospace").tag(PanelContentFont.monospace)
+                }
+                .ganchoSegmented()
+                .accessibilityIdentifier("panel-content-font")
 
                 Picker("List density", selection: listDensityBinding) {
                     Text("Standard").tag(PanelListDensity.standard)
                     Text("Compact").tag(PanelListDensity.compact)
                 }
                 .ganchoSegmented()
-                .onAppear { listDensity = model.panel.listDensity }
-                .onReceive(
-                    NotificationCenter.default.publisher(
-                        for: UserDefaults.didChangeNotification, object: model.defaults
-                    )
-                    .receive(on: DispatchQueue.main)
-                ) { _ in
-                    let current = model.panel.listDensity
-                    if listDensity != current { listDensity = current }
-                }
                 .accessibilityIdentifier("panel-list-density")
 
                 Picker("Panel size", selection: panelSizeSelection) {
@@ -152,6 +157,17 @@ struct GeneralSettingsTab: View {
                 Text("A faint wash of the selected clip’s color behind the list and the peek.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
+                Toggle("Move pasted item to top", isOn: movePastedToTopBinding)
+                    .accessibilityIdentifier("panel-move-pasted-to-top")
+            }
+            .onAppear { syncPanelDisplay() }
+            .onReceive(
+                NotificationCenter.default.publisher(
+                    for: UserDefaults.didChangeNotification, object: model.defaults
+                )
+                .receive(on: DispatchQueue.main)
+            ) { _ in
+                syncPanelDisplay()
             }
 
             Picker("Appearance", selection: $model.appearance) {
@@ -190,7 +206,7 @@ struct GeneralSettingsTab: View {
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                 if let transferNote {
-                    Text(verbatim: transferNote)
+                    Text(transferNote)
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                         .accessibilityIdentifier("backup-transfer-note")
@@ -226,14 +242,13 @@ struct GeneralSettingsTab: View {
                 try SMAppService.mainApp.unregister()
             }
         } catch {
-            loginNote = String(localized: "Launch at login couldn’t be updated. Try again.")
+            loginNote = "Launch at login couldn’t be updated. Try again."
         }
         let status = SMAppService.mainApp.status
         launchAtLogin = status == .enabled
         if enabled, loginNote == nil, status == .requiresApproval {
-            loginNote = String(
-                localized:
-                    "Allow Gancho in Login Items in System Settings to enable automatic launch.")
+            loginNote =
+                "Allow Gancho in Login Items in System Settings to enable automatic launch."
         }
     }
 
@@ -243,10 +258,31 @@ struct GeneralSettingsTab: View {
         if launchAtLogin { loginNote = nil }
     }
 
+    /// Mirrors display preferences that zoom keys and imports change outside this form.
+    private func syncPanelDisplay() {
+        let panel = model.panel
+        if textSize != panel.textSize { textSize = panel.textSize }
+        if contentFont != panel.contentFont { contentFont = panel.contentFont }
+        if listDensity != panel.listDensity { listDensity = panel.listDensity }
+        if movePastedToTop != panel.movePastedToTop { movePastedToTop = panel.movePastedToTop }
+    }
+
     private var textSizeBinding: Binding<PanelTextSize> {
         Binding(
-            get: { model.panel.textSize },
-            set: { model.panel.textSize = $0 })
+            get: { textSize },
+            set: {
+                textSize = $0
+                model.panel.textSize = $0
+            })
+    }
+
+    private var contentFontBinding: Binding<PanelContentFont> {
+        Binding(
+            get: { contentFont },
+            set: {
+                contentFont = $0
+                model.panel.contentFont = $0
+            })
     }
 
     private var listDensityBinding: Binding<PanelListDensity> {
@@ -255,6 +291,15 @@ struct GeneralSettingsTab: View {
             set: {
                 listDensity = $0
                 model.panel.listDensity = $0
+            })
+    }
+
+    private var movePastedToTopBinding: Binding<Bool> {
+        Binding(
+            get: { movePastedToTop },
+            set: {
+                movePastedToTop = $0
+                model.panel.movePastedToTop = $0
             })
     }
 
@@ -278,12 +323,12 @@ struct GeneralSettingsTab: View {
         // discipline as backup: no path, no payload.
         do {
             try model.settingsSnapshot().encoded().write(to: url, options: .atomic)
-            transferNote = String(localized: "Settings exported.")
+            transferNote = "Settings exported."
         } catch {
-            transferNote = String(localized: "Those settings couldn’t be exported.")
+            transferNote = "Those settings couldn’t be exported."
             model.diagnostics.record(
-                String(localized: "Settings"),
-                String(localized: "Settings couldn’t be exported."))
+                AppLanguage.localizedString("Settings"),
+                AppLanguage.localizedString("Settings couldn’t be exported."))
         }
     }
 
@@ -301,14 +346,14 @@ struct GeneralSettingsTab: View {
                 try await GanchoArchive.export(
                     from: store, to: url, options: .init(excludeSensitive: true),
                     replacement: .replaceExisting)
-                transferNote = String(localized: "Backup saved.")
+                transferNote = "Backup saved."
             } catch {
                 // Same content-free discipline as restore: no paths, no
                 // payloads — one actionable note plus a diagnostics entry.
-                transferNote = String(localized: "That backup couldn’t be created.")
+                transferNote = "That backup couldn’t be created."
                 model.diagnostics.record(
-                    String(localized: "Backup"),
-                    String(localized: "A backup couldn’t be created."))
+                    AppLanguage.localizedString("Backup"),
+                    AppLanguage.localizedString("A backup couldn’t be created."))
                 // The exporter owns and cleans its private stage. The selected
                 // destination may be the user's last usable backup.
             }
@@ -327,18 +372,16 @@ struct GeneralSettingsTab: View {
                 let summary = try await GanchoArchive.restore(from: url, into: store)
                 await model.refreshRecents()
                 model.notifyStoreChanged(for: .clips)
-                transferNote = String(
-                    localized:
-                        "Restored \(summary.inserted) clips (\(summary.skippedDuplicates) already here)."
-                )
+                transferNote =
+                    "Restored \(summary.inserted) clips (\(summary.skippedDuplicates) already here)."
             } catch {
                 // The selected path and decoder/storage details can contain
                 // private filesystem metadata. UI gets one actionable,
                 // content-free result; no archive payload is logged.
-                transferNote = String(localized: "That backup couldn’t be restored.")
+                transferNote = "That backup couldn’t be restored."
                 model.diagnostics.record(
-                    String(localized: "Backup"),
-                    String(localized: "A backup couldn’t be restored."))
+                    AppLanguage.localizedString("Backup"),
+                    AppLanguage.localizedString("A backup couldn’t be restored."))
             }
         }
     }
@@ -351,12 +394,12 @@ struct GeneralSettingsTab: View {
         guard let data = try? Data(contentsOf: url),
             let snapshot = try? SettingsSnapshot.decode(data)
         else {
-            transferNote = String(localized: "Those settings couldn’t be imported.")
+            transferNote = "Those settings couldn’t be imported."
             return
         }
         model.apply(snapshot)
         panelSize = PanelSizePreset.matching(model.panel.preferredContentSize)
-        listDensity = model.panel.listDensity
-        transferNote = String(localized: "Settings imported.")
+        syncPanelDisplay()
+        transferNote = "Settings imported."
     }
 }

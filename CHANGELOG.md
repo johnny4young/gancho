@@ -7,12 +7,138 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-23
+
+### Added
+
+- **Sort JSON keys** developer action (macOS, iOS, text recipes, and Shortcuts):
+  pretty-prints JSON with the keys of every object sorted, as an explicit opt-in
+  alongside **Pretty-print JSON** and **Minify JSON**. Duplicate keys, strings
+  and numbers stay as written; trailing commas are dropped.
+- **Cursor-anchored Quick Paste mini-list** (macOS, optional global shortcut in
+  `Settings` → `General`): opens a compact 1-column popover at the mouse cursor
+  listing up to 9 recent clips in pure recency order (respecting **Move pasted
+  item to top** without floating pins), with immediate keyboard selection
+  (`1`–`9`, `⌥1`–`⌥9` for plain text, `↑`/`↓`, `↩`/`⌥↩`, `Esc`) and click/Option-click
+  paste while preserving Private Mode and secret masking.
+- **Offline local domain markers for URL clips** in standard-density macOS and
+  iOS history rows: replaces the generic link icon with a neutral 1-letter
+  domain monogram (and a `network` glyph for `localhost` and IP addresses),
+  computed 100% locally with zero network requests and masked in Private Mode
+  or for sensitive clips; compact rows and secondary surfaces keep outline
+  symbols.
+- **Open in browser (`⇧⌘O`) and Reveal in Finder (`⇧⌘R`)** quick actions in the
+  macOS history panel (`⌘K` Actions, row context menu, and Detached Peek): opens
+  `http`/`https` URL clips in the default browser and reveals file references or
+  single-line local paths in Finder without ever executing local files, loading
+  full stored clip content asynchronously and staying hidden for masked clips or
+  when previews are hidden.
+- **Move pasted item to top** preference (`Settings` → `General` → `Panel`, off
+  by default): when enabled, the macOS history panel orders recents by when you
+  last pasted them on this Mac (or Gancho copied them for you to paste), so a
+  clip you paste floats to the top. Dragging a clip out or merging a double
+  copy leaves it in place. Pinned clips keep their order, and opening the panel
+  still selects the newest copy. Capture timestamps, secret expiry, and
+  Free-tier archiving are unchanged.
+- **Configurable panel typography and zoom** (macOS, `Settings` → `General` →
+  `Panel`, plus `⌘+`/`⌘-`/`⌘0` in the panel): pick between **Geist**, **System**,
+  and **Monospace** content fonts and four text sizes (**Small**, **Standard**,
+  **Comfortable**, **Large**).
+- **Fresh-open panel reset and progressive `Esc`** (macOS): reopening the panel
+  after a paste or idle timeout starts cleanly on the newest clip, while `Esc`
+  unwinds overlays, search mode, query, and filters step by step before hiding
+  the panel.
+
+### Changed
+
+- **Cleaner panel rows, toolbar, footer, and Peek Information block** (macOS):
+  deduplicated file paths and titles in rows, consolidated header filters and
+  footer hints, and organized clip provenance into a structured Information
+  block in the peek.
+- **Recopying an existing clip moves it back to the top** (macOS, iOS) with its
+  timestamp updated without resetting live secret expiry or duplicating rows.
+- Upgraded the direct-download Sparkle auto-updater framework from `2.10.1` to
+  `2.11.0` and set `SUAllowsPackageUpdates = false` in `Info.plist`.
+- The Large panel text size is now 1.25×. A Large saved by an earlier version,
+  or in an older settings export, opens once as Comfortable (1.1×); choosing
+  Large again keeps it.
+
 ### Fixed
 
-- Align post-release documentation, the bilingual website, the Sparkle feed
-  mirror, and Homebrew cask metadata with the published v0.14.0 DMG.
-  Physical-device and macOS 15 VM acceptance remain pending; the published app,
-  tag, and checksum are unchanged.
+- **Pasted secrets are always concealed** (macOS): pasting a clip that was never
+  flagged as a secret, or a merged clip with a secret in one of its parts, now
+  marks it concealed, keeps it on this Mac and clears it after a minute, as
+  copying it already did. Long text is pasted at once and checked afterwards;
+  only a paste into iPhone Mirroring waits for the check, and that paste is
+  dropped if you leave iPhone Mirroring or open Gancho again meanwhile.
+- **Secrets are not pasted into iPhone Mirroring** (macOS): a secret never
+  reaches the iPhone, so pasting one there inserted whatever the iPhone's
+  clipboard held before. Gancho now pastes nothing, leaves your clipboard as it
+  was and says that the secret stays on this Mac.
+- **Tokens are treated alike everywhere** (macOS, iOS, CLI): `gancho save`, text
+  recognized in images and selected context now refuse a bare JWT, and
+  `gancho copy` checks each part of a merged clip.
+- **Closing the panel cancels a waiting snippet** (macOS): a `{clipboard}` snippet
+  still waiting for the clipboard no longer pastes after the panel closes,
+  however it was closed. The shortcuts and board-picker overlays no longer
+  reappear when it opens again.
+- **JSON actions stop at 1 MiB** (macOS, iOS, Shortcuts): deeply nested JSON can
+  no longer grow into hundreds of megabytes, and iOS says when a clip is too
+  large instead of showing nothing.
+- **The in-app language reaches every surface** (macOS): toasts, the copy
+  confirmation and their VoiceOver announcements, General settings notes, empty
+  search results, the Quick Paste title and the import file pickers. VoiceOver
+  skips decorative icons in the results list.
+- **Move pasted item to top** (macOS) also reorders the open panel after a Smart
+  Paste or other text derived from a clip.
+- **Importing from Maccy** (macOS) waits up to 2 seconds while Maccy is writing,
+  and a damaged database is no longer reported as an unknown format.
+- **Code snippets keep their braces** (macOS): `{ }` and blocks such as
+  `{ color: red }` are pasted as written, and a field that was never filled
+  keeps its braces instead of disappearing. A field with a default now needs
+  its name right after the brace: `{name:World}`, not `{ name:World }`. In a
+  template, `\{` and `\}` paste literal braces; if an existing snippet with
+  fields has a backslash right before a brace, as in `C:\Users\{name}`, double
+  it. The new **Literal text** switch in the Library editor pastes a snippet
+  exactly as written. It starts on for code clips you save as snippets and for
+  `gancho save --language`, unless the text uses `{clipboard}`, `{date}` or
+  `{cursor}`, and stays on this Mac.
+- **Maccy import keeps pins, titles and copy dates** (macOS): pinned items
+  arrive pinned, titles you typed survive, and clips keep the day you copied
+  them instead of all landing in Today. The preview shows how many clips are
+  pinned, counts only items without text as unsupported, and says when imported
+  pins reach the Free limit; all of them are kept.
+- **Lossless JSON pretty-printing and minification**: **Pretty-print JSON** and
+  **Minify JSON** now adjust only insignificant whitespace instead of
+  re-serializing through Foundation, preserving original key order, duplicate
+  keys, and exact numeric literals (`1.0`, `19.99`, `1e3`, and large integers).
+  Trailing commas are still dropped, so the output stays valid JSON.
+  Saved recipes that previously relied on **Pretty-print JSON** or **Minify JSON**
+  to sort keys can switch to the new **Sort JSON keys** action.
+- **Paste-backs and CLI secrets stay off Universal Clipboard** (macOS): pasting
+  a clip or a transform into an app no longer replaces the clipboard on your
+  other devices or shows up in other clipboard managers. Copy still reaches your
+  other devices, and so does pasting an ordinary clip into iPhone Mirroring.
+  `gancho copy` and a snippet's Copy button now keep text that reads as a secret
+  on this Mac. `gancho copy --local-only` does so for any clip, and the command
+  refuses options it does not know.
+- **Copied secrets stay on this Mac even when Gancho had not flagged them**
+  (macOS): copying a clip, combined text, selected context or a transform result,
+  and pasting while Accessibility is off, now check the text itself. If it reads
+  as a secret, or any clip joined into it does, the copy is hidden from other
+  clipboard managers and your other devices, and the confirmation says so. It is
+  cleared after a minute, or when you quit Gancho. "Not a secret" still applies.
+  Long text is on the clipboard at once and reaches your other devices a moment
+  later, once it is checked; a recipe shortcut or a snippet's `{clipboard}` used
+  meanwhile waits for that check, and pastes nothing if you switched apps. A
+  snippet's history placeholder is left empty when any part of a merged clip is a
+  secret.
+- **Peek compact layout and image sizing** (macOS): wrapped secret, masked, and
+  Private Mode peek content with its Information block inside a scroll viewport
+  so compact (`760×480`) panels—including at Large text size—keep the search
+  bar and action dock inside the window frame; lifted measured Peek viewport
+  height outside the per-clip identity so switching to image clips no longer
+  jumps from a fallback height.
 
 ## [0.14.0] - 2026-12-19
 

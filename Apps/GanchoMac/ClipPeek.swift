@@ -28,6 +28,9 @@ struct ClipPeek: View {
     @Binding var isEditingInline: Bool
     /// The action panel is open, so the status footer shows its keys.
     @Binding var actionPanelIsOpen: Bool
+    /// Inner viewport height owned outside `.id(...)` so selection switches
+    /// keep image hero sizing steady from the first frame.
+    @Binding var viewportHeight: CGFloat
     /// Bumped by the panel's ⌘K.
     let transformRequest: Int
     /// The peek column is shorter than `PanelView.shortPeekHeight` (the Compact
@@ -45,6 +48,7 @@ struct ClipPeek: View {
     let externalSeedRevision: UInt64
     let onPopOut: ((DetachedPeekTransformSeed, String) -> Void)?
     let onCloseDetached: (() -> Void)?
+    let onEscape: (() -> Void)?
     @Environment(AppModel.self) var model
     @Environment(\.accessibilityReduceMotion) var reduceMotion
     @Environment(\.locale) var locale
@@ -52,6 +56,8 @@ struct ClipPeek: View {
     @State var actionResult: String?
     @State var secretGateContent: DetachedPeekContent?
     @State var showsActionPanel = false
+    /// The Actions row for the shortcuts card waits for the panel to stop owning the keyboard.
+    @State var opensShortcutsWhenPanelCloses = false
     /// Where the keyboard goes back to when the action panel closes.
     @State var actionPanelReturnFocus: PanelFocus = .search
     /// A fresh identity for each opening of the action panel.
@@ -116,6 +122,7 @@ struct ClipPeek: View {
         item: ClipItem, text: String, isTextEditable: Bool,
         focus: FocusState<PanelFocus?>.Binding, isEditingInline: Binding<Bool>,
         actionPanelIsOpen: Binding<Bool>,
+        viewportHeight: Binding<CGFloat> = .constant(340),
         transformRequest: Int = 0, revealRequest: Int = 0, isShort: Bool = false,
         isDetached: Bool = false, popOutRequest: Int = 0,
         externalSeed: DetachedPeekTransformSeed = DetachedPeekTransformSeed(),
@@ -123,7 +130,8 @@ struct ClipPeek: View {
         addToBoard: @escaping () -> Void, addToLastBoard: @escaping () -> Void,
         showContext: (() -> Void)? = nil,
         onPopOut: ((DetachedPeekTransformSeed, String) -> Void)? = nil,
-        onCloseDetached: (() -> Void)? = nil
+        onCloseDetached: (() -> Void)? = nil,
+        onEscape: (() -> Void)? = nil
     ) {
         self.item = item
         self.text = text
@@ -131,6 +139,7 @@ struct ClipPeek: View {
         self.focus = focus
         _isEditingInline = isEditingInline
         _actionPanelIsOpen = actionPanelIsOpen
+        _viewportHeight = viewportHeight
         self.transformRequest = transformRequest
         self.revealRequest = revealRequest
         self.isShort = isShort
@@ -143,6 +152,7 @@ struct ClipPeek: View {
         self.showContext = showContext
         self.onPopOut = onPopOut
         self.onCloseDetached = onCloseDetached
+        self.onEscape = onEscape
         _presentedTitle = State(initialValue: item.title)
         _titleDraft = State(initialValue: item.title)
         _presentedText = State(initialValue: text)
@@ -208,6 +218,10 @@ struct ClipPeek: View {
                 initial: true
             ) { _, editing in
                 isEditingInline = editing
+                if !editing, opensShortcutsWhenPanelCloses {
+                    opensShortcutsWhenPanelCloses = false
+                    model.panel.requestShortcutsToggle()
+                }
             }
             .onChange(of: showsActionPanel) { _, open in actionPanelIsOpen = open }
             // A new clip swaps the peek on every arrow; unchanged flags stay unwritten.
@@ -241,6 +255,9 @@ struct ClipPeek: View {
                 boardIDs = membership
             }
             .task(id: item.id) { await loadSuggestedBoard() }
+            .onChange(of: presentedText, initial: true) { _, text in
+                textCounts = ClipPeekMetrics.textCounts(for: text, of: item)
+            }
             .task(id: PeekSyncStateKey(id: item.id, status: model.syncStatus)) {
                 // A masked clip never shows the chip, so it is not looked up.
                 var state: ClipUploadState?
@@ -252,20 +269,19 @@ struct ClipPeek: View {
             .overlay { actionPanelLayer.animation(peekContentAnimation, value: showsActionPanel) }
     }
 
-    /// Provenance first, then the title on its own row.
-    private var header: some View {
-        VStack(alignment: .leading, spacing: GanchoTokens.Spacing.xxs) {
-            PeekProvenanceHeader(
-                item: item,
-                // Favorites is the title row's star, so the caption skips it.
-                boards: Array(
-                    model.boards.filter { boardIDs.contains($0.id) && !$0.isSystem }.prefix(3)),
-                syncState: syncState,
-                disclosure: model.previewsHidden
-                    ? .kindOnly : hidesPreview ? .masked : .full,
-                showsExpiry: !showsSecretHero)
-            titleRow
-        }
+    @State private var textCounts: ClipPeekMetrics.TextCounts?
+    /// Provenance, boards, and sync facts rendered below the preview.
+    var informationSection: some View {
+        PeekProvenanceHeader(
+            item: item,
+            textCounts: textCounts,
+            // Favorites is the top bar's star, so the section skips it.
+            boards: Array(
+                model.boards.filter { boardIDs.contains($0.id) && !$0.isSystem }.prefix(3)),
+            syncState: syncState,
+            disclosure: model.previewsHidden
+                ? .kindOnly : hidesPreview ? .masked : .full,
+            showsExpiry: !showsSecretHero)
     }
 
     private var favoriteButton: some View {
@@ -287,17 +303,19 @@ struct ClipPeek: View {
     }
 
     /// The title row doubles as the peek's drag-out handle (the text body
-    /// keeps its selection gestures).
+    /// keeps its selection gestures). Untitled clips omit placeholder text so
+    /// only the quiet utility actions sit in a compact top bar.
     private var titleRow: some View {
-        HStack(spacing: GanchoTokens.Spacing.xs) {
+        let hasUserTitle = !presentedTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        return HStack(spacing: GanchoTokens.Spacing.xs) {
             if showsSecretHero {
                 Text(item.kind.cardName)
-                    .panelFont(size: 27, design: .serif)
+                    .panelFont(size: 20, .semibold)
                     .accessibilityIdentifier("preview-title")
             } else if hidesPreview {
                 // The mask stays as the spoken title; a bar is what shows.
                 Text(verbatim: ClipSafePresentation.masked)
-                    .panelFont(size: 27, design: .serif)
+                    .panelFont(size: 20, design: .serif)
                     .foregroundStyle(.clear)
                     .frame(width: 180 * typeScale, alignment: .leading)
                     .overlay(alignment: .leading) { RedactionBar(width: 180, weight: .title) }
@@ -318,14 +336,7 @@ struct ClipPeek: View {
                     .disabled(isSavingTitle)
                     .accessibilityIdentifier("preview-cancel-title")
             } else {
-                (presentedTitle.isEmpty ? Text("Untitled") : Text(verbatim: presentedTitle))
-                    .panelFont(size: 27, design: .serif)
-                    .foregroundStyle(
-                        presentedTitle.isEmpty
-                            ? GanchoTokens.Palette.ink3 : GanchoTokens.Palette.ink
-                    )
-                    .lineLimit(1)
-                    .accessibilityIdentifier("preview-title")
+                peekTitleView
                 Spacer(minLength: GanchoTokens.Spacing.xs)
                 Button {
                     beginTitleEditing()
@@ -333,7 +344,8 @@ struct ClipPeek: View {
                     Image(systemName: "pencil")
                 }
                 .ganchoTextButton()
-                .accessibilityLabel(Text("Edit title"))
+                .help(hasUserTitle ? Text("Edit title") : Text("Add title"))
+                .accessibilityLabel(hasUserTitle ? Text("Edit title") : Text("Add title"))
                 .accessibilityIdentifier("preview-edit-title")
                 favoriteButton
                 if canPopOut {
@@ -352,27 +364,69 @@ struct ClipPeek: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .clipDragSource(item)
     }
+
+    /// A title that repeats the body gives way to the body's first line (a path's
+    /// filename); paths, URLs and code stay out of the display serif face.
+    /// Clips with no title render nothing instead of an "Untitled" placeholder.
+    @ViewBuilder private var peekTitleView: some View {
+        let trimmed = presentedTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let standIn = ClipTitlePresentation.standIn(
+            forTitle: trimmed, firstLine: ClipTitlePresentation.firstLine(of: presentedText),
+            kind: item.kind)
+        {
+            Text(verbatim: standIn)
+                .panelFont(size: 18, .semibold)
+                .foregroundStyle(GanchoTokens.Palette.ink)
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .accessibilityIdentifier("preview-title")
+        } else if !trimmed.isEmpty,
+            item.kind == .code || item.kind == .json || item.kind == .url
+                || ClipPathParts(text: trimmed) != nil
+        {
+            Text(verbatim: trimmed)
+                .panelFont(size: 19, .semibold)
+                .foregroundStyle(GanchoTokens.Palette.ink)
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .accessibilityIdentifier("preview-title")
+        } else if !trimmed.isEmpty {
+            Text(verbatim: trimmed)
+                .panelFont(size: 20, design: .serif)
+                .foregroundStyle(GanchoTokens.Palette.ink)
+                .lineLimit(1)
+                .accessibilityIdentifier("preview-title")
+        }
+    }
 }
 
 // The body's stages, so no single modifier chain outgrows the type checker.
 extension ClipPeek {
     private var peekLayout: some View {
         VStack(alignment: .leading, spacing: GanchoTokens.Spacing.sm) {
-            header
+            titleRow
             if titleSaveFailed {
                 Text("Couldn’t save the title.")
                     .panelFont(.caption)
                     .foregroundStyle(GanchoTokens.Palette.danger)
             }
             if model.preferences.isPrivateModePaused {
-                PeekPrivateModeNotice()
+                nonPreviewScrollViewport {
+                    PeekPrivateModeNotice()
+                        .frame(minHeight: nonPreviewStageMinHeight)
+                }
             } else if showsSecretHero {
-                secretSection
+                nonPreviewScrollViewport {
+                    secretSection
+                        .frame(minHeight: nonPreviewStageMinHeight)
+                }
             } else if hidesPreview {
-                Text(verbatim: ClipSafePresentation.masked)
-                    .panelFont(.body)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                    .accessibilityIdentifier("peek-masked")
+                nonPreviewScrollViewport {
+                    Text(verbatim: ClipSafePresentation.masked)
+                        .panelFont(.body)
+                        .frame(maxWidth: .infinity, alignment: .topLeading)
+                        .accessibilityIdentifier("peek-masked")
+                }
             } else {
                 ScrollViewReader { scroller in
                     ScrollView {
@@ -408,6 +462,7 @@ extension ClipPeek {
                                     .id(PeekResultSection.result)
                                     .transition(GanchoMotion.replace(reduceMotion: reduceMotion))
                             }
+                            informationSection
                         }
                         // Room for bottom action buttons' focus ring inside the scroll bounds.
                         .padding(.bottom, GanchoTokens.Spacing.xs)
@@ -417,6 +472,11 @@ extension ClipPeek {
                         .animation(peekContentAnimation, value: suggestedBoard?.id)
                         .animation(peekContentAnimation, value: isThinking)
                         .animation(peekContentAnimation, value: actionResult)
+                    }
+                    .onGeometryChange(for: CGFloat.self) {
+                        $0.size.height
+                    } action: { height in
+                        recordViewportHeight(height)
                     }
                     // A gutter scroller narrows an aspect-fit image until it stops
                     // overflowing, then hides and lets it grow: a layout loop that freezes the panel.
@@ -466,7 +526,8 @@ extension ClipPeek {
                     model.paste(item, asPlainText: true)
                 } else if press.modifiers.contains(.shift), let result = pendingResult {
                     if !transformPipeline.isEmpty { rememberPipeline() }
-                    model.pasteText(result)
+                    model.pasteText(
+                        result, parts: checkedParts(in: result), sourceID: item.id)
                 } else if press.modifiers.contains(.shift), let convert = convertAction {
                     convert.run()
                 } else {
@@ -515,6 +576,8 @@ extension ClipPeek {
                     onCloseDetached?()
                 } else if !transformPipeline.isEmpty || actionResult != nil || describeMode {
                     closeTransform()
+                } else if let onEscape {
+                    onEscape()
                 } else {
                     model.panel.hide()
                 }
@@ -618,8 +681,7 @@ extension ClipPeek {
     /// The link peek's Markdown row and the action panel's verb copy the same text.
     func copyMarkdownLink() {
         guard let markdown = linkParts?.markdownLink(title: presentedTitle) else { return }
-        model.writeManualText(markdown)
-        model.toasts.show(GanchoToast(message: "Copied"))
+        model.confirmCopy(model.writeManualText(markdown))
     }
 
     /// The parts of a merged clip while its text still matches them.
@@ -659,7 +721,8 @@ extension ClipPeek {
                 item: item, thumbnail: thumbnail, hoveredLine: $ocrHoveredLine,
                 copiedLine: $ocrCopiedLine,
                 revealSecret: isDetached ? .constant(false) : $ocrRevealSecret,
-                isPickingColor: $isPickingColor, maxHeight: isDetached ? 320 : 240)
+                isPickingColor: $isPickingColor,
+                maxHeight: max(180, viewportHeight - 156))
         } else if isTextEditable {
             ClipTextEditor(
                 text: $presentedText, kind: item.kind,
@@ -667,7 +730,7 @@ extension ClipPeek {
                 // its Edit affordance until editing starts.
                 readViewHidden: linkParts != nil,
                 parts: mergedParts,
-                maxHeight: isDetached ? 360 : 200,
+                maxHeight: nil,
                 onEditingChanged: { editing in
                     isEditingText = editing
                     focus.wrappedValue = editing ? nil : .peek
@@ -678,10 +741,8 @@ extension ClipPeek {
             )
             .id(item.id)
         } else if linkParts == nil, colorValue == nil {
-            ClipReadOnlyTextPreview(
-                text: bodyText, kind: item.kind, maxHeight: isDetached ? 360 : 200
-            )
-            .id(item.id)
+            ClipReadOnlyTextPreview(text: bodyText, kind: item.kind)
+                .id(item.id)
         }
     }
 }

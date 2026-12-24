@@ -90,10 +90,7 @@ extension ClipCard {
                     .transition(.scale.combined(with: .opacity))
             }
             compactSourceAndAge
-            ClipShortcutBadge(
-                number: shortcutNumber,
-                isSelected: isSelected && isSelectionAnchor && marksReturn,
-                size: .compact)
+            ClipShortcutBadge(number: shortcutNumber, size: .compact, style: shortcutBadgeStyle)
         }
         .animation(GanchoMotion.quick(reduceMotion: reduceMotion), value: item.isPinned)
     }
@@ -106,8 +103,8 @@ extension ClipCard {
                 }
                 TimelineView(.everyMinute) { context in
                     Text(
-                        verbatim: Self.shortAge(
-                            since: item.createdAt, now: context.date, locale: locale))
+                        verbatim: Self.rowAge(
+                            since: ageTimestamp, now: context.date, locale: locale))
                 }
                 .panelFont(.caption2, digits: true)
                 .foregroundStyle(GanchoTokens.Palette.ink3)

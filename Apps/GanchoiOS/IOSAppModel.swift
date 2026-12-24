@@ -971,7 +971,7 @@ final class IOSAppModel {
         // The atomic return contains metadata only and never flags a re-upload.
         let suggestion = try? await full?.recordUseAndSnippetSuggestion(
             id: item.id, now: .now,
-            requiredUses: SnippetLimits.promotionSuggestionUseThreshold)
+            requiredUses: SnippetLimits.promotionSuggestionUseThreshold, isPaste: false)
         // Copying a clip is the truest "ready to paste" moment — it's on the
         // pasteboard now — so surface it on the Live Activity too.
         clipActivity.show(item, sync: ClipSyncBadge(syncStatus, for: item))

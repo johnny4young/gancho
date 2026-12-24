@@ -35,6 +35,11 @@ public enum ClipListSearchOutcome: Sendable {
 }
 
 extension ClipListSource {
+    /// Sources without pins kept in capture order use their protocol ordering.
+    public func recentByLastUse(offset: Int, limit: Int) async -> [ClipItem] {
+        await items(offset: offset, limit: limit)
+    }
+
     /// Compatibility for existing sources. Store-backed shells override this
     /// requirement so their throwing reads reach the typed boundary directly.
     public func searchOutcome(_ query: ClipSearchQuery, limit: Int) async -> ClipListSearchOutcome {

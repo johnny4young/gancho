@@ -61,12 +61,26 @@ final class PanelController: NSObject, NSWindowDelegate {
     private static let quietBeforeRejoin: Duration = .seconds(60)
     private var storeChangeWatch: Task<Void, Never>?
     private var rejoin: Task<Void, Never>?
+    var freshOpen = PanelFreshOpen()
+    /// Counts each time the panel goes from hidden to shown.
+    private(set) var presentationCount = 0
+
+    func noteCompletedAction(dismissesPanel: Bool) {
+        freshOpen.noteCompletedAction(panelVisible: isVisible, dismissesPanel: dismissesPanel)
+    }
 
     var isVisible: Bool {
         panel?.isVisible == true
     }
 
     func isPanelWindow(_ window: NSWindow) -> Bool { window === panel }
+
+    /// Asks the visible panel to toggle its shortcuts card; the key window is
+    /// unreliable here, since the panel never activates the app.
+    func requestShortcutsToggle() {
+        guard let panel else { return }
+        NotificationCenter.default.post(name: .ganchoToggleShortcuts, object: panel)
+    }
 
     var position: PanelPosition {
         get {
@@ -89,6 +103,12 @@ final class PanelController: NSObject, NSWindowDelegate {
         }
     }
 
+    /// Clip content font family for the history list and peek preview.
+    var contentFont: PanelContentFont {
+        get { PanelContentFont.resolved(defaults.string(forKey: PanelContentFont.storageKey)) }
+        set { defaults.set(newValue.rawValue, forKey: PanelContentFont.storageKey) }
+    }
+
     /// The ambient wash toggle; the view reads the same key through `@AppStorage`.
     var ambientTint: Bool {
         get { defaults.bool(forKey: PanelAmbientTint.storageKey) }
@@ -109,6 +129,13 @@ final class PanelController: NSObject, NSWindowDelegate {
     var listDensity: PanelListDensity {
         get { PanelListDensity.resolved(defaults.string(forKey: PanelListDensity.storageKey)) }
         set { defaults.set(newValue.rawValue, forKey: PanelListDensity.storageKey) }
+    }
+
+    /// Whether the recent browse list orders by last paste, so a pasted clip
+    /// floats to the top. Off by default; the view reads the same key through `@AppStorage`.
+    var movePastedToTop: Bool {
+        get { PanelPasteBehavior.isEnabled(in: defaults) }
+        set { defaults.set(newValue, forKey: PanelPasteBehavior.storageKey) }
     }
 
     var preferredContentSize: CGSize {
@@ -147,6 +174,7 @@ final class PanelController: NSObject, NSWindowDelegate {
     }
 
     func show(model: AppModel) {
+        model.quickPaste.hide()
         // Panel request → first visible frame: begin here, end at the panel's
         // first onAppear (`notePanelDidAppear`). A reopen that skips the
         // onAppear (already visible) closes the interval synchronously below.
@@ -155,6 +183,7 @@ final class PanelController: NSObject, NSWindowDelegate {
             firstFrameClock = ContinuousClock.now
         }
         let wasVisible = panel?.isVisible == true
+        if !wasVisible { presentationCount &+= 1 }
         let panel = ensurePanel(model: model)
         place(panel)
         panel.makeKeyAndOrderFront(nil)
@@ -545,6 +574,9 @@ extension NSRect {
 /// Borderless-ish nonactivating panels refuse key status by default; the
 /// search field needs it for type-to-search.
 final class KeyPanel: NSPanel {
+    static let toggleRequestKey = "request"
+    static let zoomRequestKey = "zoomRequest"
+
     override var canBecomeKey: Bool { true }
 
     /// SwiftUI keeps re-rendering a hosting view in an ordered-out window; parked
@@ -592,10 +624,46 @@ final class KeyPanel: NSPanel {
     override func performClose(_ sender: Any?) {
         orderOut(sender)
     }
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
+        if flags == .command, event.charactersIgnoringModifiers == "/" {
+            // A held key must not flicker the card; a declined toggle (inline edit,
+            // sheet) falls through like any unhandled key.
+            if event.isARepeat { return true }
+            let request = ShortcutsToggleRequest()
+            NotificationCenter.default.post(
+                name: .ganchoToggleShortcuts, object: self,
+                userInfo: [Self.toggleRequestKey: request])
+            if request.handled { return true }
+        }
+        if let zoom = PanelZoomCommand.matching(
+            charactersIgnoringModifiers: event.charactersIgnoringModifiers,
+            command: flags.contains(.command),
+            option: flags.contains(.option),
+            control: flags.contains(.control)
+        ) {
+            let request = PanelZoomRequest(command: zoom, isRepeat: event.isARepeat)
+            NotificationCenter.default.post(
+                name: .ganchoZoomTextSize, object: self,
+                userInfo: [Self.zoomRequestKey: request])
+            if request.handled { return true }
+        }
+        return super.performKeyEquivalent(with: event)
+    }
+}
+
+/// Carried by the ⌘/ notification: the panel sets `handled` only when it toggled.
+final class ShortcutsToggleRequest {
+    var handled = false
 }
 
 extension Notification.Name {
     static let ganchoPanelDidHide = Notification.Name("com.johnny4young.gancho.panel-did-hide")
     /// The panel went from hidden to shown (never a re-order of a visible one).
     static let ganchoPanelDidShow = Notification.Name("com.johnny4young.gancho.panel-did-show")
+    static let ganchoToggleShortcuts = Notification.Name(
+        "com.johnny4young.gancho.panel-toggle-shortcuts")
+    static let ganchoZoomTextSize = Notification.Name(
+        "com.johnny4young.gancho.panel-zoom-text-size")
 }

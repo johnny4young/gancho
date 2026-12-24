@@ -139,7 +139,7 @@ struct IPadSplitView: View {
     private func clipRow(_ item: ClipItem) -> some View {
         ClipCard(
             item: item, thumbnail: model.thumbnails.cached(for: item),
-            currentDeviceName: model.currentDeviceName
+            currentDeviceName: model.currentDeviceName, showsDomainBadge: true
         )
         .tag(item.id)
         .clipDragSource(item, model: model)

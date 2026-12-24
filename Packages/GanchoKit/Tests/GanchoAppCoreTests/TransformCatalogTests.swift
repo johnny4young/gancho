@@ -94,6 +94,28 @@ struct TransformCatalogTests {
             dockIDs: ["preview-paste", "preview-copy"], markdownLink: false, popOut: true)
         #expect(detachable.rows == [.verb(.paste), .verb(.copy), .verb(.popOut), .verb(.delete)])
         #expect(TransformRow.verb(.popOut).panelIdentifier == "action-row-pop-out")
+
+        let panelHosted = TransformCatalog.clipGroup(
+            dockIDs: ["preview-paste"], markdownLink: false, popOut: true, shortcuts: true)
+        #expect(
+            panelHosted.rows == [.verb(.paste), .verb(.popOut), .verb(.shortcuts), .verb(.delete)])
+        #expect(TransformRow.verb(.shortcuts).panelIdentifier == "action-row-shortcuts")
+        #expect(ClipVerb.shortcuts.dockID == nil)
+
+        let quickURL = TransformCatalog.clipGroup(
+            dockIDs: ["preview-paste"], markdownLink: true, openURL: true)
+        #expect(
+            quickURL.rows == [
+                .verb(.paste), .verb(.openURL), .verb(.markdownLink), .verb(.delete)
+            ])
+        #expect(TransformRow.verb(.openURL).panelIdentifier == "action-row-open-url")
+        #expect(ClipVerb.openURL.dockID == nil)
+
+        let quickFile = TransformCatalog.clipGroup(
+            dockIDs: ["preview-paste"], markdownLink: false, revealInFinder: true)
+        #expect(quickFile.rows == [.verb(.paste), .verb(.revealInFinder), .verb(.delete)])
+        #expect(TransformRow.verb(.revealInFinder).panelIdentifier == "action-row-reveal-in-finder")
+        #expect(ClipVerb.revealInFinder.dockID == nil)
     }
 
     @Test("↑ and ↓ stop at the ends of the list instead of wrapping")
@@ -154,6 +176,24 @@ struct TransformCatalogTests {
             }
             #expect(matches.flatMap(\.rows) == [.verb(.popOut)], "\(query)")
         }
+
+        let quickOpenGroups = [
+            TransformCatalog.clipGroup(
+                dockIDs: ["preview-paste"], markdownLink: false, openURL: true,
+                revealInFinder: true)
+        ]
+        for query in ["browser", "navegador"] {
+            let matches = TransformCatalog.matching(quickOpenGroups, query: query) { row in
+                row == .verb(.openURL) ? "Open in browser" : ""
+            }
+            #expect(matches.flatMap(\.rows) == [.verb(.openURL)], "\(query)")
+        }
+        for query in ["finder", "carpeta"] {
+            let matches = TransformCatalog.matching(quickOpenGroups, query: query) { row in
+                row == .verb(.revealInFinder) ? "Reveal in Finder" : ""
+            }
+            #expect(matches.flatMap(\.rows) == [.verb(.revealInFinder)], "\(query)")
+        }
     }
 
     @Test("A pipeline runs its steps in order and caps at eight")
@@ -189,7 +229,7 @@ struct TransformCatalogTests {
     }
 
     @Test("Multi-step DevActions chain output of each step into the next")
-    func multiStepDevActionChains() {
+    func multiStepDevActionChains() throws {
         let jsonInput = #"{"b":2,"a":1}"#
         let encodedJSON = Data(jsonInput.utf8).base64EncodedString()
         let pretty = TransformPipeline(steps: [.dev(.base64Decode), .dev(.jsonPretty)])
@@ -197,7 +237,9 @@ struct TransformCatalogTests {
             Issue.record("Expected pretty-printed JSON output")
             return
         }
-        #expect(prettyOutput.contains("\"a\" : 1"))
+        let bRange = try #require(prettyOutput.range(of: "\"b\": 2"))
+        let aRange = try #require(prettyOutput.range(of: "\"a\": 1"))
+        #expect(bRange.lowerBound < aRange.lowerBound)
 
         let unescape = TransformPipeline(steps: [.dev(.urlDecode), .dev(.jsonUnescape)])
         #expect(unescape.run(on: "%22line1%5Cnline2%22") == .text("line1\nline2"))
@@ -222,7 +264,7 @@ struct TransformCatalogTests {
 
         pipeline.move(from: 1, to: 2)
         let moved = pipeline.evaluate(on: source)
-        #expect(moved.lastValidOutput.contains("\"a\" : 1"))
+        #expect(moved.lastValidOutput.contains("\"a\": 1"))
         #expect(moved.failedStepIndex == 2)
 
         pipeline.remove(at: 2)
@@ -241,7 +283,7 @@ struct TransformCatalogTests {
             Issue.record("Expected the chain to run")
             return
         }
-        #expect(pretty.contains("\"a\" : 1"))
+        #expect(pretty.contains("\"a\": 1"))
     }
 
     @Test("A full chain takes no step unless one fails")

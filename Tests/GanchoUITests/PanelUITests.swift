@@ -1,4 +1,5 @@
 import AppKit
+import ApplicationServices
 import XCTest
 
 /// Keyboard-first panel smoke (XCTest lives ONLY in this UI target; unit
@@ -258,7 +259,7 @@ final class PanelUITests: XCTestCase {
     }
 
     @MainActor
-    func testFooterShortcutsButtonOpensCheatSheet() throws {
+    func testCommandSlashOpensCheatSheet() throws {
         let app = launchWithPanel(
             extraArguments: [
                 "-force-ephemeral-store", "-force-pasteboard-access-allowed",
@@ -268,19 +269,13 @@ final class PanelUITests: XCTestCase {
         defer { app.terminate() }
         XCTAssertTrue(app.textFields["search-field"].firstMatch.appears(within: 5))
 
-        // The footer "?" surfaces the power shortcuts (⌘P/⌘S/⌥⏎/⌘1-9) the inline
-        // hints can't fit.
-        let helpButton = app.buttons["panel-shortcuts-button"].firstMatch
-        XCTAssertTrue(helpButton.appears(within: 3), "the footer ? button must exist")
-        // The button is tiny and edge-anchored, so XCUITest can report it as not
-        // hittable; click its center coordinate directly. Coordinate clicks are
-        // raw screen points, so only with the app verified frontmost.
+        // ⌘/ surfaces the keyboard cheat-sheet without burning permanent footer space.
         try SynthesizedInput.requireForeground(app)
-        helpButton.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).click()
+        app.typeKey("/", modifierFlags: .command)
 
         let card = app.descendants(matching: .any)["panel-shortcuts"].firstMatch
         XCTAssertTrue(
-            card.appears(within: 3), "the ? button must open the keyboard cheat-sheet")
+            card.appears(within: 3), "⌘/ must open the keyboard cheat-sheet")
 
         try keepRender(of: "history-panel", in: app, named: "panel-keyboard-shortcuts")
 
@@ -335,15 +330,12 @@ final class PanelUITests: XCTestCase {
             // frontmost, a center-coordinate click remains safely in its panel.
             resume.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).click()
         }
-        let resumedIndicatorResult = XCTWaiter().wait(
-            for: [
-                XCTNSPredicateExpectation(
-                    predicate: captureIndicatorValue("Capturing"), object: indicator)
-            ],
-            timeout: 5)
-        XCTAssertEqual(
-            resumedIndicatorResult, .completed,
+        XCTAssertTrue(
+            app.staticTexts["Capture is paused"].firstMatch.waitForNonexistence(timeout: 5),
             "the notice action must resume capture")
+        XCTAssertTrue(
+            app.textFields["search-field"].firstMatch.exists,
+            "resuming leaves the panel open, so the notice cleared rather than the panel closed")
     }
 
     @MainActor
@@ -417,12 +409,14 @@ final class PanelUITests: XCTestCase {
         let search = app.textFields["search-field"].firstMatch
         XCTAssertTrue(search.appears(within: 5))
 
-        // Activating a filter marks it selected (the non-colour active cue +
-        // VoiceOver state, WCAG 1.4.1). Use the keyboard-first rail path the
-        // panel is optimized for: ↑ enters filters, → moves to Links, Space
-        // activates the focused pill.
-        let links = app.buttons["filter-links"].firstMatch
-        XCTAssertTrue(links.appears(within: 3), "the Links filter pill must exist")
+        // Activating a board tab marks it selected (the non-colour active cue +
+        // VoiceOver state, WCAG 1.4.1). Use the keyboard-first rail path: ↑
+        // enters the board rail, → moves to Favorites, Space activates it.
+        let favorites = app.buttons.matching(
+            NSPredicate(
+                format: "identifier BEGINSWITH 'board-' AND label CONTAINS[c] %@", "Favorites")
+        ).firstMatch
+        XCTAssertTrue(favorites.appears(within: 3), "the Favorites board tab must exist")
 
         try SynthesizedInput.requireForeground(app)
         // This keyboard path starts in the search field, not merely in the
@@ -437,9 +431,44 @@ final class PanelUITests: XCTestCase {
         app.typeKey(.space, modifierFlags: [])
 
         let selected = NSPredicate(format: "isSelected == true OR value == %@", "Selected")
-        let expectation = XCTNSPredicateExpectation(predicate: selected, object: links)
+        let expectation = XCTNSPredicateExpectation(predicate: selected, object: favorites)
         XCTAssertEqual(
             XCTWaiter().wait(for: [expectation], timeout: 3), .completed,
-            "the active filter pill must expose the selected accessibility state")
+            "the active board tab must expose the selected accessibility state")
+    }
+
+    @MainActor
+    func testFilterMenuMarksTheActiveType() throws {
+        let app = launchWithPanel(extraArguments: ["-use-temp-durable-store", "-seed-panel-repro"])
+        defer { app.terminate() }
+        XCTAssertTrue(app.textFields["search-field"].firstMatch.appears(within: 15))
+
+        app.selectFilterMenuItem("filter-links", timeout: 10)
+        app.descendants(matching: .any)["panel-filter-menu"].firstMatch.click()
+        let links = app.menuItems["filter-links"].firstMatch
+        let code = app.menuItems["filter-code"].firstMatch
+        XCTAssertTrue(links.appears(within: 5))
+        XCTAssertTrue(code.exists)
+        XCTAssertEqual(menuItemMark(at: links), "\u{2713}", "the active type must be checked")
+        XCTAssertNil(menuItemMark(at: code), "an inactive type must not be checked")
+        app.typeKey(.escape, modifierFlags: [])
+    }
+
+    /// The check mark AppKit reports for an open menu item, read through AX at
+    /// its position: XCUI does not surface `NSMenuItem.state`.
+    @MainActor
+    private func menuItemMark(at item: XCUIElement) -> String? {
+        var element: AXUIElement?
+        guard
+            AXUIElementCopyElementAtPosition(
+                AXUIElementCreateSystemWide(), Float(item.frame.midX), Float(item.frame.midY),
+                &element) == .success, let element
+        else { return nil }
+        var mark: CFTypeRef?
+        guard
+            AXUIElementCopyAttributeValue(element, kAXMenuItemMarkCharAttribute as CFString, &mark)
+                == .success
+        else { return nil }
+        return mark as? String
     }
 }

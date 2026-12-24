@@ -133,4 +133,51 @@ struct PanelSearchAlternativesTests {
         #expect(PanelSearchAlternative.mode(.regex).mode(in: .fuzzy) == .regex)
         #expect(PanelSearchAlternative.allBoards.mode(in: .exact) == .exact)
     }
+
+    @Test func meaningSuggestionOffersOnlyForSparseLexicalResults() {
+        func offered(
+            count: Int = 1,
+            query: String = "deploy script",
+            mode: PanelSearchMode = .fuzzy,
+            meaningAvailable: Bool = true,
+            isShowingContext: Bool = false,
+            isSearching: Bool = false,
+            hasFailure: Bool = false
+        ) -> Bool {
+            PanelMeaningSuggestion(
+                resultCount: count, query: query, mode: mode,
+                meaningAvailable: meaningAvailable, isShowingContext: isShowingContext,
+                isSearching: isSearching, hasFailure: hasFailure
+            ).isOffered
+        }
+
+        #expect(offered(count: 1, mode: .fuzzy))
+        #expect(offered(count: 2, mode: .exact))
+        #expect(!offered(count: 0), "Zero results already use the full alternatives list")
+        #expect(!offered(count: 3))
+        #expect(!offered(query: "   "))
+        #expect(!offered(mode: .meaning))
+        #expect(!offered(meaningAvailable: false))
+        #expect(!offered(isShowingContext: true))
+        #expect(!offered(isSearching: true))
+        #expect(!offered(hasFailure: true))
+    }
+
+    @Test func keyboardCyclingStepsThroughModesAndKindFilters() {
+        #expect(PanelSearchMode.fuzzy.next(includingMeaning: true) == .exact)
+        #expect(PanelSearchMode.exact.next(includingMeaning: true) == .regex)
+        #expect(PanelSearchMode.regex.next(includingMeaning: true) == .meaning)
+        #expect(PanelSearchMode.meaning.next(includingMeaning: true) == .fuzzy)
+        #expect(PanelSearchMode.regex.next(includingMeaning: false) == .fuzzy)
+        #expect(PanelSearchMode.meaning.next(includingMeaning: false) == .fuzzy)
+
+        var filter: ClipKindFilter = .all
+        var seen: [ClipKindFilter] = []
+        for _ in ClipKindFilter.allCases {
+            seen.append(filter)
+            filter = filter.next
+        }
+        #expect(seen == ClipKindFilter.allCases)
+        #expect(filter == .all)
+    }
 }

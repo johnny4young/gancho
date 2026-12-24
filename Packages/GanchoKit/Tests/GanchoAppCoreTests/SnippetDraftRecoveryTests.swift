@@ -49,4 +49,12 @@ struct SnippetDraftRecoveryTests {
         #expect(prepared.item.title == "Recovered")
         #expect(prepared.text == "Hello")
     }
+
+    @Test("Recovery preserves the draft's isLiteralText setting")
+    func preservesLiteralText() throws {
+        let prepared = try SnippetDraftRecovery.prepare(
+            .init(title: "Hook", body: "import { useState } from 'react'", isLiteralText: true),
+            sensitiveLifetime: 600, detectSecrets: false, fallbackTitle: "Recovered")
+        #expect(prepared.item.isLiteralText)
+    }
 }

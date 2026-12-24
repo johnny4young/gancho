@@ -1,6 +1,7 @@
-/// Which of the peek dock's verbs stay in the row as it narrows. The view
-/// tries each tier in order and keeps the first that fits; verbs a tier
-/// leaves out move into the Actions list and keep their shortcuts.
+/// Which of the peek dock's verbs stay in the row. The dock shows at most the
+/// primary verb plus one contextual secondary verb (alongside Actions ⌘K, for
+/// three controls total); everything else lives in Actions and keeps its
+/// keyboard shortcut.
 public enum PeekDockFold {
     public struct Tier: Hashable, Sendable {
         /// The verbs in the row, in dock order.
@@ -9,29 +10,26 @@ public enum PeekDockFold {
         public let shortPrimary: Bool
     }
 
-    /// Context leaves first, then Stack, then Pin and Board together, then
-    /// the kind's own verb; Paste plain goes last. The first verb (Return)
-    /// never folds.
-    static let foldOrder: [Set<String>] = [
-        ["preview-context"],
-        ["preview-stack"],
-        ["preview-pin", "preview-board"],
-        ["preview-convert", "image-copy-text"],
-        ["preview-copy"],
-        ["preview-paste-plain"]
+    /// Priority order for the single contextual secondary verb in the dock.
+    static let contextualVerbPriority: [String] = [
+        "image-copy-text",
+        "preview-convert",
+        "preview-copy",
+        "preview-paste-plain"
     ]
 
-    /// The tiers, widest first. With a short name available the first verb
-    /// gives up its target before the row gives up another verb.
+    /// The tiers, widest first: primary + contextual verb, then primary alone.
+    /// When a short primary title exists, it is tried before folding the
+    /// contextual verb so primary text never truncates.
     public static func tiers(for ids: [String], primaryHasShortTitle: Bool = false) -> [Tier] {
         guard let primary = ids.first else { return [] }
-        var rows = [ids]
-        var hidden: Set<String> = []
-        for step in foldOrder {
-            hidden.formUnion(step)
-            let visible = ids.filter { $0 == primary || !hidden.contains($0) }
-            if visible != rows.last { rows.append(visible) }
+        let idSet = Set(ids)
+        let contextual = contextualVerbPriority.first { $0 != primary && idSet.contains($0) }
+        var rows: [[String]] = []
+        if let contextual {
+            rows.append([primary, contextual])
         }
+        rows.append([primary])
         return rows.flatMap { row in
             [Tier(visible: row, shortPrimary: false)]
                 + (primaryHasShortTitle ? [Tier(visible: row, shortPrimary: true)] : [])

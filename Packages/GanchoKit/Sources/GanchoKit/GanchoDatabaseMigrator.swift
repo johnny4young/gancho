@@ -37,6 +37,9 @@ enum GanchoDatabaseMigrator {
         case clipParts = "v30-clip-parts"
         case mcpAccessContext = "v31-mcp-access-context"
         case snippetSuggestions = "v32-snippet-suggestions"
+        case lastPasted = "v33-last-pasted"
+        case quickPasteIndexes = "v34-quick-paste-indexes"
+        case snippetLiteral = "v35-snippet-literal"
     }
 
     static var identifiers: [String] {
@@ -107,8 +110,33 @@ enum GanchoDatabaseMigrator {
             try db.alter(table: "clip") { table in table.add(column: "parts", .text) }
         }
         GRDBClipboardStore.registerMCPAccessContextMigration(in: &migrator)
-        GRDBClipboardStore.registerSnippetSuggestionMigration(in: &migrator)
+        registerReuseMigrations(in: &migrator)
         return migrator
+    }
+
+    /// v32 snippet suggestions, then v33: the local paste time for "Move pasted
+    /// item to top". No backfill: `lastUsedAt` also counts drags and other
+    /// devices' uses.
+    private static func registerReuseMigrations(in migrator: inout DatabaseMigrator) {
+        GRDBClipboardStore.registerSnippetSuggestionMigration(in: &migrator)
+        migrator.registerMigration(Identifier.lastPasted.rawValue) { db in
+            try db.alter(table: "clip") { table in table.add(column: "lastPastedAt", .datetime) }
+            // The expression must match `GRDBClipboardStore.pasteOrCaptureSQL`
+            // textually, or the planner falls back to a full sort.
+            try db.execute(
+                sql: "CREATE INDEX IF NOT EXISTS idx_clip_recent_paste ON clip "
+                    + "(isPinned DESC, IFNULL(MAX(lastPastedAt, createdAt), createdAt) DESC) "
+                    + "WHERE isArchived = 0")
+        }
+        migrator.registerMigration(Identifier.quickPasteIndexes.rawValue) { db in
+            // Quick Paste orders by last paste without floating pins; the
+            // capture-ordered walk already uses the v1 `createdAt` index.
+            try db.execute(
+                sql: "CREATE INDEX IF NOT EXISTS idx_clip_quick_paste_paste ON clip "
+                    + "(IFNULL(MAX(lastPastedAt, createdAt), createdAt) DESC) "
+                    + "WHERE isArchived = 0")
+        }
+        registerSnippetLiteralMigration(in: &migrator)
     }
 
     /// Registered after v27 in `make()`; GRDB applies migrations in registration order.
@@ -488,5 +516,92 @@ enum GanchoDatabaseMigrator {
                 sql: "CREATE INDEX IF NOT EXISTS idx_clip_embedding_model "
                     + "ON clip_embedding (modelVersion)")
         }
+    }
+}
+
+extension GanchoDatabaseMigrator {
+    /// Local-only literal flag for snippets. Backfills existing snippets whose
+    /// bodies contain `\{` or `\}` and had zero placeholders under the frozen
+    /// pre-escape grammar so sed/grep/LaTeX snippets stay unchanged on upgrade.
+    fileprivate static func registerSnippetLiteralMigration(in migrator: inout DatabaseMigrator) {
+        migrator.registerMigration(Identifier.snippetLiteral.rawValue) { db in
+            try db.alter(table: "clip") { table in
+                table.add(column: "isLiteralText", .boolean).notNull().defaults(to: false)
+            }
+            let cursor = try Row.fetchCursor(
+                db,
+                sql:
+                    "SELECT id, contentText FROM clip WHERE isSnippet = 1 AND contentText IS NOT NULL"
+            )
+            var literalIDs: [String] = []
+            while let row = try cursor.next() {
+                let id: String = row["id"]
+                let text: String = row["contentText"]
+                if predatesBraceEscapes(text) { literalIDs.append(id) }
+            }
+            for id in literalIDs {
+                try db.execute(
+                    sql: "UPDATE clip SET isLiteralText = 1 WHERE id = ?", arguments: [id])
+            }
+        }
+    }
+
+    /// Whether a snippet saved before brace escapes holds `\{` or `\}` as plain
+    /// text, with nothing to fill, so it must stay literal to paste unchanged.
+    static func predatesBraceEscapes(_ text: String) -> Bool {
+        (text.contains(#"\{"#) || text.contains(#"\}"#)) && !hasPreEscapePlaceholder(in: text)
+    }
+
+    /// Frozen pre-escape placeholder matcher for `v35-snippet-literal` only.
+    /// Kept independent of live `SnippetTemplate` so future grammar changes
+    /// cannot alter historical migration results.
+    private static func hasPreEscapePlaceholder(in text: String) -> Bool {
+        guard let regex = try? NSRegularExpression(pattern: #"\{([^{}]*)\}"#) else {
+            return false
+        }
+        let matches = regex.matches(in: text, range: NSRange(text.startIndex..., in: text))
+        return matches.contains { match in
+            guard let range = Range(match.range(at: 1), in: text) else { return false }
+            return isPreEscapePlaceholder(text[range])
+        }
+    }
+
+    private static func isPreEscapePlaceholder(_ inner: Substring) -> Bool {
+        var rest = inner
+        var hasModifiers = false
+        while let bar = rest.lastIndex(of: "|") {
+            let candidate = rest[rest.index(after: bar)...]
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            guard candidate == "trim" || candidate == "uppercase" else { break }
+            hasModifiers = true
+            rest = rest[..<bar]
+            while rest.last?.isWhitespace == true { rest = rest.dropLast() }
+        }
+        let head = rest.trimmingCharacters(in: .whitespaces)
+        if head == "cursor" { return !hasModifiers }
+        if isPreEscapeSelfFilling(head) { return true }
+        let colon = rest.firstIndex(of: ":")
+        let rawName = colon.map { rest[..<$0] } ?? rest
+        guard !rawName.isEmpty,
+            rawName.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || "_ ".contains($0)) })
+        else { return false }
+        // The escape-aware grammar dropped `{ color: red }`, so it fills nothing now.
+        if colon != nil, rawName.first == " " { return false }
+        return !rawName.trimmingCharacters(in: .whitespaces).isEmpty
+    }
+
+    private static func isPreEscapeSelfFilling(_ head: String) -> Bool {
+        if head == "clipboard" || head == "date" { return true }
+        if head.hasPrefix("clipboard offset=") {
+            let digits = head.dropFirst("clipboard offset=".count)
+            return !digits.isEmpty && digits.count <= 3
+                && digits.allSatisfy { $0.isASCII && $0.isNumber }
+        }
+        guard head.hasPrefix("date "), head.hasSuffix("d") else { return false }
+        let amount = head.dropFirst("date ".count).dropLast()
+        guard let sign = amount.first, sign == "+" || sign == "-" else { return false }
+        let digits = amount.dropFirst()
+        return !digits.isEmpty && digits.count <= 4
+            && digits.allSatisfy { $0.isASCII && $0.isNumber }
     }
 }

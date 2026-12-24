@@ -40,4 +40,11 @@ public enum ClipKindFilter: String, CaseIterable, Identifiable, Sendable {
     public func count(in perKind: [ClipContentKind: Int]) -> Int {
         perKind.reduce(0) { total, entry in matches(entry.key) ? total + entry.value : total }
     }
+
+    /// Cycles through the type filters for keyboard switching.
+    public var next: Self {
+        let all = Self.allCases
+        guard let index = all.firstIndex(of: self) else { return .all }
+        return all[(index + 1) % all.count]
+    }
 }

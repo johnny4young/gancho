@@ -25,13 +25,122 @@ struct DevActionsTests {
         }
     }
 
-    @Test("JSON pretty and minify round-trip")
+    @Test("JSON pretty and minify round-trip while preserving key order")
     func jsonRoundTrip() throws {
         let minified = #"{"b":2,"a":[1,2]}"#
         let pretty = try DevActions.run(.jsonPretty, on: minified)
-        #expect(pretty.contains("\n"))
+        #expect(
+            pretty == """
+                {
+                  "b": 2,
+                  "a": [
+                    1,
+                    2
+                  ]
+                }
+                """)
         let back = try DevActions.run(.jsonMinify, on: pretty)
-        #expect(back == #"{"a":[1,2],"b":2}"#)
+        #expect(back == minified)
+    }
+
+    @Test("JSON pretty and minify preserve duplicate keys and exact numeric literals")
+    func jsonLosslessDuplicatesAndNumbers() throws {
+        let source =
+            #"{"b":2,"a":1,"b":3,"n":1.0,"p":19.99,"exp":1e3,"neg":-0,"big":1234567890123456789012345}"#
+        let pretty = try DevActions.run(.jsonPretty, on: source)
+        let expectedPretty = """
+            {
+              "b": 2,
+              "a": 1,
+              "b": 3,
+              "n": 1.0,
+              "p": 19.99,
+              "exp": 1e3,
+              "neg": -0,
+              "big": 1234567890123456789012345
+            }
+            """
+        #expect(pretty == expectedPretty)
+        #expect(try DevActions.run(.jsonMinify, on: pretty) == source)
+        #expect(try DevActions.run(.jsonMinify, on: source) == source)
+    }
+
+    @Test("JSON pretty and minify strip leading UTF-8 BOM and keep empty containers compact")
+    func jsonBOMAndEmptyContainers() throws {
+        let withBOM =
+            "\u{FEFF}  {\r\n  \"obj\" : { \t\n },\r\n  \"arr\" : [  ],\r\n  \"nested\" : [ { } ]\r\n}  "
+        let expectedPretty = """
+            {
+              "obj": {},
+              "arr": [],
+              "nested": [
+                {}
+              ]
+            }
+            """
+        #expect(try DevActions.run(.jsonPretty, on: withBOM) == expectedPretty)
+        #expect(
+            try DevActions.run(.jsonMinify, on: withBOM)
+                == #"{"obj":{},"arr":[],"nested":[{}]}"#)
+        #expect(try DevActions.run(.jsonPretty, on: "\u{FEFF}{ }") == "{}")
+        #expect(try DevActions.run(.jsonPretty, on: " [ \r\n ] ") == "[]")
+        #expect(try DevActions.run(.jsonMinify, on: "\u{FEFF}{ \"a\" : 1 }") == #"{"a":1}"#)
+    }
+
+    @Test(
+        "JSON pretty and minify keep strings with structural tokens, escapes, and UTF-8 untouched")
+    func jsonPreservesStringContentsVerbatim() throws {
+        let source =
+            #"{"s":"a { b } [ c ] , : \" \\ \/ \u0041 ñ 🪝","bs":"ends with \\","lit":[true,false,null]}"#
+        let pretty = try DevActions.run(.jsonPretty, on: source)
+        #expect(pretty.contains(#""s": "a { b } [ c ] , : \" \\ \/ \u0041 ñ 🪝""#))
+        #expect(pretty.contains(#""bs": "ends with \\""#))
+        #expect(try DevActions.run(.jsonMinify, on: pretty) == source)
+    }
+
+    @Test("Sort JSON keys reorders members without rewriting them")
+    func jsonSortKeys() throws {
+        let source =
+            #"{"b":19.99,"a10":{"z":1.0,"y":[{"d":"\/","C":"},{:"}]},"\u0063":0,"a2":[2,1],"b":1e3}"#
+        let sorted = try DevActions.run(.jsonSortKeys, on: source)
+        #expect(
+            try DevActions.run(.jsonMinify, on: sorted)
+                == #"{"a2":[2,1],"a10":{"y":[{"C":"},{:","d":"\/"}],"z":1.0},"b":19.99,"b":1e3,"\u0063":0}"#
+        )
+        #expect(
+            try DevActions.run(.jsonSortKeys, on: #"{"b":{},"a":[]}"#) == """
+                {
+                  "a": [],
+                  "b": {}
+                }
+                """)
+    }
+
+    @Test("JSON actions drop the trailing commas the parser accepts")
+    func jsonTrailingCommas() throws {
+        let source = #"{"b":[[1,],],"a":{"s":",}",},}"#
+        let minified = try DevActions.run(.jsonMinify, on: source)
+        #expect(minified == #"{"b":[[1]],"a":{"s":",}"}}"#)
+        #expect(
+            try DevActions.run(.jsonPretty, on: source)
+                == DevActions.run(.jsonPretty, on: minified))
+        #expect(
+            try DevActions.run(.jsonSortKeys, on: source)
+                == DevActions.run(.jsonSortKeys, on: minified))
+        #expect(try DevActions.run(.jsonPretty, on: "[1 ,\n]") == "[\n  1\n]")
+    }
+
+    @Test(
+        "JSON formatting actions reject invalid JSON and top-level fragments",
+        arguments: [
+            DevActions.ActionID.jsonPretty, .jsonMinify, .jsonSortKeys
+        ])
+    func jsonInvalidInputThrowsNotApplicable(action: DevActions.ActionID) {
+        for invalid in ["", "{invalid", #"{"a":}"#, #"{"a":1"#, #""just a string""#, "42", "true"] {
+            #expect(throws: DevActions.ActionError.notApplicable("not valid JSON")) {
+                _ = try DevActions.run(action, on: invalid)
+            }
+        }
     }
 
     @Test("JSON actions keep URLs readable instead of escaping every slash")
@@ -99,7 +208,10 @@ struct DevActionsTests {
     @Test("The right actions surface per kind, none for binary kinds")
     func catalogByKind() {
         #expect(DevActions.actions(for: .jwt).map(\.id) == [.decodeJWT])
-        #expect(DevActions.actions(for: .json).map(\.id).contains(.jsonPretty))
+        #expect(
+            DevActions.actions(for: .json).map(\.id) == [
+                .jsonPretty, .jsonMinify, .jsonSortKeys, .jsonEscape, .base64Encode
+            ])
         #expect(DevActions.actions(for: .url).map(\.id).contains(.parseURL))
         #expect(DevActions.actions(for: .color).map(\.id) == [.convertColor])
         #expect(DevActions.actions(for: .uuid).map(\.id) == [.uuidFormats])
@@ -322,5 +434,35 @@ struct DevActionsTests {
         #expect(DevActions.actions(for: .url).map(\.id).contains(.urlEncode))
         #expect(DevActions.actions(for: .code).map(\.id).contains(.jsonEscape))
         #expect(DevActions.actions(for: .code).map(\.id).contains(.md5Hex))
+    }
+}
+
+@Suite("Dev actions — JSON byte bounds")
+struct DevActionsJSONBoundsTests {
+    @Test("JSON actions reject inputs above 1 MiB and abort indented blowups before OOM")
+    func jsonActionsEnforceByteCeiling() throws {
+        let oversized =
+            "{\"a\":\"" + String(repeating: "x", count: DevActions.maximumJSONBytes) + "\"}"
+        for id in [DevActions.ActionID.jsonPretty, .jsonMinify, .jsonSortKeys] {
+            #expect(throws: DevActions.ActionError.tooLarge) {
+                _ = try DevActions.run(id, on: oversized)
+            }
+        }
+
+        // Valid JSON well under 1 MiB whose indented form exceeds 1 MiB (depth 400 x 1,500 items).
+        let depth = 400
+        let nested =
+            String(repeating: "[", count: depth)
+            + Array(repeating: "1", count: 1_500).joined(separator: ",")
+            + String(repeating: "]", count: depth)
+        #expect(nested.utf8.count < 10_000)
+        #expect(throws: DevActions.ActionError.tooLarge) {
+            _ = try DevActions.run(.jsonPretty, on: nested)
+        }
+        #expect(throws: DevActions.ActionError.tooLarge) {
+            _ = try DevActions.run(.jsonSortKeys, on: nested)
+        }
+        // Minify does not expand whitespace and still succeeds.
+        #expect(try DevActions.run(.jsonMinify, on: nested) == nested)
     }
 }

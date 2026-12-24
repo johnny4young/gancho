@@ -56,6 +56,15 @@ public protocol ClipReading: Sendable {
     /// Non-archived only; paginates like `items(offset:limit:)`.
     func recentForBrowse(offset: Int, limit: Int) async throws -> [ClipItem]
 
+    /// Recents by last paste: pinned first in capture order, then the rest by
+    /// `ClipItem.lastPastedOrCapturedAt`. Non-archived only; paginates like the
+    /// others.
+    func recentByLastUse(offset: Int, limit: Int) async throws -> [ClipItem]
+
+    /// Most recent active clips ordered purely by recency (without floating pins),
+    /// for compact cursor-anchored quick paste.
+    func recentForQuickPaste(limit: Int, orderByLastUsed: Bool) async throws -> [ClipItem]
+
     /// Single-clip metadata fetch (membership/sensitive checks, deep links)
     /// without paging the blob. `content(for:)` remains the only blob load.
     func item(id: UUID) async throws -> ClipItem?
@@ -84,6 +93,35 @@ extension ClipReading {
             item.expiresAt.map({ $0 > now }) ?? true
         else { return nil }
         return item
+    }
+
+    /// Activity order for stores without pins worth keeping in capture order.
+    public func recentByLastUse(offset: Int, limit: Int) async throws -> [ClipItem] {
+        try await items(offset: offset, limit: limit)
+    }
+
+    /// Fallback for stores without a dedicated quick-paste query: orders active
+    /// items purely by capture or last-paste timestamp without floating pins.
+    public func recentForQuickPaste(limit: Int, orderByLastUsed: Bool) async throws -> [ClipItem] {
+        guard limit > 0 else { return [] }
+        // `items` floats pins, so any fixed window can miss the newest clips.
+        let pool = try await items(offset: 0, limit: count())
+        return Array(
+            ClipItem.quickPasteOrdered(pool, orderByLastUsed: orderByLastUsed).prefix(limit))
+    }
+}
+
+extension ClipItem {
+    /// Newest first by capture (or last paste), pins not floated: the in-memory
+    /// twin of the store's Quick Paste order. Visibility stays the source's job.
+    public static func quickPasteOrdered(
+        _ items: [ClipItem], orderByLastUsed: Bool
+    ) -> [ClipItem] {
+        items.sorted { lhs, rhs in
+            orderByLastUsed
+                ? lhs.lastPastedOrCapturedAt > rhs.lastPastedOrCapturedAt
+                : lhs.createdAt > rhs.createdAt
+        }
     }
 }
 
@@ -176,9 +214,10 @@ public protocol ReuseSuggestionProviding: Sendable {
     /// Records one successful reuse and returns the clip only when the updated
     /// counter equals `requiredUses` and the row is eligible for promotion.
     /// Sensitive, archived, and existing-snippet rows always return nil.
+    /// `isPaste` also stamps the local paste time; drags and iOS Copy pass false.
     @discardableResult
     func recordUseAndSnippetSuggestion(
-        id: UUID, now: Date, requiredUses: Int
+        id: UUID, now: Date, requiredUses: Int, isPaste: Bool
     ) async throws -> ClipItem?
 }
 

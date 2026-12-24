@@ -11,11 +11,18 @@ public enum ClipImporter {
         public var text: String
         public var title: String?
         public var isPinned: Bool
+        public var copiedAt: Date?
 
-        public init(text: String, title: String? = nil, isPinned: Bool = false) {
+        public init(
+            text: String,
+            title: String? = nil,
+            isPinned: Bool = false,
+            copiedAt: Date? = nil
+        ) {
             self.text = text
             self.title = title
             self.isPinned = isPinned
+            self.copiedAt = copiedAt
         }
     }
 
@@ -102,10 +109,17 @@ public enum ClipImporter {
     /// are reported as unsupported. SQLite errors are collapsed to stable
     /// reasons so no source path or content escapes into diagnostics.
     public static func readMaccy(databaseAt url: URL) async throws -> Document {
+        try await readMaccy(databaseAt: url, busyTimeout: 2)
+    }
+
+    static func readMaccy(
+        databaseAt url: URL, busyTimeout: TimeInterval
+    ) async throws -> Document {
         let source: DatabaseQueue
         do {
             var configuration = Configuration()
             configuration.readonly = true
+            configuration.busyMode = .timeout(busyTimeout)
             source = try DatabaseQueue(path: url.path, configuration: configuration)
         } catch {
             throw ImportError.unreadable(.cannotOpenMaccyDatabase)
@@ -113,31 +127,26 @@ public enum ClipImporter {
 
         do {
             return try await source.read { database in
-                let total =
-                    try Int.fetchOne(
-                        database,
-                        sql: "SELECT COUNT(*) FROM ZHISTORYITEMCONTENT WHERE ZVALUE IS NOT NULL"
-                    ) ?? 0
-                let values = try String.fetchAll(
-                    database,
-                    sql: """
-                        SELECT CAST(ZVALUE AS TEXT) FROM ZHISTORYITEMCONTENT
-                        WHERE ZTYPE = 'public.utf8-plain-text' AND ZVALUE IS NOT NULL
-                        """)
-                let candidates = values.compactMap { value -> Candidate? in
-                    guard !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-                        return nil
-                    }
-                    return Candidate(text: value)
-                }
-                return Document(
-                    candidates: candidates,
-                    unsupportedCount: max(0, total - candidates.count))
+                try Self.readMaccyDocument(from: database)
             }
         } catch is CancellationError {
             throw CancellationError()
+        } catch let error as DatabaseError
+            where Self.isUnopenableMaccyCode(error.resultCode)
+        {
+            throw ImportError.unreadable(.cannotOpenMaccyDatabase)
         } catch {
             throw ImportError.unreadable(.unexpectedMaccySchema)
+        }
+    }
+
+    private static func isUnopenableMaccyCode(_ code: ResultCode) -> Bool {
+        switch code {
+        case .SQLITE_BUSY, .SQLITE_LOCKED, .SQLITE_CANTOPEN, .SQLITE_IOERR, .SQLITE_PERM,
+            .SQLITE_NOTADB, .SQLITE_CORRUPT:
+            true
+        default:
+            false
         }
     }
 

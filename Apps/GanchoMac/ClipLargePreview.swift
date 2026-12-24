@@ -24,6 +24,7 @@ struct ClipLargePreview: View {
         .background(Color(nsColor: .windowBackgroundColor))
         .background { closeShortcut }
         .environment(\.panelTypeScale, model.panel.textSize.scale)
+        .environment(\.panelContentFont, model.panel.contentFont)
         .environment(\.ganchoOpaqueSurfaces, !model.panel.translucentBackground)
         .task(id: item.id) {
             showsRawMarkdown = false

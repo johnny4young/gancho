@@ -11,6 +11,10 @@ public struct ClipItem: Identifiable, Codable, Equatable, Sendable {
     public var createdAt: Date
     public var updatedAt: Date
     public var lastUsedAt: Date?
+    /// Last paste action on this device, copy-only ones included; drags and
+    /// iOS Copy leave it alone. Local only: never synced, and left out of the
+    /// encoded form like `parts`.
+    public var lastPastedAt: Date?
 
     public var kind: ClipContentKind
     /// Short title for lists. Empty until the user or auto-titling names it.
@@ -38,6 +42,9 @@ public struct ClipItem: Identifiable, Codable, Equatable, Sendable {
     /// Part boundaries of a merged clip; validate with `split` before use.
     /// Left out of the encoded form so the CLI's JSON keeps its shape.
     public var parts: ClipParts?
+    /// When true, snippet insertion bypasses placeholder parsing and pastes the
+    /// body verbatim. Local only: never synced, and omitted from CLI JSON.
+    public var isLiteralText: Bool = false
 
     private enum CodingKeys: String, CodingKey {
         case id, createdAt, updatedAt, lastUsedAt, kind, title, preview, contentHash
@@ -50,6 +57,7 @@ public struct ClipItem: Identifiable, Codable, Equatable, Sendable {
         createdAt: Date = .now,
         updatedAt: Date = .now,
         lastUsedAt: Date? = nil,
+        lastPastedAt: Date? = nil,
         kind: ClipContentKind = .text,
         title: String = "",
         preview: String = "",
@@ -63,12 +71,14 @@ public struct ClipItem: Identifiable, Codable, Equatable, Sendable {
         keyword: String? = nil,
         uses: Int = 0,
         imageInfo: ClipImageInfo? = nil,
-        parts: ClipParts? = nil
+        parts: ClipParts? = nil,
+        isLiteralText: Bool = false
     ) {
         self.id = id
         self.createdAt = createdAt
         self.updatedAt = updatedAt
         self.lastUsedAt = lastUsedAt
+        self.lastPastedAt = lastPastedAt
         self.kind = kind
         self.title = title
         self.preview = preview
@@ -83,6 +93,13 @@ public struct ClipItem: Identifiable, Codable, Equatable, Sendable {
         self.uses = uses
         self.imageInfo = imageInfo
         self.parts = parts
+        self.isLiteralText = isLiteralText
+    }
+
+    /// What "Move pasted item to top" sorts, groups and ages unpinned rows by.
+    /// The later of the two, because a recopy after a paste is a new capture.
+    public var lastPastedOrCapturedAt: Date {
+        max(lastPastedAt ?? createdAt, createdAt)
     }
 
     /// Dedupe key for a piece of content. Stable across devices so sync

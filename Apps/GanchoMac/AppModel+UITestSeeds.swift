@@ -56,6 +56,7 @@ extension AppModel {
             seedPeekSecretIfRequested(),
             seedPeekFalsePositiveSecretIfRequested(),
             seedSnippetsIfRequested(),
+            seedUnflaggedSecretIfRequested(),
             seedManualOCRIfRequested(),
             seedRecognizedTextImageIfRequested(),
             seedMultiFileDragIfRequested(),
@@ -67,6 +68,8 @@ extension AppModel {
             seedSnippetSuggestionsIfRequested(),
             seedPanelSectionsIfRequested(),
             seedCompactDensityClipsIfRequested(),
+            seedMovePastedClipsIfRequested(),
+            seedQuickOpenClipsIfRequested(),
             seedMarketingShowcaseIfRequested()
         ].compactMap { $0 }
     }

@@ -11,9 +11,12 @@ final class PanelDisplayPreferencesUITests: XCTestCase {
     func testTextSizeChangesRowHeight() throws {
         let small = try firstRowHeight(textSize: "small")
         let standard = try firstRowHeight(textSize: "standard")
+        let comfortable = try firstRowHeight(textSize: "comfortable")
         let large = try firstRowHeight(textSize: "large")
         XCTAssertGreaterThan(standard, small + 1, "Standard rows must be taller than Small")
-        XCTAssertGreaterThan(large, standard + 1, "Large rows must be taller than Standard")
+        XCTAssertGreaterThan(
+            comfortable, standard + 1, "Comfortable rows must be taller than Standard")
+        XCTAssertGreaterThan(large, comfortable + 1, "Large rows must be taller than Comfortable")
     }
 
     @MainActor
@@ -136,15 +139,12 @@ final class PanelDisplayPreferencesUITests: XCTestCase {
             listScroll.exists && !listScroll.frame.isEmpty ? listScroll.frame : panel.frame
         let standardVisible = visibleRows(rows, in: visibleBounds).count
 
-        let toggle = app.buttons["panel-density-toggle"].firstMatch
-        XCTAssertTrue(toggle.appears(within: 3))
-        XCTAssertEqual(toggle.value as? String, "Off")
-        toggle.click()
+        try focusSearch(in: app, before: "toggling compact density")
+        app.typeKey("d", modifierFlags: .command)
 
         XCTAssertTrue(
             waitUntil { self.hasCompactRowHeight(rows) },
             "compact rows must render at single-line height")
-        XCTAssertEqual(toggle.value as? String, "On")
         let compactHeight = rows.firstMatch.frame.height
         XCTAssertGreaterThan(standardHeight, compactHeight + 20)
 
@@ -165,15 +165,14 @@ final class PanelDisplayPreferencesUITests: XCTestCase {
             "arrow navigation must advance selection in compact mode")
         XCTAssertEqual(rows.allElementsBoundByIndex.filter(\.isSelected).count, 1)
 
-        toggle.click()
+        app.typeKey("d", modifierFlags: .command)
 
         XCTAssertTrue(
             waitUntil { rows.firstMatch.frame.height > compactHeight + 20 },
             "toggling density off must restore standard two-line rows")
-        XCTAssertEqual(toggle.value as? String, "Off")
 
         try assertCommandDKeepsDeepSelectionVisible(
-            in: app, rows: rows, toggle: toggle, bounds: visibleBounds)
+            in: app, rows: rows, bounds: visibleBounds)
 
         try keepRender(of: "history-panel", in: app, named: "panel-list-density-compact")
     }
@@ -182,7 +181,7 @@ final class PanelDisplayPreferencesUITests: XCTestCase {
     /// would otherwise leave it outside the kept scroll offset, then presses ⌘D.
     @MainActor
     private func assertCommandDKeepsDeepSelectionVisible(
-        in app: XCUIApplication, rows: XCUIElementQuery, toggle: XCUIElement, bounds: CGRect
+        in app: XCUIApplication, rows: XCUIElementQuery, bounds: CGRect
     ) throws {
         try focusSearch(in: app, before: "⌘D")
         for _ in 0..<40 { app.typeKey(.downArrow, modifierFlags: []) }
@@ -190,7 +189,6 @@ final class PanelDisplayPreferencesUITests: XCTestCase {
         XCTAssertTrue(
             waitUntil { self.hasCompactRowHeight(rows) },
             "⌘D must toggle back to compact single-line rows")
-        XCTAssertEqual(toggle.value as? String, "On")
         XCTAssertTrue(
             waitUntil { self.visibleRows(rows, in: bounds).contains(where: \.isSelected) },
             "switching density must keep the selected row on screen")
@@ -265,7 +263,106 @@ final class PanelDisplayPreferencesUITests: XCTestCase {
         XCTAssertTrue(
             waitUntil { self.hasCompactRowHeight(relaunchedRows) },
             "compact density must survive relaunch")
-        XCTAssertEqual(app.buttons["panel-density-toggle"].firstMatch.value as? String, "On")
+    }
+
+    /// In-panel zoom shortcuts (⌘=/⌘+, ⌘-, ⌘0) step across all four sizes
+    /// and stay disabled while editing inline.
+    @MainActor
+    func testZoomShortcutsStepAndRespectInlineEditing() throws {
+        let suite = "com.johnny4young.gancho.uitests.zoom.\(UUID().uuidString)"
+        let common = [
+            "-ui-test-defaults-suite", suite,
+            "-force-ephemeral-store", "-seed-sample-clips",
+            "-opaque-panel-for-ui-test", "-place-panel-for-ui-test",
+            "-suppress-storage-notice-for-ui-test", "-AppleLanguages", "(en)"
+        ]
+
+        let app = launchWithPanel(extraArguments: common)
+        defer { app.terminate() }
+        let panel = historyPanel(in: app)
+        XCTAssertTrue(panel.appears(within: 10))
+        XCTAssertEqual(panel.value as? String, "standard")
+
+        try activateForInput(app)
+        app.typeKey("=", modifierFlags: .command)
+        XCTAssertTrue(
+            waitUntil { panel.value as? String == "comfortable" },
+            "⌘= must step Standard → Comfortable")
+        app.typeKey("=", modifierFlags: [.command, .shift])
+        XCTAssertTrue(
+            waitUntil { panel.value as? String == "large" },
+            "⌘+ must step Comfortable → Large")
+        app.typeKey("-", modifierFlags: .command)
+        XCTAssertTrue(
+            waitUntil { panel.value as? String == "comfortable" },
+            "⌘- must step Large → Comfortable")
+        app.typeKey("0", modifierFlags: .command)
+        XCTAssertTrue(
+            waitUntil { panel.value as? String == "standard" },
+            "⌘0 must reset directly to Standard")
+        app.typeKey("-", modifierFlags: .command)
+        XCTAssertTrue(
+            waitUntil { panel.value as? String == "small" },
+            "⌘- must step Standard → Small")
+
+        let editButton = app.buttons["preview-edit-content"].firstMatch
+        XCTAssertTrue(editButton.appears(within: 5))
+        editButton.click()
+        XCTAssertTrue(app.textViews["preview-content-field"].firstMatch.appears(within: 5))
+        app.typeKey("=", modifierFlags: .command)
+        RunLoop.current.run(until: Date().addingTimeInterval(0.3))
+        XCTAssertEqual(
+            panel.value as? String, "small",
+            "⌘= must not change panel text size while editing inline")
+    }
+
+    /// Settings exposes the 4-step text size and 3-way content font pickers and persists both.
+    @MainActor
+    func testContentFontPreferencePersistsAcrossRelaunch() throws {
+        let suite = "com.johnny4young.gancho.uitests.content-font.\(UUID().uuidString)"
+        let settingsURL = try XCTUnwrap(URL(string: "gancho://settings"))
+        let baseArgs = [
+            "-regular-activation-for-ui-tests",
+            "-open-deep-link-on-launch", settingsURL.absoluteString,
+            "-ui-test-defaults-suite", suite,
+            "-force-ephemeral-store", "-seed-sample-clips",
+            "-opaque-panel-for-ui-test", "-suppress-storage-notice-for-ui-test",
+            "-AppleLanguages", "(en)"
+        ]
+
+        var app = GanchoUITestApplication()
+        defer { app.terminate() }
+        app.launchArguments = baseArgs
+        app.launch()
+        waitForAppToStart(app)
+        XCTAssertTrue(app.windows["Settings"].firstMatch.appears(within: 5))
+
+        let textSize = app.radioGroups["panel-text-size"].firstMatch
+        XCTAssertTrue(textSize.appears(within: 3))
+        textSize.radioButtons["Comfortable"].click()
+        XCTAssertEqual(textSize.radioButtons["Comfortable"].value as? Int, 1)
+
+        let contentFont = app.radioGroups["panel-content-font"].firstMatch
+        XCTAssertTrue(contentFont.appears(within: 3))
+        XCTAssertEqual(contentFont.radioButtons["Geist"].value as? Int, 1)
+        contentFont.radioButtons["System"].click()
+        XCTAssertEqual(contentFont.radioButtons["System"].value as? Int, 1)
+
+        app.terminate()
+
+        app = GanchoUITestApplication()
+        app.launchArguments = baseArgs + ["-preserve-ui-test-defaults"]
+        app.launch()
+        waitForAppToStart(app)
+        XCTAssertTrue(app.windows["Settings"].firstMatch.appears(within: 5))
+        let persistedSize = app.radioGroups["panel-text-size"].firstMatch
+        XCTAssertTrue(persistedSize.appears(within: 3))
+        XCTAssertEqual(persistedSize.radioButtons["Comfortable"].value as? Int, 1)
+        let persistedFont = app.radioGroups["panel-content-font"].firstMatch
+        XCTAssertTrue(persistedFont.appears(within: 3))
+        XCTAssertEqual(
+            persistedFont.radioButtons["System"].value as? Int, 1,
+            "Content font selection must survive relaunch")
     }
 
     @MainActor
@@ -339,5 +436,133 @@ final class PanelDisplayPreferencesUITests: XCTestCase {
             panelSize.radioButtons[current].value as? Int, 1,
             "the remembered preset must show as selected")
         panelSize.radioButtons[preset].click()
+    }
+}
+
+extension PanelDisplayPreferencesUITests {
+    /// Settings exposes "Move pasted item to top" (off by default) and persists it across relaunch.
+    @MainActor
+    func testMovePastedToTopPersistsAcrossRelaunch() throws {
+        let suite = "com.johnny4young.gancho.uitests.move-pasted.\(UUID().uuidString)"
+        let settingsURL = try XCTUnwrap(URL(string: "gancho://settings"))
+        let baseArgs = [
+            "-regular-activation-for-ui-tests",
+            "-open-deep-link-on-launch", settingsURL.absoluteString,
+            "-ui-test-defaults-suite", suite,
+            "-force-ephemeral-store", "-seed-sample-clips",
+            "-opaque-panel-for-ui-test", "-suppress-storage-notice-for-ui-test",
+            "-AppleLanguages", "(en)"
+        ]
+
+        var app = GanchoUITestApplication()
+        defer { app.terminate() }
+        app.launchArguments = baseArgs
+        app.launch()
+        waitForAppToStart(app)
+        XCTAssertTrue(app.windows["Settings"].firstMatch.appears(within: 5))
+
+        let toggle = app.switches["panel-move-pasted-to-top"].firstMatch
+        XCTAssertTrue(toggle.appears(within: 5))
+        XCTAssertEqual(switchState(toggle), 0, "Move pasted item to top must default off")
+        try enableMovePastedToggle(in: app)
+
+        app.terminate()
+        app = GanchoUITestApplication()
+        app.launchArguments = baseArgs + ["-preserve-ui-test-defaults"]
+        app.launch()
+        waitForAppToStart(app)
+        XCTAssertTrue(app.windows["Settings"].firstMatch.appears(within: 5))
+        let persisted = app.switches["panel-move-pasted-to-top"].firstMatch
+        XCTAssertTrue(persisted.appears(within: 5))
+        XCTAssertTrue(
+            waitUntil(timeout: 3) { self.switchState(persisted) == 1 },
+            "Move pasted item to top must survive relaunch")
+    }
+
+    /// Pasting an older clip keeps capture order while the toggle is off, and
+    /// floats it under Today once the toggle is enabled.
+    @MainActor
+    func testMovePastedToTopReordersAfterPaste() throws {
+        let suite = "com.johnny4young.gancho.uitests.move-pasted-order.\(UUID().uuidString)"
+        let settingsURL = try XCTUnwrap(URL(string: "gancho://settings"))
+        let commandToken = UUID().uuidString
+        let app = GanchoUITestApplication()
+        defer { app.terminate() }
+        app.launchArguments = [
+            "-regular-activation-for-ui-tests", "-command-nonce", commandToken,
+            "-open-deep-link-on-launch", settingsURL.absoluteString,
+            "-use-temp-durable-store", "-seed-move-pasted-clips",
+            "-start-capture-paused", "-ui-test-paste-sink", "pasted",
+            "-telemetry-consent", "disabled",
+            "-opaque-panel-for-ui-test", "-place-panel-for-ui-test",
+            "-suppress-storage-notice-for-ui-test", "-AppleLanguages", "(en)",
+            "-ui-test-defaults-suite", suite
+        ]
+        app.launch()
+        waitForAppToStart(app)
+        XCTAssertTrue(app.windows["Settings"].firstMatch.appears(within: 5))
+
+        GanchoUITestCommands.post("openPanel", token: commandToken)
+        let panel = historyPanel(in: app)
+        XCTAssertTrue(panel.appears(within: 10))
+        let older = clipRow(containing: "Older archive note", in: app)
+        let newer = clipRow(containing: "Fresh today clip", in: app)
+        XCTAssertTrue(older.appears(within: 10) && newer.appears(within: 10))
+        XCTAssertEqual(newer.value as? String, "⌘1")
+        XCTAssertEqual(older.value as? String, "⌘2")
+
+        // Paste older clip with toggle OFF: order stays by capture time.
+        try activateForInput(app)
+        app.typeKey("2", modifierFlags: .command)
+        XCTAssertTrue(waitUntil { !panel.exists }, "pasting must dismiss the panel")
+        GanchoUITestCommands.post("openPanel", token: commandToken)
+        XCTAssertTrue(panel.appears(within: 5))
+        XCTAssertTrue(older.appears(within: 5) && newer.appears(within: 5))
+        XCTAssertTrue(
+            waitUntil {
+                newer.exists && older.exists
+                    && newer.value as? String == "⌘1" && older.value as? String == "⌘2"
+            },
+            "capture order must stay stable when Move pasted item to top is off")
+
+        // Enable the toggle in Settings and verify the reused older clip floats to Today (⌘1).
+        try activateForInput(app)
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(waitUntil { !panel.exists })
+        try enableMovePastedToggle(in: app)
+
+        GanchoUITestCommands.post("openPanel", token: commandToken)
+        XCTAssertTrue(panel.appears(within: 5))
+        XCTAssertTrue(older.appears(within: 5) && newer.appears(within: 5))
+        XCTAssertTrue(
+            waitUntil {
+                older.exists && newer.exists
+                    && older.value as? String == "⌘1" && newer.value as? String == "⌘2"
+            },
+            "pasted older clip must move to the top once Move pasted item to top is on")
+        let headers = app.descendants(matching: .any).matching(identifier: "panel-section-header")
+            .allElementsBoundByIndex
+        XCTAssertEqual(headers.count, 1, "both clips must now live under Today without duplicates")
+    }
+
+    @MainActor
+    private func enableMovePastedToggle(in app: XCUIApplication) throws {
+        let toggle = app.switches["panel-move-pasted-to-top"].firstMatch
+        XCTAssertTrue(toggle.appears(within: 5))
+        try activateForInput(app)
+        toggle.click()
+        if !waitUntil(timeout: 3, { self.switchState(toggle) == 1 }) { toggle.click() }
+        XCTAssertTrue(waitUntil(timeout: 3) { self.switchState(toggle) == 1 })
+    }
+
+    @MainActor
+    private func clipRow(containing substring: String, in app: XCUIApplication) -> XCUIElement {
+        app.descendants(matching: .any).matching(identifier: "clip-row")
+            .matching(NSPredicate(format: "label CONTAINS %@", substring)).firstMatch
+    }
+
+    @MainActor
+    private func switchState(_ element: XCUIElement) -> Int? {
+        (element.value as? Int) ?? (element.value as? String).flatMap(Int.init)
     }
 }

@@ -167,7 +167,7 @@ public enum GanchoType {
 
 extension View {
     /// A mono caps caption: section headers and the label over a value.
-    public func ganchoCaps(size: CGFloat = 10) -> some View {
+    public func ganchoCaps(size: CGFloat = 11) -> some View {
         font(GanchoType.font(.data, size: size, weight: .medium))
             .textCase(.uppercase)
             .tracking(0.6)

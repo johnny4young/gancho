@@ -20,14 +20,30 @@ extension GRDBClipboardStore {
     /// archiving by schema.
     public func promoteToSnippet(id: UUID, title: String? = nil) async throws {
         try await writer.write { db in
+            guard let existing = try ClipRow.fetchOne(db, key: id.uuidString) else { return }
+            let isLiteralText: Bool
+            if existing.isSnippet {
+                isLiteralText = existing.isLiteralText ?? false
+            } else {
+                let kind = ClipContentKind(rawValue: existing.kind) ?? .text
+                isLiteralText = SnippetTemplate.shouldDefaultToLiteral(
+                    kind: kind, text: existing.contentText ?? "")
+            }
             if let title {
                 try db.execute(
-                    sql: "UPDATE clip SET isSnippet = 1, title = ?, updatedAt = ? WHERE id = ?",
-                    arguments: [title, Date(), id.uuidString])
+                    sql: """
+                        UPDATE clip
+                        SET isSnippet = 1, isLiteralText = ?, title = ?, updatedAt = ?
+                        WHERE id = ?
+                        """,
+                    arguments: [isLiteralText, title, Date(), id.uuidString])
             } else {
                 try db.execute(
-                    sql: "UPDATE clip SET isSnippet = 1, updatedAt = ? WHERE id = ?",
-                    arguments: [Date(), id.uuidString])
+                    sql: """
+                        UPDATE clip SET isSnippet = 1, isLiteralText = ?, updatedAt = ?
+                        WHERE id = ?
+                        """,
+                    arguments: [isLiteralText, Date(), id.uuidString])
             }
         }
     }
@@ -147,9 +163,13 @@ extension GRDBClipboardStore {
     {
         let trimmedLanguage = language?.trimmingCharacters(in: .whitespacesAndNewlines)
         let tags = (trimmedLanguage?.isEmpty == false) ? ["lang:\(trimmedLanguage!)"] : []
+        // Every save is stored as code, so only a language tells code from prose with fields.
+        let isLiteral = SnippetTemplate.shouldDefaultToLiteral(
+            kind: tags.isEmpty ? .text : .code, text: text)
         let item = ClipItem(
             kind: .code, title: title, preview: String(text.prefix(120)),
-            contentHash: ClipItem.hash(of: text, kind: .code), tags: tags)
+            contentHash: ClipItem.hash(of: text, kind: .code), tags: tags,
+            isLiteralText: isLiteral)
         var row = ClipRow(item: item)
         row.contentText = text
         row.isSnippet = true
@@ -167,8 +187,19 @@ extension GRDBClipboardStore {
                 return
             }
             try Self.writeSnippetEdit(
-                row, title: title, text: text, keyword: row.keyword, now: .now, in: db)
+                row,
+                edit: SnippetEdit(
+                    title: title, text: text, keyword: row.keyword,
+                    isLiteralText: row.isLiteralText ?? false),
+                now: .now, in: db)
         }
+    }
+
+    struct SnippetEdit {
+        let title: String
+        let text: String
+        let keyword: String?
+        let isLiteralText: Bool
     }
 
     /// The bookkeeping every snippet edit shares, run inside the caller's write
@@ -177,22 +208,22 @@ extension GRDBClipboardStore {
     /// upload; an unchanged save never clears an already-pending one. Only a
     /// changed body discards the stale semantic vector.
     static func writeSnippetEdit(
-        _ row: ClipRow, title: String, text: String, keyword: String?, now: Date,
-        in db: Database
+        _ row: ClipRow, edit: SnippetEdit, now: Date, in db: Database
     ) throws {
-        let sharedFieldsChanged = row.title != title || row.contentText != text
+        let sharedFieldsChanged = row.title != edit.title || row.contentText != edit.text
         try db.execute(
             sql: """
                 UPDATE clip SET title = ?, contentText = ?, preview = ?, keyword = ?,
+                    isLiteralText = ?,
                     updatedAt = CASE WHEN ? THEN ? ELSE updatedAt END,
                     needsUpload = CASE WHEN ? THEN 1 ELSE needsUpload END
                 WHERE id = ? AND isSnippet = 1
                 """,
             arguments: [
-                title, text, String(text.prefix(120)), keyword, sharedFieldsChanged, now,
-                sharedFieldsChanged, row.id
+                edit.title, edit.text, String(edit.text.prefix(120)), edit.keyword,
+                edit.isLiteralText, sharedFieldsChanged, now, sharedFieldsChanged, row.id
             ])
-        if row.contentText != text {
+        if row.contentText != edit.text {
             try db.execute(sql: "DELETE FROM clip_embedding WHERE clipID = ?", arguments: [row.id])
         }
     }
@@ -228,15 +259,26 @@ extension GRDBClipboardStore {
         }
     }
 
+    /// Stamps only the local paste time, for text pasted from a clip's transform
+    /// or OCR result: no use, no last use, no snippet suggestion.
+    public func recordDerivedPaste(id: UUID, now: Date = .now) async throws {
+        try await writer.write { db in
+            try db.execute(
+                sql: "UPDATE clip SET lastPastedAt = ? WHERE id = ?",
+                arguments: [now, id.uuidString])
+        }
+    }
+
     /// Records one successful reuse and resolves a one-shot promotion candidate
-    /// in the same write transaction. The query returns metadata only; content
-    /// is neither loaded nor logged. Exact equality makes the nudge one-shot:
-    /// the next use advances past the threshold. A dismissed clip counts from
+    /// in the same write transaction. Only a paste stamps `lastPastedAt`. The
+    /// query returns metadata only; content is neither loaded nor logged. Exact
+    /// equality makes the nudge one-shot: the next use advances past the threshold. A dismissed clip counts from
     /// its uses when dismissed, and a clip turned down for good never returns.
     @discardableResult
     public func recordUseAndSnippetSuggestion(
         id: UUID, now: Date = .now,
-        requiredUses: Int = SnippetLimits.promotionSuggestionUseThreshold
+        requiredUses: Int = SnippetLimits.promotionSuggestionUseThreshold,
+        isPaste: Bool
     ) async throws -> ClipItem? {
         // The candidate rule never nudges the user to permanently retain and
         // sync a masked-preview kind (secret/card/JWT): promotion would outlive
@@ -245,6 +287,11 @@ extension GRDBClipboardStore {
             try db.execute(
                 sql: "UPDATE clip SET uses = uses + 1, lastUsedAt = ? WHERE id = ?",
                 arguments: [now, id.uuidString])
+            if isPaste {
+                try db.execute(
+                    sql: "UPDATE clip SET lastPastedAt = ? WHERE id = ?",
+                    arguments: [now, id.uuidString])
+            }
             return try ClipRow.filter(
                 sql: "id = ? AND " + Self.snippetCandidateSQL(usesComparison: "="),
                 arguments: [id.uuidString, requiredUses]
@@ -252,10 +299,12 @@ extension GRDBClipboardStore {
         }
     }
 
-    /// The text of the clip `offset` places back in history, for a clipboard
+    /// The text, and any merged parts, of the clip `offset` places back in history, for a clipboard
     /// placeholder. Pins sit at their own time and snippets don't count. Nil
     /// past the end, for non-text clips, and for anything shown masked.
-    public func historyTextForSnippet(offset: Int, now: Date = .now) async throws -> String? {
+    public func historyTextForSnippet(
+        offset: Int, now: Date = .now
+    ) async throws -> (text: String, parts: ClipParts?)? {
         guard offset >= 0 else { return nil }
         let item = try await writer.read { db in
             try ClipRow
@@ -270,7 +319,7 @@ extension GRDBClipboardStore {
         guard let item, !ClipSafePresentation.requiresMasking(item),
             case .text(let text)? = try await content(for: item.id)
         else { return nil }
-        return text
+        return (text, item.parts)
     }
 
     /// The snippet invoked by an exact keyword (case-insensitive), if any — the

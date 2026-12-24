@@ -198,6 +198,25 @@ struct GanchoArchiveTests {
         #expect(try await target.count() == 1)
     }
 
+    @Test("A restore keeps last use but drops the other device's paste time")
+    func restoreDropsPasteTime() async throws {
+        let source = try makeStore()
+        let item = ClipItem(preview: "pasted", contentHash: "h-pasted")
+        try await source.insert(item, content: .text("pasted"))
+        let pastedAt = Date(timeIntervalSince1970: 1_800_000_000)
+        try await source.recordUseAndSnippetSuggestion(id: item.id, now: pastedAt, isPaste: true)
+        let dir = tempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        try await GanchoArchive.export(from: source, to: dir)
+        #expect(try readRows(from: dir).first?.lastPastedAt == pastedAt)
+
+        let target = try makeStore()
+        #expect(try await GanchoArchive.restore(from: dir, into: target).inserted == 1)
+        let restored = try #require(try await target.item(id: item.id))
+        #expect(restored.lastUsedAt == pastedAt)
+        #expect(restored.lastPastedAt == nil)
+    }
+
     @Test("Clips without a hash are all restored, and only once")
     func hashlessClipsAreNotDuplicates() async throws {
         let source = try makeStore()

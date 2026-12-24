@@ -161,12 +161,12 @@ extension ClipPeek {
             title: { localizedKey($0.title) },
             paste: { result in
                 rememberPipeline()
-                model.pasteText(result)
+                model.pasteText(
+                    result, parts: checkedParts(in: result), sourceID: item.id)
             },
             copy: { result in
                 rememberPipeline()
-                model.writeTextToPasteboard(result)
-                model.toasts.show(GanchoToast(message: "Copied"))
+                model.copyText(result, parts: checkedParts(in: result))
             },
             saveRecipe: { saveRecipe(named: $0) },
             close: closeTransform, isEditing: $isEditingTransformField,
@@ -182,6 +182,16 @@ extension ClipPeek {
         if let result = transformChain.result { return result }
         guard let actionResult, !actionResult.isEmpty else { return nil }
         return actionResult
+    }
+
+    /// The pieces of a merged clip to check in `result`: as they were, and as
+    /// the pipeline left them.
+    func checkedParts(in result: String) -> [String] {
+        // A saved edit shows before the item loses its boundaries, which then
+        // only match the text it had.
+        let parts = item.parts?.split(presentedText) ?? item.parts?.split(text) ?? []
+        return ClipParts.kept(
+            parts + parts.map { transformPipeline.evaluate(on: $0).lastValidOutput }, in: result)
     }
 
     /// The pipeline that just delivered is what ⌃⌘V repeats.
@@ -223,10 +233,12 @@ extension ClipPeek {
             result: describedChange, isThinking: isThinking,
             savedPrompts: model.savedChangePrompts,
             run: runDescribe,
-            paste: { model.pasteText($0) },
+            paste: { result in
+                model.pasteText(
+                    result, parts: checkedParts(in: result), sourceID: item.id)
+            },
             copy: { result in
-                model.writeTextToPasteboard(result)
-                model.toasts.show(GanchoToast(message: "Copied"))
+                model.copyText(result, parts: checkedParts(in: result))
             },
             savePrompt: { prompt in
                 if model.saveChangePrompt(prompt) {
@@ -268,7 +280,10 @@ extension ClipPeek {
     private func panelGroups(_ dock: [PeekAction]) -> [TransformGroup] {
         let clip = TransformCatalog.clipGroup(
             dockIDs: dock.map(\.id), markdownLink: linkParts != nil && !hidesPreview,
-            popOut: canPopOut,
+            openURL: ClipQuickOpenTarget.canOfferOpenURL(item: item, previewsHidden: hidesPreview),
+            revealInFinder: ClipQuickOpenTarget.canOfferRevealInFinder(
+                item: item, previewsHidden: hidesPreview),
+            popOut: canPopOut, shortcuts: !isDetached && !isInlineEditing,
             deletes: !isInlineEditing)
         return [clip] + (offersTransforms ? transformGroups : [])
     }
@@ -322,9 +337,19 @@ extension ClipPeek {
         case .board: localized("Add to board…")
         case .context: localized("Show context")
         case .imageText: localized("Copy text from image")
+        default: panelOnlyVerbTitle(verb)
+        }
+    }
+
+    private func panelOnlyVerbTitle(_ verb: ClipVerb) -> String {
+        switch verb {
+        case .openURL: localized("Open in browser")
+        case .revealInFinder: localized("Reveal in Finder")
         case .markdownLink: localized("Copy as Markdown link")
         case .popOut: localized("Pop out")
+        case .shortcuts: localized("Keyboard shortcuts")
         case .delete: localized("Delete")
+        default: ""
         }
     }
 
@@ -339,8 +364,11 @@ extension ClipPeek {
     /// The row's key outside the panel: its dock button's, or ⌫ for Delete.
     private func rowKey(_ row: TransformRow, dock: [PeekAction]) -> String? {
         guard case .verb(let verb) = row else { return nil }
+        if verb == .openURL { return "⇧⌘O" }
+        if verb == .revealInFinder { return "⇧⌘R" }
         if verb == .delete { return "⌫" }
         if verb == .popOut { return "⌘O" }
+        if verb == .shortcuts { return "⌘/" }
         return dock.first { $0.id == verb.dockID }?.shortcut
     }
 
@@ -376,10 +404,7 @@ extension ClipPeek {
 
     private func transformSymbol(_ row: TransformRow, dock: [PeekAction]) -> String {
         switch row {
-        case .verb(.markdownLink): "link"
-        case .verb(.popOut): "arrow.up.right.square"
-        case .verb(.delete): "trash"
-        case .verb(let verb): dock.first { $0.id == verb.dockID }?.symbol ?? "circle"
+        case .verb(let verb): verbSymbol(verb, dock: dock)
         case .recipes: "list.bullet.rectangle"
         case .step(.text): "textformat"
         case .step(.dev): "chevron.left.forwardslash.chevron.right"
@@ -387,6 +412,18 @@ extension ClipPeek {
         case .translate: "globe"
         case .describeChange: "text.bubble"
         case .savedPrompt: "bookmark"
+        }
+    }
+
+    private func verbSymbol(_ verb: ClipVerb, dock: [PeekAction]) -> String {
+        switch verb {
+        case .openURL: "globe"
+        case .revealInFinder: "folder"
+        case .markdownLink: "link"
+        case .popOut: "arrow.up.right.square"
+        case .shortcuts: "keyboard"
+        case .delete: "trash"
+        default: dock.first { $0.id == verb.dockID }?.symbol ?? "circle"
         }
     }
 
@@ -438,8 +475,11 @@ extension ClipPeek {
 
     private func runVerb(_ verb: ClipVerb, dock: [PeekAction]) {
         switch verb {
+        case .openURL: model.openInBrowser(item, dismissesMainPanel: !isDetached)
+        case .revealInFinder: model.revealInFinder(item, dismissesMainPanel: !isDetached)
         case .markdownLink: copyMarkdownLink()
         case .popOut: popOutCurrentPeek()
+        case .shortcuts: opensShortcutsWhenPanelCloses = true
         case .delete: if !isInlineEditing { model.delete(item) }
         default: dock.first { $0.id == verb.dockID }?.run()
         }
@@ -473,11 +513,11 @@ extension ClipPeek {
             .frame(maxHeight: isDetached ? 280 : 140)
             HStack(spacing: GanchoTokens.Spacing.xxs) {
                 ActionButton("Paste", systemImage: "doc.on.clipboard", identifier: "paste-result") {
-                    model.pasteText(result)
+                    model.pasteText(
+                        result, parts: checkedParts(in: result), sourceID: item.id)
                 }
                 ActionButton("Copy result", systemImage: "doc.on.doc", identifier: "copy-result") {
-                    model.writeTextToPasteboard(result)
-                    model.toasts.show(GanchoToast(message: "Copied"))
+                    model.copyText(result, parts: checkedParts(in: result))
                 }
             }
         }

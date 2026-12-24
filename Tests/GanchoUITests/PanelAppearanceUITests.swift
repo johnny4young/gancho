@@ -32,9 +32,7 @@ final class PanelAppearanceUITests: XCTestCase {
         ]
         app.launch()
         defer { app.terminate() }
-        let images = app.buttons["filter-images"].firstMatch
-        XCTAssertTrue(images.appears(within: 15))
-        images.click()
+        app.selectFilterMenuItem("filter-images", timeout: 15)
         let rows = app.descendants(matching: .any).matching(identifier: "clip-row")
             .matching(NSPredicate(format: "label BEGINSWITH 'image,'"))
         XCTAssertTrue(rows.element(boundBy: 1).appears(within: 5))
@@ -83,12 +81,11 @@ final class PanelAppearanceUITests: XCTestCase {
         let search = app.textFields["search-field"].firstMatch
         XCTAssertTrue(search.appears(within: 15))
         XCTAssertTrue(app.descendants(matching: .any)["board-rail"].firstMatch.exists)
-        XCTAssertTrue(app.descendants(matching: .any)["filter-rail"].firstMatch.exists)
-        XCTAssertTrue(app.buttons["filter-save"].firstMatch.exists)
+        XCTAssertTrue(app.descendants(matching: .any)["panel-filter-menu"].firstMatch.exists)
         XCTAssertTrue(app.buttons["board-new"].firstMatch.exists)
 
         let panel = app.dialogs["history-panel"].firstMatch
-        verifySourceFilter(in: app, panel: panel)
+        try verifySourceFilter(in: app, panel: panel)
 
         let rows = app.descendants(matching: .any).matching(identifier: "clip-row")
         XCTAssertTrue(
@@ -102,7 +99,7 @@ final class PanelAppearanceUITests: XCTestCase {
             predicate: NSPredicate(format: "isSelected == true"), object: secondRow)
         XCTAssertEqual(XCTWaiter.wait(for: [selected], timeout: 3), .completed)
         XCTAssertTrue(
-            app.descendants(matching: .any)["preview-title"].firstMatch.appears(
+            app.descendants(matching: .any)["peek-hero"].firstMatch.appears(
                 within: 5),
             "selecting a row must open the peek beside the list")
         verifyDock(in: app)
@@ -114,28 +111,17 @@ final class PanelAppearanceUITests: XCTestCase {
     }
 
     @MainActor
-    private func verifySourceFilter(in app: XCUIApplication, panel: XCUIElement) {
-        let source = app.descendants(matching: .any)["source-app-filter"].firstMatch
-        XCTAssertTrue(source.appears(within: 5))
-        source.click()
-        let safari = app.menuItems["source-app-com.apple.Safari"].firstMatch
-        XCTAssertTrue(safari.appears(within: 5))
-        safari.click()
-        let rail = app.descendants(matching: .any)["filter-rail"].firstMatch
+    private func verifySourceFilter(in app: XCUIApplication, panel: XCUIElement) throws {
+        try app.selectSourceAppFromFilterMenu("source-app-com.apple.Safari", timeout: 5)
+        let filterMenu = app.descendants(matching: .any)["panel-filter-menu"].firstMatch
         let boardRail = app.descendants(matching: .any)["board-rail"].firstMatch
-        let save = app.buttons["filter-save"].firstMatch
-        for control in [rail, source, save, boardRail] {
+        for control in [boardRail, filterMenu] {
             XCTAssertTrue(
                 panel.frame.insetBy(dx: -1, dy: -1).contains(control.frame),
                 "\(control.identifier): \(control.frame) must fit in \(panel.frame)")
         }
-        XCTAssertLessThanOrEqual(rail.frame.maxX, source.frame.minX + 1)
-        XCTAssertLessThanOrEqual(source.frame.maxX, save.frame.minX + 1)
-        source.click()
-        let allApps = app.menuItems["source-app-all"].firstMatch
-        XCTAssertTrue(allApps.appears(within: 5))
-        allApps.click()
-
+        XCTAssertLessThanOrEqual(boardRail.frame.maxX, filterMenu.frame.minX + 14)
+        try app.selectSourceAppFromFilterMenu("source-app-all", timeout: 5)
     }
 
     @MainActor

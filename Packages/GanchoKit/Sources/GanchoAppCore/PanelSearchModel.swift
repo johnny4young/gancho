@@ -67,6 +67,11 @@ public struct PanelDateGroup: Identifiable, Sendable {
     public var createdBefore: Date? {
         didSet { if oldValue != createdBefore { invalidateRequests() } }
     }
+    /// Whether recents are requested by last paste
+    /// (`ClipItem.lastPastedOrCapturedAt`) instead of capture time (`createdAt`).
+    public var ordersByLastUsed = false {
+        didSet { if oldValue != ordersByLastUsed { invalidateRequests() } }
+    }
 
     private var meaningIntent = UUID()
     private func invalidateMeaningIntent() {
@@ -80,7 +85,11 @@ public struct PanelDateGroup: Identifiable, Sendable {
     private var isRefreshing = false
     public var isSearching: Bool { isRefreshing || (searchFailure == nil && !hasCurrentResults) }
     private var loadMoreDeferred = false
-    private var displayedContext: Context?
+    private var displayedContext: Context? {
+        didSet { rowsAreSeed = false }
+    }
+    /// The shell's `items()` page shown before the first load lands.
+    @ObservationIgnored private var rowsAreSeed = false
     /// Retain context for selection and paging, but require a complete rows-and-snippet refresh.
     @ObservationIgnored private var displayedSnapshotIsValid = false
     /// Paste bookkeeping is read only by key actions, never rendered, so it
@@ -100,6 +109,15 @@ public struct PanelDateGroup: Identifiable, Sendable {
         let deviceName: String?
         let createdBefore: Date?
         let meaningOnly: Bool
+        let ordersByLastUsed: Bool
+
+        /// True for the unfiltered "All clips" recent browse, regardless of
+        /// whether rows are ordered by capture time or last use.
+        var isAllClips: Bool {
+            query.isEmpty && mode == .fuzzy && kind == .all && !pinnedOnly
+                && boardID == nil && sourceApp == nil && deviceName == nil
+                && createdBefore == nil && !meaningOnly
+        }
     }
 
     private var context: Context {
@@ -107,7 +125,8 @@ public struct PanelDateGroup: Identifiable, Sendable {
             query: query, mode: mode, kind: kindFilter, pinnedOnly: pinnedOnly,
             boardID: selectedBoardID, sourceApp: selectedSourceAppBundleID,
             deviceName: deviceName, createdBefore: createdBefore,
-            meaningOnly: meaningEnabled && !ClipListShape.isBlank(query))
+            meaningOnly: meaningEnabled && !ClipListShape.isBlank(query),
+            ordersByLastUsed: ordersByLastUsed)
     }
 
     private func invalidateRequests() {
@@ -168,11 +187,17 @@ public struct PanelDateGroup: Identifiable, Sendable {
     private let core: ClipListCore
     private let selectionModel = PanelSelectionModel()
 
-    public init(source: any PanelSearchSource, initialResults: [ClipItem] = []) {
+    public init(
+        source: any PanelSearchSource,
+        initialResults: [ClipItem] = [],
+        ordersByLastUsed: Bool = false
+    ) {
         self.source = source
+        self.ordersByLastUsed = ordersByLastUsed
         core = ClipListCore(source: source, configuration: .macOSPanel)
         if !initialResults.isEmpty {
             results = initialResults
+            rowsAreSeed = true
             rebuildGroups()
         }
     }
@@ -435,12 +460,19 @@ public struct PanelDateGroup: Identifiable, Sendable {
         if relatedSelection != nil, meaningIntent == intent {
             selectionModel.preserveEmptySelection()
         }
+        selectionModel.followsNewestCapture =
+            requestedContext.isAllClips && requestedContext.ordersByLastUsed
         results = page.items
         reachedEnd = page.reachedEnd
         snippetMatch = snippet
         displayedContext = requestedContext
         displayedSnapshotIsValid = true
-        if resetSelection { selectionModel.select(0, toggling: false, in: filtered) }
+        // Only a fresh open's return to All keeps following the newest unpinned clip;
+        // any other new view selects its top row.
+        let keepsNewestFollow = selectionModel.isFollowingNewest && requestedContext.isAllClips
+        if resetSelection, !keepsNewestFollow {
+            selectionModel.select(0, toggling: false, in: filtered)
+        }
         rebuildGroups()
         startMeaning(
             request: request, requestedContext: requestedContext, intent: intent,
@@ -451,6 +483,7 @@ public struct PanelDateGroup: Identifiable, Sendable {
             loadMoreDeferred = false
             await loadMore()
         }
+        await loadUntilNewestCapture(request: request)
     }
 
     private func failSearch(_ failure: ClipSearchError, for requestedContext: Context) {
@@ -499,18 +532,22 @@ public struct PanelDateGroup: Identifiable, Sendable {
         guard displayedContext == requestedContext, isPaginatedView else {
             return await core.firstPage(
                 query: requestedContext.query, boardID: requestedContext.boardID,
-                sourceAppBundleID: requestedContext.sourceApp)
+                sourceAppBundleID: requestedContext.sourceApp,
+                ordersByLastUsed: requestedContext.ordersByLastUsed)
         }
         let previousIDs = Set(results.map(\.id))
         var page = await core.leadingWindow(
-            count: results.count, boardID: requestedContext.boardID)
+            count: results.count, boardID: requestedContext.boardID,
+            ordersByLastUsed: requestedContext.ordersByLastUsed)
         guard refreshID == request, !Task.isCancelled, !page.reachedEnd else { return page }
         let loadedIDs = Set(page.items.map(\.id))
         let shiftedSelection =
             !loadedIDs.isDisjoint(with: previousIDs)
             && !selection.selectedIDs.isSubset(of: loadedIDs)
         guard shiftedSelection else { return page }
-        let next = await core.nextPage(after: page.items.count, boardID: requestedContext.boardID)
+        let next = await core.nextPage(
+            after: page.items.count, boardID: requestedContext.boardID,
+            ordersByLastUsed: requestedContext.ordersByLastUsed)
         page.items.append(contentsOf: next.items)
         page.reachedEnd = next.reachedEnd || next.items.isEmpty
         return page
@@ -555,7 +592,8 @@ public struct PanelDateGroup: Identifiable, Sendable {
                 isLoadingMore = false
             }
         }
-        let page = await core.nextPage(after: offset, boardID: board)
+        let page = await core.nextPage(
+            after: offset, boardID: board, ordersByLastUsed: ordersByLastUsed)
         // The view may have changed during the await (query typed, board picked
         // or switched, a fresh refresh); only append if still extending the
         // same list. The guard stays here rather than in the core because it
@@ -567,12 +605,29 @@ public struct PanelDateGroup: Identifiable, Sendable {
         if page.reachedEnd { reachedEnd = true }
         rebuildGroups()
     }
+}
+
+extension PanelSearchModel {
+    /// In last-use order the newest capture sits below every clip used since,
+    /// so page on (a bounded number of times) until it is loaded to follow it.
+    private func loadUntilNewestCapture(request: UUID) async {
+        for _ in 0..<Self.newestCapturePageLimit {
+            guard refreshID == request, selectionModel.isFollowingNewest,
+                selectionModel.followsNewestCapture, !reachedEnd, !newestCaptureIsLoaded
+            else { return }
+            let loaded = results.count
+            await loadMore()
+            guard results.count > loaded else { return }
+        }
+    }
+
+    static let newestCapturePageLimit = 5
 
     /// Recompute the sections for the recent list — pinned first, then date
     /// buckets. Called when the data or the kind filter changes (NOT per render),
     /// so the Calendar math over thousands of rows never lands on the scroll
-    /// path. The query orders pinned-first then by capture time, so the sections
-    /// come out contiguous in one linear pass.
+    /// path. The query orders pinned-first then by the active sort timestamp, so
+    /// the sections come out contiguous in one linear pass.
     public func rebuildGroups() {
         rebuildVisible()
         guard isGroupedView else {
@@ -584,8 +639,9 @@ public struct PanelDateGroup: Identifiable, Sendable {
         var section: ClipSection?
         var rows: [ClipItem] = []
         for item in filtered {
+            let groupDate = orderDate(of: item)
             let itemSection: ClipSection =
-                item.isPinned ? .pinned : .date(DateBucket.of(item.createdAt, now: now))
+                item.isPinned ? .pinned : .date(DateBucket.of(groupDate, now: now))
             if itemSection != section {
                 if let section { built.append(PanelDateGroup(section: section, rows: rows)) }
                 section = itemSection
@@ -735,5 +791,69 @@ extension PanelSearchModel {
         rebuildGroups()
         let index = id.flatMap { id in filtered.firstIndex { $0.id == id } } ?? 0
         selectionModel.select(index, toggling: false, in: filtered)
+    }
+
+    /// Resets query, board, filters, search mode, and context view back to the
+    /// default All-clips state. Returns true when any state changed.
+    @discardableResult
+    public func resetForFreshOpen() -> Bool {
+        let changed =
+            !query.isEmpty || hasActiveFilter || searchMode != .fuzzy || isShowingContext
+        if isShowingContext { dropContext() }
+        query = ""
+        clearFilters()
+        searchMode = .fuzzy
+        if changed { displayedSnapshotIsValid = false }
+        return changed
+    }
+
+    /// One layer of progressive Escape:
+    /// cheat-sheet → stack → context → inline mode/token chips → query → filters → hide.
+    public func nextEscapeAction(
+        showShortcuts: Bool,
+        stackIsShown: Bool
+    ) -> PanelEscapeAction {
+        if showShortcuts { return .dismissShortcuts }
+        if stackIsShown { return .closeStack }
+        if isShowingContext { return .exitContext }
+        if searchMode != .fuzzy || hasTokenOnlyFilter { return .clearInlineModeOrTokens }
+        if !query.isEmpty { return .clearQuery }
+        if hasActiveFilter { return .clearFilters }
+        return .hidePanel
+    }
+
+    /// Clears non-default search mode and inline-only token chips (`device:`, `before:`).
+    public func clearInlineModeOrTokens() {
+        searchMode = .fuzzy
+        deviceName = nil
+        createdBefore = nil
+    }
+}
+
+extension PanelSearchModel {
+    /// The ordering the shown rows were loaded with, which lags
+    /// `ordersByLastUsed` until the next refresh lands. Grouping and row ages
+    /// read this so they always match the rows' order.
+    public var rowsOrderedByLastUsed: Bool {
+        displayedContext?.ordersByLastUsed ?? ordersByLastUsed
+    }
+
+    /// Every row above the newest capture was pasted after it was captured, so
+    /// once the last row's activity predates the newest loaded capture, no
+    /// newer capture can sit further down.
+    private var newestCaptureIsLoaded: Bool {
+        let unpinned = filtered.filter { !$0.isPinned }
+        guard let last = unpinned.last, let newest = unpinned.map(\.createdAt).max() else {
+            return true
+        }
+        return orderDate(of: last) < newest
+    }
+
+    /// The time the shown unpinned rows are ordered by, which date groups and
+    /// row ages follow. Rows from `items()` (the seed before the first load, or
+    /// the in-memory fallback) arrive by last use.
+    public func orderDate(of item: ClipItem) -> Date {
+        if rowsAreSeed || !source.isDurable { return item.lastUsedAt ?? item.createdAt }
+        return rowsOrderedByLastUsed ? item.lastPastedOrCapturedAt : item.createdAt
     }
 }

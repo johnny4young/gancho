@@ -18,6 +18,8 @@ import Testing
     }
     var isDurable = true
     var recent: [ClipItem] = []
+    /// The order `recentByLastUse` returns; `recent` when nil.
+    var activity: [ClipItem]?
     var searchResults: [ClipItem] = []
     var board: [ClipItem] = []
     var snippets: [String: ClipItem] = [:]
@@ -32,6 +34,9 @@ import Testing
 
     func recentBrowse(offset: Int, limit: Int) async -> [ClipItem] {
         Array(recent.dropFirst(offset).prefix(limit))
+    }
+    func recentByLastUse(offset: Int, limit: Int) async -> [ClipItem] {
+        Array((activity ?? recent).dropFirst(offset).prefix(limit))
     }
     func items(offset: Int, limit: Int) async -> [ClipItem] {
         Array(recent.dropFirst(offset).prefix(limit))
@@ -779,7 +784,7 @@ extension PanelSearchModelTests {
             let result = PanelNavigation.reduce(
                 .up, state: state,
                 context: PanelNavigationContext(rowCount: 1, boardIDs: [], hasSelection: true))
-            #expect(result.state.railFocus == .filters(0))
+            #expect(result.state.railFocus == .boards(0))
             #expect(result.state.selectedIndex == state.selectedIndex)
             if result.state.railFocus != state.railFocus { model.cancelPendingPaste() }
         }

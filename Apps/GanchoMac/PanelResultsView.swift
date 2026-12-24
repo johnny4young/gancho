@@ -26,6 +26,8 @@ struct PanelResultsView<RowContent: View>: View {
     var searchMode: PanelSearchMode = .fuzzy
     /// The other modes and scopes, counted, when nothing matches.
     var alternatives: [PanelAlternativeResult] = []
+    /// Sparse lexical results (1–2 matches) offer a direct pivot to Meaning.
+    var offersMeaningSuggestion = false
     /// The selected board's name, for the no-results line.
     var scopeName: String?
     var applyAlternative: (PanelSearchAlternative) -> Void = { _ in }
@@ -82,19 +84,28 @@ struct PanelResultsView<RowContent: View>: View {
                             } else {
                                 flatRows
                             }
+                            if offersMeaningSuggestion {
+                                meaningSuggestionRow
+                            }
                         }
                         .padding(.horizontal, GanchoTokens.Spacing.xxs)
                     case .gallery:
                         // Flat, in the same order as the grouped list: section
                         // headers would start new grid rows and break the
                         // index-by-columns arrow math.
-                        LazyVGrid(
-                            columns: Array(
-                                repeating: GridItem(.flexible(), spacing: GanchoTokens.Spacing.xs),
-                                count: columns),
-                            alignment: .leading, spacing: GanchoTokens.Spacing.xs
-                        ) {
-                            flatRows
+                        VStack(spacing: GanchoTokens.Spacing.xs) {
+                            LazyVGrid(
+                                columns: Array(
+                                    repeating: GridItem(
+                                        .flexible(), spacing: GanchoTokens.Spacing.xs),
+                                    count: columns),
+                                alignment: .leading, spacing: GanchoTokens.Spacing.xs
+                            ) {
+                                flatRows
+                            }
+                            if offersMeaningSuggestion {
+                                meaningSuggestionRow
+                            }
                         }
                         .padding(.horizontal, GanchoTokens.Spacing.xs)
                         .onGeometryChange(for: CGFloat.self) {
@@ -190,12 +201,47 @@ struct PanelResultsView<RowContent: View>: View {
         ForEach(items) { item in row(item) }
     }
 
+    private var meaningSuggestionRow: some View {
+        let shape = RoundedRectangle(cornerRadius: GanchoTokens.Radius.md, style: .continuous)
+        return Button {
+            applyAlternative(.mode(.meaning))
+        } label: {
+            HStack(spacing: GanchoTokens.Spacing.xs) {
+                Image(systemName: "sparkles")
+                    .panelFont(.caption, .medium)
+                    .foregroundStyle(GanchoTokens.Palette.ink2)
+                    .accessibilityHidden(true)
+                Text("Search by meaning")
+                    .panelFont(.callout, .medium)
+                    .foregroundStyle(GanchoTokens.Palette.ink)
+                Spacer(minLength: GanchoTokens.Spacing.xs)
+                Image(systemName: "arrow.right")
+                    .panelFont(.caption, .semibold)
+                    .foregroundStyle(GanchoTokens.Palette.ink3)
+                    .accessibilityHidden(true)
+            }
+            .padding(.horizontal, GanchoTokens.Spacing.sm)
+            .frame(height: 32)
+            .background(GanchoTokens.Palette.controlFill, in: shape)
+            .overlay(
+                shape.strokeBorder(
+                    GanchoTokens.Palette.hairline, lineWidth: GanchoTokens.Stroke.hairline)
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .padding(.top, GanchoTokens.Spacing.xxs)
+        .accessibilityIdentifier("search-meaning-suggestion")
+    }
+
     /// A sticky section header — "Pinned" (with a pin glyph) or a semantic date
     /// (Today, Yesterday, This month, …) — with the section's clip count.
     private func sectionHeader(_ section: ClipSection, count: Int) -> some View {
         HStack(spacing: 4) {
             if section == .pinned {
-                Image(systemName: "pin.fill").panelFont(size: 8)
+                Image(systemName: "pin.fill")
+                    .panelFont(size: 8)
+                    .accessibilityHidden(true)
             }
             Text(sectionTitle(section))
             Spacer()
@@ -246,6 +292,7 @@ struct PanelResultsView<RowContent: View>: View {
 }
 
 private struct PanelResultsEmptyState: View {
+    @Environment(\.locale) private var locale
     let query: String
     let hasActiveFilter: Bool
     let firstRunHint: LocalizedStringKey?
@@ -316,7 +363,8 @@ private struct PanelResultsEmptyState: View {
             // A filter alone can empty the list: quoting an empty query back
             // would read as a bug.
             Text(
-                PanelNoMatches.caption(query: query, scopeName: scopeName).text(mode: searchMode)
+                PanelNoMatches.caption(query: query, scopeName: scopeName)
+                    .text(mode: searchMode, locale: locale)
             )
             .panelFont(.callout)
             .foregroundStyle(GanchoTokens.Palette.ink2)

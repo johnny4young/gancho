@@ -478,7 +478,8 @@ extension GRDBClipboardStore: SyncLocalStore {
             try db.execute(
                 sql: """
                     UPDATE clip SET
-                        createdAt = ?, updatedAt = ?, lastUsedAt = ?, kind = ?,
+                        createdAt = ?, updatedAt = ?,
+                        lastUsedAt = COALESCE(MAX(lastUsedAt, ?), lastUsedAt, ?), kind = ?,
                         title = ?, preview = ?, contentHash = ?,
                         sourceAppBundleID = ?, sourceDeviceName = ?,
                         isPinned = ?, isSensitive = ?, expiresAt = ?, tags = ?,
@@ -490,7 +491,8 @@ extension GRDBClipboardStore: SyncLocalStore {
                 arguments: [
                     // A local-only edit's later stamp keeps the snippet order.
                     finalRow.createdAt, max(localUpdatedAt, finalRow.updatedAt),
-                    finalRow.lastUsedAt,
+                    // Local-only uses never upload: keep the later of the two.
+                    finalRow.lastUsedAt, finalRow.lastUsedAt,
                     finalRow.kind, finalRow.title, finalRow.preview,
                     finalRow.contentHash, finalRow.sourceAppBundleID,
                     finalRow.sourceDeviceName, finalRow.isPinned,

@@ -27,8 +27,8 @@ options:
 # Project-wide build settings.
 settings:
   base:
-    MARKETING_VERSION: "0.14.0"
-    CURRENT_PROJECT_VERSION: "26"
+    MARKETING_VERSION: "0.15.0"
+    CURRENT_PROJECT_VERSION: "27"
     # Swift 6 language mode + "approachable concurrency": app modules default to
     # @MainActor isolation. Engine-room packages (GanchoKit/ClipboardCore/GanchoAI)
     # stay nonisolated + Sendable — see docs/ARCHITECTURE.md.
@@ -147,6 +147,7 @@ targets:
         # these are inert until the Sparkle framework + updater are wired in.
         SUFeedURL: https://johnny4young.github.io/gancho/appcast.xml
         SUPublicEDKey: Y5DOypMB7sZ04Ffw2gkLr9BlZRHKGWgWu0bB9jEsqmU=
+        SUAllowsPackageUpdates: false
         CFBundleDisplayName: Gancho
         GanchoPolarOrganizationID: $(GANCHO_POLAR_ORGANIZATION_ID)
         GanchoPolarBenefitID: $(GANCHO_POLAR_BENEFIT_ID)

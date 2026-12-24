@@ -157,8 +157,8 @@ struct ManualOCRReview: View {
                 }
             } else {
                 let result = await model.manualOCR.copyReviewedText(
-                    draft, clipboardRevision: { NSPasteboard.general.changeCount },
-                    copy: { model.writeManualText($0, concealed: isSensitive ? true : nil) })
+                    draft, clipboardRevision: { model.copier.revision },
+                    copy: { model.writeManualText($0, concealed: isSensitive) })
                 guard !Task.isCancelled else { return }
                 switch result {
                 case .copied: break

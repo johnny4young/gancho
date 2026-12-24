@@ -92,3 +92,18 @@ public struct TextRecipeExecutor: Sendable {
         return output
     }
 }
+
+extension CombinedTextPart {
+    /// What to check on its own in `result`, which `recipe` made from this clip:
+    /// each part of a merged clip, as it was and as the recipe changes it.
+    public func keptTexts(in result: String, by recipe: TextRecipe) async -> [String] {
+        let parts = text.flatMap { merged?.split($0) } ?? []
+        var changed: [String] = []
+        for part in parts {
+            if let output = try? await TextRecipeExecutor().run(recipe, on: part) {
+                changed.append(output)
+            }
+        }
+        return ClipParts.kept(parts + changed, in: result)
+    }
+}

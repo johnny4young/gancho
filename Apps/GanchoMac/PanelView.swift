@@ -98,8 +98,8 @@ struct PanelView: View {
     @State private var answer: AppModel.ClipboardAnswer?
     @State private var isAsking = false
     @State private var askTask: Task<Void, Never>?
-    /// The keyboard cheat-sheet overlay (⌘/ or the footer "?"): surfaces the
-    /// power shortcuts (⌘P/⌘S/⌥⏎/⌘1-9) that the footer hints can't fit.
+    /// The keyboard cheat-sheet overlay (⌘/ or the empty-state footer hint): surfaces
+    /// the power shortcuts (⌘P/⌘S/⌥⏎/⌘1-9) that the footer hints can't fit.
     @State private var showShortcuts = false
     /// The paste stack takes the peek: on request, and whenever a run is on.
     @State private var showsStack = false
@@ -113,6 +113,9 @@ struct PanelView: View {
     /// Measured outside the peek's per-clip identity, so a new selection
     /// starts at the right density. Starts short, like the default preset.
     @State private var peekIsShort = true
+    /// Inner viewport height of the Peek scroll area, kept outside `.id(selected.id)`
+    /// so image previews never reset height when switching clips.
+    @State private var peekViewportHeight: CGFloat
     nonisolated private static let shortPeekHeight: CGFloat = 500
     /// ⌘↑/⌘↓ search recall: the loaded recall list (newest first), the
     /// cursor into it, and the entry we last applied — so `onChange` can tell
@@ -124,6 +127,7 @@ struct PanelView: View {
     @State private var uiTestPreparedFileCount = 0
     @State private var uiTestStartedFileCount = 0
     @AppStorage private var panelTextSizeRaw: String
+    @AppStorage private var panelContentFontRaw: String
     /// One selection highlight shared by every row (see `ClipCard`).
     @Namespace private var selectionNamespace
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -131,6 +135,7 @@ struct PanelView: View {
     @AppStorage private var translucentBackground: Bool
     @AppStorage private var panelLayoutRaw: String
     @AppStorage private var panelListDensityRaw: String
+    @AppStorage private var movePastedToTop: Bool
     /// When the first paste-back landed; nil until then.
     @AppStorage private var firstPasteBackAt: Double?
     /// What the gallery currently fits; 1 while the list is showing.
@@ -145,11 +150,20 @@ struct PanelView: View {
 
     init(model: AppModel, displayDefaults: UserDefaults = .standard) {
         _search = State(
-            wrappedValue: PanelSearchModel(source: model, initialResults: model.recentItems))
+            wrappedValue: PanelSearchModel(
+                source: model,
+                initialResults: model.recentItems,
+                ordersByLastUsed: PanelPasteBehavior.isEnabled(in: displayDefaults)))
         _preview = State(wrappedValue: PanelPreviewModel())
+        _peekViewportHeight = State(
+            initialValue: max(220, model.panel.preferredContentSize.height - 216))
         _panelTextSizeRaw = AppStorage(
             wrappedValue: PanelTextSize.standard.rawValue,
             PanelTextSize.storageKey,
+            store: displayDefaults)
+        _panelContentFontRaw = AppStorage(
+            wrappedValue: PanelContentFont.geist.rawValue,
+            PanelContentFont.storageKey,
             store: displayDefaults)
         _ambientTintEnabled = AppStorage(
             wrappedValue: false, PanelAmbientTint.storageKey, store: displayDefaults)
@@ -161,6 +175,8 @@ struct PanelView: View {
             wrappedValue: PanelListDensity.standard.rawValue,
             PanelListDensity.storageKey,
             store: displayDefaults)
+        _movePastedToTop = AppStorage(
+            wrappedValue: false, PanelPasteBehavior.storageKey, store: displayDefaults)
         _firstPasteBackAt = AppStorage(PanelFirstRunStage.pasteBackKey, store: displayDefaults)
     }
 
@@ -192,6 +208,24 @@ struct PanelView: View {
                 }
             }
             .keyboardShortcut("o", modifiers: .command)
+            Button("") {
+                if let item = search.selectedItem,
+                    ClipQuickOpenTarget.canOfferOpenURL(
+                        item: item, previewsHidden: model.previewsHidden)
+                {
+                    model.openInBrowser(item, dismissesMainPanel: true)
+                }
+            }
+            .keyboardShortcut("o", modifiers: [.command, .shift])
+            Button("") {
+                if let item = search.selectedItem,
+                    ClipQuickOpenTarget.canOfferRevealInFinder(
+                        item: item, previewsHidden: model.previewsHidden)
+                {
+                    model.revealInFinder(item, dismissesMainPanel: true)
+                }
+            }
+            .keyboardShortcut("r", modifiers: [.command, .shift])
             // ⌘G flips list ↔ gallery. As a command it beats the field editor,
             // which would otherwise take ⌘G as "find next".
             Button("") { panelLayoutRaw = layout.toggled.rawValue }
@@ -199,6 +233,16 @@ struct PanelView: View {
             // ⌘D toggles compact single-line rows (exiting gallery into compact list).
             Button("") { toggleListDensity() }
                 .keyboardShortcut("d", modifiers: .command)
+            // ⇧⌘F cycles the type filter; ⇧⌘M cycles the search mode.
+            Button("") {
+                search.kindFilter = search.kindFilter.next
+                search.selectedIndex = 0
+            }
+            .keyboardShortcut("f", modifiers: [.command, .shift])
+            Button("") {
+                search.searchMode = search.searchMode.next(includingMeaning: meaningAvailable)
+            }
+            .keyboardShortcut("m", modifiers: [.command, .shift])
             // ⇧⌘C reads the selected image's text into the peek. Return keeps
             // pasting; the OCR action never takes position 0 of the peek list.
             Button("") {
@@ -222,16 +266,26 @@ struct PanelView: View {
             peekIsEditingInline || showBoardPicker || showShortcuts
                 || presentedSheet != nil || boardSheet != nil || boardPendingDeletion != nil
         )
+        .overlay {
+            // Window-level Escape fallback when focus is not in the peek or a modal,
+            // so Escape still works after clicking toolbar buttons or clearing the query.
+            Button("") { handleEscape() }
+                .keyboardShortcut(.cancelAction)
+                .disabled(
+                    focus == .peek || peekIsEditingInline || showBoardPicker
+                        || presentedSheet != nil || boardSheet != nil
+                        || boardPendingDeletion != nil
+                )
+        }
         .opacity(0)
         .frame(width: 0, height: 0)
         .accessibilityHidden(true)
     }
 
-    var body: some View {
-        // Keep lifecycle, surface, search updates, and sheets in separate expressions
-        // so the panel type-checks in reasonable time.
+    private var panelFocusContent: some View {
         panelContent
             .environment(\.panelTypeScale, PanelTextSize.resolved(panelTextSizeRaw).scale)
+            .environment(\.panelContentFont, PanelContentFont.resolved(panelContentFontRaw))
             // A capture must not swap the peek, an inline edit or the board picker's
             // target out from under the user once they leave the search field.
             .onChange(of: peekIsEditingInline) { _, editing in
@@ -266,6 +320,10 @@ struct PanelView: View {
                 NSWorkspace.shared.notificationCenter.publisher(
                     for: NSWorkspace.didActivateApplicationNotification)
             ) { _ in model.refreshPasteTarget() }
+    }
+
+    private var panelVisibilityContent: some View {
+        panelFocusContent
             // Posted by the controller only on a hidden → shown transition, so a
             // panel that merely regains key keeps the user's place.
             .onReceive(NotificationCenter.default.publisher(for: .ganchoPanelDidShow)) {
@@ -282,22 +340,49 @@ struct PanelView: View {
                 DispatchQueue.main.async { model.panel.notePanelDidAppear() }
                 let refreshesStore = storeRefreshDeferred
                 storeRefreshDeferred = false
+                let resetsForFreshOpen = model.panel.freshOpen.consumeReset(
+                    preservingEdit: peekIsEditingInline)
+                // An unsaved inline edit survives a trip to another app.
+                guard !peekIsEditingInline else {
+                    Task {
+                        if refreshesStore {
+                            await search.refreshAfterStoreChange()
+                        } else {
+                            await search.refreshSourceApps()
+                        }
+                    }
+                    return
+                }
+                var didResetSearchState = false
+                if resetsForFreshOpen {
+                    askTask?.cancel()
+                    askTask = nil
+                    isAsking = false
+                    answer = nil
+                    historyCursor = nil
+                    searchHistory = []
+                    recalledQuery = nil
+                    model.activePanelQuery = ""
+                    didResetSearchState = search.resetForFreshOpen()
+                }
+                showsStack = model.pasteStack.isRunActive
+                railFocus = nil
+                focus = .search
+                search.followNewestClip()
                 Task {
                     if refreshesStore {
                         await search.refreshAfterStoreChange()
                     } else {
                         await search.refreshSourceApps()
+                        // Only a reset, last-used ordering, or Meaning search needs restarting;
+                        // capture-ordered recents refresh on their own.
+                        if didResetSearchState
+                            || search.ordersByLastUsed
+                            || (search.meaningEnabled && !ClipListShape.isBlank(search.query))
+                        {
+                            await search.refresh()
+                        }
                     }
-                }
-                // An unsaved inline edit survives a trip to another app.
-                guard !peekIsEditingInline else { return }
-                showsStack = model.pasteStack.isRunActive
-                railFocus = nil
-                focus = .search
-                search.followNewestClip()
-                // Only a meaning search needs restarting; recents refresh on their own.
-                if !refreshesStore, search.meaningEnabled, !ClipListShape.isBlank(search.query) {
-                    Task { await search.refresh() }
                 }
             }
             .onReceive(NotificationCenter.default.publisher(for: .ganchoPanelDidHide)) {
@@ -305,9 +390,49 @@ struct PanelView: View {
                 guard let window = notification.object as? NSWindow,
                     model.panel.isPanelWindow(window)
                 else { return }
+                model.panel.freshOpen.noteHidden()
                 search.cancelMeaningSearch()
                 cancelPendingPaste()
+                model.clipboardPastes.panelClosed()
+                showShortcuts = false
+                showBoardPicker = false
             }
+    }
+
+    var body: some View {
+        // Keep lifecycle, surface, search updates, and sheets in separate expressions
+        // so the panel type-checks in reasonable time.
+        panelVisibilityContent
+            .onReceive(NotificationCenter.default.publisher(for: .ganchoToggleShortcuts)) {
+                notification in
+                guard let window = notification.object as? NSWindow,
+                    model.panel.isPanelWindow(window), model.panel.isVisible,
+                    !peekIsEditingInline, !showBoardPicker, presentedSheet == nil,
+                    boardSheet == nil, boardPendingDeletion == nil
+                else { return }
+                toggleKeyboardShortcuts()
+                (notification.userInfo?[KeyPanel.toggleRequestKey] as? ShortcutsToggleRequest)?
+                    .handled = true
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .ganchoZoomTextSize)) {
+                notification in
+                guard let window = notification.object as? NSWindow,
+                    model.panel.isPanelWindow(window), model.panel.isVisible,
+                    !peekIsEditingInline, !showBoardPicker, !showShortcuts,
+                    presentedSheet == nil, boardSheet == nil, boardPendingDeletion == nil,
+                    let request = notification.userInfo?[KeyPanel.zoomRequestKey]
+                        as? PanelZoomRequest
+                else { return }
+                if let command = request.accept() { applyPanelZoom(command) }
+            }
+    }
+
+    private func applyPanelZoom(_ command: PanelZoomCommand) {
+        let current = PanelTextSize.resolved(panelTextSizeRaw)
+        let next = current.applying(command)
+        guard next != current else { return }
+        model.panel.textSize = next
+        panelTextSizeRaw = next.rawValue
     }
 
     @ViewBuilder private var panelSurface: some View {
@@ -374,7 +499,7 @@ struct PanelView: View {
         .animation(GanchoMotion.smooth(reduceMotion: reduceMotion), value: showShortcuts)
     }
 
-    private var panelSearchContent: some View {
+    private var panelLifecycleContent: some View {
         panelSurface
             .task {
                 await search.refresh()
@@ -404,6 +529,10 @@ struct PanelView: View {
                 search.cancelMeaningSearch()
                 cancelPendingPaste()
             }
+    }
+
+    private var panelOptionsContent: some View {
+        panelLifecycleContent
             .onChange(of: search.meaningEnabled) { _, _ in Task { await search.refresh() } }
             // A stack queued later opens only when asked.
             .onChange(of: model.pasteStackEntries.isEmpty) { _, isEmpty in
@@ -430,6 +559,10 @@ struct PanelView: View {
             .onChange(of: search.mode) { _, _ in Task { await search.refresh() } }
             .onChange(of: search.deviceName) { _, _ in Task { await search.refresh() } }
             .onChange(of: search.createdBefore) { _, _ in Task { await search.refresh() } }
+    }
+
+    private var panelSearchContent: some View {
+        panelOptionsContent
             .onChange(of: search.query) { _, newValue in
                 if newValue.last?.isWhitespace == true { search.commitTokens(with: tokenParser) }
                 // A new query invalidates a previous answer and drops rail focus
@@ -477,46 +610,59 @@ struct PanelView: View {
             }
             // The kind filter narrows client-side, so regroup without a re-query.
             .onChange(of: search.kindFilter) { _, _ in Task { await search.refresh() } }
+            .onChange(of: movePastedToTop) { _, enabled in
+                search.ordersByLastUsed = enabled
+                Task { await search.refresh() }
+            }
     }
 
-    private var panelContent: some View {
-        panelSearchContent
-            .modifier(
-                PanelSheetPresentations(
-                    boardSheetTitle: boardSheetTitle,
-                    boardSheetConfirm: boardSheetConfirm,
-                    boardSheetPresented: boardSheetPresented,
-                    boardNameField: $boardNameField,
-                    boardPendingDeletion: $boardPendingDeletion,
-                    presentedSheet: $presentedSheet,
-                    commitBoardSheet: commitBoardSheet,
-                    deleteBoard: { board in
-                        Task {
-                            // Leave the board only once it is actually gone. This
-                            // used to clear first, so a failed delete dropped the
-                            // panel on All clips with the board still in the rail —
-                            // the same mismatch `LibraryView.deleteBoard` fixes.
-                            // Clearing the id is itself what refreshes the list
-                            // (the `onChange` above), so nothing else is needed.
-                            let deleted = await model.deleteBoard(board)
-                            if deleted, search.selectedBoardID == board.id {
-                                search.selectedBoardID = nil
-                            }
-                        }
-                    },
-                    pasteSnippet: { request, values, dates in
-                        model.pasteSnippet(request.snippet, values: values, dates: dates)
-                    },
-                    updateBoardIdentity: { board, colorHex, emoji in
-                        await model.updateBoardIdentity(board, colorHex: colorHex, emoji: emoji)
-                    },
-                    reviewSheet: reviewSheet)
-            )
+    private var sheetPresentations: PanelSheetPresentations {
+        PanelSheetPresentations(
+            boardSheetTitle: boardSheetTitle,
+            boardSheetConfirm: boardSheetConfirm,
+            boardSheetPresented: boardSheetPresented,
+            boardNameField: $boardNameField,
+            boardPendingDeletion: $boardPendingDeletion,
+            presentedSheet: $presentedSheet,
+            commitBoardSheet: commitBoardSheet,
+            deleteBoard: { board in
+                Task {
+                    // Leave the board only once it is actually gone. This
+                    // used to clear first, so a failed delete dropped the
+                    // panel on All clips with the board still in the rail —
+                    // the same mismatch `LibraryView.deleteBoard` fixes.
+                    // Clearing the id is itself what refreshes the list
+                    // (the `onChange` above), so nothing else is needed.
+                    let deleted = await model.deleteBoard(board)
+                    if deleted, search.selectedBoardID == board.id {
+                        search.selectedBoardID = nil
+                    }
+                }
+            },
+            pasteSnippet: { request, values, dates in
+                model.pasteSnippet(request.snippet, values: values, dates: dates)
+            },
+            updateBoardIdentity: { board, colorHex, emoji in
+                await model.updateBoardIdentity(board, colorHex: colorHex, emoji: emoji)
+            },
+            reviewSheet: reviewSheet)
+    }
+
+    private var panelSheetContent: some View {
+        panelSearchContent.modifier(sheetPresentations)
+    }
+
+    private var notSecretPresented: Binding<Bool> {
+        Binding(
+            get: { model.clipPendingNotSecret != nil },
+            set: { if !$0 { model.clipPendingNotSecret = nil } })
+    }
+
+    private var panelDialogContent: some View {
+        panelSheetContent
             .confirmationDialog(
                 "Treat this clip as not a secret?",
-                isPresented: Binding(
-                    get: { model.clipPendingNotSecret != nil },
-                    set: { if !$0 { model.clipPendingNotSecret = nil } }),
+                isPresented: notSecretPresented,
                 presenting: model.clipPendingNotSecret
             ) { item in
                 Button("Not a secret") { model.markNotSecret(item) }
@@ -525,6 +671,10 @@ struct PanelView: View {
             } message: { _ in
                 Text("It will sync, and copies of the same text won’t be masked.")
             }
+    }
+
+    private var panelContent: some View {
+        panelDialogContent
             // Load the peek for the selected clip, keyed on its id and debounced:
             // arrowing fast cancels the in-flight load, so only the clip you land on
             // is read and rendered — keeps navigation responsive.
@@ -689,10 +839,7 @@ struct PanelView: View {
             ) {
                 SearchTokenChips(search: search)
             } trailing: {
-                SearchModeControl(
-                    search: search,
-                    showsMeaning: model.intelligence.semanticSearch
-                        && !model.preferences.isPrivateModePaused)
+                SearchModeChip(search: search)
             }
             .background { WindowDragArea() }
             .focused($focus, equals: .search)
@@ -770,27 +917,7 @@ struct PanelView: View {
                 return .handled
             }
             .onKeyPress(.escape) {
-                // The cheat-sheet intercepts esc first, then context mode;
-                // otherwise esc hides the panel.
-                if showShortcuts {
-                    showShortcuts = false
-                    return .handled
-                }
-                if stackIsShown {
-                    closeStack()
-                    return .handled
-                }
-                if search.isShowingContext {
-                    exitContext()
-                    return .handled
-                }
-                model.panel.hide()
-                return .handled
-            }
-            .onKeyPress(characters: CharacterSet(charactersIn: "/"), phases: .down) { press in
-                // ⌘/ — the universal "show me the shortcuts" gesture.
-                guard press.modifiers.contains(.command) else { return .ignored }
-                toggleKeyboardShortcuts()
+                handleEscape()
                 return .handled
             }
             .onKeyPress(characters: CharacterSet(charactersIn: "a"), phases: .down) { press in
@@ -922,6 +1049,15 @@ struct PanelView: View {
                 retrySearch: { Task { await search.refresh() } },
                 searchMode: search.searchMode,
                 alternatives: currentAlternatives,
+                offersMeaningSuggestion: PanelMeaningSuggestion(
+                    resultCount: search.filtered.count,
+                    query: search.query,
+                    mode: search.searchMode,
+                    meaningAvailable: meaningAvailable,
+                    isShowingContext: search.isShowingContext,
+                    isSearching: search.isSearching,
+                    hasFailure: search.searchFailure != nil
+                ).isOffered,
                 scopeName: selectedBoardName,
                 applyAlternative: { search.apply($0) },
                 isPrivateMode: model.preferences.isPrivateModePaused,
@@ -940,34 +1076,29 @@ struct PanelView: View {
     }
 
     /// One row that never wraps: boards as text tabs in their own scroll,
-    /// then the type filters, the source app and Save filter as glyphs.
+    /// paired with a single filter dropdown on the trailing edge.
     private var panelToolbar: some View {
         HStack(spacing: 2) {
             boardRail.frame(minWidth: 80)
             Rectangle().fill(GanchoTokens.Palette.hairline)
                 .frame(width: 1, height: 14)
                 .padding(.horizontal, 6)
-            filterRail
-            if !search.sourceApps.isEmpty {
-                sourceAppMenu
-            }
-            densityToggleButton
-            Button {
-                presentedSheet = .savedFilter(search.savedRule(named: ""))
-            } label: {
-                railTab(isActive: false, isFocused: false) {
-                    Image(systemName: "line.3.horizontal.decrease.circle")
-                }
-            }
-            .buttonStyle(.plain)
-            .help("Save filter")
-            .disabled(model.fullStore == nil)
-            .accessibilityLabel(Text("Save filter"))
-            .accessibilityIdentifier("filter-save")
+            PanelFilterMenu(
+                search: search,
+                scopeCounts: scopeCounts,
+                showsMeaning: meaningAvailable,
+                canSaveFilter: model.fullStore != nil,
+                railScale: railScale,
+                onSaveFilter: { presentedSheet = .savedFilter(search.savedRule(named: "")) }
+            )
         }
         .padding(.horizontal, GanchoTokens.Spacing.sm)
         .frame(height: 38 * railScale)
         .background { WindowDragArea() }
+    }
+
+    private var meaningAvailable: Bool {
+        model.intelligence.semanticSearch && !model.preferences.isPrivateModePaused
     }
 
     private var railScale: CGFloat { PanelTextSize.resolved(panelTextSizeRaw).scale }
@@ -997,6 +1128,7 @@ struct PanelView: View {
                 historyEmpty: historyIsEmpty, narrowed: isNarrowed,
                 listIsEmpty: search.filtered.isEmpty && !search.isSearching
                     && search.searchFailure == nil),
+            hasPasteStackEntries: !model.pasteStackEntries.isEmpty,
             stackIsOpen: stackBinding,
             showKeyboardShortcuts: { toggleKeyboardShortcuts() }
         )
@@ -1006,24 +1138,6 @@ struct PanelView: View {
             privateModeShortcut =
                 KeyboardShortcuts.getShortcut(for: .togglePrivateMode)?.description
         }
-    }
-
-    /// The type filters: All / Links / Code / Colors / Images / Secrets, as glyphs.
-    private var filterRail: some View {
-        HStack(spacing: 2) {
-            ForEach(ClipKindFilter.allCases) { filter in
-                filterChip(filter)
-            }
-        }
-        // The board rail beside it is a greedy ScrollView.
-        .fixedSize()
-        // A plain stack is not an accessibility container: without this the
-        // rail's id would replace every chip's own `filter-*` id.
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("filter-rail")
-        .animation(
-            GanchoMotion.quick(reduceMotion: reduceMotion),
-            value: search.kindFilter)
     }
 
     /// Appears only for a batch, keeping single-selection navigation visually
@@ -1048,75 +1162,6 @@ struct PanelView: View {
             .transition(
                 GanchoMotion.travel(
                     .opacity.combined(with: .move(edge: .top)), reduceMotion: reduceMotion))
-        }
-    }
-
-    /// Source-app filter: recent apps and content-free counts in one compact
-    /// menu, intersected with the board, type, and text query owned by search.
-    private var sourceAppMenu: some View {
-        let selectedBundleID = search.selectedSourceAppBundleID
-        return Menu {
-            Button {
-                search.selectedSourceAppBundleID = nil
-            } label: {
-                Label("All apps", systemImage: "square.grid.2x2")
-            }
-            .accessibilityIdentifier("source-app-all")
-            Divider()
-            ForEach(search.sourceApps) { app in
-                Button {
-                    search.selectedSourceAppBundleID = app.bundleID
-                } label: {
-                    HStack {
-                        Text(verbatim: SourceApp.displayName(forBundleID: app.bundleID))
-                        Spacer()
-                        Text(verbatim: "\(app.clipCount)")
-                        if selectedBundleID == app.bundleID {
-                            Image(systemName: "checkmark")
-                        }
-                    }
-                }
-                .accessibilityIdentifier("source-app-\(app.bundleID)")
-            }
-        } label: {
-            railTab(isActive: selectedBundleID != nil, isFocused: false) {
-                if let bundleID = selectedBundleID, let icon = SourceApp.icon(forBundleID: bundleID)
-                {
-                    Image(nsImage: icon).resizable().frame(width: 14, height: 14)
-                } else {
-                    Image(systemName: "app.dashed")
-                }
-            }
-        }
-        .menuStyle(.borderlessButton)
-        .menuIndicator(.hidden)
-        .fixedSize()
-        .help(
-            selectedBundleID.map { Text(verbatim: SourceApp.displayName(forBundleID: $0)) }
-                ?? Text("Filter by app")
-        )
-        .accessibilityLabel(Text("Filter by app"))
-        .accessibilityValue(
-            selectedBundleID.map { Text(verbatim: SourceApp.displayName(forBundleID: $0)) }
-                ?? Text("All apps")
-        )
-        .accessibilityIdentifier("source-app-filter")
-    }
-
-    private func filterChip(_ filter: ClipKindFilter) -> some View {
-        let isActive = filter == search.kindFilter
-        let index = ClipKindFilter.allCases.firstIndex(of: filter) ?? -1
-        // The glyph carries no name, so the label says the kind and its count.
-        let title = scopeTitle(
-            Text(filter.title),
-            count: scopeCounts.kinds(in: search.selectedBoardID).map(filter.count(in:)))
-        return railButton(title, isActive: isActive, identifier: "filter-\(filter.rawValue)") {
-            search.kindFilter = filter
-            search.selectedIndex = 0
-        } label: {
-            railTab(isActive: isActive, isFocused: railFocus == .filters(index)) {
-                Image(systemName: filter.symbolName)
-            }
         }
     }
 
@@ -1248,12 +1293,18 @@ struct PanelView: View {
             HStack(spacing: 6) {
                 mark()
                 // Truncate rather than widen the rail; `.help` has the full name.
-                name.frame(maxWidth: 120)
+                name
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .layoutPriority(1)
+                    .frame(maxWidth: 120, alignment: .leading)
                 if let count {
                     Text(verbatim: "\(count)")
-                        .panelFont(size: 10.5, design: .monospaced)
+                        .panelFont(size: 11, design: .monospaced)
                         .foregroundStyle(
-                            isActive ? GanchoTokens.Palette.ink2 : GanchoTokens.Palette.ink3)
+                            isActive ? GanchoTokens.Palette.ink2 : GanchoTokens.Palette.ink3
+                        )
+                        .fixedSize(horizontal: true, vertical: false)
                 }
             }
         }
@@ -1502,7 +1553,7 @@ struct PanelView: View {
                 title: SourceApp.displayName(forBundleID: $0.bundleID), value: $0.bundleID)
         }
         let boards = model.boards.filter { !$0.isSystem }.map {
-            SearchTokenCandidate(title: $0.name, value: $0.id.uuidString)
+            SearchTokenCandidate(title: $0.displayName, value: $0.id.uuidString)
         }
         let devices = deviceNames.map { SearchTokenCandidate(title: $0, value: $0) }
         return SearchTokenParser(candidates: { key in
@@ -1522,7 +1573,7 @@ struct PanelView: View {
     /// The choices a key offers, shown next to it in the popover.
     private func tokenHint(_ key: SearchTokenKey) -> String {
         switch key {
-        case .before: String(localized: "today · 7d · a date")
+        case .before: AppLanguage.localizedString("today · 7d · a date")
         case .type: SearchTokenParser.typeCandidates.map(\.title).joined(separator: " · ")
         default:
             tokenParser.completions(for: key.spelling).prefix(3).compactMap {
@@ -1543,7 +1594,7 @@ struct PanelView: View {
         guard let board = model.boards.first(where: { $0.id == search.selectedBoardID }) else {
             return nil
         }
-        return board.isSystem ? String(localized: "Favorites") : board.name
+        return board.displayName
     }
 
     private var alternativesKey: PanelAlternativesKey {
@@ -1640,23 +1691,6 @@ struct PanelView: View {
         }
     }
 
-    private var densityToggleButton: some View {
-        let isCompact = layout == .list && listDensity == .compact
-        return Button {
-            toggleListDensity()
-        } label: {
-            railTab(isActive: isCompact, isFocused: false) {
-                Image(systemName: "rectangle.compress.vertical")
-            }
-        }
-        .buttonStyle(.plain)
-        .help("Compact rows (⌘D)")
-        .accessibilityLabel(Text("Compact rows"))
-        .accessibilityValue(isCompact ? Text("On") : Text("Off"))
-        .accessibilityAddTraits(isCompact ? .isSelected : [])
-        .accessibilityIdentifier("panel-density-toggle")
-    }
-
     @ViewBuilder private func row(for item: ClipItem) -> some View {
         let index = search.visibleIndex(of: item.id)
         let shortcutNumber = index.flatMap { $0 < 9 ? $0 + 1 : nil }
@@ -1691,13 +1725,36 @@ struct PanelView: View {
             sensitiveLifetime: model.retentionPolicy.sensitiveLifetime,
             // Context rows are picked by time, not by the query.
             match: search.isShowingContext ? nil : search.searchMode.match(for: search.query),
-            marksReturn: !stackIsShown,
-            density: listDensity)
+            density: listDensity,
+            displayTimestamp: (search.isGroupedView && !item.isPinned)
+                ? search.orderDate(of: item) : nil,
+            showsDomainBadge: true)
     }
 
-    /// A row's context menu: context, pin and board assignment, and the rest.
+    @ViewBuilder
+    private func quickOpenContextMenuItems(for item: ClipItem) -> some View {
+        if ClipQuickOpenTarget.canOfferOpenURL(item: item, previewsHidden: model.previewsHidden) {
+            Button("Open in browser") {
+                model.openInBrowser(item, dismissesMainPanel: true)
+            }
+            .keyboardShortcut("o", modifiers: [.command, .shift])
+            .accessibilityIdentifier("row-open-url")
+        }
+        if ClipQuickOpenTarget.canOfferRevealInFinder(
+            item: item, previewsHidden: model.previewsHidden)
+        {
+            Button("Reveal in Finder") {
+                model.revealInFinder(item, dismissesMainPanel: true)
+            }
+            .keyboardShortcut("r", modifiers: [.command, .shift])
+            .accessibilityIdentifier("row-reveal-in-finder")
+        }
+    }
+
+    /// A row's context menu: quick-open, context, pin and board assignment, and the rest.
     @ViewBuilder
     private func contextMenu(for item: ClipItem) -> some View {
+        quickOpenContextMenuItems(for: item)
         if !search.isShowingContext {
             Button("Show context") {
                 if let index = search.visibleIndex(of: item.id) { select(index) }
@@ -1775,6 +1832,7 @@ struct PanelView: View {
                 focus: $focus,
                 isEditingInline: $peekIsEditingInline,
                 actionPanelIsOpen: $peekActionPanelIsOpen,
+                viewportHeight: $peekViewportHeight,
                 transformRequest: transformRequest,
                 revealRequest: revealRequest,
                 isShort: peekIsShort,
@@ -1788,7 +1846,8 @@ struct PanelView: View {
                         text: currentText,
                         isTextEditable: presentation.isTextEditable,
                         seed: seed)
-                }
+                },
+                onEscape: { handleEscape() }
             )
             // Drafts, async save callbacks, and action state belong to
             // one clip only. A new selection gets a fresh preview identity.
@@ -1811,6 +1870,32 @@ struct PanelView: View {
     }
 
     private var stackIsShown: Bool { showsStack && !model.pasteStackEntries.isEmpty }
+
+    /// Progressive Escape: clears one layer per press before hiding the panel.
+    private func handleEscape() {
+        switch search.nextEscapeAction(showShortcuts: showShortcuts, stackIsShown: stackIsShown) {
+        case .dismissShortcuts:
+            showShortcuts = false
+        case .closeStack:
+            closeStack()
+        case .exitContext:
+            exitContext()
+        case .clearInlineModeOrTokens:
+            railFocus = nil
+            search.clearInlineModeOrTokens()
+            DispatchQueue.main.async { focus = .search }
+        case .clearQuery:
+            railFocus = nil
+            search.query = ""
+            DispatchQueue.main.async { focus = .search }
+        case .clearFilters:
+            railFocus = nil
+            search.clearFilters()
+            DispatchQueue.main.async { focus = .search }
+        case .hidePanel:
+            model.panel.hide()
+        }
+    }
 
     /// The footer's toggle. Opening hands the keyboard back to the search
     /// field; an inline edit in the peek is never swapped out from under it.
@@ -2048,7 +2133,7 @@ struct PanelView: View {
         guard let body = await model.snippetBody(for: snippet),
             !Task.isCancelled, search.pasteInteractionID == interaction
         else { return }
-        if SnippetTemplate.needsFilling(body) {
+        if !snippet.isLiteralText, SnippetTemplate.needsFilling(body) {
             presentedSheet = .snippet(SnippetFillRequest(snippet: snippet, body: body))
         } else {
             model.pasteSnippet(snippet, values: [:])

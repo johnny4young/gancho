@@ -9,11 +9,16 @@ public struct SnippetDraft: Sendable, Equatable {
         public var title: String
         public var keyword: String
         public var body: String
+        public var isLiteralText: Bool
 
-        public init(title: String = "", keyword: String = "", body: String = "") {
+        public init(
+            title: String = "", keyword: String = "", body: String = "",
+            isLiteralText: Bool = false
+        ) {
             self.title = title
             self.keyword = keyword
             self.body = body
+            self.isLiteralText = isLiteralText
         }
     }
 
@@ -32,6 +37,12 @@ public struct SnippetDraft: Sendable, Equatable {
 
     public var requiresRecovery: Bool { isMissing && isDirty }
 
+    /// The Literal text switch saves on click, so a flip made while another save
+    /// was running needs one more. Text edits keep waiting for their own commit.
+    public func needsFollowUpSave(snippetID: UUID) -> Bool {
+        snippetID == self.snippetID && !isMissing && edited.isLiteralText != stored.isLiteralText
+    }
+
     /// Disappearance never settles a pending edit or affects another editor.
     public mutating func markMissing(snippetID: UUID) {
         guard self.snippetID == snippetID else { return }
@@ -49,7 +60,9 @@ public struct SnippetDraft: Sendable, Equatable {
         edited = Fields(
             title: edited.title == stored.title ? incoming.title : edited.title,
             keyword: edited.keyword == stored.keyword ? incoming.keyword : edited.keyword,
-            body: edited.body == stored.body ? incoming.body : edited.body)
+            body: edited.body == stored.body ? incoming.body : edited.body,
+            isLiteralText: edited.isLiteralText == stored.isLiteralText
+                ? incoming.isLiteralText : edited.isLiteralText)
         stored = incoming
     }
 

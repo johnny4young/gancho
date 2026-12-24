@@ -16,7 +16,7 @@ struct CopyHUD {
     /// What is announced, and shown unless `content` replaces it.
     let title: LocalizedStringResource
     /// A mono caps line over the title: where the clip came from.
-    var caption: String?
+    var caption: LocalizedStringResource?
     /// The clip's headline, shown in mono in place of the title.
     var content: String?
     var detail: String?
@@ -46,7 +46,7 @@ private struct CopyHUDView: View {
             VStack(alignment: .leading, spacing: GanchoTokens.Spacing.xs) {
                 VStack(alignment: .leading, spacing: 3) {
                     if let caption = hud.caption {
-                        Text(verbatim: caption).ganchoCaps(size: 9).lineLimit(1)
+                        Text(caption).ganchoCaps(size: 9).lineLimit(1)
                     }
                     headline
                         .lineLimit(1)
@@ -66,10 +66,14 @@ private struct CopyHUDView: View {
                 if !hud.actions.isEmpty {
                     HStack(spacing: 6) {
                         ForEach(hud.actions) { action in
-                            Button(String(localized: action.title)) { perform(action) }
-                                .ganchoButtonStyle(style(for: action))
-                                .fixedSize()
-                                .accessibilityIdentifier("copy-hud-action-\(action.id)")
+                            Button {
+                                perform(action)
+                            } label: {
+                                Text(action.title)
+                            }
+                            .ganchoButtonStyle(style(for: action))
+                            .fixedSize()
+                            .accessibilityIdentifier("copy-hud-action-\(action.id)")
                         }
                     }
                 }
@@ -180,7 +184,8 @@ final class CopyHUDPresenter {
                     self?.dismiss()
                     action.run()
                 }
-                .environment(\.ganchoOpaqueSurfaces, !PanelTranslucency.isEffective(in: defaults))))
+                .environment(\.ganchoOpaqueSurfaces, !PanelTranslucency.isEffective(in: defaults))
+                .ganchoTinted()))
         let duration = Self.duration(hasActions: !hud.actions.isEmpty)
         host.onHover = { [weak self] inside in
             if inside {
@@ -212,7 +217,7 @@ final class CopyHUDPresenter {
         NSAccessibility.post(
             element: NSApp as Any, notification: .announcementRequested,
             userInfo: [
-                .announcement: String(localized: hud.title),
+                .announcement: hud.title.string(in: AppLanguage.current.resolvedLocale),
                 .priority: NSAccessibilityPriorityLevel.medium.rawValue
             ])
         scheduleDismiss(after: duration)

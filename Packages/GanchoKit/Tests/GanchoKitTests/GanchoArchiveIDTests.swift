@@ -26,8 +26,16 @@ struct GanchoArchiveIDTests {
         encoder.dateEncodingStrategy = .iso8601
         let data = try encoder.encode(
             transform(try decoder.decode([ClipRow].self, from: Data(contentsOf: clips))))
-        try data.write(to: clips, options: .atomic)
+        try replaceClips(in: directory, with: data)
+    }
 
+    private func replaceClips(in directory: URL, with data: Data) throws {
+        try data.write(
+            to: directory.appendingPathComponent("clips.json"), options: .atomic)
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
         let manifestURL = directory.appendingPathComponent("manifest.json")
         var manifest = try decoder.decode(
             GanchoArchive.Manifest.self, from: Data(contentsOf: manifestURL))
@@ -63,5 +71,41 @@ struct GanchoArchiveIDTests {
         #expect(ids.allSatisfy { UUID(uuidString: $0)?.uuidString == $0 })
         #expect(ids.contains(lower.uuidString))
         #expect(try await target.content(for: lower) != nil)
+    }
+
+    @Test("An archive from before Literal text restores, and escape-only snippets turn literal")
+    func archiveWithoutLiteralColumnRestores() async throws {
+        let source = try makeStore()
+        let bodies = [#"a\{2,3\}"#, "Hi {name}"]
+        for body in bodies {
+            let saved = try await source.saveSnippet(title: body, text: body)
+            _ = try await source.updateSnippetDraft(
+                id: saved.id, title: body, text: body, keyword: nil, isLiteralText: false)
+        }
+        try await source.insert(
+            ClipItem(title: "clip", preview: "c", contentHash: "c"), content: .text(bodies[0]))
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("archive-old-\(UUID().uuidString).ganchoarchive")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        try await GanchoArchive.export(from: source, to: dir)
+
+        let current = try makeStore()
+        _ = try await GanchoArchive.restore(from: dir, into: current)
+        #expect(try await current.items().allSatisfy { !$0.isLiteralText }, "an explicit off stays")
+
+        let clips = dir.appendingPathComponent("clips.json")
+        var rows = try #require(
+            try JSONSerialization.jsonObject(with: Data(contentsOf: clips)) as? [[String: Any]])
+        for index in rows.indices {
+            #expect(rows[index].removeValue(forKey: "isLiteralText") != nil)
+        }
+        try replaceClips(in: dir, with: JSONSerialization.data(withJSONObject: rows))
+
+        let target = try makeStore()
+        #expect(try await GanchoArchive.restore(from: dir, into: target).inserted == 3)
+        let literal = try await target.writer.read { db in
+            try String.fetchAll(db, sql: "SELECT title FROM clip WHERE isLiteralText = 1")
+        }
+        #expect(literal == [bodies[0]])
     }
 }

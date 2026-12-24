@@ -41,6 +41,8 @@
 	<true/>
 	<key>NSHumanReadableCopyright</key>
 	<string>© 2026 Johnny Young</string>
+	<key>SUAllowsPackageUpdates</key>
+	<false/>
 	<key>SUFeedURL</key>
 	<string>https://johnny4young.github.io/gancho/appcast.xml</string>
 	<key>SUPublicEDKey</key>

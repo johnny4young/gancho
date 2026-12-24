@@ -190,12 +190,14 @@ public struct ClipCard: View {
     let foreignDevice: String?
     /// What to mark in the row's text; nil for a masked row.
     let match: ClipMatch?
-    /// Off while Return acts elsewhere: the selected row keeps its ⌘N.
-    let marksReturn: Bool
     /// Off where the host shows the clip's state instead, e.g. a paste-stack row.
     let showsSourceAndTime: Bool
     /// Standard two-line card or single-line high-density row.
     let density: PanelListDensity
+    /// Badge prefix style (`⌘1` in the main panel, plain `1` in Quick Paste).
+    let shortcutBadgeStyle: ClipShortcutBadge.Style
+    /// Timestamp shown for the row's relative age; defaults to `item.createdAt`.
+    let displayTimestamp: Date?
     // Dynamic Type grows the tile on iOS; the panel's own scale on the Mac.
     @ScaledMetric(relativeTo: .body) private var baseTileSize: CGFloat = Self.tileBase
     #if os(iOS)
@@ -204,7 +206,7 @@ public struct ClipCard: View {
     #else
         static let isTouchRow = false
     #endif
-    static let tileBase: CGFloat = isTouchRow ? 40 : 34
+    static let tileBase: CGFloat = isTouchRow ? 40 : 28
     static let compactTileBase: CGFloat = 16
     @Environment(\.panelTypeScale) var typeScale
     var compactContentHeight: CGFloat { Self.compactTileBase * typeScale }
@@ -217,14 +219,20 @@ public struct ClipCard: View {
     @Environment(\.listIsScrolling) private var listIsScrolling
     @State private var isHovered = false
 
+    /// Opt-in for history rows; other hosts keep the neutral link glyph.
+    let showsDomainBadge: Bool
+
     public init(
         item: ClipItem, isSelected: Bool = false, previewsHidden: Bool = false,
         shortcutNumber: Int? = nil, thumbnail: Image? = nil,
         selectionNamespace: Namespace.ID? = nil, isSelectionAnchor: Bool = true,
         currentDeviceName: String? = nil, sensitiveLifetime: TimeInterval? = nil,
-        match: ClipMatch? = nil, marksReturn: Bool = true,
+        match: ClipMatch? = nil,
         showsSourceAndTime: Bool = true,
-        density: PanelListDensity = .standard
+        density: PanelListDensity = .standard,
+        shortcutBadgeStyle: ClipShortcutBadge.Style = .commandNumber,
+        displayTimestamp: Date? = nil,
+        showsDomainBadge: Bool = false
     ) {
         let protected = ClipSafePresentation.requiresMasking(item)
         let masking = ClipRowContent.Masking.for(item, previewsHidden: previewsHidden)
@@ -245,9 +253,11 @@ public struct ClipCard: View {
             previewsHidden
             ? nil : currentDeviceName.flatMap { Self.foreignDeviceName(of: item, current: $0) }
         self.match = Self.match(match, masking: masking)
-        self.marksReturn = marksReturn
         self.showsSourceAndTime = showsSourceAndTime
         self.density = density
+        self.shortcutBadgeStyle = shortcutBadgeStyle
+        self.displayTimestamp = displayTimestamp
+        self.showsDomainBadge = showsDomainBadge
     }
 
     /// A masked row never marks a match: the mark would say what it hides.
@@ -332,7 +342,11 @@ public struct ClipCard: View {
         // the selection state as a trait — both are otherwise invisible to
         // assistive tech and to UI tests asserting one-row-selected / distinct
         // shortcuts.
-        .accessibilityValue(shortcutNumber.map { Text(verbatim: "⌘\($0)") } ?? Text(verbatim: ""))
+        .accessibilityValue(
+            shortcutNumber.map {
+                Text(verbatim: ClipShortcutBadge.label(number: $0, style: shortcutBadgeStyle))
+            } ?? Text(verbatim: "")
+        )
         .accessibilityAddTraits(isSelected ? .isSelected : [])
         .accessibilityIdentifier("clip-row")
     }
@@ -361,9 +375,8 @@ public struct ClipCard: View {
             trailingMeta
         }
         #if os(macOS)
-            // With the tile, a row is 50 pt at the standard text size; on iOS
-            // the List row's insets space it.
-            .padding(.vertical, GanchoTokens.Spacing.xs)
+            // Single-line rows sit at 40 pt and two-line rows stay compact at standard scale.
+            .padding(.vertical, 6)
             .padding(.horizontal, GanchoTokens.Spacing.xs + 1)
         #endif
     }
@@ -381,7 +394,7 @@ public struct ClipCard: View {
     @ViewBuilder func headlineView(textStyle: PanelTextStyle) -> some View {
         switch content.headline {
         case .text(let text):
-            marked(text).panelFont(textStyle, .medium)
+            marked(text).panelContentFont(textStyle, .medium)
         case .kindName(let kind):
             Text(kind.cardName).panelFont(textStyle, .medium)
         case .value(let value):
@@ -392,7 +405,11 @@ public struct ClipCard: View {
                 .panelFont(.callout, design: .monospaced)
         case .link(let host, let path):
             linkHeadline(host: host, path: path ?? "")
-                .panelFont(textStyle, .medium)
+                .panelContentFont(textStyle, .medium)
+                .truncationMode(.middle)
+        case .path(_, let filename):
+            marked(filename)
+                .panelContentFont(textStyle, .semibold)
                 .truncationMode(.middle)
         }
     }
@@ -440,6 +457,12 @@ public struct ClipCard: View {
             .panelFont(style, digits: true)
             .foregroundStyle(GanchoTokens.Palette.ink3)
             .lineLimit(1)
+            .truncationMode(isPathHeadline ? .middle : .tail)
+    }
+
+    private var isPathHeadline: Bool {
+        if case .path = content.headline { return true }
+        return false
     }
 
     private func text(for detail: ClipRowContent.Detail) -> Text {
@@ -495,10 +518,7 @@ public struct ClipCard: View {
                         .accessibilityLabel(Text("Pinned"))
                         .transition(.scale.combined(with: .opacity))
                 }
-                // Return pastes only the anchor of a ⇧ range.
-                ClipShortcutBadge(
-                    number: shortcutNumber,
-                    isSelected: isSelected && isSelectionAnchor && marksReturn)
+                ClipShortcutBadge(number: shortcutNumber, style: shortcutBadgeStyle)
             }
         }
         .animation(GanchoMotion.quick(reduceMotion: reduceMotion), value: item.isPinned)
@@ -546,43 +566,80 @@ public struct ClipCard: View {
         }
     }
 
+    /// Whether the leading tile may draw a domain monogram (never in compact rows).
+    var tileShowsDomainBadge: Bool { showsDomainBadge && density == .standard }
+
     var leadingTile: some View {
         ClipTile(
             item: item, size: tileSize, previewsHidden: masking == .hidden, thumbnail: thumbnail,
-            sensitiveLifetime: sensitiveLifetime, dense: density == .compact)
+            sensitiveLifetime: sensitiveLifetime, dense: density == .compact,
+            showsDomainBadge: tileShowsDomainBadge)
     }
 
-    /// "Safari · 12 minutes ago" ("Safari · 12 min" on iOS), hidden in private mode.
-    /// Minute-granular: it sits beside the preview, and a per-second timer would
-    /// resize it every tick.
+    /// Source app icon (local NSWorkspace lookup) + short age on macOS;
+    /// compact app name + short age on iOS. Hidden in private mode.
     @ViewBuilder private var sourceTimeLine: some View {
         if masking != .hidden, showsSourceAndTime {
-            HStack(spacing: 3) {
+            HStack(spacing: 4) {
                 if let bundleID = item.sourceAppBundleID, !bundleID.isEmpty {
-                    Text(SourceApp.fallbackName(forBundleID: bundleID))
-                    Text(verbatim: "·")
+                    #if canImport(AppKit)
+                        if let icon = SourceApp.icon(forBundleID: bundleID) {
+                            Image(nsImage: icon)
+                                .resizable()
+                                .frame(width: 13 * typeScale, height: 13 * typeScale)
+                                .accessibilityHidden(true)
+                        } else {
+                            Text(SourceApp.fallbackName(forBundleID: bundleID))
+                                .frame(maxWidth: 72 * typeScale, alignment: .trailing)
+                        }
+                    #else
+                        Text(SourceApp.fallbackName(forBundleID: bundleID))
+                        Text(verbatim: "·")
+                    #endif
                 }
                 age
             }
-            .panelFont(.caption2)
+            .panelFont(.caption2, digits: true)
             .foregroundStyle(GanchoTokens.Palette.ink3)
             .lineLimit(1)
         }
     }
 
+    /// The time a row's age counts from in both densities.
+    var ageTimestamp: Date { displayTimestamp ?? item.createdAt }
+
     @ViewBuilder private var age: some View {
-        #if os(iOS)
-            TimelineView(.everyMinute) { context in
+        let timestamp = ageTimestamp
+        TimelineView(.everyMinute) { context in
+            #if os(iOS)
                 Text(
                     verbatim: Self.shortAge(
-                        since: item.createdAt, now: context.date, locale: locale))
-            }
-            // Short enough to never truncate; a long app name gives way instead.
-            .fixedSize()
-        #else
-            Text(.currentDate, format: .reference(to: item.createdAt, maxFieldCount: 1))
-        #endif
+                        since: timestamp, now: context.date, locale: locale))
+            #else
+                Text(
+                    verbatim: Self.rowAge(
+                        since: timestamp, now: context.date, locale: locale))
+            #endif
+        }
+        // Short enough to never truncate; a long fallback name gives way instead.
+        .fixedSize()
     }
+
+    /// "1m", "14h", "3d", or "Nov 3" for clips a week old or more.
+    nonisolated public static func rowAge(
+        since date: Date, now: Date, locale: Locale = .autoupdatingCurrent
+    ) -> String {
+        let elapsed = now.timeIntervalSince(date)
+        if elapsed >= 7 * 86_400 {
+            return date.formatted(Date.FormatStyle(locale: locale).month(.abbreviated).day())
+        }
+        let seconds = max(60, Int(elapsed))
+        return Duration.seconds(seconds).formatted(narrowAgeStyle.locale(locale))
+    }
+
+    nonisolated private static let narrowAgeStyle = Duration.UnitsFormatStyle(
+        allowedUnits: [.days, .hours, .minutes], width: .narrow,
+        maximumUnitCount: 1, fractionalPart: .hide(rounded: .down))
 
     /// "6 min", "1 h", "2 days": the phone row's age in its largest whole
     /// unit, never under a minute so it doesn't need a per-second tick.
@@ -612,34 +669,41 @@ public struct ClipCard: View {
     }
 }
 
-/// A row's key: ⌘N for the first nine, and the Return cap in its place on the
-/// selected row. Hidden from VoiceOver: the row exposes the number as its
+/// A row's key: ⌘N in the main panel or plain N in Quick Paste for the first
+/// nine rows. Hidden from VoiceOver: the row exposes the label as its
 /// accessibility value and selection as a trait.
 public struct ClipShortcutBadge: View {
-    public enum Key: Equatable, Sendable {
-        case returnKey
-        case number(Int)
+    public enum Style: Equatable, Sendable {
+        case commandNumber
+        case plainNumber
     }
 
-    let key: Key?
+    let number: Int?
     let size: KeyCap.Size
+    let style: Style
 
-    public init(number: Int?, isSelected: Bool = false, size: KeyCap.Size = .regular) {
-        key = Self.key(number: number, isSelected: isSelected)
+    public init(
+        number: Int?, size: KeyCap.Size = .regular, style: Style = .commandNumber
+    ) {
+        self.number = Self.key(number: number)
         self.size = size
+        self.style = style
     }
 
-    /// Return on the selected row, numbered or not; ⌘1–⌘9 elsewhere.
-    nonisolated public static func key(number: Int?, isSelected: Bool) -> Key? {
-        if isSelected { return .returnKey }
-        return number.flatMap { (1...9).contains($0) ? .number($0) : nil }
+    nonisolated public static func key(number: Int?) -> Int? {
+        number.flatMap { (1...9).contains($0) ? $0 : nil }
+    }
+
+    nonisolated public static func label(number: Int, style: Style = .commandNumber) -> String {
+        switch style {
+        case .commandNumber: "⌘\(number)"
+        case .plainNumber: "\(number)"
+        }
     }
 
     public var body: some View {
-        switch key {
-        case .returnKey: ReturnKeyCap(size: size)
-        case .number(let number): KeyCap("⌘\(number)", size: size).accessibilityHidden(true)
-        case nil: EmptyView()
+        if let number {
+            KeyCap(Self.label(number: number, style: style), size: size).accessibilityHidden(true)
         }
     }
 }

@@ -452,6 +452,50 @@ public final class GRDBClipboardStore: ClipboardStore, ClipImporting {
         }
     }
 
+    /// Recents for "Move pasted item to top": pins keep their capture order and
+    /// unpinned rows order by `ClipItem.lastPastedOrCapturedAt`. Two reads so
+    /// each half walks its own index (`idx_clip_browse`, `idx_clip_recent_paste`).
+    public func recentByLastUse(offset: Int, limit: Int) async throws -> [ClipItem] {
+        guard limit > 0 else { return [] }
+        let now = Date.now
+        return try await writer.read { db in
+            let pinnedCount = try Self.pinnedByCapture(now: now).fetchCount(db)
+            var rows: [ClipRow] = []
+            if offset < pinnedCount {
+                rows = try Self.pinnedByCapture(now: now).limit(limit, offset: offset).fetchAll(db)
+            }
+            let remaining = limit - rows.count
+            if remaining > 0 {
+                rows += try Self.unpinnedByPaste(now: now)
+                    .limit(remaining, offset: max(0, offset - pinnedCount))
+                    .fetchAll(db)
+            }
+            return rows.map(\.item)
+        }
+    }
+
+    static func pinnedByCapture(now: Date) -> QueryInterfaceRequest<ClipRow> {
+        ClipRow
+            .select(ClipRow.metadataColumns)
+            .filter(Column("isArchived") == false)
+            .filter(sql: Self.unexpiredPredicate, arguments: [now])
+            .filter(Column("isPinned") == true)
+            .order(Column("isPinned").desc, Column("createdAt").desc)
+    }
+
+    /// `ClipItem.lastPastedOrCapturedAt` in SQL; multi-argument MAX is NULL
+    /// when a clip was never pasted.
+    static let pasteOrCaptureSQL = "IFNULL(MAX(lastPastedAt, createdAt), createdAt)"
+
+    static func unpinnedByPaste(now: Date) -> QueryInterfaceRequest<ClipRow> {
+        ClipRow
+            .select(ClipRow.metadataColumns)
+            .filter(Column("isArchived") == false)
+            .filter(sql: Self.unexpiredPredicate, arguments: [now])
+            .filter(Column("isPinned") == false)
+            .order(Column("isPinned").desc, SQL(sql: Self.pasteOrCaptureSQL).sqlExpression.desc)
+    }
+
     /// Visible (non-archived) items — matches what lists show.
     public func count() async throws -> Int {
         try await writer.read { db in

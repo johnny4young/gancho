@@ -516,16 +516,6 @@
         }
       }
     },
-    "Filter by app": {
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Filtrar por aplicación"
-          }
-        }
-      }
-    },
     "Those settings couldn’t be exported.": {
       "localizations": {
         "es": {
@@ -552,6 +542,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Colapsar espacios"
+          }
+        }
+      }
+    },
+    "Sort JSON keys": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ordenar claves JSON"
           }
         }
       }
@@ -802,26 +802,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "ajustes"
-          }
-        }
-      }
-    },
-    "navigate": {
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "navegar"
-          }
-        }
-      }
-    },
-    "paste nth": {
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "pegar el n.º"
           }
         }
       }
@@ -1576,6 +1556,36 @@
           "stringUnit": {
             "state": "translated",
             "value": "Atajo de pegado cíclico:"
+          }
+        }
+      }
+    },
+    "Quick paste list shortcut:": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Atajo de lista de pegado rápido:"
+          }
+        }
+      }
+    },
+    "Quick Paste": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pegado rápido"
+          }
+        }
+      }
+    },
+    "Couldn’t load recent clips.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudieron cargar los clips recientes."
           }
         }
       }
@@ -2389,6 +2399,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Aún no hay snippets"
+          }
+        }
+      }
+    },
+    "Nothing copied yet": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Todavía no hay nada copiado"
           }
         }
       }
@@ -4244,6 +4264,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Copiado — activa Accesibilidad para pegar directo"
+          }
+        }
+      }
+    },
+    "Secret — stays on this Mac and clears in a minute": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Secreto — se queda en esta Mac y se borra en un minuto"
           }
         }
       }
@@ -6743,6 +6773,26 @@
         }
       }
     },
+    "Pinned clips": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clips fijados"
+          }
+        }
+      }
+    },
+    "All imported pins will be kept. Free includes up to %lld pins — adding new ones requires Pro.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se conservarán todos los clips fijados importados. Free incluye hasta %lld fijados — agregar nuevos requiere Pro."
+          }
+        }
+      }
+    },
     "Protected source metadata is discarded; sensitive content keeps Gancho’s masking and expiry rules.": {
       "localizations": {
         "es": {
@@ -7779,26 +7829,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Densidad de la lista"
-          }
-        }
-      }
-    },
-    "Compact rows": {
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Filas compactas"
-          }
-        }
-      }
-    },
-    "Compact rows (⌘D)": {
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Filas compactas (⌘D)"
           }
         }
       }
@@ -10423,16 +10453,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Los clips sincronizados se restauran cuando empieza la sincronización, si iCloud aún tiene una copia."
-          }
-        }
-      }
-    },
-    "Expires %@": {
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Caduca %@"
           }
         }
       }
@@ -13509,6 +13529,36 @@
           "stringUnit": {
             "state": "translated",
             "value": "El portapapeles cambió mientras se leía. Inténtalo de nuevo."
+          }
+        }
+      }
+    },
+    "Checking the clipboard…": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Revisando el portapapeles…"
+          }
+        }
+      }
+    },
+    "Secret not pasted: it stays on this Mac": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Secreto no pegado: se queda en esta Mac"
+          }
+        }
+      }
+    },
+    "You switched apps, so nothing was pasted.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cambiaste de app, así que no se pegó nada."
           }
         }
       }
@@ -16799,6 +16849,328 @@
           "stringUnit": {
             "state": "translated",
             "value": "Clip eliminado"
+          }
+        }
+      }
+    },
+    "All types": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Todos los tipos"
+          }
+        }
+      }
+    },
+    "Filter clips": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Filtrar clips"
+          }
+        }
+      }
+    },
+    "Reset search mode": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restablecer modo de búsqueda"
+          }
+        }
+      }
+    },
+    "Search by meaning": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Buscar por significado"
+          }
+        }
+      }
+    },
+    "Cycle type filter": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cambiar filtro de tipo"
+          }
+        }
+      }
+    },
+    "Cycle search mode": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cambiar modo de búsqueda"
+          }
+        }
+      }
+    },
+    "Untitled board": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tablero sin nombre"
+          }
+        }
+      }
+    },
+    "Information": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Información"
+          }
+        }
+      }
+    },
+    "Source": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Origen"
+          }
+        }
+      }
+    },
+    "Type": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tipo"
+          }
+        }
+      }
+    },
+    "Length": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Longitud"
+          }
+        }
+      }
+    },
+    "Dimensions": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dimensiones"
+          }
+        }
+      }
+    },
+    "Add title": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Añadir título"
+          }
+        }
+      }
+    },
+    "Comfortable": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Comfortable"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cómodo"
+          }
+        }
+      }
+    },
+    "Content font": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Content font"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fuente del contenido"
+          }
+        }
+      }
+    },
+    "Geist": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Geist"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Geist"
+          }
+        }
+      }
+    },
+    "System": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "System"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sistema"
+          }
+        }
+      }
+    },
+    "Monospace": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Monospace"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Monoespaciada"
+          }
+        }
+      }
+    },
+    "Resize text": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Resize text"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ajustar tamaño de texto"
+          }
+        }
+      }
+    },
+    "Reset text size": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reset text size"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restablecer tamaño de texto"
+          }
+        }
+      }
+    },
+    "Move pasted item to top": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mover el clip pegado al inicio"
+          }
+        }
+      }
+    },
+    "Open in browser": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abrir en el navegador"
+          }
+        }
+      }
+    },
+    "Reveal in Finder": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostrar en Finder"
+          }
+        }
+      }
+    },
+    "Could not open URL": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo abrir la URL"
+          }
+        }
+      }
+    },
+    "No file to reveal": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No hay archivo que mostrar"
+          }
+        }
+      }
+    },
+    "File no longer exists": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El archivo ya no existe"
+          }
+        }
+      }
+    },
+    "Literal text": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Texto literal"
+          }
+        }
+      }
+    },
+    "Type the keyword in the panel to insert this snippet. Text is pasted verbatim without filling placeholders.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escribe la palabra clave en el panel para insertar este snippet. El texto se pega tal cual sin rellenar marcadores."
           }
         }
       }

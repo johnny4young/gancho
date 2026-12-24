@@ -22,11 +22,25 @@ public struct CombinedTextPart: Identifiable, Sendable, Equatable {
         }
     }
 
+    var text: String? {
+        if case .text(let text) = content { text } else { nil }
+    }
+
+    /// The text, and each part of it when the clip was merged. Some secrets are
+    /// only recognized on their own.
+    public var checkedTexts: [String] {
+        guard let text else { return [] }
+        return [text] + (merged?.split(text) ?? [])
+    }
+
     public let id: UUID
     public let content: Content
-    public init(id: UUID, content: Content) {
+    /// Where a merged clip's text was joined.
+    let merged: ClipParts?
+    public init(id: UUID, content: Content, merged: ClipParts? = nil) {
         self.id = id
         self.content = content
+        self.merged = merged
     }
 }
 
@@ -74,7 +88,8 @@ public struct CombinedTextService: Sendable {
             } else {
                 content = .unavailable
             }
-            parts.append(CombinedTextPart(id: id, content: content))
+            parts.append(
+                CombinedTextPart(id: id, content: content, merged: visible[id]?.parts))
         }
         try Task.checkCancellation()
         // Revalidate the entire batch after all content reads. Checking each
@@ -106,7 +121,7 @@ public struct CombinedTextService: Sendable {
         _ text: String, detector: SensitiveDataDetector = SensitiveDataDetector()
     ) -> CombinedTextPart.Content {
         guard text.utf8.count <= SelectedContextFormatter.maximumUTF8Bytes else { return .tooLarge }
-        return detector.detect(text) == nil ? .recognizedText(text) : .protected
+        return detector.shouldConceal(text) ? .protected : .recognizedText(text)
     }
 
     public func compose(_ parts: [CombinedTextPart], separator: String) throws -> String? {

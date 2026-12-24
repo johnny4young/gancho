@@ -57,7 +57,7 @@ extension AppModel {
                 }
             },
             isSensitive: { detector.shouldConceal($0, policy: policy) },
-            clipboardRevision: { NSPasteboard.general.changeCount },
+            clipboardRevision: { [copier] in copier.revision },
             copy: { [weak self] in self?.writeManualText($0) },
             didFinish: { [weak self] state in self?.finishManualOCR(state, surface: surface) })
         guard surface == .detached else { return }
@@ -76,8 +76,13 @@ extension AppModel {
             duration: Self.manualOCRRecognizingToastLifetime)
     }
 
-    func writeManualText(_ text: String, concealed: Bool? = nil) {
-        writeTextToPasteboard(text, concealed: concealed)
+    @discardableResult
+    func writeManualText(
+        _ text: String, parts: [String] = [], concealed: Bool = false
+    ) -> SecretAwareCopier.Notice {
+        let notice = writeTextToPasteboard(text, parts: parts, concealed: concealed)
+        panel.noteCompletedAction(dismissesPanel: false)
+        return notice
     }
 
     /// Copies one recognized line, or an edited draft, after the same
@@ -85,7 +90,7 @@ extension AppModel {
     @discardableResult
     func copyManualText(_ text: String) async -> Bool {
         guard let validated = await manualOCR.reviewedText(text) else { return false }
-        writeManualText(validated, concealed: manualOCR.isSensitive ? true : nil)
+        writeManualText(validated, concealed: manualOCR.isSensitive)
         return true
     }
 

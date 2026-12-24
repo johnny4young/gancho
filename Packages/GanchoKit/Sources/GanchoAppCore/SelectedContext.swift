@@ -1,3 +1,4 @@
+import ClipboardCore
 import Foundation
 import GanchoKit
 
@@ -28,6 +29,9 @@ public struct SelectedContextManifest: Codable, Sendable, Equatable {
 public struct PreparedSelectedContext: Sendable, Equatable {
     public let manifest: SelectedContextManifest
     public let markdown: String
+    /// The shared texts, and the parts of merged ones, without the Markdown
+    /// around them.
+    let texts: [String]
     /// Clips delivered as something other than their own content: an image's
     /// reviewed OCR text, its reviewed pixels, or both. A grant authorizes
     /// exactly these.
@@ -59,6 +63,7 @@ public enum SelectedContextFormatter {
         var bytes = sections[0].utf8.count
         var representations: [UUID: [MCPClipRepresentation]] = [:]
         var images: [UUID: ReviewedImageDerivative] = [:]
+        var texts: [String] = []
         for (index, part) in parts.enumerated() {
             let share = try ImageShare(
                 part, text: approvedRecognizedText, image: reviewedImages[part.id])
@@ -67,6 +72,7 @@ public enum SelectedContextFormatter {
             let heading = "## Clip \(index + 1)" + share.headingSuffix
             var section = heading
             if let text = share.text {
+                texts += part.text == nil ? [text] : part.checkedTexts
                 guard text.utf8.count <= maximumUTF8Bytes else {
                     throw SelectedContextError.tooLarge
                 }
@@ -78,7 +84,7 @@ public enum SelectedContextFormatter {
             sections.append(section)
         }
         return PreparedSelectedContext(
-            manifest: manifest, markdown: sections.joined(separator: "\n\n"),
+            manifest: manifest, markdown: sections.joined(separator: "\n\n"), texts: texts,
             representations: representations, reviewedImages: images)
     }
 
@@ -168,6 +174,29 @@ public enum SelectedContextFormatter {
         try deliver(prepared)
         return .delivered
     }
+
+    #if os(macOS)
+        /// `perform` for a copy, which reviewed images cannot take part in.
+        public static func copy(
+            expected: [CombinedTextPart], approvedRecognizedText: Set<UUID> = [],
+            reviewedImages: [UUID: ReviewedImageDerivative] = [:],
+            from store: any ClipReading, recognizedText: (any StoredImageTextReading)? = nil,
+            copier: SecretAwareCopier, isAllowed: () -> Bool
+        ) async throws -> Outcome {
+            let ticket = copier.begin()
+            return try await perform(
+                expected: expected, approvedRecognizedText: approvedRecognizedText,
+                reviewedImages: reviewedImages, from: store, recognizedText: recognizedText,
+                isAllowed: isAllowed, destinationUnchanged: { copier.isCurrent(ticket) },
+                deliver: { prepared in
+                    guard prepared.isCopyable else {
+                        throw SelectedContextError.incompatibleSelection
+                    }
+                    copier.copy(
+                        .text(prepared.markdown), parts: prepared.texts, asPlainText: true)
+                })
+        }
+    #endif
 
     /// Approvals that survive a reload: only images whose recognized text is
     /// exactly what the user saw. New OCR text has to be approved again.

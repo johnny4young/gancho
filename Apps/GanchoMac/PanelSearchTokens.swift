@@ -14,40 +14,36 @@ extension PanelSearchMode {
     }
 }
 
-/// The field's mode control. Meaning shows only while its index is on.
-struct SearchModeControl: View {
+/// Removable inline chip shown inside the search field only while the search
+/// mode differs from the default Fuzzy mode. Clicking it or pressing Esc
+/// returns to Fuzzy.
+struct SearchModeChip: View {
     @Bindable var search: PanelSearchModel
-    let showsMeaning: Bool
 
     var body: some View {
-        HStack(spacing: 2) {
-            ForEach(modes, id: \.self) { mode in
-                let isSelected = search.searchMode == mode
-                Button {
-                    search.searchMode = mode
-                } label: {
-                    Text(mode.title)
-                        .panelFont(size: 10.5, .bold)
-                        .padding(.horizontal, 7)
-                        .frame(height: 20)
-                        .ganchoTab(selected: isSelected)
-                        .contentShape(Capsule())
+        if search.searchMode != .fuzzy {
+            Button {
+                search.searchMode = .fuzzy
+            } label: {
+                HStack(spacing: 4) {
+                    Text(search.searchMode.title).lineLimit(1)
+                    Image(systemName: "xmark")
+                        .panelFont(size: 9, .bold)
+                        .accessibilityHidden(true)
                 }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(isSelected ? .isSelected : [])
-                .accessibilityIdentifier("search-mode-\(mode.rawValue)")
+                .panelFont(.caption, .semibold)
+                .padding(.horizontal, 8)
+                .frame(height: 22)
+                .ganchoChip(selected: true)
+                .contentShape(Capsule())
             }
+            .buttonStyle(.plain)
+            .fixedSize()
+            .help(Text("Reset search mode"))
+            .accessibilityLabel(Text("Reset search mode"))
+            .accessibilityValue(Text(search.searchMode.title))
+            .accessibilityIdentifier("search-mode-chip")
         }
-        .padding(2)
-        .background(Color.primary.opacity(0.07), in: Capsule())
-        .fixedSize()
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel(Text("Search mode"))
-        .accessibilityIdentifier("search-mode")
-    }
-
-    private var modes: [PanelSearchMode] {
-        PanelSearchMode.allCases.filter { showsMeaning || $0 != .meaning }
     }
 }
 
@@ -101,7 +97,7 @@ struct SearchTokenPopover: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Text("Add a filter · Tab")
-                .panelFont(size: 10, .bold)
+                .panelFont(size: 11, .bold)
                 .textCase(.uppercase)
                 .foregroundStyle(.secondary)
                 .padding(.horizontal, GanchoTokens.Spacing.xs)

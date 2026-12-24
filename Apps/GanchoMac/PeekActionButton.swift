@@ -1,3 +1,4 @@
+import AppKit
 import GanchoDesign
 import SwiftUI
 
@@ -9,6 +10,8 @@ struct PeekAction: Identifiable {
     let symbol: String
     /// A shorter label for the dock's quiet verbs; nil uses `title`.
     var shortTitle: LocalizedStringKey?
+    /// Optional destination-app icon for the primary Paste CTA (`[AppIcon] Paste ↵`).
+    var leadingIcon: NSImage?
     /// The key drawn beside a verb. Dock actions have one; of a secret's
     /// verbs, only the reveal does.
     var shortcut: String?
@@ -79,20 +82,34 @@ struct PeekActionButton: View {
         RoundedRectangle(cornerRadius: 9, style: .continuous)
     }
 
-    /// The primary verb spells its whole title while it fits; the quiet ones
-    /// use the short one.
+    /// The primary verb renders `[AppIcon] Paste ↵` when a target app icon is
+    /// known; `.fixedSize` forces `ViewThatFits` to fold before truncating text.
     private var dockLabel: some View {
         let isPrimary = style.isPrimary
-        return HStack(spacing: isPrimary ? 9 : 6) {
-            Text(isPrimary && !style.isShort ? action.title : action.shortTitle ?? action.title)
+        let showsAppIcon = isPrimary && action.leadingIcon != nil
+        let labelKey =
+            (isPrimary && !style.isShort && !showsAppIcon)
+            ? action.title : (action.shortTitle ?? action.title)
+        return HStack(spacing: isPrimary ? 7 : 6) {
+            if isPrimary, let icon = action.leadingIcon {
+                Image(nsImage: icon)
+                    .resizable()
+                    .interpolation(.high)
+                    .frame(width: 15 * typeScale, height: 15 * typeScale)
+                    .clipShape(RoundedRectangle(cornerRadius: 3.5, style: .continuous))
+                    .accessibilityHidden(true)
+            }
+            Text(labelKey)
                 .panelFont(size: isPrimary ? 13 : 12.5, isPrimary ? .semibold : .medium)
                 .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
             if let shortcut = action.shortcut {
                 KeyCap(shortcut, role: isPrimary ? .onAccent : .neutral)
                     .accessibilityHidden(true)
             }
         }
-        .padding(.leading, isPrimary ? 13 : 7)
+        .fixedSize(horizontal: true, vertical: false)
+        .padding(.leading, isPrimary ? (showsAppIcon ? 10 : 13) : 7)
         .padding(.trailing, isPrimary ? 8 : 7)
         .frame(height: Self.dockHeight * typeScale)
         .contentShape(Rectangle())

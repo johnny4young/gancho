@@ -10,8 +10,16 @@ enum CLIPolicy {
         for text: String, allowSecret: Bool,
         detector: SensitiveDataDetector = SensitiveDataDetector()
     ) -> String? {
-        guard !allowSecret, let category = detector.detect(text) else { return nil }
-        return "gancho save: the content looks like a secret (\(category.rawValue)); "
+        guard !allowSecret else { return nil }
+        let label: String
+        if let category = detector.detect(text) {
+            label = category.rawValue
+        } else if detector.shouldConceal(text) {
+            label = RuleClassifier().classify(text).rawValue
+        } else {
+            return nil
+        }
+        return "gancho save: the content looks like a secret (\(label)); "
             + "pass --allow-secret to save it anyway."
     }
 
@@ -44,19 +52,43 @@ enum CLIPolicy {
         return nil
     }
 
-    /// Marker types stamped on the pasteboard: the self-write marker keeps the
-    /// app from re-capturing the copy, and sensitive content is concealed from
-    /// other clipboard managers.
-    static func pasteboardMarkers(for item: ClipItem) -> [String] {
-        #if os(macOS)
-            var markers = [MacPasteboardMonitor.selfWriteMarker.rawValue]
-        #else
-            var markers: [String] = []
-        #endif
-        if ClipSafePresentation.requiresMasking(item) {
-            markers.append(SensitivePasteboardTypes.concealed)
+    /// Why `gancho copy` refuses its arguments: a misspelled `--local-only`
+    /// must stop the copy, not send it to other devices.
+    static func copyProblem(in options: CLIOptions) -> String? {
+        options.problem(values: [], switches: ["local-only", "reveal"], positionals: 1)
+    }
+
+    /// Pasteboard write policy for `gancho copy`: secrets are always concealed,
+    /// transient, and local-only; ordinary clips stay Handoff-capable unless
+    /// `--local-only` is passed. The text is checked too, because a snippet
+    /// saved with `--allow-secret` is not flagged as sensitive.
+    static func copyWritePolicy(
+        for item: ClipItem, content: ClipContent, localOnly: Bool
+    ) -> PasteboardWritePolicy {
+        let detector = SensitiveDataDetector()
+        let candidates =
+            [content.plainText].compactMap(\.self) + (item.parts?.split(content) ?? [])
+        let hasSecret = candidates.contains { detector.shouldConceal($0) }
+        return .explicitCopy(
+            concealed: ClipSafePresentation.requiresMasking(item) || hasSecret,
+            localOnly: localOnly)
+    }
+
+    /// Says a copy was kept on this Mac. The app's "Not a secret" exceptions are
+    /// not on the stored clip, so the check can conceal one the user allowed.
+    static func copyNote(for policy: PasteboardWritePolicy) -> String? {
+        policy.concealed ? "It reads as a secret, so it stays on this Mac only." : nil
+    }
+
+    /// Preserves the CLI's newline-joined text output for `.fileReferences` so
+    /// shell pipelines (`pbpaste`, scripts) continue to receive file paths.
+    static func copyContent(for content: ClipContent) -> ClipContent {
+        switch content {
+        case .fileReferences(let paths):
+            .text(paths.joined(separator: "\n"))
+        case .text, .binary:
+            content
         }
-        return markers
     }
 
     /// Writes `data` readable by the owner only, also when `url` already exists.

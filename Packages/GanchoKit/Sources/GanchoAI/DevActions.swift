@@ -16,6 +16,7 @@ public enum DevActions {
         case decodeJWT
         case jsonPretty
         case jsonMinify
+        case jsonSortKeys
         case base64Encode
         case base64Decode
         case parseURL
@@ -48,8 +49,13 @@ public enum DevActions {
         public let transform: @Sendable (String) throws -> String
     }
 
+    /// Input and formatted-output byte ceiling for JSON actions (1 MiB, matching
+    /// `TextRecipeExecutor.maximumUTF8Bytes`).
+    public static let maximumJSONBytes = 1_048_576
+
     public enum ActionError: Error, Equatable {
         case notApplicable(String)
+        case tooLarge
     }
 
     /// The actions that make sense for a clip kind, in display order.
@@ -59,8 +65,8 @@ public enum DevActions {
             [action(.decodeJWT)]
         case .json:
             [
-                action(.jsonPretty), action(.jsonMinify), action(.jsonEscape),
-                action(.base64Encode)
+                action(.jsonPretty), action(.jsonMinify), action(.jsonSortKeys),
+                action(.jsonEscape), action(.base64Encode)
             ]
         case .url:
             [
@@ -107,6 +113,8 @@ public enum DevActions {
             Action(id: id, title: "Pretty-print JSON", transform: jsonPretty)
         case .jsonMinify:
             Action(id: id, title: "Minify JSON", transform: jsonMinify)
+        case .jsonSortKeys:
+            Action(id: id, title: "Sort JSON keys", transform: jsonSortKeys)
         case .base64Encode:
             Action(id: id, title: "Base64 encode", transform: base64Encode)
         case .base64Decode:
@@ -190,21 +198,29 @@ public enum DevActions {
     ]
 
     static func jsonPretty(_ text: String) throws -> String {
-        guard let object = jsonObject(text),
-            let data = try? JSONSerialization.data(
-                withJSONObject: object, options: Self.prettyJSON),
-            let pretty = String(data: data, encoding: .utf8)
-        else { throw ActionError.notApplicable("not valid JSON") }
-        return pretty
+        try reformatJSON(text, with: JSONTextFormatter.prettyPrint)
     }
 
     static func jsonMinify(_ text: String) throws -> String {
-        guard let object = jsonObject(text),
-            let data = try? JSONSerialization.data(
-                withJSONObject: object, options: [.sortedKeys, .withoutEscapingSlashes]),
-            let minified = String(data: data, encoding: .utf8)
-        else { throw ActionError.notApplicable("not valid JSON") }
-        return minified
+        try reformatJSON(text, with: JSONTextFormatter.minify)
+    }
+
+    static func jsonSortKeys(_ text: String) throws -> String {
+        try reformatJSON(text, with: JSONTextFormatter.sortKeys)
+    }
+
+    private static func reformatJSON(
+        _ text: String, with format: (String) throws -> String
+    ) throws
+        -> String
+    {
+        guard text.utf8.count <= maximumJSONBytes else {
+            throw ActionError.tooLarge
+        }
+        guard jsonObject(text) != nil else {
+            throw ActionError.notApplicable("not valid JSON")
+        }
+        return try format(text)
     }
 
     static func base64Encode(_ text: String) throws -> String {

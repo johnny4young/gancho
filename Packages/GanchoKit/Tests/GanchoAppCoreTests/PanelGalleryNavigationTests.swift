@@ -46,7 +46,7 @@ struct PanelGalleryNavigationTests {
     @Test func upMovesOneRowThenTheFirstCardThenTheRails() {
         #expect(reduce(.up, from: 4).state.selectedIndex == 1)
         #expect(reduce(.up, from: 1).state.selectedIndex == 0)
-        #expect(reduce(.up, from: 0).state.railFocus == .filters(0))
+        #expect(reduce(.up, from: 0).state.railFocus == .boards(0))
     }
 
     @Test func rightStepsWithinTheRowAndHandsOffToThePeekAtItsEnd() {

@@ -267,7 +267,7 @@ struct CaptureView: View {
         } label: {
             ClipCard(
                 item: item, thumbnail: model.thumbnails.cached(for: item),
-                currentDeviceName: model.currentDeviceName)
+                currentDeviceName: model.currentDeviceName, showsDomainBadge: true)
         }
         .buttonStyle(.plain)
         .listRowInsets(Self.rowInsets(vertical: 10))

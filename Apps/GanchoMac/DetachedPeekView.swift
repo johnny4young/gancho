@@ -15,8 +15,8 @@ struct DetachedPeekView: View {
 
     @Environment(AppModel.self) private var model
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @AppStorage(PanelTextSize.storageKey) private var panelTextSizeRaw = PanelTextSize.standard
-        .rawValue
+    @AppStorage private var panelTextSizeRaw: String
+    @AppStorage private var panelContentFontRaw: String
 
     @State private var item: ClipItem
     @State private var text: String
@@ -26,6 +26,7 @@ struct DetachedPeekView: View {
     @State private var isEditingInline = false
     @State private var actionPanelIsOpen = false
     @State private var isShort = false
+    @State private var peekViewportHeight: CGFloat = 340
     @State private var transformRequest = 0
     @State private var revealRequest = 0
     @State private var showBoardPicker = false
@@ -40,9 +41,17 @@ struct DetachedPeekView: View {
         initialIsTextEditable: Bool,
         coordinator: DetachedPeekCoordinator,
         onClose: @escaping () -> Void,
-        onTogglePinnedOnTop: @escaping () -> Void
+        onTogglePinnedOnTop: @escaping () -> Void,
+        displayDefaults: UserDefaults
     ) {
         self.clipID = initialItem.id
+        // The panel's store, so isolated and UI-test launches read their own suite.
+        _panelTextSizeRaw = AppStorage(
+            wrappedValue: PanelTextSize.standard.rawValue, PanelTextSize.storageKey,
+            store: displayDefaults)
+        _panelContentFontRaw = AppStorage(
+            wrappedValue: PanelContentFont.geist.rawValue, PanelContentFont.storageKey,
+            store: displayDefaults)
         self.coordinator = coordinator
         self.onClose = onClose
         self.onTogglePinnedOnTop = onTogglePinnedOnTop
@@ -70,6 +79,7 @@ struct DetachedPeekView: View {
             content
         }
         .environment(\.panelTypeScale, PanelTextSize.resolved(panelTextSizeRaw).scale)
+        .environment(\.panelContentFont, PanelContentFont.resolved(panelContentFontRaw))
         .environment(\.ganchoOpaqueSurfaces, true)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(GanchoTokens.Palette.surface(.panel))
@@ -192,6 +202,7 @@ struct DetachedPeekView: View {
                 focus: $focus,
                 isEditingInline: $isEditingInline,
                 actionPanelIsOpen: $actionPanelIsOpen,
+                viewportHeight: $peekViewportHeight,
                 transformRequest: transformRequest,
                 revealRequest: revealRequest,
                 isShort: isShort,
@@ -272,6 +283,22 @@ struct DetachedPeekView: View {
                     .keyboardShortcut("b", modifiers: [.command, .shift])
                 Button("") { model.copyImageText(item, surface: .peek) }
                     .keyboardShortcut("c", modifiers: [.command, .shift])
+                Button("") {
+                    if ClipQuickOpenTarget.canOfferOpenURL(
+                        item: item, previewsHidden: model.previewsHidden)
+                    {
+                        model.openInBrowser(item, dismissesMainPanel: false)
+                    }
+                }
+                .keyboardShortcut("o", modifiers: [.command, .shift])
+                Button("") {
+                    if ClipQuickOpenTarget.canOfferRevealInFinder(
+                        item: item, previewsHidden: model.previewsHidden)
+                    {
+                        model.revealInFinder(item, dismissesMainPanel: false)
+                    }
+                }
+                .keyboardShortcut("r", modifiers: [.command, .shift])
             }
             .disabled(commandsDisabled)
         }

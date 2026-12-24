@@ -77,6 +77,22 @@
             #expect(zip(heights, heights.dropFirst()).allSatisfy { $0 < $1 }, "\(heights)")
         }
 
+        @Test("The row's second line keeps the interface face whatever the content font")
+        func descriptionLineIgnoresContentFont() throws {
+            let card = ClipCard(
+                item: ClipItem(kind: .text, preview: "one\ntwo\nthree", contentHash: "lines"))
+            func pixels(_ view: some View, _ font: PanelContentFont) throws -> Data {
+                let image = try #require(
+                    render(view.environment(\.panelContentFont, font), dark: false))
+                #expect(hasInk(image))
+                return try #require(image.dataProvider?.data as Data?)
+            }
+            let headline = card.headlineView(textStyle: .body)
+            #expect(try pixels(headline, .geist) != pixels(headline, .monospace))
+            let details = card.descriptionLine(timeLeft: nil)
+            #expect(try pixels(details, .geist) == pixels(details, .monospace))
+        }
+
         @Test("Masked previews never expose content in the rendered tree")
         func maskedCard() {
             let secret = ClipItem(
@@ -88,13 +104,33 @@
             #expect(secret.preview.hasPrefix("●●●●"))
         }
 
-        @Test("A row is 50 pt high at the standard text size, with or without a description")
+        @Test("Single-line rows stay compact at 40 pt and two-line rows stay under 50 pt")
         func rowHeight() throws {
             let bare = ClipItem(kind: .text, preview: "One line", contentHash: "b")
-            for item in [Self.sampleItem, bare] {
-                let renderer = ImageRenderer(content: ClipCard(item: item).frame(width: 320))
-                renderer.scale = 1
-                #expect(try #require(renderer.cgImage).height == 50)
+            let bareRenderer = ImageRenderer(content: ClipCard(item: bare).frame(width: 320))
+            bareRenderer.scale = 1
+            #expect(try #require(bareRenderer.cgImage).height == 40)
+
+            let twoLineRenderer = ImageRenderer(
+                content: ClipCard(item: Self.sampleItem).frame(width: 320))
+            twoLineRenderer.scale = 1
+            let twoLineHeight = try #require(twoLineRenderer.cgImage).height
+            #expect((40...48).contains(twoLineHeight), "two-line height was \(twoLineHeight)")
+        }
+
+        @Test("Path rows render cleanly in standard and compact density", arguments: [false, true])
+        func pathRow(dark: Bool) {
+            let pathItem = ClipItem(
+                kind: .text,
+                title: "/Users/johnny4young/.gemini/antigravity/brain/6b…",
+                preview:
+                    "/Users/johnny4young/.gemini/antigravity/brain/6bd2d46e/plan-issue-519.md",
+                contentHash: "p1", sourceAppBundleID: "com.apple.Terminal")
+            for density in PanelListDensity.allCases {
+                let image = render(
+                    ClipCard(item: pathItem, isSelected: true, shortcutNumber: 3, density: density),
+                    dark: dark)
+                #expect((image?.width ?? 0) > 0)
             }
         }
 
@@ -108,6 +144,30 @@
                 #expect((render(row, dark: dark)?.width ?? 0) > 0, "row: \(kind)")
                 let tile = ClipTile(item: item, size: 34, previewsHidden: false)
                 #expect((render(tile, dark: dark)?.width ?? 0) > 0, "tile: \(kind)")
+            }
+        }
+
+        @Test(
+            "URL tiles render domain monograms in standard rows and symbols in compact rows",
+            arguments: [false, true])
+        func urlDomainBadgeTiles(dark: Bool) {
+            let cases = [
+                ClipItem(kind: .url, preview: "https://github.com/org/repo", contentHash: "u-gh"),
+                ClipItem(kind: .url, preview: "http://localhost:3000", contentHash: "u-local"),
+                ClipItem(kind: .url, preview: "http://127.0.0.1:8080", contentHash: "u-ip"),
+                ClipItem(
+                    kind: .url, preview: "https://secret.example.com", contentHash: "u-sec",
+                    isSensitive: true)
+            ]
+            for item in cases {
+                let standard = ClipTile(
+                    item: item, size: 28 * PanelTextSize.small.scale, previewsHidden: false,
+                    dense: false, showsDomainBadge: true)
+                #expect((render(standard, dark: dark)?.width ?? 0) > 0)
+                let compact = ClipTile(
+                    item: item, size: 16, previewsHidden: false, dense: true,
+                    showsDomainBadge: false)
+                #expect((render(compact, dark: dark)?.width ?? 0) > 0)
             }
         }
 

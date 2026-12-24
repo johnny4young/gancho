@@ -128,7 +128,7 @@ struct MigrationImportView: View {
 
     private func chooseCSV() {
         let panel = NSOpenPanel()
-        panel.title = String(localized: "Choose a CSV export")
+        panel.title = AppLanguage.localizedString("Choose a CSV export")
         panel.allowedContentTypes = [.commaSeparatedText, .plainText]
         panel.allowsMultipleSelection = false
         panel.canChooseDirectories = false
@@ -138,8 +138,8 @@ struct MigrationImportView: View {
 
     private func chooseMaccy() {
         let panel = NSOpenPanel()
-        panel.title = String(localized: "Choose Maccy’s Storage.sqlite")
-        panel.message = String(localized: "Gancho opens the database read-only.")
+        panel.title = AppLanguage.localizedString("Choose Maccy’s Storage.sqlite")
+        panel.message = AppLanguage.localizedString("Gancho opens the database read-only.")
         panel.allowsMultipleSelection = false
         panel.canChooseDirectories = false
         guard panel.runModal() == .OK, let url = panel.url else { return }
@@ -191,8 +191,9 @@ struct MigrationImportView: View {
             document,
             sourceName: sourceName,
             configuration: .init(
-                sensitiveLifetime: model.retentionPolicy.sensitiveLifetime,
-                detectSecrets: model.intelligence.detectSecrets),
+                retentionPolicy: model.retentionPolicy,
+                detectSecrets: model.intelligence.detectSecrets,
+                tier: model.tier),
             store: model.migrationStore)
     }
 
@@ -224,14 +225,23 @@ struct MigrationImportView: View {
 
     private func applyUITestSeedIfRequested() {
         #if DEBUG
+            let arguments = CommandLine.arguments
             guard !appliedUITestSeed,
                 model.storageIsEphemeral,
-                CommandLine.arguments.contains("-seed-migration-preview")
-                    || CommandLine.arguments.contains("-seed-migration-error")
+                arguments.contains("-seed-migration-preview")
+                    || arguments.contains("-seed-migration-free-pin-limit")
+                    || arguments.contains("-seed-migration-error")
             else { return }
             appliedUITestSeed = true
-            if CommandLine.arguments.contains("-seed-migration-error") {
+            if arguments.contains("-seed-migration-error") {
                 phase = .failed(.unexpectedMaccySchema)
+                return
+            }
+            if arguments.contains("-seed-migration-free-pin-limit") {
+                let pins = (0...PinLimits.freeMaxPins).map {
+                    ClipImporter.Candidate(text: "Pinned clip \($0)", isPinned: true)
+                }
+                beginPreview(document: .init(candidates: pins), sourceName: "Storage.sqlite")
                 return
             }
             beginPreview(

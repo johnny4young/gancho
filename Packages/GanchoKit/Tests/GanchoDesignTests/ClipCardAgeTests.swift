@@ -31,4 +31,20 @@ struct ClipCardAgeTests {
     func spanish() {
         #expect(age(3_600, Locale(identifier: "es_MX")) == "1 h")
     }
+
+    @Test("Row age uses compact units under a week and month/day from seven days on")
+    func rowAge() {
+        let sixMin = ClipCard.rowAge(
+            since: now.addingTimeInterval(-6 * 60), now: now, locale: english)
+        let twoHours = ClipCard.rowAge(
+            since: now.addingTimeInterval(-2 * 3_600), now: now, locale: english)
+        let threeDays = ClipCard.rowAge(
+            since: now.addingTimeInterval(-3 * 86_400), now: now, locale: english)
+        let oldDate = ClipCard.rowAge(
+            since: now.addingTimeInterval(-10 * 86_400), now: now, locale: english)
+        #expect(sixMin == "6m")
+        #expect(twoHours == "2h")
+        #expect(threeDays == "3d")
+        #expect(!oldDate.contains("d") && !oldDate.contains("w"))
+    }
 }
