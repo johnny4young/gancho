@@ -52,7 +52,7 @@ let package = Package(
         .package(url: "https://github.com/Clipy/Sauce.git", from: "2.4.0"),
         // Privacy-first product analytics (bucket-only events). Confined to
         // the GanchoTelemetry target.
-        .package(url: "https://github.com/TelemetryDeck/SwiftSDK", from: "2.0.0")
+        .package(url: "https://github.com/TelemetryDeck/SwiftSDK", from: "3.0.1")
     ],
     targets: [
         .target(
