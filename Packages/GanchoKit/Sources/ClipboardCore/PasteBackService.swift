@@ -14,6 +14,9 @@
         /// Like `copiedOnly`, but the content is a secret: it stays on this Mac,
         /// is cleared soon, and the user was already told so.
         case copiedSecret
+        /// Nothing written or posted: the iPhone never receives a secret, so ⌘V
+        /// in iPhone Mirroring would paste what the iPhone held before.
+        case secretNotPasted
     }
 
     /// Seams injected for tests: writing the pasteboard, posting the key
@@ -124,8 +127,8 @@
         public var canPostPaste: Bool { isAccessibilityTrusted() }
 
         /// Pastes into the app in front, see `paste`. Only iPhone Mirroring waits
-        /// for the check, since a concealed write never reaches the iPhone. Its
-        /// pastes go out in order, each one only if it is still in front.
+        /// for the check, since a secret is not pasted there. Its pastes go out
+        /// in order, each one only if it is still in front.
         /// - Returns: nil when nothing was pasted because it no longer was.
         public func pasteIntoFrontApp(
             _ content: ClipContent, asPlainText: Bool, concealed: Bool?, parts: ClipParts?,
@@ -164,7 +167,8 @@
         ///     then it is checked here, without delaying the paste. A secret is
         ///     written with the concealed/transient markers, kept to this Mac, and
         ///     cleared after ``defaultConcealedLifetime`` unless something else was
-        ///     copied meanwhile (or the previous content is restored first).
+        ///     copied meanwhile (or the previous content is restored first). Into
+        ///     iPhone Mirroring it is neither written nor pasted.
         ///   - parts: a merged clip's boundaries, so each part is checked too.
         ///   - target: bundle ID of the app that receives ⌘V, nil when unknown.
         @discardableResult
@@ -182,6 +186,10 @@
                     content, parts: parts?.split(content) ?? [], asPlainText: asPlainText,
                     concealed: concealed ?? false, insteadOfPaste: true)
                 return notice == .secret ? .copiedSecret : .copiedOnly
+            }
+            // Checked before writing, so the user's clipboard stays as it was.
+            if concealed == true, target == PasteboardWritePolicy.iPhoneMirroringBundleID {
+                return .secretNotPasted
             }
             let writer = copier.writer
             let previous = restorePrevious ? writer.currentText() : nil

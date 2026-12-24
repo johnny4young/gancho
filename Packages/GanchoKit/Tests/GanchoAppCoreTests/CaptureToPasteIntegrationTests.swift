@@ -109,7 +109,7 @@ struct CaptureToPasteIntegrationTests {
                         pasted.append(content)
                         return .pasted
                     },
-                    noticeCopyOnly: {}, noticeSwitchedApps: {}))
+                    noticeCopyOnly: {}, noticeSwitchedApps: {}, noticeSecretNotPasted: {}))
 
             let delivery = await workflow.deliver(
                 try await store.content(for: outcome.item.id), asPlainText: false,

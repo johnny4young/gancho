@@ -1192,6 +1192,11 @@ final class AppModel {
                     toasts.show(
                         GanchoToast(
                             message: "You switched apps, so nothing was pasted.", style: .warning))
+                },
+                noticeSecretNotPasted: { [toasts] in
+                    toasts.show(
+                        GanchoToast(
+                            message: "Secret not pasted: it stays on this Mac", style: .warning))
                 }))
     }
 
@@ -1674,8 +1679,8 @@ final class AppModel {
                 await recordSuccessfulReuse(
                     .snippet, items: [snippet], targetBundleID: confirmedTarget)
             })
-        guard delivery != .switchedApps else { return }
-        if case .delivered(.pasted) = delivery, let back = rendered.charactersAfterCursor {
+        guard case .delivered(let outcome) = delivery else { return }
+        if outcome == .pasted, let back = rendered.charactersAfterCursor {
             await moveCaretAfterPaste(by: back, in: intendedTarget)
         }
         await reuseController.recordSnippetPaste(

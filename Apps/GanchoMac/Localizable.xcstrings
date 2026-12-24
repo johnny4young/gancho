@@ -13543,6 +13543,16 @@
         }
       }
     },
+    "Secret not pasted: it stays on this Mac": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Secreto no pegado: se queda en esta Mac"
+          }
+        }
+      }
+    },
     "You switched apps, so nothing was pasted.": {
       "localizations": {
         "es": {
