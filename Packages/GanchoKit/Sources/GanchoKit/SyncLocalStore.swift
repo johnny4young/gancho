@@ -225,6 +225,9 @@ enum UploadMark {
     static let restoredBoards = 2
     /// The boards and the pin.
     static let restoredPin = 3
+    /// SQL that queues a clip without lowering its mark. A flat 1 is only for a
+    /// person changing the pin or taking the clip off a board.
+    static let queued = "MAX(needsUpload, \(pending))"
 }
 
 extension GRDBClipboardStore: SyncLocalStore {
@@ -310,7 +313,7 @@ extension GRDBClipboardStore: SyncLocalStore {
                 sql: """
                     UPDATE clip
                     SET syncSystemFields = ?,
-                        needsUpload = CASE WHEN ? THEN 0 ELSE MAX(needsUpload, 1) END
+                        needsUpload = CASE WHEN ? THEN 0 ELSE \(UploadMark.queued) END
                     WHERE id = ? AND isSensitive = 0
                     """,
                 arguments: [systemFields, unchanged, id.uuidString])
@@ -343,7 +346,7 @@ extension GRDBClipboardStore: SyncLocalStore {
         try await writer.write { db in
             try db.execute(
                 sql:
-                    "UPDATE clip SET needsUpload = MAX(needsUpload, 1) WHERE id = ? AND isSensitive = 0",
+                    "UPDATE clip SET needsUpload = \(UploadMark.queued) WHERE id = ? AND isSensitive = 0",
                 arguments: [id.uuidString])
         }
     }
@@ -475,7 +478,7 @@ extension GRDBClipboardStore: SyncLocalStore {
                     sql: """
                         UPDATE clip
                         SET syncSystemFields = ?,
-                            needsUpload = CASE WHEN needsUpload = -1 THEN -1 ELSE MAX(needsUpload, 1) END
+                            needsUpload = CASE WHEN needsUpload = -1 THEN -1 ELSE \(UploadMark.queued) END
                         WHERE id = ?
                         """,
                     arguments: [systemFields, item.id.uuidString])
@@ -783,7 +786,7 @@ extension GRDBClipboardStore: SyncLocalStore {
                     UPDATE clip
                     SET syncSystemFields = NULL,
                         needsUpload = CASE WHEN isSensitive = 0
-                            THEN MAX(needsUpload, 1) ELSE 0 END
+                            THEN \(UploadMark.queued) ELSE 0 END
                     """)
         }
     }

@@ -39,7 +39,7 @@ extension GRDBClipboardStore: ContentBoundTitleStoring {
             // its current body stays titleable too.
             try db.execute(
                 sql: """
-                    UPDATE clip SET title = ?, updatedAt = ?, needsUpload = 1
+                    UPDATE clip SET title = ?, updatedAt = ?, needsUpload = \(UploadMark.queued)
                     WHERE clip.id = ? AND clip.title = '' AND clip.contentText = ?
                       AND clip.contentBlobHash IS NULL AND clip.isSensitive = 0
                       AND clip.isArchived = 0

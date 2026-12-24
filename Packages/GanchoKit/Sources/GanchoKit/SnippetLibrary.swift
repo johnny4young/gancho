@@ -78,7 +78,8 @@ extension GRDBClipboardStore {
     public func updateTitle(id: UUID, title: String) async throws {
         try await writer.write { db in
             try db.execute(
-                sql: "UPDATE clip SET title = ?, updatedAt = ?, needsUpload = 1 WHERE id = ?",
+                sql:
+                    "UPDATE clip SET title = ?, updatedAt = ?, needsUpload = \(UploadMark.queued) WHERE id = ?",
                 arguments: [title, Date(), id.uuidString])
         }
     }
@@ -91,7 +92,7 @@ extension GRDBClipboardStore {
         try await writer.write { db in
             try db.execute(
                 sql: """
-                    UPDATE clip SET title = ?, updatedAt = ?, needsUpload = 1
+                    UPDATE clip SET title = ?, updatedAt = ?, needsUpload = \(UploadMark.queued)
                     WHERE id = ? AND title = ''
                     """,
                 arguments: [title, Date(), id.uuidString])
@@ -134,7 +135,7 @@ extension GRDBClipboardStore {
             try db.execute(
                 sql: """
                     UPDATE clip
-                    SET contentText = ?, preview = ?, updatedAt = ?, needsUpload = 1, parts = NULL
+                    SET contentText = ?, preview = ?, updatedAt = ?, needsUpload = \(UploadMark.queued), parts = NULL
                     WHERE id = ?
                       AND isSensitive = 0
                       AND kind NOT IN (\(kindPlaceholders))
@@ -216,7 +217,7 @@ extension GRDBClipboardStore {
                 UPDATE clip SET title = ?, contentText = ?, preview = ?, keyword = ?,
                     isLiteralText = ?,
                     updatedAt = CASE WHEN ? THEN ? ELSE updatedAt END,
-                    needsUpload = CASE WHEN ? THEN 1 ELSE needsUpload END
+                    needsUpload = CASE WHEN ? THEN \(UploadMark.queued) ELSE needsUpload END
                 WHERE id = ? AND isSnippet = 1
                 """,
             arguments: [

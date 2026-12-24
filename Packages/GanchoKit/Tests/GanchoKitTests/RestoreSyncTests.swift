@@ -116,6 +116,57 @@ struct RestoreSyncTests {
         #expect(try await store.pendingUploadIDs() == [id])
     }
 
+    enum Edit: CaseIterable, Sendable {
+        case title, generatedTitle, contentBoundTitle, text, snippet, anotherBoard
+    }
+
+    @Test("An edit after the restore keeps its protection", arguments: Edit.allCases)
+    func editKeepsProtection(_ edit: Edit) async throws {
+        let backup = try await makeBackup(clips: 1)
+        let id = backup.clipIDs[0]
+        let store = try makeStore()
+        try await GanchoArchive.restore(from: backup.url, into: store)
+        // As "Pin them" leaves it; the board keeps this clip out of that choice.
+        try await store.writer.write { db in
+            try db.execute(
+                sql: "UPDATE clip SET isPinned = 1, title = ?, isSnippet = ?, needsUpload = ?",
+                arguments: [
+                    edit == .generatedTitle || edit == .contentBoundTitle ? "" : "January",
+                    edit == .snippet, UploadMark.restoredPin
+                ])
+        }
+        switch edit {
+        case .title: try await store.updateTitle(id: id, title: "Renamed")
+        case .generatedTitle: _ = try await store.updateTitleIfEmpty(id: id, title: "Renamed")
+        case .contentBoundTitle:
+            #expect(
+                try await store.updateTitleIfEmptyAndCurrent(
+                    id: id, title: "Renamed", expectedText: "january 0"))
+        case .text: try await store.updateClipText(id: id, text: "edited")
+        case .snippet: try await store.updateSnippet(id: id, title: "Renamed", text: "edited")
+        case .anotherBoard:
+            let other = try await store.createPinboard(name: "Other")
+            try await store.assign(clipID: id, toBoard: other.id)
+        }
+
+        try await pull(id, updatedAt: Date().addingTimeInterval(60), into: store)
+        #expect(try await row(id, in: store).contentText == "march")
+        #expect(try await row(id, in: store).isPinned)
+        #expect(try await store.boardIDs(forClip: id).contains(backup.work))
+    }
+
+    @Test("Unpinning after the restore lets a newer iCloud copy decide")
+    func unpinningDropsTheProtection() async throws {
+        let backup = try await makeBackup(clips: 1, inBoard: false)
+        let id = backup.clipIDs[0]
+        let store = try makeStore()
+        try await GanchoArchive.restore(
+            from: backup.url, into: store, protection: .pinAtRisk, policy: policy, now: now)
+        try await store.setPinned(id: id, false)
+        try await pull(id, updatedAt: Date().addingTimeInterval(60), into: store)
+        #expect(try await !row(id, in: store).isPinned)
+    }
+
     @Test("Once uploaded, a later change on another device wins, also after an account reset")
     func laterChangeWinsOnceUploaded() async throws {
         let backup = try await makeBackup(clips: 1)

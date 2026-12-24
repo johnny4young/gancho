@@ -13,6 +13,7 @@ struct SettingsView: View {
 
     @State private var tab: SettingsTab = .general
     @State private var showMigrationImporter = false
+    @State private var shownRestoreID: UUID?
     @State private var appliedMigrationUITestLaunch = false
 
     var body: some View {
@@ -44,7 +45,9 @@ struct SettingsView: View {
                 BackupRestoreProtectionSheet(
                     inspection: pending.inspection,
                     onConfirm: { model.confirmBackupRestore(from: pending.url, choice: $0) },
-                    onCancel: { model.cancelBackupRestore(from: pending.url) })
+                    onCancel: { model.cancelBackupRestore(from: pending.url) }
+                )
+                .onAppear { shownRestoreID = pending.id }
             }
         }
         .onAppear { showMigrationImporterForUITestIfRequested() }
@@ -62,7 +65,9 @@ struct SettingsView: View {
                 guard $0 == nil else { return }
                 if showMigrationImporter {
                     showMigrationImporter = false
-                } else {
+                } else if model.backupRestore.pending?.id == shownRestoreID {
+                    // A late dismissal of the importer must not cancel a
+                    // question nobody has seen yet.
                     model.backupRestore.cancel()
                 }
             })

@@ -221,10 +221,10 @@ struct CKSyncEngineAdapterTests {
         }
     }
 
-    @Test("An applied conflict whose membership cannot be verified retries conservatively")
-    func appliedConflictMembershipReadFailure() async throws {
+    @Test("An applied conflict whose pending state cannot be read retries conservatively")
+    func appliedConflictPendingReadFailure() async throws {
         let store = RecordingStore()
-        await store.setMembershipReadError(RecordingStore.Failure.boom)
+        await store.setPendingUploadError(RecordingStore.Failure.boom)
         let work = SyncOutboundWork(
             store: store, clipZone: clipZone, boardZone: boardZone,
             maxAssetBytes: ClipRecordMapper.defaultMaxAssetBytes)
@@ -276,13 +276,13 @@ private actor RecordingStore: SyncLocalStore {
     private var applyError: Error?
     private var needsUploadError: Error?
     private var pendingIDsError: Error?
-    private var membershipReadError: Error?
+    private var pendingUploadError: Error?
 
     func setApplyResult(_ value: Bool) { applyResult = value }
     func setApplyError(_ error: Error?) { applyError = error }
     func setNeedsUploadError(_ error: Error?) { needsUploadError = error }
     func setPendingIDsError(_ error: Error?) { pendingIDsError = error }
-    func setMembershipReadError(_ error: Error?) { membershipReadError = error }
+    func setPendingUploadError(_ error: Error?) { pendingUploadError = error }
 
     func applyRemoteUpsert(
         _ item: ClipItem, content: ClipContent?, systemFields: Data
@@ -306,7 +306,10 @@ private actor RecordingStore: SyncLocalStore {
         if let pendingIDsError { throw pendingIDsError }
         return []
     }
-    func pendingUpload(id: UUID) async throws -> (item: ClipItem, content: ClipContent?)? { nil }
+    func pendingUpload(id: UUID) async throws -> (item: ClipItem, content: ClipContent?)? {
+        if let pendingUploadError { throw pendingUploadError }
+        return nil
+    }
     func pendingDeletionRecordIDs() async throws -> [String] { [] }
     func markUploaded(id: UUID, systemFields: Data, uploadedAt: Date?) async throws {}
     func systemFields(for id: UUID) async throws -> Data? { nil }
@@ -316,8 +319,7 @@ private actor RecordingStore: SyncLocalStore {
     func clearTombstone(recordID: String) async throws {}
     func forgetAllSyncFields() async throws {}
     func boardIDs(forClip clipID: UUID) async throws -> Set<UUID> {
-        if let membershipReadError { throw membershipReadError }
-        return []
+        []
     }
     func pendingBoardUploads() async throws -> [Pinboard] { [] }
     func markBoardNeedsUpload(id: UUID) async throws {}
