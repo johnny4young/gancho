@@ -9,9 +9,12 @@ struct UIWorkflowScopeTests {
         #expect(source.contains("timeout-minutes: 90"))
         #expect(
             source.contains(
-                "if: ${{ inputs.scope != 'ios-interaction-stress' && inputs.scope != 'ios-full' }}"
+                "if: ${{ inputs.scope != 'ios-interaction-stress' && inputs.scope != 'ios-full'"
+                    + " && inputs.scope != 'ipad-full' }}"
             ))
-        #expect(source.contains("if: ${{ inputs.scope != 'interaction-stress' }}"))
+        #expect(
+            source.contains(
+                "if: ${{ inputs.scope != 'interaction-stress' && inputs.scope != 'ipad-full' }}"))
         #expect(source.contains("case \"$GANCHO_IOS_UI_SCOPE\" in"))
         #expect(source.contains("-only-testing:GanchoiOSUITests/OutboundPrivacyUITests"))
         let scopedCoverage = source.components(
@@ -21,11 +24,26 @@ struct UIWorkflowScopeTests {
             "UI_EVIDENCE_LABEL: ${{ inputs.scope == 'feature-stress' && 'macOS feature stress (10x)'"
         let iOSLabel =
             "UI_EVIDENCE_LABEL: ${{ inputs.scope == 'feature-stress' && 'iOS feature stress (10x)'"
-        for label in [macOSLabel, iOSLabel] {
-            #expect(
-                source.components(separatedBy: label).count == 3,
-                "evidence and coverage must share every stress label")
-        }
+        #expect(
+            source.components(separatedBy: macOSLabel).count == 3,
+            "evidence and coverage must share every stress label")
+        #expect(
+            source.components(separatedBy: iOSLabel).count == 2,
+            "the iOS steps share one job-level label")
+    }
+
+    @Test("The iPad job runs the iPhone job's steps on an iPad, only when asked")
+    func iPadJobSharesTheIOSSteps() throws {
+        let parts = try workflow().components(separatedBy: "\n  ipad-ui:\n")
+        let afterIPad = try #require(parts.dropFirst().first, "no iPad job")
+        let job = afterIPad.components(separatedBy: "\n  report-scheduled-failure:\n")[0]
+        #expect(parts[0].contains("    steps: &ios-ui-steps\n"))
+        #expect(job.contains("    steps: *ios-ui-steps\n"))
+        #expect(
+            job.contains("    if: ${{ inputs.scope == 'ipad-full' }}\n"),
+            "the iPad drag test must not decide full or weekly runs")
+        #expect(job.contains("IOS_SIMULATOR_PREFIX: iPad"))
+        #expect(job.contains("GANCHO_WARM_UP_TEST: "), "the default warm-up skips on iPad")
     }
 
     @Test("A failed or timed-out weekly run opens one issue; dispatched runs never do")
@@ -97,8 +115,8 @@ struct UIWorkflowScopeTests {
 
     @Test(
         arguments: [
-            "full", "ios-full", "interaction-stress", "ios-interaction-stress", "feature-stress",
-            "",
+            "full", "ios-full", "ipad-full", "interaction-stress", "ios-interaction-stress",
+            "feature-stress", "",
             "full; touch INJECTED", "-skip-testing:GanchoUITests"
         ], ["macos", "ios"])
     func routesOnlyKnownScopes(scope: String, platform: String) throws {
@@ -147,7 +165,7 @@ struct UIWorkflowScopeTests {
             #expect(exitStatus == 0)
             let target = platform == "macos" ? "GanchoUITests" : "GanchoiOSUITests"
             #expect(arguments == Self.retryOnce + ["-only-testing:\(target)"])
-        case ("ios", "ios-full"):
+        case ("ios", "ios-full"), ("ios", "ipad-full"):
             #expect(exitStatus == 0)
             #expect(arguments == Self.retryOnce + ["-only-testing:GanchoiOSUITests"])
         case ("macos", "interaction-stress"):

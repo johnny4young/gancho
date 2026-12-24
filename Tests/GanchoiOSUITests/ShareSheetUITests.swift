@@ -78,19 +78,15 @@ final class ShareSheetUITests: XCTestCase {
 
     @MainActor
     private func launchGancho(instant: Bool) throws -> XCUIApplication {
+        try requirePhoneIdiom()
         let gancho = XCUIApplication()
         gancho.launchArguments = [
             "-skip-welcome-on-launch", "-use-temp-durable-store", "-seed-sample-boards",
             "-share-saves-instantly", instant ? "YES" : "NO", "-AppleLanguages", "(en)"
         ]
         gancho.launch()
-        guard
-            gancho.descendants(matching: .any)["capture-screen"].firstMatch
-                .appears(within: 10)
-        else {
-            gancho.terminate()
-            throw XCTSkip("capture screen is not reachable on this runner")
-        }
+        try gancho.descendants(matching: .any)["capture-screen"].firstMatch
+            .requireAppearance(within: 10, "capture screen must appear on iPhone")
         return gancho
     }
 

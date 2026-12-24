@@ -12,7 +12,7 @@ Mac (iPhone and iPad apps in the repository, not distributed yet). Free and
 FSL-1.1-MIT source-available; Pro is a perpetual direct purchase via Polar with
 1 year of included updates. Site: https://gancho.app.
 
-## v0.15.0 — 2026-12-23
+## v0.15.0 — 2026-12-24
 
 Cursor-anchored Quick Paste mini-list, Open in browser (⇧⌘O) and Reveal in Finder (⇧⌘R), offline domain markers, lossless JSON formatting with Sort JSON keys, Literal text snippets, fuller Maccy imports, and Universal Clipboard secret hardening.
 
@@ -56,10 +56,6 @@ Gancho 0.15.0 is out for Apple Silicon Macs on **macOS 15.0 (Sequoia) and later*
 - **Stricter pasteboard privacy:** Paste-backs stay off Universal Clipboard (ordinary clips still paste into iPhone Mirroring); secrets, flagged or not, stay on this Mac and clear after 60 s or on quit. Plus `gancho copy --local-only` and Sparkle `2.11.0`.
 
 Local history and manual OCR stay free forever. Direct Pro via Polar is a perpetual license + 1 year of included updates ($19.99 Early Adopter through March 15, 2027, $25 regular; renewing after 12 months is optional). Signed, notarized DMG and Homebrew cask (`brew tap johnny4young/tap && brew install --cask gancho`). Source-available under FSL-1.1-MIT.
-
-### Platform notes
-
-> Do not post before `v0.15.0` is tagged and the signed DMG + Sparkle appcast are published.
 
 ### Links
 

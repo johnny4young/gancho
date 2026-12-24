@@ -16,44 +16,44 @@
 ![Platforms](https://img.shields.io/badge/platforms-macOS%20·%20iOS%20·%20iPadOS-blue)
 ![Swift 6.2](https://img.shields.io/badge/Swift-6.2-orange)
 
-**Status: public v0.14.0; in active development toward 1.0.**
-**Source version: v0.15.0 (unreleased).** The published direct download (v0.14.0,
-build 26) supports Apple Silicon Macs on macOS 15.0 (Sequoia) and later
-(including macOS 15.0–15.3, which had no installable release prior to v0.14.0),
-with model-backed AI and Liquid Glass gated on macOS 26+. Intel Macs stay on
-v0.10.2. Local history and manual OCR are Free; Pro activation through Polar is
-included.
+**Status: public v0.15.0; in active development toward 1.0.**
+**Source version: v0.15.0.** The published direct download (build 27) supports
+Apple Silicon Macs on macOS 15.0 (Sequoia) and later (including macOS 15.0–15.3,
+which had no installable release prior to v0.14.0), with model-backed AI and
+Liquid Glass gated on macOS 26+. Intel Macs stay on v0.10.2. Local history and
+manual OCR are Free; Pro activation through Polar is included.
 
 ![The Gancho panel in graphite showing a link row with its offline domain monogram, the link preview, and the Information block](site/assets/v0.15.0-release.png)
 
-*v0.15.0 source with synthetic fixtures (unreleased).*
+*v0.15.0 with synthetic fixtures.*
 
-[Download v0.14.0](https://github.com/johnny4young/gancho/releases/tag/v0.14.0)
-for macOS 15.0 (Sequoia) support on Apple Silicon, compact high-density list
-mode (`⌘D`), detachable floating peek windows (`⌘O`), chained developer actions
-in `⌘K`, GitHub-flavored Markdown table previews on Mac and iOS, refined secret
-detection with local keyed-hash "Not a secret" / "Mark as secret" overrides and
-per-category toggles, and Light Mode / Increased Contrast accessibility polish —
-on top of direct-download Pro via Polar (perpetual license + 1 year of included
-updates), archived history recovery and cleanup on Mac and iOS, a
-signature-verified local CLI key broker and one-step MCP client setup, per-type
-capture size caps with GPS-free Retina image transcoding, encrypted iCloud sync
-metadata, the graphite look where a single lime accent marks what Return does,
-previews that say what each key pastes, paste runs, snippet placeholders that
-fill themselves, agent-read visibility, encrypted history, text recipes, meaning
-suggestions, selected context for AI tools, translation with installed
-languages, protected outbound paths, free OCR from images or screen regions,
-encrypted local saved filters, and combined text copying. The signed, notarized
-DMG, checksum, and signed Sparkle feed are published; Homebrew distributes the
-same artifact and bundled CLI. iOS/iPadOS targets require iOS 26, but App Store
-and TestFlight distribution remain in preparation.
+[Download v0.15.0](https://github.com/johnny4young/gancho/releases/tag/v0.15.0)
+for the cursor-anchored Quick Paste mini-list, Open in browser (`⇧⌘O`) and
+Reveal in Finder (`⇧⌘R`), offline local domain monograms for URL rows, Move
+pasted item to top, configurable panel fonts and `⌘+`/`⌘-`/`⌘0` zoom, lossless
+JSON formatting with **Sort JSON keys**, **Literal text** mode and brace
+escapes for code snippets, fuller Maccy history imports, Sparkle `2.11.0`, and
+hardened Universal Clipboard / iPhone Mirroring secret privacy — on top of
+macOS 15.0 (Sequoia) support on Apple Silicon, compact high-density list mode
+(`⌘D`), detachable floating peek windows (`⌘O`), chained developer actions in
+`⌘K`, GitHub-flavored Markdown table previews on Mac and iOS, refined secret
+detection with local keyed-hash "Not a secret" / "Mark as secret" overrides,
+direct-download Pro via Polar (perpetual license + 1 year of included updates),
+archived history recovery and cleanup, signature-verified local CLI and
+one-step MCP client setup, encrypted iCloud sync metadata, encrypted history,
+text recipes, meaning suggestions, selected context for AI tools, translation
+with installed languages, free OCR from images or screen regions, saved filters,
+and combined text copying. The signed, notarized DMG, checksum, and signed
+Sparkle feed are published; Homebrew distributes the same artifact and bundled
+CLI. iOS/iPadOS targets require iOS 26, but App Store and TestFlight
+distribution remain in preparation.
 
 **Validation boundary:** the signed two-Mac matrix, macOS 15 physical/VM
-acceptance, VoiceOver, and screen-capture permission/display acceptance remain
-pending after publication. Use disposable data and backups for those checks;
-green CI and artifact QA do not certify them. See the
-[release notes](docs/releases/v0.14.0.md), [changelog](CHANGELOG.md), and
-[release requirements](docs/RELEASING.md).
+acceptance, VoiceOver, screen-capture permission/display acceptance, and real
+pastes into iPhone Mirroring remain pending after publication. Use disposable
+data and backups for those checks; green CI and artifact QA do not certify them.
+See the [release notes](docs/releases/v0.15.0.md), [changelog](CHANGELOG.md),
+and [release requirements](docs/RELEASING.md).
 
 ## The redesigned panel
 
@@ -293,7 +293,7 @@ The explicit `make lint` check above works without installing a hook.
 | `make test` | Run package unit tests |
 | `make coverage` | Run package tests with coverage and enforce the production-source floor |
 | `make test-storekit` | Run serialized StoreKit purchase/restore entitlement automation |
-| `make test-ui` / `make test-ui-ios` | Run the macOS / iOS XCUITest suites |
+| `make test-ui` / `make test-ui-ios` / `make test-ui-ipad` | Run the macOS / iPhone / iPad XCUITest suites |
 | `make release-check` | Verify `project.yml`, `CHANGELOG.md`, and release templates are in sync |
 | `make package-macos` | Build `dist/Gancho-<version>.zip` for release QA |
 | `make qa-release` | QA the newest release ZIP, or `ARTIFACT=/path/to/Gancho.app` |
