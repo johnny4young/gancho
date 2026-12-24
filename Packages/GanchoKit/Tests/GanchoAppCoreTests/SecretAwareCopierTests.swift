@@ -630,6 +630,50 @@
                 ])
         }
 
+        @Test("The next paste into iPhone Mirroring waits until the last one was read")
+        func pasteGapInMirroring() async {
+            let (released, release) = AsyncStream<Void>.makeStream()
+            let poster = OrderPoster(board: board)
+            var waits: [(writes: Int, duration: Duration)] = []
+            let service = PasteBackService(
+                copier: copier, poster: poster, keyCodeForV: { 9 },
+                isAccessibilityTrusted: { true },
+                sleep: { [board] in
+                    waits.append((board.writes.count, $0))
+                    for await _ in released {}
+                })
+            let pastes = [FakeSecret.longText, "lunch at noon"].map { text in
+                Task {
+                    await service.pasteIntoFrontApp(
+                        .text(text), asPlainText: false, concealed: nil, parts: nil
+                    ) { PasteboardWritePolicy.iPhoneMirroringBundleID }
+                }
+            }
+
+            #expect(await pastes[0].value == .pasted, "its own result does not wait")
+            while waits.isEmpty, board.writes.count == 1 { await Task.yield() }
+            // A longer check than the second paste's: it would have gone out by now.
+            _ = await copier.isSecret(.text(FakeSecret.longText), parts: [])
+            #expect(waits.map(\.writes) == [1])
+            #expect(waits.map(\.duration) == [PasteBackService.readingTime])
+            #expect(poster.writesBefore.withLock { $0 } == [1])
+
+            release.finish()
+            #expect(await pastes[1].value == .pasted)
+            #expect(poster.writesBefore.withLock { $0 } == [1, 2])
+        }
+
+        @Test("A long paste into any other app never waits for the check")
+        func pasteIntoAnotherApp() async {
+            let poster = OrderPoster(board: board)
+            let outcome = await pasteService(poster: poster).pasteIntoFrontApp(
+                .text(FakeSecret.longText), asPlainText: false, concealed: nil, parts: nil
+            ) { "com.apple.TextEdit" }
+            #expect(outcome == .pasted)
+            #expect(board.policies == [.pasteBack(concealed: true)], "written before the check")
+            #expect(poster.writesBefore.withLock { $0 } == [1])
+        }
+
         @Test("Nothing is pasted once iPhone Mirroring is no longer in front after the check")
         func leavingMirroringDuringTheCheck() async {
             var front: String? = PasteboardWritePolicy.iPhoneMirroringBundleID

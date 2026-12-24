@@ -1162,7 +1162,8 @@ final class AppModel {
     private func pasteBackWorkflow(
         concealed: Bool?, parts: ClipParts? = nil
     ) -> PasteBackWorkflow {
-        // ⌘V would land in Gancho's own panel if it is open again.
+        // Nil while Gancho's own panel is open again. That drops only a paste that
+        // waited for iPhone Mirroring or that is meant for a single app.
         let currentTarget: @MainActor () -> String? = { [weak self] in
             guard let self, !panel.isVisible, !quickPaste.isVisible else { return nil }
             return currentReuseTargetBundleID()

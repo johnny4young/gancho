@@ -84,7 +84,9 @@
         private let keyCodeForV: () -> CGKeyCode
         private let isAccessibilityTrusted: () -> Bool
         private let concealedLifetime: Duration
-        private var lastMirroringPaste: Task<PasteBackOutcome?, Never>?
+        private let sleep: @MainActor (Duration) async -> Void
+        /// Ends once iPhone Mirroring had time to read the last paste into it.
+        private var lastMirroringPasteRead: Task<Void, Never>?
 
         /// How long a concealed paste stays on the pasteboard before it is
         /// cleared — long enough to paste by hand after a copy-only outcome.
@@ -105,13 +107,17 @@
                 Sauce.shared.keyCode(for: .v)
             },
             isAccessibilityTrusted: @escaping () -> Bool = { AXIsProcessTrusted() },
-            concealedLifetime: Duration = PasteBackService.defaultConcealedLifetime
+            concealedLifetime: Duration = PasteBackService.defaultConcealedLifetime,
+            sleep: @escaping @MainActor (Duration) async -> Void = {
+                try? await Task.sleep(for: $0)
+            }
         ) {
             self.copier = copier
             self.poster = poster
             self.keyCodeForV = keyCodeForV
             self.isAccessibilityTrusted = isAccessibilityTrusted
             self.concealedLifetime = concealedLifetime
+            self.sleep = sleep
         }
 
         /// Whether a paste posts ⌘V, or degrades to copy-only.
@@ -131,9 +137,9 @@
                     content, asPlainText: asPlainText, concealed: concealed, parts: parts,
                     into: target)
             }
-            let previous = lastMirroringPaste
+            let previous = lastMirroringPasteRead
             let task = Task { () -> PasteBackOutcome? in
-                _ = await previous?.value
+                await previous?.value
                 var isSecret = concealed
                 if isSecret == nil {
                     isSecret = await copier.isSecret(content, parts: parts?.split(content) ?? [])
@@ -143,7 +149,9 @@
                     content, asPlainText: asPlainText, concealed: isSecret, parts: parts,
                     into: target)
             }
-            lastMirroringPaste = task
+            lastMirroringPasteRead = Task {
+                if await task.value == .pasted { await sleep(Self.readingTime) }
+            }
             return await task.value
         }
 

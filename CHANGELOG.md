@@ -53,8 +53,8 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
   flagged as a secret, or a merged clip with a secret in one of its parts, now
   marks it concealed, keeps it on this Mac and clears it after a minute, as
   copying it already did. Long text is pasted at once and checked afterwards;
-  only a paste into iPhone Mirroring waits for the check, and nothing is pasted
-  if you leave it or open Gancho again meanwhile.
+  only a paste into iPhone Mirroring waits for the check, and that paste is
+  dropped if you leave iPhone Mirroring or open Gancho again meanwhile.
 - **Tokens are treated alike everywhere** (macOS, iOS, CLI): `gancho save`, text
   recognized in images and selected context now refuse a bare JWT, and
   `gancho copy` checks each part of a merged clip.
