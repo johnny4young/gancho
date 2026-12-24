@@ -489,11 +489,12 @@ inside the decrypted database.
   expired sensitive clips, applying the pre-restore retention guard, and
   retiring the source to `.merged-archive-*`) or explicit atomic replace on
   next launch. The merge shares `StoreSnapshotMerge` and its newer-wins and
-  sync rules with backup restore (`docs/ARCHIVE-PUBLICATION.md`). The source is
-  retired only after the blobs are synced and the WAL is checkpointed into the
-  database file. It keeps its name, ready to merge again without duplicates,
-  when a reader blocks that checkpoint or a blob file cannot be read, and a
-  blob that cannot be written stops the merge before any row changes. Completed restores keep the displaced store in
+  sync rules with backup restore (`docs/ARCHIVE-PUBLICATION.md`). The source
+  is retired only after the blobs are synced and the WAL is checkpointed into
+  the database file. It keeps its name, ready to merge again without
+  duplicates, when a reader blocks that checkpoint or a blob file cannot be
+  read, and a blob that cannot be written stops the merge before any row
+  changes. Completed restores keep the displaced store in
   `.replaced-by-restore-*` and surface **Undo last restore** independently in
   Privacy Center; undoing swaps it back via the same two-phase journal and
   returns the displaced generation to `.unreadable-*` so it remains mergeable
@@ -505,8 +506,9 @@ inside the decrypted database.
   copies** permanently removes the `.unreadable-*`, `.replaced-by-restore-*`,
   `.merged-archive-*`, and `.set-aside-by-undo-*` folders under a shared
   generation lease, and refuses while a restore or an archive is scheduled or
-  under way. Each folder is renamed to `.deleting-*` before its files go, so an interrupted delete never
-  leaves a partial archive to restore; the next delete sweeps it. The iOS
+  under way. Each folder is renamed to `.deleting-*` before its files go, so
+  an interrupted delete never leaves a partial archive to restore; the next
+  delete sweeps it. The iOS
   Privacy Center has no restore, so it sizes and deletes through
   `unrestorableArchivedCopies` / `deleteUnrestorableArchivedCopies`, which
   take an `.unreadable-*` archive only when both scopes of the shared App Group
