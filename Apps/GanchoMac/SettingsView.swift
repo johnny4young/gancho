@@ -53,8 +53,8 @@ struct SettingsView: View {
         .onAppear { showMigrationImporterForUITestIfRequested() }
     }
 
-    /// One presenter for both sheets, since SwiftUI can drop a second one. The
-    /// restore question waits until the importer closes.
+    /// One presenter for both sheets, so the restore question waits until the
+    /// importer closes.
     private var activeSheet: Binding<SettingsSheet?> {
         Binding(
             get: {
