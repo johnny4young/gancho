@@ -6,7 +6,7 @@ final class BackupRestoreUITests: XCTestCase {
     func testQuestionAboutOlderClipsReopensSettings() {
         let app = XCUIApplication()
         app.launchArguments = [
-            "-use-temp-durable-store", "-has-seen-onboarding", "YES",
+            "-skip-welcome-on-launch", "-use-temp-durable-store", "-force-free-tier",
             "-ui-test-restore-expired-backup", "-AppleLanguages", "(en)"
         ]
         app.launch()

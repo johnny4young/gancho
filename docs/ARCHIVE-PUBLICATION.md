@@ -23,6 +23,28 @@ omitted from exports.
   likewise reject version-2 archives with `unsupportedVersion(2)` instead of
   silently dropping boards.
 
+## Restore rules
+
+A restore is a merge. It never deletes a clip or a board.
+
+- **Clips already here:** the archived pin and board memberships apply only when
+  the archived clip has a newer `updatedAt`. Archives drop fractions of a second,
+  so a tie keeps the local choice.
+- **Boards:** an archived board matches a local one by ID, then by unique name. When it
+  matches none, the restore creates it and gives it back all its archived clips,
+  including clips already here with newer local changes. A membership in a board
+  that still exists follows the rule for clips above.
+- **Deletions waiting for iCloud:** a restored clip or board whose ID has a local
+  tombstone gets a new ID derived from the archived one. The tombstone stays, so
+  the old iCloud record is still deleted, and a repeated restore finds the same
+  row. Secrets keep their ID because they never sync.
+- **Clips at risk:** `inspectRestore` counts clips that the history limit or their
+  own expiry would delete, both archived clips and their copies already here. The
+  protection chosen by the person applies to all of them.
+- **Known limit:** a deletion that iCloud already confirmed, but that this device
+  has not fetched yet, has no local tombstone. The next fetch can still delete the
+  restored row.
+
 ## Destination replacement policy
 
 The API now defaults to `replacement: .failIfExists`. Existing source calls still
