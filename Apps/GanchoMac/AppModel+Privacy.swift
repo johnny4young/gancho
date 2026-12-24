@@ -248,79 +248,72 @@ extension AppModel {
         }
     }
 
-    /// Inspects retention risk for merging an archived store off the main actor.
-    func inspectRecoverableArchiveMerge(
-        _ archive: RecoverableStoreArchive
-    ) async -> GanchoArchive.RestoreInspection? {
-        guard !archiveActionInFlight, let store = grdbForEngines else { return nil }
+    /// Merges the archive, or leaves the question about its expiring clips in
+    /// `archiveMerge.pending`. The model owns that question, so it still arrives
+    /// after the Privacy Center closes.
+    func mergeRecoverableArchive(_ archive: RecoverableStoreArchive) async {
+        guard !archiveActionInFlight, !archiveMerge.isBusy else { return }
         archiveActionInFlight = true
         defer { archiveActionInFlight = false }
         let directory = mcpConfigDirectory
         let policy = retentionPolicy
-        do {
-            return try await Task.detached(priority: .userInitiated) {
-                try await ArchivedStoreRecovery.inspectMerge(
-                    archive: archive, in: directory, into: store, policy: policy)
-            }.value
-        } catch {
-            diagnostics.record(
-                String(localized: "Storage"),
-                String(localized: "Couldn’t inspect archived history."))
-            await refreshRecoverableArchives()
-            toasts.show(
-                GanchoToast(message: "Couldn’t inspect archived history.", style: .warning))
-            return nil
+        await archiveMerge.begin(archive.url, in: grdbForEngines) { store in
+            try await ArchivedStoreRecovery.inspectMerge(
+                archive: archive, in: directory, into: store, policy: policy)
+        } restore: { store in
+            try await mergeArchive(archive, into: store, protection: .none, policy: policy)
+        }
+        if archiveMerge.pending != nil {
+            privacyCenterWindow.showIfHidden(model: self)
+        } else {
+            await finishArchiveMerge()
         }
     }
 
-    /// Merges an archived store into the live store off the main actor, rolling
-    /// back a `"Keep history forever"` policy change if the merge throws.
-    @discardableResult
-    func mergeRecoverableArchive(
-        _ archive: RecoverableStoreArchive,
-        choice: RestoreProtectionChoice = .restoreAnyway
-    ) async -> ArchivedStoreRecovery.MergeSummary? {
-        guard !archiveActionInFlight, let store = grdbForEngines else { return nil }
+    func confirmArchiveMerge(
+        _ pending: BackupRestoreSession.Pending, choice: RestoreProtectionChoice
+    ) async {
+        guard !archiveActionInFlight else { return }
+        guard let archive = recoverableArchives.first(where: { $0.url == pending.url }) else {
+            archiveMerge.cancel()
+            reportArchiveMergeFailure()
+            return
+        }
         archiveActionInFlight = true
         defer { archiveActionInFlight = false }
-        let directory = mcpConfigDirectory
-        let previousPolicy = retentionPolicy
-        if choice == .keepForever {
-            retentionPolicy = previousPolicy.keepingHistoryForever()
+        await confirmRestore(archiveMerge, choice: choice) { store, protection, policy in
+            try await mergeArchive(archive, into: store, protection: protection, policy: policy)
         }
-        let effectivePolicy = retentionPolicy
-        let protection: GanchoArchive.RestoreProtection =
-            switch choice {
-            case .restoredBoard: .putAtRiskInBoard(name: String(localized: "Restored"))
-            case .pin: .pinAtRisk
-            case .keepForever, .restoreAnyway: .none
-            }
-        do {
-            let summary = try await Task.detached(priority: .userInitiated) {
-                try await ArchivedStoreRecovery.merge(
-                    archive: archive, in: directory, into: store,
-                    protection: protection, policy: effectivePolicy)
-            }.value
-            await refreshRecents()
-            await refreshBoards()
-            notifyStoreChanged(for: .clips)
-            notifyStoreChanged(for: .boards)
-            syncController.syncNow()
-            await refreshRecoverableArchives()
-            announceArchiveMergeSummary(summary)
-            return summary
-        } catch {
-            if choice == .keepForever {
-                retentionPolicy = previousPolicy
-            }
-            diagnostics.record(
-                String(localized: "Storage"),
-                String(localized: "Couldn’t merge archived history."))
-            await refreshRecoverableArchives()
-            toasts.show(
-                GanchoToast(message: "Couldn’t merge archived history.", style: .warning))
-            return nil
+        await finishArchiveMerge()
+    }
+
+    private func mergeArchive(
+        _ archive: RecoverableStoreArchive, into store: GRDBClipboardStore,
+        protection: GanchoArchive.RestoreProtection, policy: RetentionPolicy
+    ) async throws -> GanchoArchive.RestoreSummary {
+        let summary = try await ArchivedStoreRecovery.merge(
+            archive: archive, in: mcpConfigDirectory, into: store,
+            protection: protection, policy: policy)
+        announceArchiveMergeSummary(summary)
+        return GanchoArchive.RestoreSummary(
+            inserted: summary.insertedClips, skippedDuplicates: summary.skippedDuplicates,
+            boardsCreated: summary.boardsCreated)
+    }
+
+    private func finishArchiveMerge() async {
+        if case .restored = archiveMerge.outcome {
+            await refreshAfterRestore()
+        } else {
+            reportArchiveMergeFailure()
         }
+        await refreshRecoverableArchives()
+    }
+
+    private func reportArchiveMergeFailure() {
+        diagnostics.record(
+            String(localized: "Storage"),
+            String(localized: "Couldn’t merge archived history."))
+        toasts.show(GanchoToast(message: "Couldn’t merge archived history.", style: .warning))
     }
 
     private func announceArchiveMergeSummary(_ summary: ArchivedStoreRecovery.MergeSummary) {

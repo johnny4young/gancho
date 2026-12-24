@@ -17,15 +17,8 @@ struct PrivacyCenterView: View {
     @State private var unrecoverable = 0
     @State private var unrecoverableSynced = 0
     @State private var confirmsUnrecoverableRemoval = false
-    struct PendingArchiveMerge: Identifiable {
-        let id = UUID()
-        let archive: RecoverableStoreArchive
-        let inspection: GanchoArchive.RestoreInspection
-    }
-
     @State var pendingArchiveToRestore: RecoverableStoreArchive?
     @State var pendingUndoRestore: RecoverableStoreArchive?
-    @State var pendingArchiveMerge: PendingArchiveMerge?
     @State var confirmsArchivedCopiesDeletion = false
     @State private var mcpAccesses: [MCPAccessEvent] = []
     @State var mcpCalls = 0
@@ -409,6 +402,11 @@ struct PrivacyCenterView: View {
 @MainActor
 final class PrivacyCenterWindowController {
     private var window: NSWindow?
+
+    /// Leaves an open window where it is instead of taking the focus.
+    func showIfHidden(model: AppModel) {
+        if window?.isVisible != true { show(model: model) }
+    }
 
     func show(model: AppModel) {
         if let window {

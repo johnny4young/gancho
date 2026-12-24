@@ -17395,42 +17395,92 @@
         }
       }
     },
-    "%@ · Automatically removed on %@": {
+    "%@ · Next automatic removal on %@": {
       "localizations": {
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ · Se eliminará automáticamente el %@"
+            "value": "%@ · Próxima eliminación automática el %@"
           }
         }
       }
     },
     "%lld clips in a preserved store can be merged into your history.": {
       "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld clip in a preserved store can be merged into your history."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld clips in a preserved store can be merged into your history."
+                }
+              }
+            }
+          }
+        },
         "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Se pueden combinar %lld clips de una base conservada en tu historial."
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Se puede combinar %lld clip de una base conservada en tu historial."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Se pueden combinar %lld clips de una base conservada en tu historial."
+                }
+              }
+            }
           }
         }
       }
     },
     "%lld unreadable media items were skipped.": {
       "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Se omitieron %lld elementos multimedia ilegibles."
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld unreadable media item was skipped."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld unreadable media items were skipped."
+                }
+              }
+            }
           }
-        }
-      }
-    },
-    "Couldn’t inspect archived history.": {
-      "localizations": {
+        },
         "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No se pudo inspeccionar el historial archivado."
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Se omitió %lld elemento multimedia ilegible."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Se omitieron %lld elementos multimedia ilegibles."
+                }
+              }
+            }
           }
         }
       }
@@ -17457,10 +17507,40 @@
     },
     "Merged %lld clips.": {
       "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Merged %lld clip."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Merged %lld clips."
+                }
+              }
+            }
+          }
+        },
         "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Se combinaron %lld clips."
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Se combinó %lld clip."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Se combinaron %lld clips."
+                }
+              }
+            }
           }
         }
       }

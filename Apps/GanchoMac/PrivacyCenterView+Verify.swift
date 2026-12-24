@@ -1,3 +1,4 @@
+import GanchoAppCore
 import GanchoDesign
 import GanchoKit
 import SwiftUI
@@ -158,19 +159,22 @@ extension PrivacyCenterView {
                     "This restores your previous \(archive.clipCount) clips and sets aside your current \(model.currentClipCountForPrivacy) clips as an archived history you can merge later."
                 )
             }
-            .sheet(item: $pendingArchiveMerge) { pending in
+            .sheet(item: pendingArchiveMerge) { pending in
                 BackupRestoreProtectionSheet(
                     inspection: pending.inspection,
                     onConfirm: { choice in
-                        pendingArchiveMerge = nil
                         runArchiveRestoreAction {
-                            _ = await model.mergeRecoverableArchive(pending.archive, choice: choice)
+                            await model.confirmArchiveMerge(pending, choice: choice)
                         }
                     },
-                    onCancel: {
-                        pendingArchiveMerge = nil
-                    })
+                    onCancel: { model.archiveMerge.cancel() })
             }
+    }
+
+    private var pendingArchiveMerge: Binding<BackupRestoreSession.Pending?> {
+        Binding(
+            get: { model.archiveMerge.pending },
+            set: { if $0 == nil { model.archiveMerge.cancel() } })
     }
 
     @ViewBuilder
@@ -225,10 +229,14 @@ extension PrivacyCenterView {
                             Button("Replace history…") { pendingArchiveToRestore = archive }
                                 .disabled(model.archiveActionInFlight)
                                 .accessibilityIdentifier("privacy-restore-archive-button")
-                            Button("Merge clips") { beginArchiveMerge(archive) }
-                                .ganchoButtonStyle(.primary)
-                                .disabled(model.archiveActionInFlight)
-                                .accessibilityIdentifier("privacy-merge-archive-button")
+                            Button("Merge clips") {
+                                runArchiveRestoreAction {
+                                    await model.mergeRecoverableArchive(archive)
+                                }
+                            }
+                            .ganchoButtonStyle(.primary)
+                            .disabled(model.archiveActionInFlight)
+                            .accessibilityIdentifier("privacy-merge-archive-button")
                         }
                     )
                     .accessibilityIdentifier("privacy-archive-recovery-card")
@@ -273,23 +281,9 @@ extension PrivacyCenterView {
         let sizeText = model.archivedCopies.bytes.formatted(.byteCount(style: .file))
         if let expiry = model.archivedCopies.earliestExpiry {
             let dateText = expiry.formatted(date: .abbreviated, time: .omitted)
-            return Text("\(sizeText) · Automatically removed on \(dateText)")
+            return Text("\(sizeText) · Next automatic removal on \(dateText)")
         }
         return Text(verbatim: sizeText)
-    }
-
-    private func beginArchiveMerge(_ archive: RecoverableStoreArchive) {
-        runArchiveRestoreAction {
-            guard let inspection = await model.inspectRecoverableArchiveMerge(archive) else {
-                return
-            }
-            if inspection.atRiskProtectable > 0 {
-                pendingArchiveMerge = PendingArchiveMerge(
-                    archive: archive, inspection: inspection)
-                return
-            }
-            _ = await model.mergeRecoverableArchive(archive, choice: .restoreAnyway)
-        }
     }
 
     private var deleteArchivedCopiesButton: some View {

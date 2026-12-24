@@ -25,7 +25,22 @@ extension AppModel {
     }
 
     func confirmBackupRestore(from url: URL, choice: RestoreProtectionChoice) {
-        let store = grdbForEngines
+        Task {
+            await confirmRestore(backupRestore, choice: choice) { store, protection, policy in
+                try await GanchoArchive.restore(
+                    from: url, into: store, protection: protection, policy: policy)
+            }
+            await finishBackupRestore(from: url)
+        }
+    }
+
+    /// Runs what `session` was asking about with the chosen protection. A failure
+    /// brings the previous history limit back.
+    func confirmRestore(
+        _ session: BackupRestoreSession, choice: RestoreProtectionChoice,
+        restore: (GRDBClipboardStore, GanchoArchive.RestoreProtection, RetentionPolicy)
+            async throws -> GanchoArchive.RestoreSummary
+    ) async {
         let previousPolicy = retentionPolicy
         if choice == .keepForever {
             retentionPolicy = previousPolicy.keepingHistoryForever()
@@ -37,16 +52,12 @@ extension AppModel {
             case .pin: .pinAtRisk
             case .keepForever, .restoreAnyway: .none
             }
-        Task {
-            await backupRestore.confirm(in: store) { store in
-                try await GanchoArchive.restore(
-                    from: url, into: store, protection: protection, policy: policy)
-            }
-            // A limit chosen while the restore ran stays.
-            if backupRestore.outcome == .failed, choice == .keepForever, retentionPolicy == policy {
-                retentionPolicy = previousPolicy
-            }
-            await finishBackupRestore(from: url)
+        await session.confirm(in: grdbForEngines) { store in
+            try await restore(store, protection, policy)
+        }
+        // A limit chosen while the restore ran stays.
+        if session.outcome == .failed, choice == .keepForever, retentionPolicy == policy {
+            retentionPolicy = previousPolicy
         }
     }
 
@@ -69,6 +80,10 @@ extension AppModel {
                 AppLanguage.localizedString("A backup couldn’t be restored."))
             return
         }
+        await refreshAfterRestore()
+    }
+
+    func refreshAfterRestore() async {
         await refreshRecents()
         await refreshBoards()
         notifyStoreChanged(for: .clips)

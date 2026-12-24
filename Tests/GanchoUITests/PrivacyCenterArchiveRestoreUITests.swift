@@ -51,7 +51,7 @@ final class PrivacyCenterArchiveRestoreUITests: XCTestCase {
         let card = app.descendants(matching: .any)["privacy-archived-copies-card"].firstMatch
         XCTAssertTrue(card.appears(within: 5))
         let hasExpiry = card.staticTexts.allElementsBoundByIndex.contains {
-            (($0.value as? String) ?? $0.label).contains("Automatically removed on")
+            (($0.value as? String) ?? $0.label).contains("Next automatic removal on")
         }
         XCTAssertTrue(
             hasExpiry, "Superseded archived copies card should display its auto-expiry date")
