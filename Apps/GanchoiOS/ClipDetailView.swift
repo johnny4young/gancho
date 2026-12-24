@@ -236,6 +236,7 @@ struct ClipDetailView: View {
             isThinking = false
             translationFailed = false
             smartPasteFailed = false
+            actionError = nil
         }
         // Call sites also reset identity with `.id(item.id)`; this keeps a
         // revealed secret or a draft from carrying over if one ever doesn't.
@@ -252,6 +253,7 @@ struct ClipDetailView: View {
             isThinking = false
             translationFailed = false
             smartPasteFailed = false
+            actionError = nil
         }
         .task(
             id: ContentRequest(

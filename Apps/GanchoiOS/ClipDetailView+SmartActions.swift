@@ -71,20 +71,15 @@ extension ClipDetailView {
     private func runDevAction(_ action: DevActions.Action) {
         do {
             showActionResult(try action.transform(fullText))
-        } catch DevActions.ActionError.tooLarge {
-            smartPasteFailed = false
-            translationFailed = false
-            actionResult = nil
-            actionError = "This clip is too large to transform."
         } catch {
-            smartPasteFailed = false
-            translationFailed = false
-            actionResult = nil
-            actionError = "Couldn’t run that — try again."
+            showActionResult(nil)
+            actionError =
+                error as? DevActions.ActionError == .tooLarge
+                ? "This clip is too large to transform." : "Couldn’t run that — try again."
         }
     }
 
-    private func showActionResult(_ text: String) {
+    private func showActionResult(_ text: String?) {
         smartPasteFailed = false
         translationFailed = false
         actionError = nil

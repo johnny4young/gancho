@@ -394,7 +394,6 @@ struct PanelView: View {
                 search.cancelMeaningSearch()
                 cancelPendingPaste()
                 model.clipboardPastes.panelClosed()
-                model.pasteScanGate.cancel(origin: .panel)
                 showShortcuts = false
                 showBoardPicker = false
             }
@@ -910,7 +909,7 @@ struct PanelView: View {
                 if press.modifiers.contains(.command), !press.modifiers.contains(.option),
                     !press.modifiers.contains(.shift), let upNext = visibleUpNext
                 {
-                    model.paste(upNext.item, origin: .panel)
+                    model.paste(upNext.item)
                     return .handled
                 }
                 pasteSelected(
@@ -933,7 +932,7 @@ struct PanelView: View {
                     let digit = Int(press.characters), (1...9).contains(digit),
                     search.hasCurrentResults, search.filtered.indices.contains(digit - 1)
                 else { return .ignored }
-                model.paste(search.filtered[digit - 1], origin: .panel)
+                model.paste(search.filtered[digit - 1])
                 return .handled
             }
             .onKeyPress(characters: CharacterSet(charactersIn: "j"), phases: .down) { press in
@@ -1035,7 +1034,7 @@ struct PanelView: View {
             if let upNext = visibleUpNext {
                 PanelUpNextSlot(
                     slot: upNext, appName: model.pasteTarget.appName ?? upNext.targetBundleID
-                ) { model.paste(upNext.item, origin: .panel) }
+                ) { model.paste(upNext.item) }
             }
 
             PanelResultsView(
@@ -1434,7 +1433,7 @@ struct PanelView: View {
                 Text("Sources").panelFont(.caption2).foregroundStyle(.secondary)
                 ForEach(answer.sources.prefix(4)) { clip in
                     Button {
-                        model.paste(clip, origin: .panel)
+                        model.paste(clip)
                     } label: {
                         HStack(spacing: 4) {
                             Image(systemName: clip.kind.symbolName)
@@ -1480,7 +1479,7 @@ struct PanelView: View {
                 item,
                 selectedItems: search.selectedItems,
                 select: { toggling in select(item, toggling: toggling) },
-                doubleClick: { model.paste(item, origin: .panel) }
+                doubleClick: { model.paste(item) }
             )
             // Load this image's thumbnail once it scrolls into view (LazyVStack
             // builds only visible rows — the view-level virtual scrolling).
@@ -1498,7 +1497,7 @@ struct PanelView: View {
                     if let event = NSApp.currentEvent, event.type == .leftMouseUp,
                         event.clickCount == 2
                     {
-                        model.paste(item, origin: .panel)
+                        model.paste(item)
                     } else {
                         select(item, toggling: NSEvent.modifierFlags.contains(.command))
                     }
@@ -1894,7 +1893,6 @@ struct PanelView: View {
             search.clearFilters()
             DispatchQueue.main.async { focus = .search }
         case .hidePanel:
-            model.clipboardPastes.panelClosed()
             model.panel.hide()
         }
     }
@@ -1992,7 +1990,7 @@ struct PanelView: View {
             if target.isSnippet {
                 await invokeSnippet(target.item, interaction: key.interaction)
             } else {
-                model.paste(target.item, asPlainText: plain, origin: .panel)
+                model.paste(target.item, asPlainText: plain)
             }
         }
     }

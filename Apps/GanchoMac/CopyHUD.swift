@@ -214,12 +214,10 @@ final class CopyHUDPresenter {
         }
         panel.orderFrontRegardless()
         // VoiceOver never focuses a non-activating panel.
-        var announcement = hud.title
-        announcement.locale = AppLanguage.current.resolvedLocale
         NSAccessibility.post(
             element: NSApp as Any, notification: .announcementRequested,
             userInfo: [
-                .announcement: String(localized: announcement),
+                .announcement: hud.title.string(in: AppLanguage.current.resolvedLocale),
                 .priority: NSAccessibilityPriorityLevel.medium.rawValue
             ])
         scheduleDismiss(after: duration)

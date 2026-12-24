@@ -20,37 +20,16 @@ enum JSONTextFormatter {
     /// The parser accepts one leading BOM, so it is not part of the document.
     private static let utf8BOM: [UInt8] = [0xEF, 0xBB, 0xBF]
 
-    enum FormatterError: Error, Equatable {
-        case tooLarge
+    static func minify(_ text: String) -> String {
+        String(bytes: compactBytes(text), encoding: .utf8) ?? text
     }
 
-    static func minify(
-        _ text: String, maximumBytes: Int = DevActions.maximumJSONBytes
-    ) throws
-        -> String
-    {
-        guard text.utf8.count <= maximumBytes else { throw FormatterError.tooLarge }
-        return String(bytes: compactBytes(text), encoding: .utf8) ?? text
-    }
-
-    static func prettyPrint(
-        _ text: String, maximumBytes: Int = DevActions.maximumJSONBytes
-    ) throws
-        -> String
-    {
-        guard text.utf8.count <= maximumBytes else { throw FormatterError.tooLarge }
-        return String(
-            bytes: try indented(compactBytes(text), maximumBytes: maximumBytes), encoding: .utf8)
-            ?? text
+    static func prettyPrint(_ text: String) throws -> String {
+        String(bytes: try indented(compactBytes(text)), encoding: .utf8) ?? text
     }
 
     /// Pretty-prints with each object's members in key order; duplicate keys keep their order.
-    static func sortKeys(
-        _ text: String, maximumBytes: Int = DevActions.maximumJSONBytes
-    ) throws
-        -> String
-    {
-        guard text.utf8.count <= maximumBytes else { throw FormatterError.tooLarge }
+    static func sortKeys(_ text: String) throws -> String {
         let bytes = compactBytes(text)
         let objects = unsortedObjects(in: bytes)
         var output: [UInt8] = []
@@ -75,8 +54,7 @@ enum JSONTextFormatter {
                 break
             }
         }
-        return String(bytes: try indented(output, maximumBytes: maximumBytes), encoding: .utf8)
-            ?? text
+        return String(bytes: try indented(output), encoding: .utf8) ?? text
     }
 
     /// The text without insignificant whitespace, BOM or trailing commas.
@@ -100,38 +78,29 @@ enum JSONTextFormatter {
         return output
     }
 
-    private static func indented(_ compact: [UInt8], maximumBytes: Int) throws -> [UInt8] {
+    /// Deep nesting can indent a few kilobytes into hundreds of megabytes, so
+    /// it stops at the size limit instead of building the rest.
+    private static func indented(_ compact: [UInt8]) throws -> [UInt8] {
         var output: [UInt8] = []
         var depth = 0
         var previous = space
-        func requireSpace(_ additional: Int) throws {
-            guard additional >= 0, maximumBytes - output.count >= additional else {
-                throw FormatterError.tooLarge
-            }
-        }
-        func breakLine() throws {
-            let (indent, overflow) = depth.multipliedReportingOverflow(by: 2)
-            guard !overflow else { throw FormatterError.tooLarge }
-            let (added, addOverflow) = indent.addingReportingOverflow(1)
-            guard !addOverflow else { throw FormatterError.tooLarge }
-            try requireSpace(added)
+        func breakLine() {
             output.append(newline)
-            output.append(contentsOf: repeatElement(space, count: indent))
+            output.append(contentsOf: repeatElement(space, count: depth * 2))
         }
         try scan(compact) { byte, inString in
             let closes = !inString && (byte == closeBrace || byte == closeBracket)
             if closes { depth = max(0, depth - 1) }
             let opened = previous == openBrace || previous == openBracket
             // `{}` and `[]` stay on one line.
-            if closes ? !opened : opened || previous == comma { try breakLine() }
-            try requireSpace(1)
+            if closes ? !opened : opened || previous == comma { breakLine() }
             output.append(byte)
             if !inString {
                 if byte == openBrace || byte == openBracket { depth += 1 }
-                if byte == colon {
-                    try requireSpace(1)
-                    output.append(space)
-                }
+                if byte == colon { output.append(space) }
+            }
+            guard output.count <= DevActions.maximumJSONBytes else {
+                throw DevActions.ActionError.tooLarge
             }
             // String content never counts as structure.
             previous = inString ? quote : byte

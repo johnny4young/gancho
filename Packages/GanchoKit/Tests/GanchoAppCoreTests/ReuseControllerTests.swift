@@ -230,6 +230,9 @@ struct ReuseControllerTests {
         #expect(await store.eventLog() == ["derived:source"])
         #expect(await store.lastPastedAt(of: source.id) == Date(timeIntervalSince1970: 400))
         #expect(await store.lastPastedAt(of: deleting.id) == nil)
+        #expect(
+            controller.recentItems.first?.lastPastedAt == Date(timeIntervalSince1970: 400),
+            "the open panel reorders from this page")
         #expect(controller.activeSearchQuery == "kept")
     }
 

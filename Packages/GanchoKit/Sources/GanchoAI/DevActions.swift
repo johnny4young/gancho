@@ -198,15 +198,15 @@ public enum DevActions {
     ]
 
     static func jsonPretty(_ text: String) throws -> String {
-        try reformatJSON(text) { try JSONTextFormatter.prettyPrint($0) }
+        try reformatJSON(text, with: JSONTextFormatter.prettyPrint)
     }
 
     static func jsonMinify(_ text: String) throws -> String {
-        try reformatJSON(text) { try JSONTextFormatter.minify($0) }
+        try reformatJSON(text, with: JSONTextFormatter.minify)
     }
 
     static func jsonSortKeys(_ text: String) throws -> String {
-        try reformatJSON(text) { try JSONTextFormatter.sortKeys($0) }
+        try reformatJSON(text, with: JSONTextFormatter.sortKeys)
     }
 
     private static func reformatJSON(
@@ -220,11 +220,7 @@ public enum DevActions {
         guard jsonObject(text) != nil else {
             throw ActionError.notApplicable("not valid JSON")
         }
-        do {
-            return try format(text)
-        } catch JSONTextFormatter.FormatterError.tooLarge {
-            throw ActionError.tooLarge
-        }
+        return try format(text)
     }
 
     static func base64Encode(_ text: String) throws -> String {

@@ -20,7 +20,7 @@ struct CLIPolicyTests {
         let jwt =
             "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9."
             + "eyJzdWIiOiIxMjM0NTY3ODkwIn0."
-            + "dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U"
+            + "c2lnbmF0dXJl"
         let jwtRefusal = CLIPolicy.saveRefusal(for: jwt, allowSecret: false)
         #expect(jwtRefusal?.contains("jwt") == true)
         #expect(jwtRefusal?.contains("eyJ") == false, "the refusal must stay content-free")
@@ -105,7 +105,7 @@ struct CLIPolicyTests {
         let jwt =
             "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9."
             + "eyJzdWIiOiIxMjM0NTY3ODkwIn0."
-            + "dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U"
+            + "c2lnbmF0dXJl"
         let merged = ClipItem(
             kind: .text, preview: "note", contentHash: "m",
             parts: ClipParts(separator: .newline, lengths: ["note".count, jwt.count]))

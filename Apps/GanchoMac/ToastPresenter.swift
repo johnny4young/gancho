@@ -188,11 +188,7 @@ final class ToastPresenter {
         // Speak it explicitly.
         let locale = AppLanguage.current.resolvedLocale
         let announcement = [toast.message, toast.detail].compactMap(\.self)
-            .map { resource in
-                var localized = resource
-                localized.locale = locale
-                return String(localized: localized)
-            }
+            .map { $0.string(in: locale) }
             .formatted(.list(type: .and, width: .narrow).locale(locale))
         NSAccessibility.post(
             element: NSApp as Any,

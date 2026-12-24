@@ -89,6 +89,10 @@
         /// cleared — long enough to paste by hand after a copy-only outcome.
         nonisolated public static let defaultConcealedLifetime: Duration = .seconds(60)
 
+        /// How long the target app gets to read a paste before the pasteboard
+        /// changes again. 300 ms covers slow Electron apps comfortably.
+        nonisolated static let readingTime: Duration = .milliseconds(300)
+
         /// - Parameter copier: makes the copy that replaces a paste when
         ///   Accessibility is missing. Pastes use its writer too.
         public init(
@@ -112,24 +116,35 @@
         /// Whether a paste posts ⌘V, or degrades to copy-only.
         public var canPostPaste: Bool { isAccessibilityTrusted() }
 
+        /// Whether a paste into `target` must be concealed, for `paste`. Nil
+        /// everywhere but iPhone Mirroring: `paste` starts out concealed there and
+        /// checks long text later, but a concealed write never reaches the iPhone.
+        public func concealment(
+            of content: ClipContent, parts: ClipParts? = nil, into target: String?
+        ) async -> Bool? {
+            guard target == PasteboardWritePolicy.iPhoneMirroringBundleID, canPostPaste
+            else { return nil }
+            return await copier.isSecret(content, parts: parts?.split(content) ?? [])
+        }
+
         /// Writes the clip and pastes it into the frontmost app.
         /// - Parameters:
         ///   - asPlainText: ⌥Enter path — strips rich representations.
         ///   - restorePrevious: restore what was on the pasteboard before,
         ///     after the target app had time to read (user-opt-in setting).
-        ///   - concealed: the clip is a secret. It is written with the
-        ///     concealed/transient markers, kept to this Mac, and cleared after
-        ///     ``defaultConcealedLifetime`` unless something else was copied
-        ///     meanwhile (or the previous content is restored first).
-        ///   - parts: a merged clip's boundaries, so the copy that replaces a
-        ///     paste checks each part too.
+        ///   - concealed: whether the clip is a secret, nil when nobody checked:
+        ///     then it is checked here, without delaying the paste. A secret is
+        ///     written with the concealed/transient markers, kept to this Mac, and
+        ///     cleared after ``defaultConcealedLifetime`` unless something else was
+        ///     copied meanwhile (or the previous content is restored first).
+        ///   - parts: a merged clip's boundaries, so each part is checked too.
         ///   - target: bundle ID of the app that receives ⌘V, nil when unknown.
         @discardableResult
         public func paste(
             _ content: ClipContent,
             asPlainText: Bool = false,
             restorePrevious: Bool = false,
-            concealed: Bool = false,
+            concealed: Bool? = nil,
             parts: ClipParts? = nil,
             into target: String? = nil
         ) -> PasteBackOutcome {
@@ -137,26 +152,32 @@
             guard isAccessibilityTrusted() else {
                 let notice = copier.copy(
                     content, parts: parts?.split(content) ?? [], asPlainText: asPlainText,
-                    concealed: concealed, insteadOfPaste: true)
+                    concealed: concealed ?? false, insteadOfPaste: true)
                 return notice == .secret ? .copiedSecret : .copiedOnly
             }
             let writer = copier.writer
             let previous = restorePrevious ? writer.currentText() : nil
-            let written = writer.write(
-                content, asPlainText: asPlainText,
-                policy: .paste(into: target, concealed: concealed))
-            // A restore replaces the secret anyway; otherwise it must not
-            // outlive its lifetime.
-            if concealed, previous == nil {
-                copier.scheduleClear(ofSecretWrittenAt: written, after: concealedLifetime)
+            let written: Int
+            if let concealed {
+                written = writer.write(
+                    content, asPlainText: asPlainText,
+                    policy: .paste(into: target, concealed: concealed))
+                // A restore replaces the secret anyway; otherwise it must not
+                // outlive its lifetime.
+                if concealed, previous == nil {
+                    copier.scheduleClear(ofSecretWrittenAt: written, after: concealedLifetime)
+                }
+            } else {
+                written = copier.writeForPaste(
+                    content, parts: parts?.split(content) ?? [], asPlainText: asPlainText,
+                    into: target)
             }
             poster.postCommandKey(keyCode: keyCodeForV())
 
             if let previous {
-                // Give the target app one beat to consume the paste before
-                // restoring (300ms covers slow electron apps comfortably).
+                // Give the target app one beat to consume the paste.
                 Task {
-                    try? await Task.sleep(for: .milliseconds(300))
+                    try? await Task.sleep(for: Self.readingTime)
                     writer.writeIfUnchanged(
                         .text(previous), asPlainText: true, policy: .restore, since: written)
                 }

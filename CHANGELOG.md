@@ -49,13 +49,29 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- **Pre-release QA hardening** (macOS, iOS, CLI):
-  - Concealed unflagged secrets during Accessibility paste-back (including merged-clip parts and pastes into iPhone Mirroring) with a bounded off-main scan for clips over 4 KiB and a per-surface cancellation gate that keeps Paste Stack and Cyclic Paste ordered.
-  - Checked merged-clip parts in `gancho copy` and aligned `gancho save`, OCR enrichment, and Selected Context OCR on `shouldConceal` so bare JWTs are handled consistently.
-  - Cancelled waiting `{clipboard}` snippet pastes on every non-paste panel dismissal (`windowDidResignKey`, `⇧⌘V`, `⌘W`, `Esc`) while keeping active deliveries and `{cursor}` caret moves intact.
-  - Enforced a 1 MiB input and formatted-output byte ceiling inside JSON developer actions (macOS, iOS, Shortcuts) with localized error feedback on iOS.
-  - Applied live `AppLanguage` overrides consistently across Toasts, Copy HUD (including captions, buttons, and VoiceOver), General Settings notes, no-results captions, Quick Paste window titles, and import file pickers, and hid decorative icons from VoiceOver.
-  - Cleared transient shortcuts and board-picker overlays whenever the panel hides, refreshed recents and panel/Quick Paste ordering after derived pastes, and handled busy/corrupt Maccy SQLite databases with a 2 s timeout and accurate error reporting.
+- **Pasted secrets are always concealed** (macOS): pasting a clip that was never
+  flagged as a secret, or a merged clip with a secret in one of its parts, now
+  marks it concealed, keeps it on this Mac and clears it after a minute, as
+  copying it already did. Long text is pasted at once and checked afterwards;
+  only a paste into iPhone Mirroring waits for the check.
+- **Tokens are treated alike everywhere** (macOS, iOS, CLI): `gancho save`, text
+  recognized in images and selected context now refuse a bare JWT, and
+  `gancho copy` checks each part of a merged clip.
+- **Closing the panel cancels a waiting snippet** (macOS): a `{clipboard}` snippet
+  still waiting for the clipboard no longer pastes after the panel closes,
+  however it was closed. The shortcuts and board-picker overlays no longer
+  reappear when it opens again.
+- **JSON actions stop at 1 MiB** (macOS, iOS, Shortcuts): deeply nested JSON can
+  no longer grow into hundreds of megabytes, and iOS says when a clip is too
+  large instead of showing nothing.
+- **The in-app language reaches every surface** (macOS): toasts, the copy
+  confirmation and their VoiceOver announcements, General settings notes, empty
+  search results, the Quick Paste title and the import file pickers. VoiceOver
+  skips decorative icons in the results list.
+- **Move pasted item to top** (macOS) also reorders the open panel after a Smart
+  Paste or other text derived from a clip.
+- **Importing from Maccy** (macOS) waits up to 2 seconds while Maccy is writing,
+  and a damaged database is no longer reported as an unknown format.
 - **Code snippets keep their braces** (macOS): `{ }` and blocks such as
   `{ color: red }` are pasted as written, and a field that was never filled
   keeps its braces instead of disappearing. A field with a default now needs

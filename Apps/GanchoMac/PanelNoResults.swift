@@ -46,12 +46,8 @@ extension PanelSearchAlternative {
     /// The stage's headline: "Regex finds 3".
     func headline(total: Int, locale: Locale) -> LocalizedStringKey {
         switch self {
-        case .mode(let mode):
-            var title = mode.title
-            title.locale = locale
-            return "\(String(localized: title)) finds \(total)"
-        case .allBoards:
-            return "All boards have \(total)"
+        case .mode(let mode): "\(mode.title.string(in: locale)) finds \(total)"
+        case .allBoards: "All boards have \(total)"
         }
     }
 }
@@ -59,15 +55,14 @@ extension PanelSearchAlternative {
 extension PanelSearchMode {
     /// How the no-results line names the mode: "…in Work, exact match."
     func matchPhrase(in locale: Locale) -> String {
-        var resource: LocalizedStringResource =
+        let phrase: LocalizedStringResource =
             switch self {
             case .exact: "exact match"
             case .fuzzy: "fuzzy match"
             case .regex: "regex match"
             case .meaning: "by meaning"
             }
-        resource.locale = locale
-        return String(localized: resource)
+        return phrase.string(in: locale)
     }
 }
 
@@ -124,19 +119,14 @@ struct PanelAlternativeList: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(
-                    Text(verbatim: "\(localizedTitle(result.alternative.title)), \(result.total)")
+                    Text(
+                        verbatim: "\(result.alternative.title.string(in: locale)), \(result.total)")
                 )
                 .accessibilityAddTraits(isWashed ? .isSelected : [])
                 .accessibilityIdentifier(result.alternative.identifier)
             }
         }
         .padding(.top, GanchoTokens.Spacing.sm)
-    }
-
-    private func localizedTitle(_ resource: LocalizedStringResource) -> String {
-        var localized = resource
-        localized.locale = locale
-        return String(localized: localized)
     }
 }
 

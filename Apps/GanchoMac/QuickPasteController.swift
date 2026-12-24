@@ -56,7 +56,7 @@ final class QuickPasteSession {
     func paste(_ item: ClipItem, asPlainText: Bool, using model: AppModel) {
         guard !pasteInFlight else { return }
         pasteInFlight = true
-        let delivery = model.pasteDelivering(item, asPlainText: asPlainText, origin: .quickPaste)
+        let delivery = model.pasteDelivering(item, asPlainText: asPlainText)
         Task { [weak self] in
             let result = await delivery.value
             self?.pasteInFlight = false
@@ -163,7 +163,6 @@ final class QuickPasteController: NSObject, NSWindowDelegate {
     func hide() {
         showGeneration &+= 1
         isShowPending = false
-        model?.pasteScanGate.cancel(origin: .quickPaste)
         panel?.orderOut(nil)
     }
 

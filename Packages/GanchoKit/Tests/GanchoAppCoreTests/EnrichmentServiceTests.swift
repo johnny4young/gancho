@@ -149,7 +149,7 @@ struct EnrichmentServiceTests {
         let jwt =
             "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9."
             + "eyJzdWIiOiIxMjM0NTY3ODkwIn0."
-            + "dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U"
+            + "c2lnbmF0dXJl"
         #expect(
             // Split so the synthetic fixture is not a contiguous credential in source.
             EnrichmentService.storableExtractedText("Wi-Fi pass" + "word: hunter2-is-bad") == nil)

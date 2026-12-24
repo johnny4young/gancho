@@ -255,37 +255,40 @@ struct ClipImporterTests {
         try Data("not sqlite".utf8).write(to: url)
         defer { try? FileManager.default.removeItem(at: url) }
         await #expect(throws: ClipImporter.ImportError.unreadable(.cannotOpenMaccyDatabase)) {
-            _ = try await ClipImporter.readMaccy(databaseAt: url, busyTimeout: 0.05)
+            _ = try await ClipImporter.readMaccy(databaseAt: url)
+        }
+
+        // The schema, on the first page, still reads; the rows don't.
+        let damaged = try await makeMaccyDatabase(
+            [MaccyFixtureItem(contents: [.text("hello")])])
+        defer { try? FileManager.default.removeItem(at: damaged.deletingLastPathComponent()) }
+        var bytes = try Data(contentsOf: damaged)
+        bytes.replaceSubrange(4_096..., with: Data(repeating: 0xFF, count: bytes.count - 4_096))
+        try bytes.write(to: damaged)
+        await #expect(throws: ClipImporter.ImportError.unreadable(.cannotOpenMaccyDatabase)) {
+            _ = try await ClipImporter.readMaccy(databaseAt: damaged)
         }
     }
 
-    @Test("Busy locked Maccy database reports cannotOpenMaccyDatabase instead of schema mismatch")
-    func lockedMaccyReportsCannotOpen() async throws {
+    @Test("A locked Maccy database is waited for, then reported as one that can't be opened")
+    func lockedMaccy() async throws {
         let dbURL = try await makeMaccyDatabase(
             [MaccyFixtureItem(contents: [.text("hello")])])
         defer { try? FileManager.default.removeItem(at: dbURL.deletingLastPathComponent()) }
-        let locker = try DatabaseQueue(path: dbURL.path)
-        let (locked, markLocked) = AsyncStream<Void>.makeStream()
-        let (finished, markFinished) = AsyncStream<Void>.makeStream()
-        let release = DispatchSemaphore(value: 0)
-        // Run the blocking SQLite lock on a GCD thread so Swift's cooperative
-        // thread pool is never starved on low-core CI runners.
-        DispatchQueue.global(qos: .userInitiated).async {
-            defer { markFinished.finish() }
-            try? locker.inDatabase { db in
-                try db.execute(sql: "BEGIN EXCLUSIVE")
-                markLocked.finish()
-                release.wait()
-                try db.execute(sql: "ROLLBACK")
-            }
-        }
-        for await _ in locked {}
-        defer { release.signal() }
+        // Keeps the lock between calls, so no thread has to block on it.
+        var configuration = Configuration()
+        configuration.allowsUnsafeTransactions = true
+        let maccy = try DatabaseQueue(path: dbURL.path, configuration: configuration)
+        try await maccy.writeWithoutTransaction { try $0.execute(sql: "BEGIN EXCLUSIVE") }
+
         await #expect(throws: ClipImporter.ImportError.unreadable(.cannotOpenMaccyDatabase)) {
             _ = try await ClipImporter.readMaccy(databaseAt: dbURL, busyTimeout: 0.05)
         }
-        release.signal()
-        for await _ in finished {}
+
+        async let document = ClipImporter.readMaccy(databaseAt: dbURL, busyTimeout: 30)
+        try await Task.sleep(for: .milliseconds(100))
+        try await maccy.writeWithoutTransaction { try $0.execute(sql: "ROLLBACK") }
+        #expect(try await document.candidates.map(\.text) == ["hello"])
     }
 
     @Test("Cancelling a Maccy preview preserves task cancellation")

@@ -125,7 +125,6 @@ final class AppModel {
     @ObservationIgnored private(set) lazy var copier = makeCopier()
     @ObservationIgnored private(set) lazy var pasteBack = makePasteBackService()
     @ObservationIgnored let clipboardPastes = ClipboardPasteGate()
-    @ObservationIgnored let pasteScanGate = PasteScanGate()
     let privacyEvents = InMemoryPrivacyEventRecorder()
     /// Content-free log of recent operational issues (storage that wouldn't
     /// open, a sync that failed) for the Privacy Center and support — never any
@@ -1156,11 +1155,12 @@ final class AppModel {
         }
     }
 
-    /// The shared paste sequence. `concealed` is set for a clip stored as a
-    /// secret: the pasteboard write then carries the concealed/transient
-    /// markers, stays on this Mac and is cleared after a short while.
+    /// The shared paste sequence. `concealed` is set for a secret: the
+    /// pasteboard write then carries the concealed/transient markers, stays on
+    /// this Mac and is cleared after a short while. Nil leaves the check, of
+    /// each of `parts` too, to the paste.
     private func pasteBackWorkflow(
-        concealed: Bool, parts: ClipParts? = nil
+        concealed: Bool?, parts: ClipParts? = nil
     ) -> PasteBackWorkflow {
         PasteBackWorkflow(
             effects: .init(
@@ -1269,73 +1269,42 @@ final class AppModel {
 
     /// Paste a stored clip into the frontmost app (panel Enter / menu click).
     @discardableResult
-    func paste(
-        _ item: ClipItem, asPlainText: Bool = false, origin: PasteOrigin = .other
-    ) -> Task<Void, Never> {
-        let delivery = pasteDelivering(item, asPlainText: asPlainText, origin: origin)
+    func paste(_ item: ClipItem, asPlainText: Bool = false) -> Task<Void, Never> {
+        let delivery = pasteDelivering(item, asPlainText: asPlainText)
         return Task { _ = await delivery.value }
     }
 
     /// `paste` that also reports whether the clip could be loaded at all.
     func pasteDelivering(
-        _ item: ClipItem, asPlainText: Bool = false, origin: PasteOrigin = .other
+        _ item: ClipItem, asPlainText: Bool = false
     ) -> Task<
         PasteBackDelivery, Never
     > {
         guard !pendingDeletionIDs.contains(item.id) else { return Task { .unavailable } }
         let intendedTarget = currentReuseTargetBundleID()
-        let policy = intelligence.secretDetection
-        let canPostPaste = pasteBack.canPostPaste
         return Task {
             // Paste action → event posted. The target app's behavior and the
-            // reuse bookkeeping are deliberately outside the interval, and every
-            // exit path closes it once so it never reads as an eternal paste.
+            // reuse bookkeeping are deliberately outside the interval, and an
+            // unreadable clip closes it too, so it never reads as an eternal paste.
             let interval = Signpost.pasteDispatch.begin()
-            var intervalEnded = false
-            let endInterval: @MainActor () -> Void = {
-                guard !intervalEnded else { return }
-                intervalEnded = true
-                Signpost.pasteDispatch.end(interval)
+            let content = try? await store.content(for: item.id)
+            var concealed = ClipSafePresentation.requiresMasking(item) ? true : nil
+            var checkedFirst = false
+            if concealed == nil, let content {
+                concealed = await pasteBack.concealment(
+                    of: content, parts: item.parts, into: intendedTarget)
+                checkedFirst = concealed != nil
             }
-            defer { endInterval() }
-            let deliverContent: @MainActor (ClipContent?, Bool, Bool) async -> PasteBackDelivery = {
-                [self] content, concealed, onlyIntoIntended in
-                await pasteBackWorkflow(concealed: concealed, parts: item.parts).deliver(
-                    content,
-                    asPlainText: asPlainText,
-                    intendedTarget: intendedTarget,
-                    onlyIntoIntended: onlyIntoIntended,
-                    endInterval: endInterval,
-                    recordReuse: { confirmedTarget in
-                        await recordSuccessfulReuse(
-                            .paste, items: [item], targetBundleID: confirmedTarget)
-                    })
-            }
-            let delivery: PasteBackDelivery
-            if !canPostPaste {
-                let content = try? await store.content(for: item.id)
-                delivery = await deliverContent(
-                    content, ClipSafePresentation.requiresMasking(item), false)
-            } else {
-                let key = PasteScanGate.Key(itemID: item.id, asPlainText: asPlainText)
-                var loadedContent: ClipContent?
-                delivery = await pasteScanGate.run(
-                    key: key,
-                    origin: origin,
-                    scan: { [store] in
-                        let content = try? await store.content(for: item.id)
-                        loadedContent = content
-                        guard let content else {
-                            return PasteConcealmentDecision(concealed: false, waitedForScan: false)
-                        }
-                        return await PasteConcealment.resolve(
-                            item: item, content: content, canPostPaste: true, policy: policy)
-                    },
-                    deliver: { decision in
-                        await deliverContent(
-                            loadedContent, decision.concealed, decision.waitedForScan)
-                    })
-            }
+            let delivery = await pasteBackWorkflow(concealed: concealed, parts: item.parts).deliver(
+                content,
+                asPlainText: asPlainText,
+                intendedTarget: intendedTarget,
+                onlyIntoIntended: checkedFirst,
+                endInterval: { Signpost.pasteDispatch.end(interval) },
+                recordReuse: { confirmedTarget in
+                    await recordSuccessfulReuse(
+                        .paste, items: [item], targetBundleID: confirmedTarget)
+                })
             guard case .delivered(let outcome) = delivery else { return delivery }
             if outcome == .pasted, asPlainText {
                 toasts.show(GanchoToast(message: "Pasted as plain text"))
@@ -1824,8 +1793,6 @@ final class AppModel {
                 })
             guard let sourceID, delivery.stampsPasteTime else { return }
             await reuseController.recordDerivedPaste(of: sourceID)
-            await refreshRecents()
-            notifyStoreChanged(for: .clips)
         }
     }
 
