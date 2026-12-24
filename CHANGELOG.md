@@ -55,7 +55,7 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
   deduplicated file paths and titles in rows, consolidated header filters and
   footer hints, and organized clip provenance into a structured Information
   block in the peek.
-- **Recopying an existing clip moves it back to the top** (macOS) with its
+- **Recopying an existing clip moves it back to the top** (macOS, iOS) with its
   timestamp updated without resetting live secret expiry or duplicating rows.
 - Upgraded the direct-download Sparkle auto-updater framework from `2.10.1` to
   `2.11.0` and set `SUAllowsPackageUpdates = false` in `Info.plist`.
@@ -64,11 +64,6 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
   Large again keeps it.
 
 ### Fixed
-
-- **macOS 27.2 pasteboard access policy** (macOS): aligned permission checks
-  and consent-wait states with macOS 27.2's `NSPasteboard.accessBehavior`
-  without restarting stopped monitors or leaking permission-window polling
-  timers.
 
 - **Pasted secrets are always concealed** (macOS): pasting a clip that was never
   flagged as a secret, or a merged clip with a secret in one of its parts, now

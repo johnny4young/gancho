@@ -24,7 +24,7 @@ with model-backed AI and Liquid Glass gated on macOS 26+. Intel Macs stay on
 v0.10.2. Local history and manual OCR are Free; Pro activation through Polar is
 included.
 
-![The Gancho panel in graphite showing offline domain monograms, the redesigned header and Peek Information block, and Open in browser quick action](site/assets/v0.15.0-release.png)
+![The Gancho panel in graphite showing a link row with its offline domain monogram, the link preview, and the Information block](site/assets/v0.15.0-release.png)
 
 *v0.15.0 source with synthetic fixtures (unreleased).*
 
