@@ -222,14 +222,17 @@ struct ReuseControllerTests {
         await store.seed([source, deleting])
         let controller = makeController(store: store)
         controller.activeSearchQuery = "kept"
+        // Nothing suspends between these two, so the undo window can't end first.
         controller.delete(deleting) { _ in }
-
-        await controller.recordDerivedPaste(of: source.id, now: Date(timeIntervalSince1970: 400))
         await controller.recordDerivedPaste(of: deleting.id, now: Date(timeIntervalSince1970: 400))
+        await controller.recordDerivedPaste(of: source.id, now: Date(timeIntervalSince1970: 400))
 
         #expect(await store.eventLog() == ["derived:source"])
         #expect(await store.lastPastedAt(of: source.id) == Date(timeIntervalSince1970: 400))
         #expect(await store.lastPastedAt(of: deleting.id) == nil)
+        #expect(
+            controller.recentItems.first?.lastPastedAt == Date(timeIntervalSince1970: 400),
+            "the open panel reorders from this page")
         #expect(controller.activeSearchQuery == "kept")
     }
 

@@ -157,11 +157,10 @@ enum StoreSnapshotMerge {
                 newClips.append(SimulatedNewClip(row: row, effectivePinned: row.isPinned))
                 clipToNewIndex[row.id] = index
                 clipToNewIndex[canonical] = index
-                let resolvedID = UUID(uuidString: row.id)?.uuidString ?? canonical
-                if seenNewByID[resolvedID] == nil { seenNewByID[resolvedID] = index }
+                if seenNewByID[canonical] == nil { seenNewByID[canonical] = index }
                 if row.contentHash.isEmpty {
-                    if seenNewBlankHashByID[resolvedID] == nil {
-                        seenNewBlankHashByID[resolvedID] = index
+                    if seenNewBlankHashByID[canonical] == nil {
+                        seenNewBlankHashByID[canonical] = index
                     }
                 } else {
                     let key = CopyKey(
@@ -363,6 +362,11 @@ extension StoreSnapshotMerge {
             var fresh = row
             // Paste times belong to the device that pasted.
             fresh.lastPastedAt = nil
+            // An older archive gets the default its own store got on upgrade.
+            fresh.isLiteralText =
+                row.isLiteralText
+                ?? (row.isSnippet
+                    && GanchoDatabaseMigrator.predatesBraceEscapes(row.contentText ?? ""))
             // Reset Free-tier archival so restored clips stay visible on the
             // target device until its own TierEnforcement runs.
             fresh.isArchived = false

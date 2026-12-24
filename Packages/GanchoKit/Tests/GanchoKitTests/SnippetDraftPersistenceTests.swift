@@ -242,4 +242,32 @@ struct SnippetDraftPersistenceTests {
         await #expect(throws: CancellationError.self) { try await task.value }
         #expect(try await store.content(for: item.id) == .text("Original"))
     }
+
+    @Test(
+        "Toggling isLiteralText persists locally without queueing upload; updateSnippet preserves it"
+    )
+    func literalToggleIsLocalAndPreservedByUpdateSnippet() async throws {
+        let store = try makeStore()
+        let base = Date(timeIntervalSince1970: 1_800_000_000)
+        let seed = ClipItem(
+            updatedAt: base, kind: .text, title: "Greeting", preview: "Hi {name}",
+            isLiteralText: false)
+        let item = try await store.saveRecoveredSnippet(
+            item: seed, text: "Hi {name}", keyword: "hi", isPro: true)
+        try await store.markUploaded(id: item.id, systemFields: Data([1]))
+
+        #expect(
+            try await store.updateSnippetDraft(
+                id: item.id, title: "Greeting", text: "Hi {name}", keyword: "hi",
+                isLiteralText: true))
+        let toggled = try #require(try await store.item(id: item.id))
+        #expect(toggled.isLiteralText)
+        #expect(toggled.updatedAt == base)
+        #expect(try await store.pendingUploads().isEmpty)
+
+        try await store.updateSnippet(id: item.id, title: "Greeting 2", text: "Hi {name}!")
+        let updated = try #require(try await store.item(id: item.id))
+        #expect(updated.isLiteralText, "updateSnippet must preserve existing isLiteralText")
+        #expect(try await store.pendingUploads().map(\.item.id) == [item.id])
+    }
 }

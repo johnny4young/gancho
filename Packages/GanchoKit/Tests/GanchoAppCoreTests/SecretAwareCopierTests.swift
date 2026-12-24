@@ -538,6 +538,158 @@
             #expect(board.policies == [.explicitCopy(concealed: true)])
         }
 
+        private func pasteService(poster: any KeyEventPosting = SilentPoster()) -> PasteBackService
+        {
+            PasteBackService(
+                copier: copier, poster: poster, keyCodeForV: { 9 }, isAccessibilityTrusted: { true }
+            )
+        }
+
+        @Test("Pasting an unflagged secret, or a merged clip with a secret part, conceals it")
+        func pasteUnflaggedSecret() async throws {
+            pasteService().paste(.text(FakeSecret.jwt))
+            let merged = try await merge()
+            pasteService().paste(.text(merged.text), parts: merged.item.parts)
+            pasteService().paste(.text("lunch at noon"))
+            #expect(
+                board.policies == [
+                    .pasteBack(concealed: true), .pasteBack(concealed: true), .pasteBack()
+                ])
+        }
+
+        /// Records how many writes came before ⌘V.
+        private final class OrderPoster: KeyEventPosting {
+            let board: FakePasteboard
+            let writesBefore = Mutex<[Int]>([])
+            init(board: FakePasteboard) { self.board = board }
+            func postCommandKey(keyCode: CGKeyCode) {
+                writesBefore.withLock { $0.append(board.writes.count) }
+            }
+            func postKey(keyCode: CGKeyCode) {}
+        }
+
+        @Test(
+            "A long paste goes out concealed at once; only clean text loses the marker",
+            arguments: [true, false])
+        func pasteLongText(isSecret: Bool) async {
+            let poster = OrderPoster(board: board)
+            let text = isSecret ? FakeSecret.long : FakeSecret.longText
+            let pasted = ContinuousClock.now
+            pasteService(poster: poster).paste(.text(text))
+            #expect(poster.writesBefore.withLock { $0 } == [1])
+            #expect(board.policies == [.pasteBack(concealed: true)])
+
+            await copier.check?.value
+            #expect(
+                board.policies == [.pasteBack(concealed: true)]
+                    + (isSecret ? [] : [.pasteBack()]))
+            #expect(
+                isSecret || pasted.duration(to: .now) >= PasteBackService.readingTime,
+                "the target app may still be reading")
+            copier.clearSecretBeforeQuitting()
+            board.finish()
+            var clears = 0
+            for await _ in board.clears { clears += 1 }
+            #expect(clears == (isSecret ? 1 : 0))
+        }
+
+        /// One paste per clip, all asked for at once, while `front` is in front.
+        private func pasteAll(
+            _ clips: [(text: String, parts: ClipParts?)], poster: OrderPoster,
+            front: @escaping @MainActor () -> String?
+        ) async -> [PasteBackOutcome?] {
+            let service = pasteService(poster: poster)
+            let pastes = clips.map { clip in
+                Task {
+                    await service.pasteIntoFrontApp(
+                        .text(clip.text), asPlainText: false, concealed: nil, parts: clip.parts,
+                        currentTarget: front)
+                }
+            }
+            var outcomes: [PasteBackOutcome?] = []
+            for paste in pastes { outcomes.append(await paste.value) }
+            return outcomes
+        }
+
+        @Test("Only clean text is pasted into iPhone Mirroring, checked first and in order")
+        func pasteIntoMirroring() async throws {
+            let merged = try await merge()
+            let poster = OrderPoster(board: board)
+            let outcomes = await pasteAll(
+                [
+                    (FakeSecret.longText, nil), (FakeSecret.long, nil), (FakeSecret.jwt, nil),
+                    (merged.text, merged.item.parts), ("lunch at noon", nil)
+                ], poster: poster
+            ) { PasteboardWritePolicy.iPhoneMirroringBundleID }
+            #expect(
+                outcomes == [
+                    .pasted, .secretNotPasted, .secretNotPasted, .secretNotPasted, .pasted
+                ])
+            #expect(
+                board.writes == [
+                    .init(content: .text(FakeSecret.longText), policy: .explicitCopy()),
+                    .init(content: .text("lunch at noon"), policy: .explicitCopy())
+                ])
+            #expect(poster.writesBefore.withLock { $0 } == [1, 2], "one ⌘V per clean paste")
+        }
+
+        @Test("The next paste into iPhone Mirroring waits until the last one was read")
+        func pasteGapInMirroring() async {
+            let (released, release) = AsyncStream<Void>.makeStream()
+            let poster = OrderPoster(board: board)
+            var waits: [(writes: Int, duration: Duration)] = []
+            let service = PasteBackService(
+                copier: copier, poster: poster, keyCodeForV: { 9 },
+                isAccessibilityTrusted: { true },
+                sleep: { [board] in
+                    waits.append((board.writes.count, $0))
+                    for await _ in released {}
+                })
+            let pastes = [FakeSecret.longText, "lunch at noon"].map { text in
+                Task {
+                    await service.pasteIntoFrontApp(
+                        .text(text), asPlainText: false, concealed: nil, parts: nil
+                    ) { PasteboardWritePolicy.iPhoneMirroringBundleID }
+                }
+            }
+
+            #expect(await pastes[0].value == .pasted, "its own result does not wait")
+            while waits.isEmpty, board.writes.count == 1 { await Task.yield() }
+            // A longer check than the second paste's: it would have gone out by now.
+            _ = await copier.isSecret(.text(FakeSecret.longText), parts: [])
+            #expect(waits.map(\.writes) == [1])
+            #expect(waits.map(\.duration) == [PasteBackService.readingTime])
+            #expect(poster.writesBefore.withLock { $0 } == [1])
+
+            release.finish()
+            #expect(await pastes[1].value == .pasted)
+            #expect(poster.writesBefore.withLock { $0 } == [1, 2])
+        }
+
+        @Test("A long paste into any other app never waits for the check")
+        func pasteIntoAnotherApp() async {
+            let poster = OrderPoster(board: board)
+            let outcome = await pasteService(poster: poster).pasteIntoFrontApp(
+                .text(FakeSecret.longText), asPlainText: false, concealed: nil, parts: nil
+            ) { "com.apple.TextEdit" }
+            #expect(outcome == .pasted)
+            #expect(board.policies == [.pasteBack(concealed: true)], "written before the check")
+            #expect(poster.writesBefore.withLock { $0 } == [1])
+        }
+
+        @Test("Nothing is pasted once iPhone Mirroring is no longer in front after the check")
+        func leavingMirroringDuringTheCheck() async {
+            var front: String? = PasteboardWritePolicy.iPhoneMirroringBundleID
+            let poster = OrderPoster(board: board)
+            let outcomes = await pasteAll([(FakeSecret.longText, nil)], poster: poster) {
+                defer { front = nil }
+                return front
+            }
+            #expect(outcomes == [nil])
+            #expect(board.writes.isEmpty)
+            #expect(poster.writesBefore.withLock { $0.isEmpty })
+        }
+
         // MARK: Merged clips
 
         /// Two copies merged the way the app does it; only the second part, on

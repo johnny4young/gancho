@@ -105,4 +105,46 @@ struct SnippetDraftTests {
         #expect(!draft.isMissing)
         #expect(draft.snippetID == second)
     }
+
+    @Test("isLiteralText participates in dirty tracking and survives reload when edited")
+    func literalToggleTracksDirtyAndReloads() {
+        var draft = SnippetDraft(snippetID: first, stored: stored)
+        #expect(!draft.isDirty)
+        draft.edited.isLiteralText = true
+        #expect(draft.isDirty)
+
+        var incoming = stored
+        incoming.title = "Renamed"
+        draft.reload(snippetID: first, stored: incoming)
+        #expect(draft.edited.title == "Renamed")
+        #expect(draft.edited.isLiteralText)
+
+        // Untouched literal flag follows the store on reload.
+        var clean = SnippetDraft(snippetID: first, stored: stored)
+        incoming.isLiteralText = true
+        clean.reload(snippetID: first, stored: incoming)
+        #expect(clean.edited.isLiteralText)
+        #expect(!clean.isDirty)
+    }
+
+    @Test("Only a literal flip made during a save asks for a follow-up save")
+    func literalFlipDuringSaveNeedsFollowUp() {
+        var draft = SnippetDraft(snippetID: first, stored: stored)
+        draft.edited.body = "Hello there"
+        let saving = draft.edited
+        draft.edited.body = "Hello there, still typing"
+        draft.markSaved(snippetID: first, saving)
+        #expect(draft.isDirty)
+        #expect(!draft.needsFollowUpSave(snippetID: first))
+
+        draft.edited.isLiteralText = true
+        #expect(draft.needsFollowUpSave(snippetID: first))
+        #expect(!draft.needsFollowUpSave(snippetID: second))
+        draft.markSaved(snippetID: first, draft.edited)
+        #expect(!draft.needsFollowUpSave(snippetID: first))
+
+        draft.edited.isLiteralText = false
+        draft.markMissing(snippetID: first)
+        #expect(!draft.needsFollowUpSave(snippetID: first))
+    }
 }

@@ -13543,6 +13543,16 @@
         }
       }
     },
+    "Secret not pasted: it stays on this Mac": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Secreto no pegado: se queda en esta Mac"
+          }
+        }
+      }
+    },
     "You switched apps, so nothing was pasted.": {
       "localizations": {
         "es": {
@@ -17145,6 +17155,26 @@
         }
       }
     },
+    "Literal text": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Texto literal"
+          }
+        }
+      }
+    },
+    "Type the keyword in the panel to insert this snippet. Text is pasted verbatim without filling placeholders.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escribe la palabra clave en el panel para insertar este snippet. El texto se pega tal cual sin rellenar marcadores."
+          }
+        }
+      }
+    },
     "Older clips would be deleted": {
       "localizations": {
         "es": {
@@ -17205,16 +17235,6 @@
         }
       }
     },
-    "Keeps them safe without changing your history limit.": {
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Los protege sin cambiar tu límite de historial."
-          }
-        }
-      }
-    },
     "Keep history forever": {
       "localizations": {
         "es": {
@@ -17235,32 +17255,12 @@
         }
       }
     },
-    "Pins each older clip so it never expires.": {
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Fija cada clip antiguo para que nunca caduque."
-          }
-        }
-      }
-    },
     "Restore without keeping expired clips": {
       "localizations": {
         "es": {
           "stringUnit": {
             "state": "translated",
             "value": "Restaurar sin conservar los clips caducados"
-          }
-        }
-      }
-    },
-    "Restores as-is; expired clips will be cleaned up automatically.": {
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Restaura tal cual; los clips caducados se limpiarán automáticamente."
           }
         }
       }
@@ -17385,22 +17385,12 @@
         }
       }
     },
-    "Turns off automatic history expiry. Clips with their own expiry date aren’t covered.": {
+    "Clips with their own expiry date aren’t covered.": {
       "localizations": {
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Desactiva la caducidad automática del historial. Los clips con su propia fecha de caducidad no están cubiertos."
-          }
-        }
-      }
-    },
-    "Turns off automatic history expiry for all clips.": {
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Desactiva la caducidad automática del historial para todos los clips."
+            "value": "Los clips con su propia fecha de caducidad no están cubiertos."
           }
         }
       }

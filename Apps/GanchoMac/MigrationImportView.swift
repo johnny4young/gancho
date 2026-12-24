@@ -128,7 +128,7 @@ struct MigrationImportView: View {
 
     private func chooseCSV() {
         let panel = NSOpenPanel()
-        panel.title = String(localized: "Choose a CSV export")
+        panel.title = AppLanguage.localizedString("Choose a CSV export")
         panel.allowedContentTypes = [.commaSeparatedText, .plainText]
         panel.allowsMultipleSelection = false
         panel.canChooseDirectories = false
@@ -138,8 +138,8 @@ struct MigrationImportView: View {
 
     private func chooseMaccy() {
         let panel = NSOpenPanel()
-        panel.title = String(localized: "Choose Maccy’s Storage.sqlite")
-        panel.message = String(localized: "Gancho opens the database read-only.")
+        panel.title = AppLanguage.localizedString("Choose Maccy’s Storage.sqlite")
+        panel.message = AppLanguage.localizedString("Gancho opens the database read-only.")
         panel.allowsMultipleSelection = false
         panel.canChooseDirectories = false
         guard panel.runModal() == .OK, let url = panel.url else { return }

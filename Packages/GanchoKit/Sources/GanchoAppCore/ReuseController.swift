@@ -136,6 +136,7 @@ public final class ReuseController {
     public func recordDerivedPaste(of id: UUID, now: Date = .now) async {
         guard !deletionCoordinator.isPending(id) else { return }
         try? await usageStore?.recordDerivedPaste(id: id, now: now)
+        await refreshRecents()
     }
 
     /// Snippet insertion bumps frecency and refreshes, but it does not consume

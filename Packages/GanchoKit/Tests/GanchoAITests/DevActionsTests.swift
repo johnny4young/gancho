@@ -436,3 +436,33 @@ struct DevActionsTests {
         #expect(DevActions.actions(for: .code).map(\.id).contains(.md5Hex))
     }
 }
+
+@Suite("Dev actions — JSON byte bounds")
+struct DevActionsJSONBoundsTests {
+    @Test("JSON actions reject inputs above 1 MiB and abort indented blowups before OOM")
+    func jsonActionsEnforceByteCeiling() throws {
+        let oversized =
+            "{\"a\":\"" + String(repeating: "x", count: DevActions.maximumJSONBytes) + "\"}"
+        for id in [DevActions.ActionID.jsonPretty, .jsonMinify, .jsonSortKeys] {
+            #expect(throws: DevActions.ActionError.tooLarge) {
+                _ = try DevActions.run(id, on: oversized)
+            }
+        }
+
+        // Valid JSON well under 1 MiB whose indented form exceeds 1 MiB (depth 400 x 1,500 items).
+        let depth = 400
+        let nested =
+            String(repeating: "[", count: depth)
+            + Array(repeating: "1", count: 1_500).joined(separator: ",")
+            + String(repeating: "]", count: depth)
+        #expect(nested.utf8.count < 10_000)
+        #expect(throws: DevActions.ActionError.tooLarge) {
+            _ = try DevActions.run(.jsonPretty, on: nested)
+        }
+        #expect(throws: DevActions.ActionError.tooLarge) {
+            _ = try DevActions.run(.jsonSortKeys, on: nested)
+        }
+        // Minify does not expand whitespace and still succeeds.
+        #expect(try DevActions.run(.jsonMinify, on: nested) == nested)
+    }
+}

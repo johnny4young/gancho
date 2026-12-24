@@ -82,10 +82,11 @@ struct BackupRestoreProtectionSheet: View {
                     Text(title(for: choice))
                         .font(.body.weight(isSelected ? .semibold : .regular))
                         .foregroundStyle(.primary)
-                    Text(detail(for: choice))
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
+                    if choice == .keepForever, inspection.atRiskByExplicitExpiry > 0 {
+                        Text("Clips with their own expiry date aren’t covered.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
                 }
                 Spacer(minLength: 0)
             }
@@ -130,23 +131,6 @@ struct BackupRestoreProtectionSheet: View {
         case .keepForever: "Keep history forever"
         case .pin: "Pin them"
         case .restoreAnyway: "Restore without keeping expired clips"
-        }
-    }
-
-    private func detail(for choice: RestoreProtectionChoice) -> LocalizedStringKey {
-        switch choice {
-        case .restoredBoard:
-            "Keeps them safe without changing your history limit."
-        case .keepForever:
-            if inspection.atRiskByExplicitExpiry > 0 {
-                "Turns off automatic history expiry. Clips with their own expiry date aren’t covered."
-            } else {
-                "Turns off automatic history expiry for all clips."
-            }
-        case .pin:
-            "Pins each older clip so it never expires."
-        case .restoreAnyway:
-            "Restores as-is; expired clips will be cleaned up automatically."
         }
     }
 

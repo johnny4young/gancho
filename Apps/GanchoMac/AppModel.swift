@@ -1155,13 +1155,20 @@ final class AppModel {
         }
     }
 
-    /// The shared paste sequence. `concealed` is set for a clip stored as a
-    /// secret: the pasteboard write then carries the concealed/transient
-    /// markers, stays on this Mac and is cleared after a short while.
+    /// The shared paste sequence. `concealed` is set for a secret: the
+    /// pasteboard write then carries the concealed/transient markers, stays on
+    /// this Mac and is cleared after a short while. Nil leaves the check, of
+    /// each of `parts` too, to the paste.
     private func pasteBackWorkflow(
-        concealed: Bool, parts: ClipParts? = nil
+        concealed: Bool?, parts: ClipParts? = nil
     ) -> PasteBackWorkflow {
-        PasteBackWorkflow(
+        // Nil while Gancho's own panel is open again. That drops only a paste that
+        // waited for iPhone Mirroring or that is meant for a single app.
+        let currentTarget: @MainActor () -> String? = { [weak self] in
+            guard let self, !panel.isVisible, !quickPaste.isVisible else { return nil }
+            return currentReuseTargetBundleID()
+        }
+        return PasteBackWorkflow(
             effects: .init(
                 hidePanel: { [quickPaste, panel, detachedPeekWindows] in
                     quickPaste.hide()
@@ -1173,18 +1180,23 @@ final class AppModel {
                 waitForFocusToReturn: {
                     try? await Task.sleep(for: .milliseconds(80))
                 },
-                currentTarget: { [weak self] in self?.currentReuseTargetBundleID() },
+                currentTarget: currentTarget,
                 // Read after the focus hand-back: ⌘V goes to the app in front now.
-                paste: { [pasteBack, weak self] content, asPlainText in
-                    pasteBack.paste(
+                paste: { [pasteBack] content, asPlainText in
+                    await pasteBack.pasteIntoFrontApp(
                         content, asPlainText: asPlainText, concealed: concealed, parts: parts,
-                        into: self?.currentReuseTargetBundleID())
+                        currentTarget: currentTarget)
                 },
                 noticeCopyOnly: { [weak self] in self?.showCopyOnlyToast() },
                 noticeSwitchedApps: { [toasts] in
                     toasts.show(
                         GanchoToast(
                             message: "You switched apps, so nothing was pasted.", style: .warning))
+                },
+                noticeSecretNotPasted: { [toasts] in
+                    toasts.show(
+                        GanchoToast(
+                            message: "Secret not pasted: it stays on this Mac", style: .warning))
                 }))
     }
 
@@ -1288,7 +1300,8 @@ final class AppModel {
             let interval = Signpost.pasteDispatch.begin()
             let content = try? await store.content(for: item.id)
             let delivery = await pasteBackWorkflow(
-                concealed: ClipSafePresentation.requiresMasking(item), parts: item.parts
+                concealed: ClipSafePresentation.requiresMasking(item) ? true : nil,
+                parts: item.parts
             ).deliver(
                 content,
                 asPlainText: asPlainText,
@@ -1621,27 +1634,39 @@ final class AppModel {
         guard fullStore != nil else { return }
         let intendedTarget = currentReuseTargetBundleID()
         Task {
-            guard let body = await snippetBody(for: snippet), !Task.isCancelled else { return }
-            let paste: @MainActor @Sendable () async -> Void = { [self] in
+            let body = await clipboardPastes.whilePanelOpen { await snippetBody(for: snippet) }
+            guard let body, !Task.isCancelled else { return }
+            guard !snippet.isLiteralText, SnippetTemplate.clipboardOffsets(in: body).contains(0)
+            else {
                 await deliverSnippet(
                     snippet, body: body, values: values, dates: dates, into: intendedTarget)
+                return
             }
-            guard SnippetTemplate.clipboardOffsets(in: body).contains(0) else {
-                return await paste()
+            clipboardPastes.run(endsWithPanel: true) { [self] token in
+                await deliverSnippet(
+                    snippet, body: body, values: values, dates: dates, into: intendedTarget,
+                    gateToken: token)
             }
-            clipboardPastes.run(endsWithPanel: true, paste)
         }
     }
 
     private func deliverSnippet(
         _ snippet: ClipItem, body: String, values: [String: String], dates: [Int: Date],
-        into intendedTarget: String?
+        into intendedTarget: String?, gateToken: ClipboardPasteGate.Token? = nil
     ) async {
-        // Read first: delivering overwrites the clipboard.
-        let clipboard = await clipboardPlaceholderValues(in: body)
-        guard !Task.isCancelled else { return }
-        let rendered = SnippetTemplate.render(
-            body, values: values, dates: dates, clipboard: clipboard)
+        let rendered: SnippetTemplate.Rendered
+        if snippet.isLiteralText {
+            rendered = SnippetTemplate.Rendered(text: body, charactersAfterCursor: nil)
+        } else {
+            // Read first: delivering overwrites the clipboard.
+            let clipboard = await clipboardPlaceholderValues(in: body)
+            guard !Task.isCancelled else { return }
+            rendered = SnippetTemplate.render(
+                body, values: values, dates: dates, clipboard: clipboard)
+        }
+        if let gateToken {
+            clipboardPastes.beginDelivery(gateToken)
+        }
         let kept = ClipParts.kept(snippet.parts?.split(body) ?? [], in: rendered.text)
         let delivery = await pasteBackWorkflow(
             concealed: ([rendered.text] + kept).contains(where: shouldConcealText)
@@ -1654,8 +1679,8 @@ final class AppModel {
                 await recordSuccessfulReuse(
                     .snippet, items: [snippet], targetBundleID: confirmedTarget)
             })
-        guard delivery != .switchedApps else { return }
-        if case .delivered(.pasted) = delivery, let back = rendered.charactersAfterCursor {
+        guard case .delivered(let outcome) = delivery else { return }
+        if outcome == .pasted, let back = rendered.charactersAfterCursor {
             await moveCaretAfterPaste(by: back, in: intendedTarget)
         }
         await reuseController.recordSnippetPaste(

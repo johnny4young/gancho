@@ -24,12 +24,12 @@ enum JSONTextFormatter {
         String(bytes: compactBytes(text), encoding: .utf8) ?? text
     }
 
-    static func prettyPrint(_ text: String) -> String {
-        String(bytes: indented(compactBytes(text)), encoding: .utf8) ?? text
+    static func prettyPrint(_ text: String) throws -> String {
+        String(bytes: try indented(compactBytes(text)), encoding: .utf8) ?? text
     }
 
     /// Pretty-prints with each object's members in key order; duplicate keys keep their order.
-    static func sortKeys(_ text: String) -> String {
+    static func sortKeys(_ text: String) throws -> String {
         let bytes = compactBytes(text)
         let objects = unsortedObjects(in: bytes)
         var output: [UInt8] = []
@@ -54,7 +54,7 @@ enum JSONTextFormatter {
                 break
             }
         }
-        return String(bytes: indented(output), encoding: .utf8) ?? text
+        return String(bytes: try indented(output), encoding: .utf8) ?? text
     }
 
     /// The text without insignificant whitespace, BOM or trailing commas.
@@ -78,7 +78,9 @@ enum JSONTextFormatter {
         return output
     }
 
-    private static func indented(_ compact: [UInt8]) -> [UInt8] {
+    /// Deep nesting can indent a few kilobytes into hundreds of megabytes, so
+    /// it stops at the size limit instead of building the rest.
+    private static func indented(_ compact: [UInt8]) throws -> [UInt8] {
         var output: [UInt8] = []
         var depth = 0
         var previous = space
@@ -86,7 +88,7 @@ enum JSONTextFormatter {
             output.append(newline)
             output.append(contentsOf: repeatElement(space, count: depth * 2))
         }
-        scan(compact) { byte, inString in
+        try scan(compact) { byte, inString in
             let closes = !inString && (byte == closeBrace || byte == closeBracket)
             if closes { depth = max(0, depth - 1) }
             let opened = previous == openBrace || previous == openBracket
@@ -96,6 +98,9 @@ enum JSONTextFormatter {
             if !inString {
                 if byte == openBrace || byte == openBracket { depth += 1 }
                 if byte == colon { output.append(space) }
+            }
+            guard output.count <= DevActions.maximumJSONBytes else {
+                throw DevActions.ActionError.tooLarge
             }
             // String content never counts as structure.
             previous = inString ? quote : byte
@@ -180,16 +185,20 @@ enum JSONTextFormatter {
     }
 
     /// Visits every byte, flagging those that belong to a string literal, quotes included.
-    private static func scan(_ bytes: some Sequence<UInt8>, visit: (UInt8, Bool) -> Void) {
+    private static func scan(
+        _ bytes: some Sequence<UInt8>, visit: (UInt8, Bool) throws -> Void
+    )
+        rethrows
+    {
         var inString = false
         var escaped = false
         for byte in bytes {
             if !inString {
                 inString = byte == quote
-                visit(byte, inString)
+                try visit(byte, inString)
                 continue
             }
-            visit(byte, true)
+            try visit(byte, true)
             if escaped {
                 escaped = false
             } else if byte == backslash {

@@ -30,7 +30,7 @@ extension ClipDetailView {
                     }
                     ForEach(actions) { action in
                         chip(LocalizedStringKey(action.title)) {
-                            showActionResult((try? action.transform(fullText)) ?? "")
+                            runDevAction(action)
                         }
                     }
                     if canTransform { transformMenu }
@@ -68,9 +68,21 @@ extension ClipDetailView {
         .accessibilityIdentifier("transform-menu")
     }
 
-    private func showActionResult(_ text: String) {
+    private func runDevAction(_ action: DevActions.Action) {
+        do {
+            showActionResult(try action.transform(fullText))
+        } catch {
+            showActionResult(nil)
+            actionError =
+                error as? DevActions.ActionError == .tooLarge
+                ? "This clip is too large to transform." : "Couldn’t run that — try again."
+        }
+    }
+
+    private func showActionResult(_ text: String?) {
         smartPasteFailed = false
         translationFailed = false
+        actionError = nil
         actionResult = text
     }
 
@@ -121,6 +133,11 @@ extension ClipDetailView {
             Text("Couldn’t run that — try again.")
                 .foregroundStyle(.secondary)
                 .accessibilityIdentifier("smart-paste-failed-message")
+        }
+        if let actionError {
+            Text(actionError)
+                .foregroundStyle(.secondary)
+                .accessibilityIdentifier("dev-action-error-message")
         }
         if let actionResult, !actionResult.isEmpty {
             Text(actionResult).font(.body.monospaced()).textSelection(.enabled)

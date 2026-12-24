@@ -9,7 +9,7 @@ public enum SnippetDraftSaveError: Error, Equatable {
 public protocol SnippetDraftStoring: Sendable {
     /// Returns false when the original no longer exists as a snippet.
     func updateSnippetDraft(
-        id: UUID, title: String, text: String, keyword: String?
+        id: UUID, title: String, text: String, keyword: String?, isLiteralText: Bool
     ) async throws
         -> Bool
     /// Inserts a freshly classified, safe item with a new identity; never deduplicates.
@@ -21,7 +21,7 @@ public protocol SnippetDraftStoring: Sendable {
 
 extension GRDBClipboardStore: SnippetDraftStoring {
     public func updateSnippetDraft(
-        id: UUID, title: String, text: String, keyword: String?
+        id: UUID, title: String, text: String, keyword: String?, isLiteralText: Bool = false
     ) async throws -> Bool {
         try Task.checkCancellation()
         let trimmed = keyword?.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -36,7 +36,11 @@ extension GRDBClipboardStore: SnippetDraftStoring {
                 row.contentText != nil, row.contentBlobHash == nil
             else { throw SnippetDraftSaveError.protectedContent }
             try Self.writeSnippetEdit(
-                row, title: title, text: text, keyword: trimmed?.isEmpty == false ? trimmed : nil,
+                row,
+                edit: SnippetEdit(
+                    title: title, text: text,
+                    keyword: trimmed?.isEmpty == false ? trimmed : nil,
+                    isLiteralText: isLiteralText),
                 now: now, in: db)
             return true
         }

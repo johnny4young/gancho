@@ -20,8 +20,8 @@ struct GeneralSettingsTab: View {
     @State private var listDensity: PanelListDensity = .standard
     @State private var movePastedToTop = false
     @State private var shortcutWarning: String?
-    @State private var loginNote: String?
-    @State private var transferNote: String?
+    @State private var loginNote: LocalizedStringResource?
+    @State private var transferNote: LocalizedStringResource?
     @State private var restoreInFlight = false
     @State private var pendingRestore: PendingBackupRestore?
     @State private var appliedUITestRestore = false
@@ -71,7 +71,7 @@ struct GeneralSettingsTab: View {
                 syncLaunchAtLogin()
             }
             if let loginNote {
-                Text(verbatim: loginNote)
+                Text(loginNote)
                     .font(.footnote).foregroundStyle(.secondary)
                     .accessibilityIdentifier("launch-at-login-note")
             }
@@ -217,7 +217,7 @@ struct GeneralSettingsTab: View {
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                 if let transferNote {
-                    Text(verbatim: transferNote)
+                    Text(transferNote)
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                         .accessibilityIdentifier("backup-transfer-note")
@@ -271,14 +271,13 @@ struct GeneralSettingsTab: View {
                 try SMAppService.mainApp.unregister()
             }
         } catch {
-            loginNote = String(localized: "Launch at login couldn’t be updated. Try again.")
+            loginNote = "Launch at login couldn’t be updated. Try again."
         }
         let status = SMAppService.mainApp.status
         launchAtLogin = status == .enabled
         if enabled, loginNote == nil, status == .requiresApproval {
-            loginNote = String(
-                localized:
-                    "Allow Gancho in Login Items in System Settings to enable automatic launch.")
+            loginNote =
+                "Allow Gancho in Login Items in System Settings to enable automatic launch."
         }
     }
 
@@ -355,12 +354,12 @@ extension GeneralSettingsTab {
         // discipline as backup: no path, no payload.
         do {
             try model.settingsSnapshot().encoded().write(to: url, options: .atomic)
-            transferNote = String(localized: "Settings exported.")
+            transferNote = "Settings exported."
         } catch {
-            transferNote = String(localized: "Those settings couldn’t be exported.")
+            transferNote = "Those settings couldn’t be exported."
             model.diagnostics.record(
-                String(localized: "Settings"),
-                String(localized: "Settings couldn’t be exported."))
+                AppLanguage.localizedString("Settings"),
+                AppLanguage.localizedString("Settings couldn’t be exported."))
         }
     }
 
@@ -378,14 +377,14 @@ extension GeneralSettingsTab {
                 try await GanchoArchive.export(
                     from: store, to: url, options: .init(excludeSensitive: true),
                     replacement: .replaceExisting)
-                transferNote = String(localized: "Backup saved.")
+                transferNote = "Backup saved."
             } catch {
                 // Same content-free discipline as restore: no paths, no
                 // payloads — one actionable note plus a diagnostics entry.
-                transferNote = String(localized: "That backup couldn’t be created.")
+                transferNote = "That backup couldn’t be created."
                 model.diagnostics.record(
-                    String(localized: "Backup"),
-                    String(localized: "A backup couldn’t be created."))
+                    AppLanguage.localizedString("Backup"),
+                    AppLanguage.localizedString("A backup couldn’t be created."))
                 // The exporter owns and cleans its private stage. The selected
                 // destination may be the user's last usable backup.
             }
@@ -437,7 +436,7 @@ extension GeneralSettingsTab {
         let effectivePolicy = model.retentionPolicy
         let protection: GanchoArchive.RestoreProtection =
             switch choice {
-            case .restoredBoard: .putAtRiskInBoard(name: String(localized: "Restored"))
+            case .restoredBoard: .putAtRiskInBoard(name: AppLanguage.localizedString("Restored"))
             case .pin: .pinAtRisk
             case .keepForever, .restoreAnyway: .none
             }
@@ -452,15 +451,11 @@ extension GeneralSettingsTab {
                 model.notifyStoreChanged(for: .boards)
                 model.syncController.syncNow()
                 if summary.boardsCreated > 0 {
-                    transferNote = String(
-                        localized:
-                            "Restored \(summary.inserted) clips and \(summary.boardsCreated) boards (\(summary.skippedDuplicates) already here)."
-                    )
+                    transferNote =
+                        "Restored \(summary.inserted) clips and \(summary.boardsCreated) boards (\(summary.skippedDuplicates) already here)."
                 } else {
-                    transferNote = String(
-                        localized:
-                            "Restored \(summary.inserted) clips (\(summary.skippedDuplicates) already here)."
-                    )
+                    transferNote =
+                        "Restored \(summary.inserted) clips (\(summary.skippedDuplicates) already here)."
                 }
             } catch {
                 if choice == .keepForever {
@@ -474,10 +469,10 @@ extension GeneralSettingsTab {
     private func recordRestoreFailure() {
         // The selected path and decoder/storage details can contain private
         // filesystem metadata. UI gets one actionable, content-free result.
-        transferNote = String(localized: "That backup couldn’t be restored.")
+        transferNote = "That backup couldn’t be restored."
         model.diagnostics.record(
-            String(localized: "Backup"),
-            String(localized: "A backup couldn’t be restored."))
+            AppLanguage.localizedString("Backup"),
+            AppLanguage.localizedString("A backup couldn’t be restored."))
     }
 
     private func triggerUITestRestoreIfRequested() async {
@@ -539,12 +534,12 @@ extension GeneralSettingsTab {
         guard let data = try? Data(contentsOf: url),
             let snapshot = try? SettingsSnapshot.decode(data)
         else {
-            transferNote = String(localized: "Those settings couldn’t be imported.")
+            transferNote = "Those settings couldn’t be imported."
             return
         }
         model.apply(snapshot)
         panelSize = PanelSizePreset.matching(model.panel.preferredContentSize)
         syncPanelDisplay()
-        transferNote = String(localized: "Settings imported.")
+        transferNote = "Settings imported."
     }
 }

@@ -44,7 +44,7 @@ struct ClipRow: Codable, FetchableRecord, PersistableRecord, Sendable {
         Column("isSensitive"), Column("expiresAt"), Column("tags"), Column("isArchived"),
         Column("isSnippet"), Column("keyword"), Column("uses"),
         Column("contentTypeIdentifier"), Column("imageWidth"), Column("imageHeight"),
-        Column("parts"), Column("lastPastedAt")
+        Column("parts"), Column("lastPastedAt"), Column("isLiteralText")
     ]
 
     /// The same projection for raw SQL, qualified so it can sit beside a join.
@@ -76,6 +76,9 @@ struct ClipRow: Codable, FetchableRecord, PersistableRecord, Sendable {
     var imageHeight: Int?
     var parts: String?
     var lastPastedAt: Date?
+    /// Nil only in rows decoded from an archive written before the column
+    /// existed; `GanchoArchive.restore` settles it before inserting.
+    var isLiteralText: Bool?
 
     init(item: ClipItem) {
         id = item.id.uuidString
@@ -103,6 +106,7 @@ struct ClipRow: Codable, FetchableRecord, PersistableRecord, Sendable {
         imageHeight = item.imageInfo?.height
         parts = item.parts?.encoded
         lastPastedAt = item.lastPastedAt
+        isLiteralText = item.isLiteralText
     }
 
     var item: ClipItem {
@@ -125,7 +129,8 @@ struct ClipRow: Codable, FetchableRecord, PersistableRecord, Sendable {
             keyword: keyword,
             uses: uses,
             imageInfo: imageInfo,
-            parts: ClipParts(encoded: parts)
+            parts: ClipParts(encoded: parts),
+            isLiteralText: isLiteralText ?? false
         )
     }
 
