@@ -10,14 +10,14 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - **Merge an archived history, or undo a restore** (macOS Privacy Center): when
-  Gancho finds a history it had set aside, **Merge clips** adds its clips, boards,
-  pins, saved filters and recipes to the current one without relaunching, and
-  asks first when some clips are past the history limit. **Replace history…** now shows how many clips
-  each history has, and **Undo last restore** brings the replaced one back. A
-  replaced or merged copy is removed after 30 days, counted from this update at
-  the earliest, and the Privacy Center shows the date. A history that was never
-  merged or restored, or that still holds images Gancho couldn’t open, is not
-  removed.
+  Gancho finds a history it had set aside, **Merge clips** adds its clips,
+  boards, pins, saved filters and recipes to the current one without
+  relaunching, and asks first when some clips are past the history limit.
+  **Replace history…** now shows how many clips each history has, and **Undo
+  last restore** brings the replaced one back. A replaced or merged copy is
+  removed after 30 days, counted from this update at the earliest, and the
+  Privacy Center shows the date. A history that was never merged or restored, or
+  that still holds images Gancho couldn’t open, is not removed.
 
 ### Fixed
 
