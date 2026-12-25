@@ -19,5 +19,5 @@ jobs:
       id-token: write
     uses: centinela-dev/centinela/.github/workflows/reusable-centinela-execute.yml@da9d70769d084468be11b98ae11cdd71c72281fa # v1.15.0
     with:
-      runs-on: macos-15
+      runs-on: macos-26
     secrets: inherit

@@ -7,7 +7,7 @@ final class BackupRestoreProtectionUITests: XCTestCase {
     @MainActor
     func testAtRiskBackupOpensProtectionSheetAndAppliesBoardProtection() throws {
         let app = try launchSettingsWindow(
-            extraArguments: ["-ui-test-restore-expired-backup"])
+            extraArguments: ["-ui-test-restore-expired-backup", "-appearance", "light"])
         defer { app.terminate() }
 
         let sheet = app.descendants(matching: .any)["restore-protection-sheet"].firstMatch
@@ -36,7 +36,7 @@ final class BackupRestoreProtectionUITests: XCTestCase {
         XCTAssertFalse(
             app.buttons["restore-protection-option-forever"].firstMatch.exists,
             "Free would archive clips this old, so keeping history forever is not offered")
-        try keepRender(of: "Settings", in: app, named: "Restore protection sheet")
+        try keepRender(of: "@sheet", in: app, named: "Restore protection sheet light")
 
         let confirm = app.buttons["restore-protection-confirm"].firstMatch
         XCTAssertTrue(confirm.appears(within: 3))
@@ -53,11 +53,12 @@ final class BackupRestoreProtectionUITests: XCTestCase {
     @MainActor
     func testCancelDismissesProtectionSheetWithoutRestoring() throws {
         let app = try launchSettingsWindow(
-            extraArguments: ["-ui-test-restore-expired-backup"])
+            extraArguments: ["-ui-test-restore-expired-backup", "-appearance", "dark"])
         defer { app.terminate() }
 
         let cancel = app.buttons["restore-protection-cancel"].firstMatch
         XCTAssertTrue(cancel.appears(within: 8))
+        try keepRender(of: "@sheet", in: app, named: "Restore protection sheet dark")
         cancel.click()
 
         XCTAssertTrue(
@@ -66,6 +67,35 @@ final class BackupRestoreProtectionUITests: XCTestCase {
         XCTAssertFalse(
             app.staticTexts["backup-transfer-note"].firstMatch.exists,
             "Cancelled restore must not report a restore summary")
+    }
+
+    @MainActor
+    func testQuestionWaitsForTheImporterAndRestoreStaysUsable() throws {
+        let app = try launchSettingsWindow(
+            extraArguments: ["-ui-test-restore-expired-backup", "-show-migration-importer"])
+        defer { app.terminate() }
+
+        let importer = app.descendants(matching: .any)["migration-import-sheet"].firstMatch
+        XCTAssertTrue(importer.appears(within: 8))
+        let restore = app.buttons["general-restore-history"].firstMatch
+        XCTAssertTrue(restore.exists)
+        let isBusy = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "isEnabled == false"), object: restore)
+        XCTAssertEqual(
+            XCTWaiter().wait(for: [isBusy], timeout: 10), .completed,
+            "The question never arrived behind the importer")
+        let confirm = app.buttons["restore-protection-confirm"].firstMatch
+        XCTAssertFalse(confirm.exists, "The question must wait for the importer")
+
+        app.sheets.firstMatch.buttons["Done"].firstMatch.click()
+        XCTAssertTrue(confirm.appears(within: 8), "The question was lost with the importer")
+        app.buttons["restore-protection-cancel"].firstMatch.click()
+        XCTAssertTrue(confirm.waitForNonexistence(timeout: 5))
+        let isUsable = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "isEnabled == true"), object: restore)
+        XCTAssertEqual(
+            XCTWaiter().wait(for: [isUsable], timeout: 5), .completed,
+            "Restore stayed disabled after the question closed")
     }
 
     @MainActor

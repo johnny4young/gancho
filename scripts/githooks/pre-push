@@ -1,12 +1,10 @@
 #!/bin/sh
-# Opt-in pre-push gate: runs the CI checks before code leaves the machine
-# (lint always, plus the package unit tests — the no-content-logging and
-# localization gates live there). Installed via `make hooks` (sets
-# core.hooksPath to this directory).
+# Opt-in pre-push gate: runs the local PR gate before code leaves the machine.
+# Installed via `make hooks` (sets core.hooksPath to this directory).
 #
-# Both `make lint` and `make test` need a Swift toolchain, so on a box
-# without one (Linux contributors, doc-only environments) the hook skips
-# with a note instead of blocking the push — CI enforces the same gates.
+# Uses scripts/classify-ci-changes.py on the pushed refs: docs-only pushes run
+# fast metadata/site checks, while Swift or contract changes (and any fallback)
+# run `make check-pr` (lint + package tests + coverage).
 set -e
 
 cd "$(git rev-parse --show-toplevel)"
@@ -16,20 +14,61 @@ cd "$(git rev-parse --show-toplevel)"
 unset $(git rev-parse --local-env-vars)
 
 if ! command -v swift >/dev/null 2>&1; then
-    echo "pre-push: no Swift toolchain found — skipping lint+tests (CI still enforces them)."
+    echo "pre-push: no Swift toolchain found — skipping local checks (CI still enforces them)."
     exit 0
 fi
 
-echo "pre-push: make lint"
-if ! make lint; then
-    echo ""
-    echo "pre-push: lint failed — run 'make format' and re-commit." >&2
-    exit 1
+zero="0000000000000000000000000000000000000000"
+tmp_files=$(mktemp "${TMPDIR:-/tmp}/gancho-pre-push.XXXXXX")
+trap 'rm -f "$tmp_files"' EXIT
+
+has_push_ref=0
+fail_open=0
+
+while read -r _local_ref local_sha _remote_ref remote_sha; do
+    [ -n "${local_sha:-}" ] || continue
+    if [ "$local_sha" = "$zero" ]; then
+        continue
+    fi
+    has_push_ref=1
+    if [ "$remote_sha" = "$zero" ]; then
+        if base=$(git merge-base "$local_sha" origin/main 2>/dev/null) && [ -n "$base" ]; then
+            git diff --name-only "$base..$local_sha" >>"$tmp_files" || fail_open=1
+        else
+            fail_open=1
+        fi
+    else
+        git diff --name-only "$remote_sha..$local_sha" >>"$tmp_files" || fail_open=1
+    fi
+done
+
+if [ "$has_push_ref" -eq 0 ]; then
+    echo "pre-push: branch deletion only — skipping checks."
+    exit 0
 fi
 
-echo "pre-push: make test"
-if ! make test; then
+needs_full=1
+if [ "$fail_open" -eq 0 ] && [ -s "$tmp_files" ] && [ -f scripts/classify-ci-changes.py ]; then
+    if classification=$(python3 scripts/classify-ci-changes.py --event push --files-file "$tmp_files" 2>/dev/null); then
+        if printf '%s\n' "$classification" | grep -qx 'run_macos=false'; then
+            needs_full=0
+        fi
+    fi
+fi
+
+if [ "$needs_full" -eq 0 ]; then
+    echo "pre-push: docs-only changes — running fast release/site checks"
+    if ! make release-check site-check; then
+        echo ""
+        echo "pre-push: fast checks failed — fix before pushing (or bypass once with 'git push --no-verify')." >&2
+        exit 1
+    fi
+    exit 0
+fi
+
+echo "pre-push: make check-pr"
+if ! make check-pr; then
     echo ""
-    echo "pre-push: tests failed — fix before pushing (or bypass once with 'git push --no-verify')." >&2
+    echo "pre-push: check-pr failed — fix before pushing (or bypass once with 'git push --no-verify')." >&2
     exit 1
 fi

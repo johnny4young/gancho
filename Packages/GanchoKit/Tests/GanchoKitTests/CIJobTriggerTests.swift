@@ -5,22 +5,83 @@ import Testing
 struct CIJobTriggerTests {
     private static let events = ["push", "pull_request", "schedule", "workflow_dispatch"]
 
+    private static func workflowSource() throws -> String {
+        try String(
+            contentsOf: LocalizationTests.repoRoot.appendingPathComponent(
+                ".github/workflows/ci.yml"),
+            encoding: .utf8)
+    }
+
     @Test("The iOS simulator check holds a macOS runner only on manual dispatch")
     func iOSCheckSkipsPushesAndPullRequests() throws {
         let condition = try jobCondition("ios-ui")
         let runs = try Self.events.filter {
-            try evaluate(condition, ["github.event_name": $0, "needs.changes.outputs.app": "true"])
+            try evaluate(
+                condition, ["github.event_name": $0, "needs.changes.outputs.run_macos": "true"])
         }
         #expect(runs == ["workflow_dispatch"], "if: \(condition)")
     }
 
-    private func jobCondition(_ job: String) throws -> String {
-        let source = try String(
-            contentsOf: LocalizationTests.repoRoot.appendingPathComponent(
-                ".github/workflows/ci.yml"),
-            encoding: .utf8)
+    @Test("The macOS package test job follows the change classifier routing output")
+    func macOSPackageTestsFollowClassifier() throws {
+        let condition = try jobCondition("test")
+        #expect(try evaluate(condition, ["needs.changes.outputs.run_macos": "true"]))
+        #expect(try !evaluate(condition, ["needs.changes.outputs.run_macos": "false"]))
+    }
+
+    @Test("PR Gate (Linux) aggregates all checks and fails on cancellation")
+    func prGateAggregatesAndFailsOnCancellation() throws {
+        let block = try jobBlock("pr-gate")
+        #expect(block.contains("name: PR Gate (Linux)"))
+        #expect(block.contains("needs: [changes, linux-checks, test]"))
+        #expect(block.contains("if: always()"))
+        #expect(!block.contains("!cancelled()"))
+    }
+
+    @Test("Main CI failure reporting runs only on push and scopes issues: write to the job")
+    func mainFailureReportScopesPermissions() throws {
+        let source = try Self.workflowSource()
+        let parts = source.components(separatedBy: "\n  report-main-failure:\n")
+        let job = try #require(parts.dropFirst().first, "no report-main-failure job")
+        #expect(!parts[0].contains("issues: write"), "only report-main-failure may write issues")
+        #expect(job.contains("needs: [changes, linux-checks, test]"))
+        #expect(job.contains("if: always() && github.event_name == 'push'"))
+        #expect(job.contains("issues: write"))
+        #expect(
+            job.contains(#"[ "$TEST_RESULT" != "success" ] && [ "$TEST_RESULT" != "skipped" ]"#),
+            "must use allowlist semantics so abandoned runs also open an issue")
+    }
+
+    @Test("SwiftPM and Xcode cache keys stay unified across workflows")
+    func cacheKeysAreUnifiedAcrossWorkflows() throws {
+        let workflows = [
+            "ci.yml", "ui-test-focus.yml", "release.yml", "perf.yml", "ui-tests.yml",
+            "signed-handoff.yml"
+        ]
+        for file in workflows {
+            let content = try String(
+                contentsOf: LocalizationTests.repoRoot.appendingPathComponent(
+                    ".github/workflows/\(file)"),
+                encoding: .utf8)
+            #expect(
+                !content.contains("spm-${{ runner.os }}-${{ runner.environment }}-"),
+                "\(file) fragments SwiftPM cache keys by runner.environment")
+            #expect(
+                !content.contains("xcode-spm-${{ runner.os }}-${{ runner.environment }}-"),
+                "\(file) fragments Xcode package cache keys by runner.environment")
+        }
+    }
+
+    private func jobBlock(_ job: String) throws -> String {
+        let source = try Self.workflowSource()
         let block = try #require(source.components(separatedBy: "\n  \(job):\n").dropFirst().first)
-        let lines = block.split(separator: "\n").prefix { $0.hasPrefix("    ") || $0.isEmpty }
+        return block.split(separator: "\n", omittingEmptySubsequences: false)
+            .prefix { $0.hasPrefix("    ") || $0.isEmpty }
+            .joined(separator: "\n")
+    }
+
+    private func jobCondition(_ job: String) throws -> String {
+        let lines = try jobBlock(job).split(separator: "\n")
         let line = try #require(lines.first { $0.hasPrefix("    if: ") })
         return String(line.dropFirst("    if: ".count))
     }

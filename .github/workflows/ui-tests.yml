@@ -54,6 +54,8 @@ jobs:
         with:
           path: build/xcode-packages
           key: xcode-spm-${{ runner.os }}-${{ hashFiles('Dependencies/Package.resolved') }}
+          restore-keys: |
+            xcode-spm-${{ runner.os }}-
 
       - name: Install XcodeGen
         run: brew install xcodegen
@@ -192,6 +194,8 @@ jobs:
         with:
           path: build/xcode-packages
           key: xcode-spm-${{ runner.os }}-${{ hashFiles('Dependencies/Package.resolved') }}
+          restore-keys: |
+            xcode-spm-${{ runner.os }}-
 
       - name: Install XcodeGen
         run: brew install xcodegen
