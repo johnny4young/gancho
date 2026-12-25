@@ -563,15 +563,47 @@ struct SensitiveMaskingTests {
         #expect(SensitiveDataDetector().allFindings(text).isEmpty, "\(text)")
     }
 
+    @Test("A delimiter after an @ in the password does not cut the matched URL")
+    func rawDelimiterAfterAtKeepsTheWholeURL() {
+        let url = "postgres://app:Pass@word<9x@db.example.com/main"
+        let findings = SensitiveDataDetector().allFindings("DATABASE_URL=\(url)")
+        #expect(findings.map(\.matchedFragment) == [url])
+    }
+
+    @Test(
+        "The matched URL is never cut inside the password",
+        arguments: [
+            "https://user:p@ssw0rd99<x7Kq@host.com/repo",
+            "postgres://app:<mQ2vLx7aa@db.example.com/main",
+            "postgres://app:1234<abcdef@db.example.com/main",
+            "postgres://app:12ab<cdefgh@db.example.com/main",
+            "redis://:<mQ2vLx7aa@cache.example.com/0",
+            "postgres://app:{Zk9<mQ2vLx7@db.example.com/main",
+            "postgres://app:%Zk9<mQ2vLx7@db.example.com/main",
+            "https://app:aB3dE9fG7hJ2kL5mN8pQ_<token>@host.example.com/repo"
+        ])
+    func rawDelimiterPasswordShapes(url: String) {
+        let findings = SensitiveDataDetector().allFindings("A=1\nURL=\(url)")
+        #expect(findings.map(\.matchedFragment) == [url])
+    }
+
     @Test(
         "A delimiter after a login's URL is not part of it",
         arguments: [
             #"https://user:hunter2000@host.com/repo""#,
-            #"https://user:hunter2000@host.com/repo","name":"x"}"#
+            #"https://user:hunter2000@host.com/repo","name":"x"}"#,
+            "https://user:hunter2000@host.com/repo<mail@example.com>"
         ])
     func delimiterAfterALoginEndsTheURL(text: String) {
         let findings = SensitiveDataDetector().allFindings(text)
         #expect(findings.map(\.matchedFragment) == ["https://user:hunter2000@host.com/repo"])
+    }
+
+    @Test("A login that reached a dotted host is not extended")
+    func dottedHostEndsTheLogin() {
+        let findings = SensitiveDataDetector()
+            .allFindings("https://user:hunter2000@host.com<mail@example.com>")
+        #expect(findings.map(\.matchedFragment) == ["https://user:hunter2000@host.com"])
     }
 
     @Test(

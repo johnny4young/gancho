@@ -266,18 +266,28 @@ extension SensitiveDataDetector {
             + rawDelimiterLogin + #"(?:[^\s"'`<>]++|'(?![\s,;:)\]}]|$))+"#,
         options: .caseInsensitive)
 
-    /// Lets `user:partial` run past a raw delimiter to its `@`. A port, an IPv6
-    /// host or a code slot before the delimiter is not the start of a password.
+    /// Lets `user:partial` run past a raw delimiter to its `@`, unless the text
+    /// before it is already a whole URL (`host:port`, `@host.tld`) or a code slot.
     private static let rawDelimiterLogin =
-        #"(?:(?!\[)[^\s:/?#@"'`<>]*+:(?!\{|\$\{|%|\d++[^A-Za-z0-9\s"`<>@]*+["`<>])"#
-        + #"[^\s/?#@"`<>]++["`<>][^\s/?#]{0,256}?@)?"#
+        #"(?:(?!\[)"#
+        // A port: a dotted host or `localhost`, or any single label on a web URL.
+        + #"(?!(?:localhost|[^\s:/?#@"'`<>.]*+\.[^\s:/?#@"'`<>]*+"#
+        + #"|(?<!(?:postgres|postgresql|mysql|mongodb|mongodb\+srv|redis|rediss|amqps?)://)"#
+        + #"[^\s:/?#@"'`<>]*+):\d++[^A-Za-z0-9\s"`<>@]*+["`<>])"#
+        + #"[^\s:/?#@"'`<>]*+:"#
+        // Code slots, quoted or whole.
+        + #"(?!["`][$\{%])(?!(?:\$?\{[^{}\s"`<>]*+\}|%(?:[A-Za-z@]|\w++%|\(\w*+\)\w))["`<>])"#
+        // A login that already reached its host.
+        + #"(?![^\s/?#"`<>]{0,256}@(?:(?:localhost|\[[^\]\s]*+\]|[\w-]++(?:\.[\w-]++)++)"#
+        + #"(?::\d*+)?|[\w-]++:\d++)[^A-Za-z0-9\s"`<>@]*+["`<>])"#
+        + #"[^\s/?#"`<>]*+["`<>][^\s/?#]{0,256}?@)?"#
     /// A password slot filled by code: `{password}`, `#{password}`, `[password]`,
     /// `\(password)`, `%s`, `%(password)s`, `%PASSWORD%`.
     private static let templateSlotPattern = compile(
         #"^(?:#?\{.*\}|\[.*\]|\\\(.*\)|%(?:\(\w+\))?[A-Za-z@]|%\w+%)$"#)
-    /// A token prefix followed by a placeholder: `ghp_<your_token>`.
+    /// A known token prefix followed by a placeholder: `ghp_<your_token>`.
     private static let prefixedSlotPattern = compile(
-        #"^(?:[A-Za-z0-9]++[-_])*+<[A-Za-z][A-Za-z0-9_-]*>$"#)
+        #"^(?:gh[pousr]_|github_pat_|glpat-|npm_|sk-|xox[baprs]-)<[A-Za-z][A-Za-z0-9_-]*>$"#)
 
     private static let envVarExpansionPattern = compile(#"^\$[A-Za-z_][A-Za-z0-9_]*$"#)
     private static let functionCallPattern = compile(#"^[A-Za-z_][A-Za-z0-9_.]*\(.*\)$"#)
