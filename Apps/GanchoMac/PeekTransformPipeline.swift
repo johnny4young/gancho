@@ -161,6 +161,7 @@ struct PeekTransformPipeline: View {
                     .foregroundStyle(.secondary)
             }
             .buttonStyle(.plain)
+            .help(Text("Remove step"))
             .accessibilityLabel(Text("Remove step"))
         }
         .panelFont(.caption, .medium)

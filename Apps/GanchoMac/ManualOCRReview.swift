@@ -100,9 +100,10 @@ struct ManualOCRReview: View {
                         .accessibilityIdentifier("ocr-review-copy")
                 }
             }
+            .buttonStyle(GanchoButtonStyle(.secondary))
             .disabled(isWorking)
         }
-        .padding(20).frame(minWidth: 420, minHeight: 280)
+        .padding(20).frame(minWidth: 500, minHeight: 280)
         .onChange(of: model.preferences.isPrivateModePaused) { _, paused in
             if paused {
                 isRevealed = false
@@ -215,7 +216,7 @@ struct ManualOCRReview: View {
         created.isReleasedWhenClosed = false
         created.collectionBehavior = [.moveToActiveSpace]
         created.setContentSize(NSSize(width: 560, height: 400))
-        created.contentMinSize = NSSize(width: 420, height: 280)
+        created.contentMinSize = NSSize(width: 500, height: 280)
         created.center()
         created.delegate = self
         window = created

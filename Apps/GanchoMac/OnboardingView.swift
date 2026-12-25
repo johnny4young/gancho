@@ -73,6 +73,7 @@ struct OnboardingView: View {
                 action == .openAccessibilitySettings
                     ? "open-accessibility-settings" : "onboarding-continue")
         }
+        .buttonStyle(GanchoButtonStyle(.secondary))
     }
 
     private func primaryLabel(_ action: OnboardingAction) -> Text {

@@ -62,6 +62,7 @@ struct SearchTokenChips: View {
                     Image(systemName: "xmark").panelFont(size: 8, .bold)
                 }
                 .buttonStyle(.plain)
+                .help(Text("Remove filter"))
                 .accessibilityLabel(Text("Remove filter"))
                 .accessibilityIdentifier("search-token-remove-\(chip.key.rawValue)")
             }

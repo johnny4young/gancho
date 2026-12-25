@@ -112,6 +112,7 @@ struct SnippetFillSheet: View {
                     .ganchoButtonStyle(.primary)
                     .accessibilityIdentifier("fill-insert")
             }
+            .buttonStyle(GanchoButtonStyle(.secondary))
         }
         .padding(GanchoTokens.Spacing.lg)
         .frame(width: 420)
