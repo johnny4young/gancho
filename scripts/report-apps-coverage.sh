@@ -86,16 +86,29 @@ PY
 	python3 -c "$program" "$1"
 }
 
-# About 2 MB of JSON in the `--only-targets` shape, well past ARG_MAX: filler
+# Sized past ARG_MAX on both macOS (1 MiB) and Linux (2+ MiB): filler
 # dependency targets with an app target at each end.
 large_report_fixture() {
-	local index products='/Users/runner/Library/Developer/Xcode/DerivedData/Gancho/Build/Products/Debug'
-	printf '[{"name":"GanchoiOS.app","executableLines":10,"coveredLines":3},'
-	for ((index = 0; index < 10000; index++)); do
-		printf '{"name":"Dependency%d","buildProductPath":"%s/Dependency%d.framework/Dependency%d","executableLines":100,"coveredLines":10},' \
-			"$index" "$products" "$index" "$index"
-	done
-	printf '{"name":"GanchoWidgets.appex","executableLines":10,"coveredLines":7}]'
+	python3 - "$(getconf ARG_MAX)" <<'PY'
+import sys
+
+arg_max = int(sys.argv[1])
+products = "/Users/runner/Library/Developer/Xcode/DerivedData/Gancho/Build/Products/Debug"
+sample = (
+    '{"name":"Dependency0","buildProductPath":"'
+    + products
+    + '/Dependency0.framework/Dependency0","executableLines":100,"coveredLines":10},'
+)
+count = max(10000, (arg_max // len(sample)) + 256)
+chunks = ['[{"name":"GanchoiOS.app","executableLines":10,"coveredLines":3},']
+chunks.extend(
+    f'{{"name":"Dependency{i}","buildProductPath":"{products}/Dependency{i}.framework/Dependency{i}",'
+    f'"executableLines":100,"coveredLines":10}},'
+    for i in range(count)
+)
+chunks.append('{"name":"GanchoWidgets.appex","executableLines":10,"coveredLines":7}]')
+sys.stdout.write("".join(chunks))
+PY
 }
 
 self_test() {

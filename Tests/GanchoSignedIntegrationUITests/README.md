@@ -65,9 +65,10 @@ and signature/driver metadata for 14 days. Certificate files, keychains, and app
 binaries are not uploaded. Temporary signing material is removed on success or
 failure. These are integration checks, not notarization or release publication.
 
-The required `Build macOS + iOS apps` job in `ci.yml` also runs the startup,
-onboarding, Settings, and migration regressions. Both run on pull requests;
-`main` does not rerun them, because a pull request must be up to date to merge.
+The manual `Build macOS + iOS apps` job in `ci.yml` (`workflow_dispatch`, also
+run locally via `make test-ui`) covers the startup, onboarding, Settings, and
+migration regressions. Signed handoff runs via manual `workflow_dispatch` on
+`.github/workflows/signed-handoff.yml`.
 KeyboardShortcuts remains pinned to the unmodified 3.0.1 release.
 
 Disk image packaging and

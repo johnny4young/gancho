@@ -46,6 +46,8 @@ jobs:
         with:
           path: build/xcode-packages
           key: xcode-spm-${{ runner.os }}-${{ hashFiles('Dependencies/Package.resolved') }}
+          restore-keys: |
+            xcode-spm-${{ runner.os }}-
 
       - name: Generate and check isolated test scheme
         run: |

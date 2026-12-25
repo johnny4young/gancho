@@ -37,14 +37,15 @@ PRs and commits describe the functionality they deliver.
 - One coherent change per branch. Keep the PR reviewable; split unrelated work.
 - Open the PR against `main` (`gh pr create --base main`). Use Conventional
   Commits for the title and messages.
-- **CI must be green before merge.** The `CI` workflow builds the macOS and iOS
-  apps, runs the package test suite with coverage (≥ 80% floor), and enforces
-  swift-format + SwiftLint and the metadata/site/product-truth gates. Run the
-  same checks locally first with `make lint` and `make test`.
-- PRs merge with a **merge commit**. `main` requires the branch to be up to
-  date, both required checks to pass (`Lint, package tests & coverage` and
-  `Build macOS + iOS apps`) and every review thread to be resolved. **The branch
-  is deleted automatically on merge** — start each new change from a fresh
-  branch off the updated `main` rather than reusing a merged one.
+- **CI must be green before merge.** The `CI` workflow runs `PR Gate (Linux)` on
+  every pull request (swift-format, SwiftLint, dependency locks, release/site/product-truth
+  checks, and script self-tests). The macOS package test + coverage (≥ 80% floor)
+  suite runs automatically on `push: main` (swift/contract changes), external forks,
+  bot or non-maintainer commits, manifest changes (`Package.swift`, `Package.resolved`,
+  `project.yml`), and PRs labeled `ci: macos` (add the label and choose **Re-run all jobs**).
+  Run `make check-pr` locally before pushing.
+- PRs merge with a **merge commit** once `PR Gate (Linux)` passes and every review
+  thread is resolved. **The branch is deleted automatically on merge** — start each
+  new change from a fresh branch off the updated `main` rather than reusing a merged one.
 - Don't put internal planning identifiers in code comments, commit messages, or
   PR text; the product-truth gate rejects them.
