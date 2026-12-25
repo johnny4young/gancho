@@ -157,13 +157,12 @@ struct OnboardingStepHeader<Icon: View>: View {
         VStack(alignment: .leading, spacing: GanchoTokens.Spacing.xs) {
             icon.accessibilityHidden(true)
             Text(title)
-                .font(.system(size: 19, weight: .heavy))
-                .tracking(-0.19)
+                .panelFont(size: 27, design: .serif)
                 .accessibilityAddTraits(.isHeader)
             message
-                .font(.system(size: 12.5))
+                .panelFont(size: 12.5)
                 .foregroundStyle(.secondary)
-                .lineSpacing(3)
+                .lineSpacing(2)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }

@@ -55,7 +55,7 @@ private struct CopyHUDView: View {
                         .accessibilityIdentifier(hud.identifier)
                     if let detail = hud.detail {
                         Text(verbatim: detail)
-                            .font(.caption)
+                            .panelFont(.caption)
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                             .truncationMode(.middle)
@@ -96,7 +96,7 @@ private struct CopyHUDView: View {
         if let content = hud.content {
             Text(verbatim: content).font(GanchoType.font(.data, size: 14))
         } else {
-            Text(hud.title).font(.body.weight(.semibold))
+            Text(hud.title).panelFont(.body, .semibold)
         }
     }
 

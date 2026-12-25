@@ -17,6 +17,9 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
   the second buttons in onboarding, import and the review sheets share one style.
   The menu bar's capture toggle shows a play icon while paused, and icon-only
   remove and dismiss buttons name what they do when you hover them.
+- **One typeface family across the Mac app** (macOS): onboarding, the Pro window,
+  the import sheet, toasts and the copy HUD now set their titles in Instrument
+  Serif and their text in Geist, like the panel and Library.
 
 ### Fixed
 
