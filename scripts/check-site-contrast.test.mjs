@@ -166,6 +166,16 @@ test('showcase panel styles and switcher controls meet 4.5:1 across all appearan
   assert.ok(panelRule.includes('color: var(--text-primary)'), '.panel sets color: var(--text-primary)');
   const solidRule = style('.panel[data-panel-surface="solid"]');
   assert.ok(solidRule.includes('var(--panel-solid-bg)'), 'solid panel uses --panel-solid-bg');
+  for (const [selector, foreground, background] of [
+    ['.clip .p', '--text-tertiary', null],
+    ['.clip:not(.sel):hover', null, '--panel-control'],
+    ['.keycap', '--text-secondary', '--panel-control'],
+    ['.keycap.ret', '--panel-on-lime', '--panel-lime'],
+  ]) {
+    const rule = style(selector);
+    if (foreground) assert.ok(rule.includes(`color: var(${foreground})`), selector);
+    if (background) assert.ok(rule.includes(`background: var(${background})`), selector);
+  }
 
   for (const [theme, palette] of Object.entries(themeTokens())) {
     const appBg = color(palette['--surface-app'], palette);
@@ -187,9 +197,11 @@ test('showcase panel styles and switcher controls meet 4.5:1 across all appearan
 
   for (const [panelTheme, palette] of Object.entries(panelThemes())) {
     const selection = color(palette['--surface-selection'], palette);
+    const control = color(palette['--panel-control'], palette);
+    const returnRatio = contrast(color(palette['--panel-on-lime'], palette), color(palette['--panel-lime'], palette));
+    assert.ok(returnRatio >= 4.5, `${panelTheme} Return keycap: ${returnRatio.toFixed(6)}:1`);
     const sheen = color(palette['--panel-glass-sheen'], palette);
     const textTokens = ['--text-primary', '--text-secondary', '--text-tertiary', '--accent-text'];
-    const kindTokens = ['--kind-url', '--kind-color', '--kind-code', '--kind-image', '--kind-secret'];
     const surfaceKinds = [
       ['solid', '--panel-solid-bg', false],
       ['glass', '--panel-glass-bg', false],
@@ -212,12 +224,11 @@ test('showcase panel styles and switcher controls meet 4.5:1 across all appearan
           assert.ok(baseRatio >= 4.5, `${panelTheme}-${surfaceKind} over ${bgName} ${token}: ${baseRatio.toFixed(6)}:1`);
           assert.ok(selRatio >= 4.5, `${panelTheme}-${surfaceKind} selected over ${bgName} ${token}: ${selRatio.toFixed(6)}:1`);
         }
-        for (const token of kindTokens) {
-          const fg = color(palette[token], palette);
-          const iconBg = over([fg[0], fg[1], fg[2], 0.16], selected);
-          const iconRatio = contrast(fg, iconBg);
-          assert.ok(iconRatio >= 3.0, `${panelTheme}-${surfaceKind} over ${bgName} ${token} icon: ${iconRatio.toFixed(6)}:1`);
-        }
+        const hovered = over(control, base);
+        const rowRatio = contrast(color(palette['--text-tertiary'], palette), hovered);
+        assert.ok(rowRatio >= 4.5, `${panelTheme}-${surfaceKind} hovered row over ${bgName}: ${rowRatio.toFixed(6)}:1`);
+        const keycapRatio = contrast(color(palette['--text-secondary'], palette), over(control, hovered));
+        assert.ok(keycapRatio >= 4.5, `${panelTheme}-${surfaceKind} keycap over ${bgName}: ${keycapRatio.toFixed(6)}:1`);
       }
     }
   }
