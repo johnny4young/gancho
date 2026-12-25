@@ -262,17 +262,22 @@ extension SensitiveDataDetector {
     /// It ends at whitespace, a double quote, a backtick or an angle bracket. A
     /// single quote ends it only where it closes one, since passwords may hold it.
     private static let credentialURLPattern = compile(
-        #"(?<![A-Za-z0-9])(?:"# + loginURLSchemes.joined(separator: "|")
-            + #")(?:[^\s"'`<>]++|'(?![\s,;:)\]}]|$))+"#,
+        #"(?<![A-Za-z0-9])(?:"# + loginURLSchemes.joined(separator: "|") + ")"
+            + rawDelimiterLogin + #"(?:[^\s"'`<>]++|'(?![\s,;:)\]}]|$))+"#,
         options: .caseInsensitive)
-    /// A web `host.tld:port` closed by a delimiter: the later `@` is not its login.
-    private static let webPortThenDelimiterPattern = compile(
-        #"^[a-z0-9]+://(?:localhost|[^/?#@:]+\.[^/?#@:]+):\d{1,5}["`<>,]"#,
-        options: .caseInsensitive)
+
+    /// Lets `user:partial` run past a raw delimiter to its `@`. A port, an IPv6
+    /// host or a code slot before the delimiter is not the start of a password.
+    private static let rawDelimiterLogin =
+        #"(?:(?!\[)[^\s:/?#@"'`<>]*+:(?!\{|\$\{|%|\d++[^A-Za-z0-9\s"`<>@]*+["`<>])"#
+        + #"[^\s/?#@"`<>]++["`<>][^\s/?#]{0,256}?@)?"#
     /// A password slot filled by code: `{password}`, `#{password}`, `[password]`,
     /// `\(password)`, `%s`, `%(password)s`, `%PASSWORD%`.
     private static let templateSlotPattern = compile(
         #"^(?:#?\{.*\}|\[.*\]|\\\(.*\)|%(?:\(\w+\))?[A-Za-z@]|%\w+%)$"#)
+    /// A token prefix followed by a placeholder: `ghp_<your_token>`.
+    private static let prefixedSlotPattern = compile(
+        #"^(?:[A-Za-z0-9]++[-_])*+<[A-Za-z][A-Za-z0-9_-]*>$"#)
 
     private static let envVarExpansionPattern = compile(#"^\$[A-Za-z_][A-Za-z0-9_]*$"#)
     private static let functionCallPattern = compile(#"^[A-Za-z_][A-Za-z0-9_.]*\(.*\)$"#)
@@ -552,38 +557,11 @@ extension SensitiveDataDetector {
     /// exception covers that URL and nothing around it.
     private static func credentialURLs(in text: String) -> [String] {
         guard text.contains("://") else { return [] }
-        let lines = delimitedCredentialURLLines(in: text)
-        let matches = allMatches(of: credentialURLPattern, in: text).compactMap(credentialURL)
-        // A match that stops at a delimiter inside a line's password is only its prefix.
-        return lines + matches.filter { match in !lines.contains { $0.hasPrefix(match) } }
-    }
-
-    /// Lines that are one URL, bare or `[export ]NAME=url`, with a raw `"`, backtick,
-    /// `<` or `>`, which a password may hold but `credentialURLPattern` stops at.
-    private static func delimitedCredentialURLLines(in text: String) -> [String] {
-        text.split(whereSeparator: \.isNewline).compactMap { line in
-            var token = line.trimmingCharacters(in: .whitespaces)
-            if token.hasPrefix("export ") {
-                token = token.dropFirst(7).trimmingCharacters(in: .whitespaces)
-            }
-            guard !token.contains(where: \.isWhitespace) else { return nil }
-            if let eq = token.firstIndex(of: "="),
-                token[..<eq].allSatisfy({ $0.isLetter || $0.isNumber || $0 == "_" })
-            {
-                token = unquoteValue(String(token[token.index(after: eq)...])).0
-            }
-            guard token.contains(where: { "\"`<>".contains($0) }),
-                serviceURISchemes.contains(where: { token.lowercased().hasPrefix($0) })
-                    || !matches(webPortThenDelimiterPattern, in: String(token.prefix(2_048)))
-            else { return nil }
-            return credentialURL(token)
+        return allMatches(of: credentialURLPattern, in: text).compactMap { match in
+            let url = match.prefix(2_048)
+                .trimmingCharacters(in: CharacterSet(charactersIn: ")]},;.'\\"))
+            return isURLWithEmbeddedCredential(url) ? url : nil
         }
-    }
-
-    private static func credentialURL(_ candidate: String) -> String? {
-        let url = candidate.prefix(2_048)
-            .trimmingCharacters(in: CharacterSet(charactersIn: ")]},;.'\\"))
-        return isURLWithEmbeddedCredential(url) ? url : nil
     }
 
     private static func isURLWithEmbeddedCredential(_ token: String) -> Bool {
@@ -594,11 +572,10 @@ extension SensitiveDataDetector {
                 || urlSchemes.contains(where: { $0.hasSuffix("://") && lowered.hasPrefix($0) }),
             let password = embeddedPassword(in: token, isService: isService)
         else { return false }
-        // `:"${PASSWORD}"@` is still a slot.
-        let slot = unquoteValue(password).0
-        return !exampleURLPasswords.contains(slot.lowercased())
-            && !matches(templateSlotPattern, in: slot)
-            && !isNonSecretContextValue(slot, wasQuoted: false)
+        return !exampleURLPasswords.contains(password.lowercased())
+            && !matches(templateSlotPattern, in: password)
+            && !matches(prefixedSlotPattern, in: password)
+            && !isNonSecretContextValue(password, wasQuoted: false)
     }
 
     /// The URL's password when it is long enough to be one. A database login is

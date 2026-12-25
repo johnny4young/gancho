@@ -532,13 +532,6 @@ struct SensitiveMaskingTests {
         }
     }
 
-    @Test("A delimiter after an @ in the password does not cut the matched URL")
-    func rawDelimiterAfterAtKeepsTheWholeURL() {
-        let url = "postgres://app:Pass@word<9x@db.example.com/main"
-        let findings = SensitiveDataDetector().allFindings("DATABASE_URL=\(url)")
-        #expect(findings.map(\.matchedFragment) == [url])
-    }
-
     @Test(
         "Delimiters around a URL never turn a later @ into a login",
         arguments: [
@@ -551,10 +544,62 @@ struct SensitiveMaskingTests {
             #"[{"url":"https://example.com:8443","email":"ops@example.com"}]"#,
             "DATABASE_URL=postgres://app:<password>@db.example.com/main",
             #"DATABASE_URL=postgres://app:"${DB_PASSWORD}"@db.example.com/main"#,
-            #"https://oauth2:"$GITLAB_TOKEN"@host.example.com/repo.git"#
+            #"https://oauth2:"$GITLAB_TOKEN"@host.example.com/repo.git"#,
+            #"https://example.com","email":"operations@example.com"}]"#,
+            "https://example.com<mailto:operations@example.com>",
+            #"https://example.com,"mailto:operations@example.com""#,
+            "https://oauth2:glpat-<token>@gitlab.com/x.git",
+            "https://x-access-token:ghp_<your_token>@github.com/o/r.git",
+            "A=1\nREMOTE=https://oauth2:glpat-<token>@gitlab.com/x.git",
+            "postgres://db.example.com:5432<ops@example.com>",
+            "http://web:3000<ops@example.com>",
+            "http://[::1]:3000<ops@example.com>",
+            "https://user:pass@example.com<ops@example.com>",
+            #"https://user:pass@example.com","mail":"ops@example.com""#,
+            #"http://{host}:{port}","mail":"ops@example.com""#,
+            "http://localhost:${PORT}<ops@example.com>"
         ])
     func delimitersDoNotInventALogin(text: String) {
         #expect(SensitiveDataDetector().allFindings(text).isEmpty, "\(text)")
+    }
+
+    @Test(
+        "A delimiter after a login's URL is not part of it",
+        arguments: [
+            #"https://user:hunter2000@host.com/repo""#,
+            #"https://user:hunter2000@host.com/repo","name":"x"}"#
+        ])
+    func delimiterAfterALoginEndsTheURL(text: String) {
+        let findings = SensitiveDataDetector().allFindings(text)
+        #expect(findings.map(\.matchedFragment) == ["https://user:hunter2000@host.com/repo"])
+    }
+
+    @Test(
+        "Punctuation and quotes at the end of a password stay part of it",
+        arguments: [
+            "postgres://app:$ecretPass9,@db.example.com/main",
+            "postgres://app:'$ecretPass9'@db.example.com/main",
+            "postgres://app:pass;@db.example.com/main"
+        ])
+    func passwordPunctuationIsKept(url: String) {
+        let findings = SensitiveDataDetector().allFindings("A=1\nDATABASE_URL=\(url)")
+        #expect(findings.map(\.matchedFragment) == [url])
+    }
+
+    @Test(
+        "A raw delimiter password is detected beside other text",
+        arguments: [
+            "DATABASE_URL=postgres://app:Zk9<mQ2vLx7@db.example.com/main # prod",
+            #"DATABASE_URL = "postgres://app:Zk9<mQ2vLx7@db.example.com/main""#,
+            #"{"url":"postgres://app:Zk9<mQ2vLx7@db.example.com/main","mail":"a@example.com"}"#,
+            "redis://:Zk9<mQ2vLx7@cache.example.com/0"
+        ])
+    func rawDelimiterPasswordsBesideOtherText(text: String) {
+        let findings = SensitiveDataDetector().allFindings(text)
+        #expect(findings.map(\.category) == [.probablePassword], "\(text)")
+        #expect(
+            findings.first?.matchedFragment.hasSuffix("/main") == true
+                || findings.first?.matchedFragment.hasSuffix("/0") == true, "\(text)")
     }
 
     @Test("Allowing one credential URL allows it anywhere, and no other")

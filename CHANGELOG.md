@@ -26,8 +26,8 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Logins inside URLs are caught in more places** (macOS, iOS): a URL that
   carries a password now counts as a secret in YAML, JSON, spaced assignments
   and commands such as `docker run -e` or `git clone`, not only on a line of its
-  own. A password with a raw `"`, backtick, `<` or `>` is still caught in a URL
-  on its own line or in a `NAME=url` line. Database URLs count from four characters. "Not a secret" now remembers the
+  own. A password with a raw `"`, backtick, `<` or `>` after its first character
+  is caught too. Database URLs count from four characters. "Not a secret" now remembers the
   URL instead of its whole line, so a `NAME=url` line you allowed before can be
   masked once more.
 - Align post-release documentation, the bilingual website, the Sparkle feed
