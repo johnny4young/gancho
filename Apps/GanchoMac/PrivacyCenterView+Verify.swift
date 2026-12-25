@@ -103,8 +103,24 @@ extension PrivacyCenterView {
         .accessibilityIdentifier("privacy-verify-result")
     }
 
-    var archivedHistoryRecoveryCard: some View {
-        archiveCardContent
+    /// The questions the archive cards ask. They hang on the window, since a card
+    /// can go away while its question is open.
+    func archiveQuestions(on content: some View) -> some View {
+        swapQuestions(on: deletionQuestions(on: content))
+            .sheet(item: pendingArchiveMerge) { pending in
+                BackupRestoreProtectionSheet(
+                    inspection: pending.inspection,
+                    onConfirm: { choice in
+                        runArchiveRestoreAction {
+                            await model.confirmArchiveMerge(pending, choice: choice)
+                        }
+                    },
+                    onCancel: { model.archiveMerge.cancel() })
+            }
+    }
+
+    private func deletionQuestions(on content: some View) -> some View {
+        content
             .alert("Delete archived copies?", isPresented: $confirmsArchivedCopiesDeletion) {
                 Button("Delete", role: .destructive) {
                     runArchiveRestoreAction { await model.deleteArchivedCopies() }
@@ -114,28 +130,6 @@ extension PrivacyCenterView {
                 Text(
                     // swiftlint:disable:next line_length
                     "Archived and replaced histories on this Mac are permanently deleted and can’t be restored. Your current history stays."
-                )
-            }
-            .alert(
-                "Replace current history?",
-                isPresented: Binding(
-                    get: { pendingArchiveToRestore != nil },
-                    set: { if !$0 { pendingArchiveToRestore = nil } }),
-                presenting: pendingArchiveToRestore
-            ) { archive in
-                Button("Replace and Relaunch", role: .destructive) {
-                    pendingArchiveToRestore = nil
-                    // Refused, without a relaunch, while another archive action runs.
-                    runArchiveRestoreAction {
-                        if await model.scheduleArchiveRestore(archive) {
-                            model.relaunchAfterArchiveRestore()
-                        }
-                    }
-                }
-                Button("Cancel", role: .cancel) { pendingArchiveToRestore = nil }
-            } message: { archive in
-                Text(
-                    "This replaces your current \(model.currentClipCountForPrivacy) clips with \(archive.clipCount) archived clips. Your current history will be kept for 30 days so you can undo this restore."
                 )
             }
             .alert(
@@ -155,6 +149,38 @@ extension PrivacyCenterView {
                     "Its \(archive.clipCount) clips are permanently deleted from this Mac. Your current history stays."
                 )
             }
+    }
+
+    private func swapQuestions(on content: some View) -> some View {
+        content
+            .alert(
+                "Replace current history?",
+                isPresented: Binding(
+                    get: { pendingArchiveToRestore != nil },
+                    set: { if !$0 { pendingArchiveToRestore = nil } }),
+                presenting: pendingArchiveToRestore
+            ) { archive in
+                Button("Replace and Relaunch", role: .destructive) {
+                    pendingArchiveToRestore = nil
+                    // Refused, without a relaunch, while another archive action runs.
+                    runArchiveRestoreAction {
+                        if await model.scheduleArchiveRestore(archive) {
+                            model.relaunchAfterArchiveRestore()
+                        }
+                    }
+                }
+                Button("Cancel", role: .cancel) { pendingArchiveToRestore = nil }
+            } message: { archive in
+                if let current = model.currentClipCountForPrivacy {
+                    Text(
+                        "This replaces your current \(current) clips with \(archive.clipCount) archived clips. Your current history will be kept for 30 days so you can undo this restore."
+                    )
+                } else {
+                    Text(
+                        "Your current history can’t be read. Gancho sets it aside and replaces it with \(archive.clipCount) archived clips."
+                    )
+                }
+            }
             .alert(
                 "Undo last restore?",
                 isPresented: Binding(
@@ -172,19 +198,15 @@ extension PrivacyCenterView {
                 }
                 Button("Cancel", role: .cancel) { pendingUndoRestore = nil }
             } message: { archive in
-                Text(
-                    "This restores your previous \(archive.clipCount) clips and sets aside your current \(model.currentClipCountForPrivacy) clips as an archived history you can merge later."
-                )
-            }
-            .sheet(item: pendingArchiveMerge) { pending in
-                BackupRestoreProtectionSheet(
-                    inspection: pending.inspection,
-                    onConfirm: { choice in
-                        runArchiveRestoreAction {
-                            await model.confirmArchiveMerge(pending, choice: choice)
-                        }
-                    },
-                    onCancel: { model.archiveMerge.cancel() })
+                if let current = model.currentClipCountForPrivacy {
+                    Text(
+                        "This restores your previous \(archive.clipCount) clips and sets aside your current \(current) clips as an archived history you can merge later."
+                    )
+                } else {
+                    Text(
+                        "Your current history can’t be read. Gancho sets it aside and restores your previous \(archive.clipCount) clips."
+                    )
+                }
             }
     }
 
@@ -194,10 +216,12 @@ extension PrivacyCenterView {
             set: { if $0 == nil { model.archiveMerge.cancel() } })
     }
 
+    /// One Form section per card, so several archives scroll with the rest.
     @ViewBuilder
-    private var archiveCardContent: some View {
+    var archiveSections: some View {
         if model.interruptedArchiveRestore {
             archiveRecoveryCard(
+                id: "privacy-archive-restore-interrupted",
                 title: Text("Couldn’t finish restoring"),
                 detail: nil,
                 stackedActions: true,
@@ -216,9 +240,9 @@ extension PrivacyCenterView {
                 }
                 .disabled(model.archiveActionInFlight)
             )
-            .accessibilityIdentifier("privacy-archive-restore-interrupted")
         } else if model.pendingArchiveRestore {
             archiveRecoveryCard(
+                id: "privacy-archive-restore-scheduled",
                 title: Text("Archived history restore scheduled"),
                 detail: Text("Restart Gancho to finish restoring your archived clips."),
                 stackedActions: true,
@@ -232,23 +256,21 @@ extension PrivacyCenterView {
                 }
                 .disabled(model.archiveActionInFlight)
             )
-            .accessibilityIdentifier("privacy-archive-restore-scheduled")
         } else {
-            VStack(spacing: GanchoTokens.Spacing.sm) {
-                ForEach(model.recoverableArchives) { archive in
-                    archiveRecoveryCard(
-                        title: Text("Archived history found"),
-                        detail: Text(
-                            "\(archive.clipCount) clips set aside on \(archive.archivedAt.formatted(date: .abbreviated, time: .omitted)) can be merged into your history."
-                        ),
-                        stackedActions: true,
-                        action: HStack(spacing: GanchoTokens.Spacing.xs) {
-                            Button("Delete…") { pendingArchiveDeletion = archive }
-                                .disabled(model.archiveActionInFlight)
-                                .accessibilityIdentifier("privacy-delete-archive-button")
-                            Button("Replace history…") { pendingArchiveToRestore = archive }
-                                .disabled(model.archiveActionInFlight)
-                                .accessibilityIdentifier("privacy-restore-archive-button")
+            ForEach(model.recoverableArchives) { archive in
+                archiveRecoveryCard(
+                    id: "privacy-archive-recovery-card",
+                    title: Text("Archived history found"),
+                    detail: recoverableDetail(for: archive),
+                    stackedActions: true,
+                    action: HStack(spacing: GanchoTokens.Spacing.xs) {
+                        Button("Delete…") { pendingArchiveDeletion = archive }
+                            .disabled(model.archiveActionInFlight)
+                            .accessibilityIdentifier("privacy-delete-archive-button")
+                        Button("Replace history…") { pendingArchiveToRestore = archive }
+                            .disabled(model.archiveActionInFlight)
+                            .accessibilityIdentifier("privacy-restore-archive-button")
+                        if model.currentClipCountForPrivacy != nil {
                             Button("Merge clips") {
                                 runArchiveRestoreAction {
                                     await model.mergeRecoverableArchive(archive)
@@ -258,42 +280,53 @@ extension PrivacyCenterView {
                             .disabled(model.archiveActionInFlight)
                             .accessibilityIdentifier("privacy-merge-archive-button")
                         }
-                    )
-                    .accessibilityIdentifier("privacy-archive-recovery-card")
-                }
+                    }
+                )
+            }
 
-                if let replaced = model.replacedArchives.first {
-                    archiveRecoveryCard(
-                        title: Text("Undo last restore"),
-                        detail: undoRestoreDetail(for: replaced),
-                        action: Button("Undo last restore…") { pendingUndoRestore = replaced }
-                            .disabled(model.archiveActionInFlight)
-                            .accessibilityIdentifier("privacy-undo-last-restore-button")
-                    )
-                    .accessibilityIdentifier("privacy-archive-undo-card")
-                }
+            if let replaced = model.replacedArchives.first {
+                archiveRecoveryCard(
+                    id: "privacy-archive-undo-card",
+                    title: Text("Undo last restore"),
+                    detail: undoRestoreDetail(for: replaced),
+                    action: Button("Undo last restore…") { pendingUndoRestore = replaced }
+                        .disabled(model.archiveActionInFlight)
+                        .accessibilityIdentifier("privacy-undo-last-restore-button")
+                )
+            }
 
-                if model.archivedCopies.folders > 0 {
-                    archiveRecoveryCard(
-                        title: Text("Archived copies"),
-                        detail: archivedCopiesDetail,
-                        action: deleteArchivedCopiesButton
-                    )
-                    .accessibilityIdentifier("privacy-archived-copies-card")
-                }
+            if model.archivedCopies.folders > 0 {
+                archiveRecoveryCard(
+                    id: "privacy-archived-copies-card",
+                    title: Text("Archived copies"),
+                    detail: archivedCopiesDetail,
+                    action: deleteArchivedCopiesButton
+                )
             }
         }
     }
 
+    private func recoverableDetail(for archive: RecoverableStoreArchive) -> Text {
+        let dateText = archive.archivedAt.formatted(date: .abbreviated, time: .omitted)
+        guard model.currentClipCountForPrivacy != nil else {
+            return Text("\(archive.clipCount) clips set aside on \(dateText).")
+        }
+        return Text(
+            "\(archive.clipCount) clips set aside on \(dateText) can be merged into your history.")
+    }
+
     private func undoRestoreDetail(for archive: RecoverableStoreArchive) -> Text {
+        guard let current = model.currentClipCountForPrivacy else {
+            return Text("Restore \(archive.clipCount) replaced clips.")
+        }
         if let expiresAt = archive.expiresAt {
             let dateText = expiresAt.formatted(date: .abbreviated, time: .omitted)
             return Text(
-                "Restore \(archive.clipCount) replaced clips over your current \(model.currentClipCountForPrivacy). Kept until \(dateText)."
+                "Restore \(archive.clipCount) replaced clips over your current \(current). Kept until \(dateText)."
             )
         }
         return Text(
-            "Restore \(archive.clipCount) replaced clips over your current \(model.currentClipCountForPrivacy)."
+            "Restore \(archive.clipCount) replaced clips over your current \(current)."
         )
     }
 
@@ -318,41 +351,30 @@ extension PrivacyCenterView {
     }
 
     private func archiveRecoveryCard(
-        title: Text, detail: Text?, stackedActions: Bool = false, action: some View
+        id: String, title: Text, detail: Text?, stackedActions: Bool = false, action: some View
     ) -> some View {
-        Group {
-            if stackedActions {
-                VStack(alignment: .leading, spacing: GanchoTokens.Spacing.sm) {
-                    archiveCardHeader(title: title, detail: detail)
-                    HStack(spacing: GanchoTokens.Spacing.xs) {
+        Section {
+            Group {
+                if stackedActions {
+                    VStack(alignment: .leading, spacing: GanchoTokens.Spacing.sm) {
+                        archiveCardHeader(title: title, detail: detail)
+                        action
+                            .fixedSize()
+                            .frame(maxWidth: .infinity, alignment: .trailing)
+                    }
+                } else {
+                    HStack(spacing: GanchoTokens.Spacing.sm) {
+                        archiveCardHeader(title: title, detail: detail)
                         Spacer(minLength: 0)
                         action
                             .fixedSize()
                     }
                 }
-            } else {
-                HStack(spacing: GanchoTokens.Spacing.sm) {
-                    archiveCardHeader(title: title, detail: detail)
-                    Spacer(minLength: 0)
-                    action
-                        .fixedSize()
-                }
             }
+            // The card's own id must not replace its buttons'.
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier(id)
         }
-        .padding(GanchoTokens.Spacing.sm)
-        .background(
-            GanchoTokens.Palette.controlFill,
-            in: RoundedRectangle(cornerRadius: GanchoTokens.Radius.md, style: .continuous)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: GanchoTokens.Radius.md, style: .continuous)
-                .strokeBorder(
-                    GanchoTokens.Palette.hairline2, lineWidth: GanchoTokens.Stroke.hairline
-                )
-                .allowsHitTesting(false)
-        )
-        // The card's own id must not replace its buttons'.
-        .accessibilityElement(children: .contain)
     }
 
     private func archiveCardHeader(title: Text, detail: Text?) -> some View {

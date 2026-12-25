@@ -221,7 +221,8 @@ final class AppModel {
     /// Superseded `.replaced-by-restore-*` backups available for Undo.
     var replacedArchives: [RecoverableStoreArchive] = []
     /// Total clip rows (including Free-tier archived rows) for Replace/Undo alerts.
-    var currentClipCountForPrivacy = 0
+    /// Nil when the history on disk can't be read; nothing can merge into it then.
+    var currentClipCountForPrivacy: Int?
     /// Set once the user schedules an archive restore for the next launch.
     var pendingArchiveRestore = false
     /// A restore started and could not finish; a relaunch retries it, undo rolls it back.

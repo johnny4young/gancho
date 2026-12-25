@@ -98,6 +98,8 @@ enum StoreSnapshotMerge {
     struct Summary: Sendable, Equatable {
         var inserted: Int
         var skippedDuplicates: Int
+        /// Archived snippets the clips already here did not take whole.
+        var snippetsLeft: Int
         var boardsCreated: Int
         var membershipsAdded: Int
         var savedFiltersAdded: Int
@@ -143,6 +145,7 @@ enum StoreSnapshotMerge {
         var createdBoardIDs: Set<String> = []
         var inserted = 0
         var skippedDuplicates = 0
+        var snippetsLeft = 0
     }
 
     /// Merges clips, boards, and memberships in one atomic write transaction.
@@ -178,6 +181,7 @@ enum StoreSnapshotMerge {
             return Summary(
                 inserted: clipState.inserted,
                 skippedDuplicates: clipState.skippedDuplicates,
+                snippetsLeft: clipState.snippetsLeft,
                 boardsCreated: boardsCreated,
                 membershipsAdded: membershipsAdded,
                 savedFiltersAdded: try add(
@@ -249,7 +253,7 @@ extension StoreSnapshotMerge {
 
     /// Queues restored curation for upload without making the archived text and
     /// title look newer than the iCloud copy. `mark` says what must survive it.
-    private static func queueUpload(
+    static func queueUpload(
         _ clipID: String, mark: Int, isInserted: Bool, in db: Database
     ) throws {
         try db.execute(
@@ -313,6 +317,9 @@ extension StoreSnapshotMerge {
                 let isInserted = state.insertedClipIDs.contains(existing.id)
                 try fillMissingBlob(
                     of: existing, from: row, blobs: blobs, isInserted: isInserted, in: db)
+                if try !addSnippet(row, to: existing, isInserted: isInserted, in: db) {
+                    state.snippetsLeft += 1
+                }
                 if isAtRisk { state.atRiskClipIDs.append(existing.id) }
                 let appliesCuration = isInserted || isNewer(row, than: existing)
                 if appliesCuration {
@@ -335,11 +342,7 @@ extension StoreSnapshotMerge {
             var fresh = row
             // Paste times belong to the device that pasted.
             fresh.lastPastedAt = nil
-            // An older archive gets the default its own store got on upgrade.
-            fresh.isLiteralText =
-                row.isLiteralText
-                ?? (row.isSnippet
-                    && GanchoDatabaseMigrator.predatesBraceEscapes(row.contentText ?? ""))
+            fresh.isLiteralText = literalText(of: row)
             // Reset Free-tier archival so restored clips stay visible on the
             // target device until its own TierEnforcement runs.
             fresh.isArchived = false

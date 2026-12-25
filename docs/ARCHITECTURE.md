@@ -497,9 +497,12 @@ inside the decrypted database.
   recognized text; a blob the live store already holds is not needed from the
   archive. The source is retired only after the blobs are synced and
   the WAL is checkpointed into the database file. It keeps its name, ready to
-  merge again without duplicates, when a reader blocks that checkpoint or
-  while it holds a blob that could not be read or opened; only a blob that is
-  not there counts as missing. A blob that cannot be written stops the merge
+  merge again without duplicates, when a reader blocks that checkpoint, while
+  it holds a blob that could not be read or opened, or while it holds a snippet
+  that a clip already here did not take whole; only a blob that is not there
+  counts as missing. A clip already here gains the archived snippet status,
+  keyword, title and literal flag it lacks, unless it is newer, has another text
+  or either one is a secret; backup restore follows the same rule. A blob that cannot be written stops the merge
   before any row changes. Completed restores keep the displaced store in
   `.replaced-by-restore-*` and surface **Undo last restore** independently in
   Privacy Center; undoing swaps it back via the same two-phase journal and
@@ -509,8 +512,9 @@ inside the decrypted database.
   `.merged-archive-*`, plus expired abandoned `.deleting-*`) expire
   automatically on macOS 30 days after their suffix epoch (floored by the
   first-run activation timestamp after updating). Expiry deletes a copy only
-  when a reachable key opens it, and nothing at all unless the live store of
-  that folder is open and has clips; `.unreadable-*` and `.set-aside-by-undo-*`
+  when a reachable key opens it and it is newer than every `.unreadable-*`
+  store no key opens, since its clips may have been lost with that store, and
+  nothing at all unless the live store of that folder is open and has clips; `.unreadable-*` and `.set-aside-by-undo-*`
   never auto-expire. Each archive has its own card and **Delete…**. **Delete
   archived copies** permanently removes the `.unreadable-*`, `.replaced-by-restore-*`,
   `.merged-archive-*`, and `.set-aside-by-undo-*` folders under a shared

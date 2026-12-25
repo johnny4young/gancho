@@ -75,12 +75,14 @@ extension ArchivedStoreRecovery {
 
     /// Computes the automatic expiry date for an auto-expiring superseded copy
     /// (`.replaced-by-restore-*`, `.merged-archive-*`). Returns `nil` for every
-    /// other copy and for folders without a valid epoch.
+    /// other copy, for folders without a valid epoch, and for copies no newer than
+    /// `lostHistory`.
     public static func archivedCopyExpiryDate(
-        forName name: String, expiryFloor: Date? = nil
+        forName name: String, expiryFloor: Date? = nil, lostHistory: Date? = nil
     ) -> Date? {
         guard let prefix = autoExpiringPrefixes.first(where: { name.hasPrefix($0) }),
-            let created = suffixEpochDate(forName: name, prefix: prefix)
+            let created = suffixEpochDate(forName: name, prefix: prefix),
+            created > lostHistory ?? .distantPast
         else { return nil }
         let effectiveStart = expiryFloor.map { max(created, $0) } ?? created
         return effectiveStart.addingTimeInterval(archivedCopyRetentionInterval)
@@ -140,19 +142,56 @@ extension ArchivedStoreRecovery {
             folders: folders.count,
             bytes: folders.reduce(0) { $0 + GRDBClipboardStore.allocatedSize(of: $1) },
             earliestExpiry: earliestExpiry(
-                among: folders.filter {
-                    archivedCopyExpiryDate(
-                        forName: $0.lastPathComponent, expiryFloor: expiryFloor) != nil
-                        && probeArchive(
-                            at: $0, keys: keys, expectedCipherMajor: expectedCipherMajor) != nil
-                }, expiryFloor: expiryFloor))
+                among: expendableCopies(
+                    folders, beside: folders, keys: keys,
+                    expectedCipherMajor: expectedCipherMajor),
+                expiryFloor: expiryFloor))
+    }
+
+    /// The superseded copies among `candidates` that may expire: a key opens them
+    /// and no history was lost since. The clips of a copy merged or restored before
+    /// that loss may now exist only in it.
+    private static func expendableCopies(
+        _ candidates: [URL], beside folders: [URL],
+        keys: [(RecoverableStoreArchive.KeySource, String)], expectedCipherMajor: Int
+    ) -> [URL] {
+        let dated = candidates.filter {
+            archivedCopyExpiryDate(forName: $0.lastPathComponent) != nil
+        }
+        guard !dated.isEmpty else { return [] }
+        let lost = lastLostHistoryDate(
+            among: folders, keys: keys, expectedCipherMajor: expectedCipherMajor)
+        return dated.filter {
+            archivedCopyExpiryDate(forName: $0.lastPathComponent, lostHistory: lost) != nil
+                && probeArchive(at: $0, keys: keys, expectedCipherMajor: expectedCipherMajor)
+                    != nil
+        }
+    }
+
+    /// When the newest history that no key opens was set aside.
+    static func lastLostHistoryDate(
+        among folders: [URL], keys: [(RecoverableStoreArchive.KeySource, String)],
+        expectedCipherMajor: Int
+    ) -> Date? {
+        folders.filter {
+            $0.lastPathComponent.hasPrefix(unreadablePrefix)
+                && FileManager.default.fileExists(
+                    atPath: $0.appendingPathComponent(GRDBClipboardStore.databaseFilename).path)
+                && probeArchive(at: $0, keys: keys, expectedCipherMajor: expectedCipherMajor) == nil
+        }
+        .map {
+            suffixEpochDate(forName: $0.lastPathComponent, prefix: unreadablePrefix)
+                ?? .distantFuture
+        }
+        .max()
     }
 
     /// Permanently deletes the superseded copies past `archivedCopyRetentionInterval`
     /// (`.replaced-by-restore-*`, `.merged-archive-*`) and the leftovers of an
-    /// interrupted delete. A copy goes only when a reachable key opens it, and none
-    /// goes unless `store` is the durable store of `directory` and has history to
-    /// read: otherwise a copy may be the only history left.
+    /// interrupted delete. A copy goes only when a reachable key opens it and no
+    /// history was lost since it was made. None goes unless `store` is the durable
+    /// store of `directory` and has history to read: otherwise a copy may be the
+    /// only history left.
     @discardableResult
     public static func pruneExpiredArchivedCopies(
         in directory: URL,
@@ -172,16 +211,16 @@ extension ArchivedStoreRecovery {
             keeping: { folders in
                 let scheduled = scheduledRestoreNames(in: directory)
                 let keys = reachableKeys(from: keychain)
-                let expired = folders.filter { folder in
+                let due = folders.filter { folder in
                     let name = folder.lastPathComponent
-                    guard !scheduled.contains(name),
-                        isExpiredForPruning(name: name, expiryFloor: expiryFloor, now: now)
-                    else { return false }
-                    return name.hasPrefix(deletingPrefix)
-                        || probeArchive(
-                            at: folder, keys: keys, expectedCipherMajor: expectedCipherMajor)
-                            != nil
+                    return !scheduled.contains(name)
+                        && isExpiredForPruning(name: name, expiryFloor: expiryFloor, now: now)
                 }
+                let expired =
+                    due.filter { $0.lastPathComponent.hasPrefix(deletingPrefix) }
+                    + expendableCopies(
+                        due, beside: folders, keys: keys,
+                        expectedCipherMajor: expectedCipherMajor)
                 return KeptArchives(
                     folders: Set(folders.map(\.lastPathComponent))
                         .subtracting(expired.map(\.lastPathComponent)))

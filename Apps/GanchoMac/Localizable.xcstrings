@@ -17844,6 +17844,206 @@
           }
         }
       }
+    },
+    "Your current history can’t be read. Gancho sets it aside and replaces it with %lld archived clips.": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Your current history can’t be read. Gancho sets it aside and replaces it with %lld archived clip."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Your current history can’t be read. Gancho sets it aside and replaces it with %lld archived clips."
+                }
+              }
+            }
+          }
+        },
+        "es": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "No se puede leer tu historial actual. Gancho lo aparta y lo reemplaza con %lld clip archivado."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "No se puede leer tu historial actual. Gancho lo aparta y lo reemplaza con %lld clips archivados."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Your current history can’t be read. Gancho sets it aside and restores your previous %lld clips.": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Your current history can’t be read. Gancho sets it aside and restores your previous %lld clip."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Your current history can’t be read. Gancho sets it aside and restores your previous %lld clips."
+                }
+              }
+            }
+          }
+        },
+        "es": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "No se puede leer tu historial actual. Gancho lo aparta y restaura tu %lld clip anterior."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "No se puede leer tu historial actual. Gancho lo aparta y restaura tus %lld clips anteriores."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld clips set aside on %@.": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%1$lld clip set aside on %2$@."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%1$lld clips set aside on %2$@."
+                }
+              }
+            }
+          }
+        },
+        "es": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%1$lld clip apartado el %2$@."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%1$lld clips apartados el %2$@."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Restore %lld replaced clips.": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Restore %lld replaced clip."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Restore %lld replaced clips."
+                }
+              }
+            }
+          }
+        },
+        "es": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Restaura %lld clip reemplazado."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Restaura %lld clips reemplazados."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld snippets differ from your clips, so the archived history was kept.": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld snippet differs from your clips, so the archived history was kept."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld snippets differ from your clips, so the archived history was kept."
+                }
+              }
+            }
+          }
+        },
+        "es": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld snippet es distinto de tus clips, así que se conservó el historial archivado."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld snippets son distintos de tus clips, así que se conservó el historial archivado."
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "version": "1.1"

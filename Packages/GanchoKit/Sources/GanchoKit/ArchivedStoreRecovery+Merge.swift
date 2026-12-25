@@ -15,6 +15,9 @@ extension ArchivedStoreRecovery {
         /// Blobs that no reachable key opened, or that could not be read. They keep
         /// the archive from being retired.
         public var damagedBlobs: Int
+        /// Archived snippets that differ from the clips already here. They keep the
+        /// archive from being retired too.
+        public var snippetsLeft: Int
         public var savedFiltersAdded: Int
         public var recipesAdded: Int
     }
@@ -150,7 +153,7 @@ extension ArchivedStoreRecovery {
 
         // Retiring starts the countdown to deletion, so an archive that still
         // holds something waits for the person to merge again or delete it.
-        if prepared.count(.unrecovered) == 0 {
+        if prepared.count(.unrecovered) == 0, merged.snippetsLeft == 0 {
             await retire(archiveURL, in: directory, mergedInto: store)
         }
         return MergeSummary(
@@ -161,6 +164,7 @@ extension ArchivedStoreRecovery {
             skippedSensitive: skippedSensitive,
             missingBlobs: prepared.count(.missing),
             damagedBlobs: prepared.count(.unrecovered),
+            snippetsLeft: merged.snippetsLeft,
             savedFiltersAdded: merged.savedFiltersAdded,
             recipesAdded: merged.recipesAdded)
     }

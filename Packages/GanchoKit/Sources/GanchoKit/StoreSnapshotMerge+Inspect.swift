@@ -76,7 +76,7 @@ extension StoreSnapshotMerge {
 
     /// A clip as the store would hold it after the merge.
     private struct SimulatedClip {
-        let row: ClipRow
+        var row: ClipRow
         let isNew: Bool
         var isPinned: Bool
         var isInBoard = false
@@ -109,6 +109,8 @@ extension StoreSnapshotMerge {
             } else {
                 index = addNew(row, id: id)
             }
+            clips[index].row = addingSnippet(
+                row, to: clips[index].row, isInserted: clips[index].isNew)
             clips[index].archivedIDs += [row.id, id]
             if appliesCuration {
                 if row.isPinned { clips[index].isPinned = true }

@@ -32,6 +32,10 @@ struct PrivacyCenterView: View {
     private var weekAgo: Date { Date(timeIntervalSinceNow: -7 * 86_400) }
 
     var body: some View {
+        archiveQuestions(on: dashboard)
+    }
+
+    private var dashboard: some View {
         VStack(alignment: .leading, spacing: GanchoTokens.Spacing.md) {
             heroClaim
 
@@ -69,9 +73,9 @@ struct PrivacyCenterView: View {
                 .accessibilityIdentifier("privacy-storage-warning")
             }
 
-            archivedHistoryRecoveryCard
-
             Form {
+                archiveSections
+
                 verifySection
 
                 Section {

@@ -94,9 +94,7 @@ final class PrivacyCenterArchiveRestoreUITests: XCTestCase {
 
         let alert = app.windows["Privacy Center"].sheets.firstMatch
         XCTAssertTrue(alert.appears(within: 3))
-        let alertTexts = alert.staticTexts.allElementsBoundByIndex.map {
-            (($0.value as? String).flatMap { $0.isEmpty ? nil : $0 }) ?? $0.label
-        }.joined(separator: " ")
+        let alertTexts = texts(in: alert)
         XCTAssertTrue(
             alertTexts.contains("42") && alertTexts.contains("18"),
             "Replace confirmation must show both current (42) and archived (18) counts, got: \(alertTexts)"
@@ -143,6 +141,66 @@ final class PrivacyCenterArchiveRestoreUITests: XCTestCase {
         XCTAssertEqual(deletes.count, 1)
     }
 
+    /// Five archives, the undo and the copies are taller than the window.
+    @MainActor
+    func testLastOfSeveralArchivesIsReachable() throws {
+        let app = launch(state: "recoverable,many,replaced")
+        defer { app.terminate() }
+        let window = app.windows["Privacy Center"]
+        XCTAssertTrue(
+            app.buttons["privacy-delete-archive-button"].firstMatch.appears(within: 10))
+        app.activate()
+        try SynthesizedInput.requireForeground(app)
+        try keepRender(of: "Privacy Center", in: app, named: "several-archives-top")
+
+        let form = window.scrollViews.firstMatch
+        let copies = app.buttons["privacy-delete-archived-copies"].firstMatch
+        XCTAssertTrue(copies.revealByScrolling(in: form))
+        XCTAssertTrue(window.frame.contains(copies.frame))
+        try keepRender(of: "Privacy Center", in: app, named: "several-archives-scrolled")
+
+        let deletes = app.buttons.matching(identifier: "privacy-delete-archive-button")
+        let last = deletes.element(boundBy: deletes.count - 1)
+        XCTAssertTrue(last.revealByScrolling(in: form))
+        XCTAssertTrue(window.frame.contains(last.frame))
+        last.click()
+        let alert = window.sheets.firstMatch
+        XCTAssertTrue(alert.appears(within: 3))
+        XCTAssertTrue(texts(in: alert).contains("4 clips"), texts(in: alert))
+        alert.buttons["Cancel"].click()
+        XCTAssertTrue(alert.waitForNonexistence(timeout: 3))
+    }
+
+    @MainActor
+    func testUnreadableHistoryOffersNoMergeAndClaimsNoCount() throws {
+        let app = launch(state: "recoverable,replaced,unopened")
+        defer { app.terminate() }
+        let replace = app.buttons["privacy-restore-archive-button"].firstMatch
+        XCTAssertTrue(replace.appears(within: 10))
+        XCTAssertFalse(app.buttons["privacy-merge-archive-button"].firstMatch.exists)
+        let undoCard = app.descendants(matching: .any)["privacy-archive-undo-card"].firstMatch
+        XCTAssertTrue(texts(in: undoCard).contains("Restore 25 replaced clips."))
+
+        app.activate()
+        try SynthesizedInput.requireForeground(app)
+        replace.click()
+        let alert = app.windows["Privacy Center"].sheets.firstMatch
+        XCTAssertTrue(alert.appears(within: 3))
+        XCTAssertTrue(
+            texts(in: alert).contains(
+                "Your current history can’t be read. Gancho sets it aside and replaces it with 18 archived clips."
+            ), texts(in: alert))
+        alert.buttons["Cancel"].click()
+        XCTAssertTrue(alert.waitForNonexistence(timeout: 3))
+    }
+
+    @MainActor
+    private func texts(in element: XCUIElement) -> String {
+        element.staticTexts.allElementsBoundByIndex.map {
+            (($0.value as? String).flatMap { $0.isEmpty ? nil : $0 }) ?? $0.label
+        }.joined(separator: " ")
+    }
+
     @MainActor
     func testArchiveCardButtonsFit() throws {
         for (language, appearance) in [("en", "light"), ("en", "dark"), ("es", "light")] {
@@ -179,9 +237,7 @@ final class PrivacyCenterArchiveRestoreUITests: XCTestCase {
         XCTAssertTrue(undoButton.exists)
         XCTAssertEqual(undoButton.label, "Undo last restore…")
 
-        let undoCardTexts = undoCard.staticTexts.allElementsBoundByIndex.map {
-            (($0.value as? String).flatMap { $0.isEmpty ? nil : $0 }) ?? $0.label
-        }.joined(separator: " ")
+        let undoCardTexts = texts(in: undoCard)
         XCTAssertTrue(
             undoCardTexts.contains("25") && undoCardTexts.contains("42")
                 && undoCardTexts.contains("Kept until"),
@@ -193,9 +249,7 @@ final class PrivacyCenterArchiveRestoreUITests: XCTestCase {
         undoButton.click()
         let alert = app.windows["Privacy Center"].sheets.firstMatch
         XCTAssertTrue(alert.appears(within: 3))
-        let alertTexts = alert.staticTexts.allElementsBoundByIndex.map {
-            (($0.value as? String).flatMap { $0.isEmpty ? nil : $0 }) ?? $0.label
-        }.joined(separator: " ")
+        let alertTexts = texts(in: alert)
         XCTAssertTrue(
             alertTexts.contains("25") && alertTexts.contains("42"),
             "Undo alert must show both previous (25) and current (42) counts, got: \(alertTexts)")

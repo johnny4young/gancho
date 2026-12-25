@@ -17,9 +17,12 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
   **Replace history…** now shows how many clips each history has, and **Undo
   last restore** brings the replaced one back. A replaced or merged copy is
   removed after 30 days, counted from this update at the earliest, and the
-  Privacy Center shows the date. A history that was never merged or restored,
-  that Gancho can’t open, or that still holds images it couldn’t open is not
-  removed, and nothing is removed while the current history can’t be read.
+  Privacy Center shows the date. A merge also brings back the snippets iCloud
+  returned as plain clips. A history that was never merged or restored, that
+  Gancho can’t open, or that still holds images it couldn’t open or snippets that
+  differ from your clips is not removed. Nothing is removed while the current
+  history can’t be read, nor a copy made before a history Gancho can’t open was
+  set aside.
 
 ### Changed
 

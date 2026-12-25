@@ -47,9 +47,10 @@ extension AppModel {
     #endif
 
     #if DEBUG
-        /// `-ui-test-archive-restore scheduled|interrupted|copies|recoverable|replaced|older`
-        /// pins the Privacy Center archive cards on a throwaway store. The last three
-        /// combine with commas; `older` adds a second archive to `recoverable`.
+        /// `-ui-test-archive-restore scheduled|interrupted|copies|recoverable|replaced|older|many|unopened`
+        /// pins the Privacy Center archive cards on a throwaway store. The ones from
+        /// `recoverable` on combine with commas; `older` and `many` add one and four
+        /// archives to it, and `unopened` is a history that can't be read.
         private static var uiTestArchiveRestoreState: String? {
             guard let index = CommandLine.arguments.firstIndex(of: "-ui-test-archive-restore"),
                 CommandLine.arguments.indices.contains(index + 1)
@@ -74,12 +75,16 @@ extension AppModel {
 
         /// Archives whose folders exist, so deleting one takes its card away.
         private func uiTestRecoverableArchives(
-            includingOlder: Bool, in directory: URL
+            olderCount: Int, in directory: URL
         ) -> [RecoverableStoreArchive] {
             guard !isProductionStoreLaunch else { return [] }
             let manager = FileManager.default
-            let older = Self.uiTestArchiveDate.addingTimeInterval(-40 * 86_400)
-            let pinned = [(Self.uiTestArchiveDate, 18)] + (includingOlder ? [(older, 7)] : [])
+            let pinned = (0...olderCount).map { index in
+                (
+                    Self.uiTestArchiveDate.addingTimeInterval(Double(index) * -40 * 86_400),
+                    index == 0 ? 18 : 8 - index
+                )
+            }
             let archives = pinned.map { date, clipCount in
                 let name = ".unreadable-\(Int(date.timeIntervalSince1970))-uitest"
                 return RecoverableStoreArchive(
@@ -119,14 +124,15 @@ extension AppModel {
             }
             pendingArchiveRestore = false
             interruptedArchiveRestore = false
-            currentClipCountForPrivacy = 42
+            currentClipCountForPrivacy = tokens.contains("unopened") ? nil : 42
             let now = Date()
             let expiry = now.addingTimeInterval(
                 ArchivedStoreRecovery.archivedCopyRetentionInterval)
             recoverableArchives =
                 tokens.contains("recoverable")
                 ? uiTestRecoverableArchives(
-                    includingOlder: tokens.contains("older"), in: directory) : []
+                    olderCount: tokens.contains("many") ? 4 : tokens.contains("older") ? 1 : 0,
+                    in: directory) : []
             replacedArchives =
                 tokens.contains("replaced")
                 ? [
@@ -224,12 +230,7 @@ extension AppModel {
         // newest may publish, or a slow older scan brings back a deleted archive.
         archiveRefreshGeneration += 1
         let generation = archiveRefreshGeneration
-        let totalCount: Int
-        if let grdb = grdbForEngines {
-            totalCount = (try? await grdb.totalRowCount()) ?? 0
-        } else {
-            totalCount = (try? await store.count()) ?? 0
-        }
+        let totalCount = try? await grdbForEngines?.totalRowCount()
         guard isProductionStoreLaunch else {
             let copies = await Task.detached(priority: .utility) {
                 ArchivedStoreRecovery.archivedCopies(in: directory, expiryFloor: expiryFloor)
@@ -355,6 +356,13 @@ extension AppModel {
                 GanchoToast(
                     message: "Merged \(summary.insertedClips) clips.",
                     detail: "\(skippedBlobs) unreadable media items were skipped.",
+                    style: .warning))
+        } else if summary.snippetsLeft > 0 {
+            toasts.show(
+                GanchoToast(
+                    message: "Merged \(summary.insertedClips) clips.",
+                    detail:
+                        "\(summary.snippetsLeft) snippets differ from your clips, so the archived history was kept.",
                     style: .warning))
         } else if summary.boardsCreated > 0 {
             toasts.show(

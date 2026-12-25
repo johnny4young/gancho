@@ -132,6 +132,29 @@ struct ArchivedCopiesExpiryTests {
         #expect(try await prune(directory, beside: live) == 1)
     }
 
+    @Test("A copy made before a history was lost never expires; a later one does")
+    func keepsCopiesOlderThanALostHistory() async throws {
+        let directory = try makeDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let live = try await seedStore(in: directory, key: liveKey)
+        var kept: Set<String> = [
+            try await addCopy(".unreadable-", daysOld: 60, key: lostKey, in: directory)
+        ]
+        for prefix in [".replaced-by-restore-", ".merged-archive-"] {
+            kept.insert(try await addCopy(prefix, daysOld: 90, in: directory))
+        }
+        #expect(
+            ArchivedStoreRecovery.deletableArchivedCopies(in: directory, keychain: keychain)
+                .earliestExpiry == nil)
+        #expect(
+            ArchivedStoreRecovery.discover(in: directory, keychain: keychain).map(\.expiresAt)
+                == [nil])
+
+        _ = try await addCopy(".merged-archive-", daysOld: 40, in: directory)
+        #expect(try await prune(directory, beside: live) == 1)
+        #expect(try copies(in: directory) == kept)
+    }
+
     @Test("Nothing expires while a restore is scheduled")
     func waitsForPendingRestore() async throws {
         let directory = try makeDirectory()
