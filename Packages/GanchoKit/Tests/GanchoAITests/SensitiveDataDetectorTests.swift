@@ -514,6 +514,49 @@ struct SensitiveMaskingTests {
         #expect(SensitiveDataDetector().allFindings(text).isEmpty, "\(text)")
     }
 
+    @Test(
+        "A password with a raw delimiter is detected, bare and as an .env value",
+        arguments: ["<", ">", "\"", "`"])
+    func credentialURLPasswordsWithRawDelimiters(delimiter: String) {
+        let url = "postgres://app:Zk9\(delimiter)mQ2vLx7@db.example.com/main"
+        let web = "https://app:Zk9\(delimiter)mQ2vLx7@host.example.com/repo"
+        let texts = [
+            (url, url), (web, web),
+            ("APP_ENV=dev\nDATABASE_URL=\(url)\nDEBUG=1", url),
+            ("APP_ENV=dev\r\nexport DATABASE_URL=\(url)\r\n", url)
+        ]
+        for (text, expected) in texts {
+            let findings = SensitiveDataDetector().allFindings(text)
+            #expect(findings.map(\.category) == [.probablePassword], "\(text)")
+            #expect(findings.map(\.matchedFragment) == [expected], "\(text)")
+        }
+    }
+
+    @Test("A delimiter after an @ in the password does not cut the matched URL")
+    func rawDelimiterAfterAtKeepsTheWholeURL() {
+        let url = "postgres://app:Pass@word<9x@db.example.com/main"
+        let findings = SensitiveDataDetector().allFindings("DATABASE_URL=\(url)")
+        #expect(findings.map(\.matchedFragment) == [url])
+    }
+
+    @Test(
+        "Delimiters around a URL never turn a later @ into a login",
+        arguments: [
+            "<https://example.com> ops@example.com",
+            "<https://example.com:8443>,<ops@example.com>",
+            #""https://example.com:8443" owner@example.com"#,
+            #"API_URL="http://localhost:3000" # ask ops@example.com"#,
+            #"http://localhost:3000,"ops@example.com""#,
+            "https://example.com:8443<ops@example.com>",
+            #"[{"url":"https://example.com:8443","email":"ops@example.com"}]"#,
+            "DATABASE_URL=postgres://app:<password>@db.example.com/main",
+            #"DATABASE_URL=postgres://app:"${DB_PASSWORD}"@db.example.com/main"#,
+            #"https://oauth2:"$GITLAB_TOKEN"@host.example.com/repo.git"#
+        ])
+    func delimitersDoNotInventALogin(text: String) {
+        #expect(SensitiveDataDetector().allFindings(text).isEmpty, "\(text)")
+    }
+
     @Test("Allowing one credential URL allows it anywhere, and no other")
     func credentialURLExceptionCoversTheURLOnly() throws {
         let detector = SensitiveDataDetector()
