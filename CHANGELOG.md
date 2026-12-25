@@ -18,6 +18,9 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
   longer undoes newer pins and boards, or newer text and titles in iCloud, and a
   deletion still waiting for iCloud no longer removes what you restored. Older
   backups still restore; an older Gancho version refuses a new one.
+- **Pro survives an unrecognized license-service error** (macOS): Gancho now ends
+  Pro on a "not found" answer only when Polar says that the license itself was not
+  found. Any other "not found" answer keeps Pro within the 30-day offline period.
 - Align post-release documentation, the bilingual website, the Sparkle feed
   mirror, and Homebrew cask metadata with the published v0.15.0 DMG.
   Physical-device and macOS 15 VM acceptance remain pending; the published app,
