@@ -34,6 +34,10 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Gancho no longer freezes at launch** (macOS): loading the bundled typefaces in
+  the background could wait for the main thread while the main thread waited for
+  it, so the app hung before its menu bar icon appeared. A settings change made in
+  the background no longer waits for the main thread.
 - **iCloud sync waits for your yes** (macOS, iOS): activating Pro no longer starts
   uploading the history already on the device. Gancho asks once, and a new switch
   in `Settings` → `Privacy` (Privacy Center on iOS) turns sync on or off at any
