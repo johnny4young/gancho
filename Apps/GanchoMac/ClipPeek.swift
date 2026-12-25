@@ -460,7 +460,9 @@ extension ClipPeek {
                             } else if let actionResult, !actionResult.isEmpty {
                                 resultBox(actionResult)
                                     .id(PeekResultSection.result)
-                                    .transition(GanchoMotion.replace(reduceMotion: reduceMotion))
+                                    // Unscaled: the box holds a scroll view.
+                                    .transition(
+                                        GanchoMotion.replaceUnscaled(reduceMotion: reduceMotion))
                             }
                             informationSection
                         }
