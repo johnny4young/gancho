@@ -288,6 +288,7 @@ The explicit `make lint` check above works without installing a hook.
 | --- | --- |
 | `make project` | Regenerate `Gancho.xcodeproj` from `project.yml` |
 | `make build` | Build the macOS app (unsigned Debug) |
+| `make build-tests` | Build the macOS app and its test bundles without running them |
 | `make build-ios` | Build the iOS app (unsigned Debug, generic device) |
 | `make install-ios` | Build the iOS app team-signed and install it on the connected iPhone/iPad |
 | `make test` | Run package unit tests |
