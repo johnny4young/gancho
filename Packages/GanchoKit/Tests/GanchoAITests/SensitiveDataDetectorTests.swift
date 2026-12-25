@@ -402,7 +402,7 @@ struct SensitiveMaskingTests {
             "mongodb+srv://appuser:supersecretpass@cluster0.example.mongodb.net/prod",
             "redis://default:supersecretpass@cache.internal.local:6379/0",
             "amqps://worker:supersecretpass@broker.internal.local:5671/vhost",
-            // URLComponents can't parse these; entropy must still catch them.
+            // URLComponents can't parse these.
             "mongodb://u:Sup3rSecret!@h1:27017,h2:27017/db",
             "postgresql://admin:Sup3r#secretPass@db/app",
             "postgres://admin:Sup3r/secretPass@db/app"
@@ -446,6 +446,88 @@ struct SensitiveMaskingTests {
         for sample in clean {
             #expect(detector.detect(sample) == nil, "Expected no detection: \(sample)")
         }
+    }
+
+    @Test(
+        "A credential URL is detected wherever it sits, and only the URL is matched",
+        arguments: [
+            ("url: postgres://admin:Pr0dSecret99@db/app", "postgres://admin:Pr0dSecret99@db/app"),
+            (
+                #""DATABASE_URL": "postgres://admin:Pr0dSecret99@db/app","#,
+                "postgres://admin:Pr0dSecret99@db/app"
+            ),
+            (
+                #"DATABASE_URL = "postgres://admin:Pr0dSecret99@db/app""#,
+                "postgres://admin:Pr0dSecret99@db/app"
+            ),
+            ("psql postgres://admin:Pr0dSecret99@db/app", "postgres://admin:Pr0dSecret99@db/app"),
+            (
+                "docker run -e DATABASE_URL=postgres://admin:Pr0dSecret99@db/app img",
+                "postgres://admin:Pr0dSecret99@db/app"
+            ),
+            (
+                "docker run -e 'DATABASE_URL=postgres://admin:Pr0dSecret99@db/app' img",
+                "postgres://admin:Pr0dSecret99@db/app"
+            ),
+            (
+                "git clone https://user:s3cretT0ken99@host/repo.git",
+                "https://user:s3cretT0ken99@host/repo.git"
+            ),
+            (
+                "see (https://user:s3cretT0ken99@host/repo).",
+                "https://user:s3cretT0ken99@host/repo"
+            ),
+            // A database login counts from four characters.
+            ("postgres://app:dev123@db/app", "postgres://app:dev123@db/app"),
+            ("redis://:dev123@cache:6379/0", "redis://:dev123@cache:6379/0"),
+            // Unencoded reserved characters in the password.
+            ("db: postgres://admin:P@ssw0rd99@db/app", "postgres://admin:P@ssw0rd99@db/app"),
+            ("db: postgres://admin:P@ss#w0rd/9@db/app", "postgres://admin:P@ss#w0rd/9@db/app"),
+            ("https://admin:it's-s3cret-99@host/x", "https://admin:it's-s3cret-99@host/x")
+        ])
+    func credentialURLsAnywhere(text: String, url: String) {
+        let findings = SensitiveDataDetector().allFindings(text)
+        #expect(findings.map(\.category) == [.probablePassword], "\(text)")
+        #expect(findings.map(\.matchedFragment) == [url], "\(text)")
+    }
+
+    @Test(
+        "URLs without a real password stay clean in config files, commands and code",
+        arguments: [
+            "url: postgres://db.internal:5432/app",
+            #""REDIS_URL": "redis://cache:6379""#,
+            "command: redis-server redis://cache:6379 # ask ops@example.com",
+            "image: https://registry.example.com:8443/@scope/pkg",
+            "url: postgres://user:pass@host/db",
+            "url: postgres://postgres:postgres@localhost:5432/app",
+            "url: postgres://admin:changeme@db/app",
+            "url: postgres://app:${DB_PASSWORD}@db/app",
+            "url: postgres://app:$DB_PASSWORD@db/app",
+            "url: postgres://app:<password>@db/app",
+            #"dsn = f"postgres://{user}:{password}@{host}/app""#,
+            #"let dsn = "postgres://app:\(password)@db/app""#,
+            #"dsn := fmt.Sprintf("postgres://%s:%s@db/app", user, pass)"#,
+            "https://example.com/users/@me and ssh://git@example.com/repo.git",
+            "curl https://user:short@example.com/api"
+        ])
+    func urlsWithoutARealPasswordStayClean(text: String) {
+        #expect(SensitiveDataDetector().allFindings(text).isEmpty, "\(text)")
+    }
+
+    @Test("Allowing one credential URL allows it anywhere, and no other")
+    func credentialURLExceptionCoversTheURLOnly() throws {
+        let detector = SensitiveDataDetector()
+        let finding = try #require(
+            detector.detectFinding("DEV_URL=postgres://dev:LocalDevPass1@localhost/app"))
+        var policy = SecretDetectionPolicy(exceptionKey: .testKey)
+        policy.allow(fullText: "other clip", matchedFragments: [finding.matchedFragment])
+
+        #expect(
+            detector.detect("psql postgres://dev:LocalDevPass1@localhost/app", policy: policy)
+                == nil)
+        #expect(
+            detector.detect("psql postgres://dev:RealProdPass9@localhost/app", policy: policy)
+                == .probablePassword)
     }
 
     @Test("An excepted credential URL line never hides another credential URL line")

@@ -258,6 +258,18 @@ extension SensitiveDataDetector {
     private static let digitRunPattern = compile(
         #"(?<![0-9_])[0-9](?:[ -]?[0-9])*(?![0-9_])"#)
 
+    /// A URL with a scheme that can carry a login, wherever it sits in the text.
+    /// It ends at whitespace, a double quote, a backtick or an angle bracket. A
+    /// single quote ends it only where it closes one, since passwords may hold it.
+    private static let credentialURLPattern = compile(
+        #"(?<![A-Za-z0-9])(?:"# + loginURLSchemes.joined(separator: "|")
+            + #")(?:[^\s"'`<>]++|'(?![\s,;:)\]}]|$))+"#,
+        options: .caseInsensitive)
+    /// A password slot filled by code: `{password}`, `#{password}`, `[password]`,
+    /// `\(password)`, `%s`, `%(password)s`, `%PASSWORD%`.
+    private static let templateSlotPattern = compile(
+        #"^(?:#?\{.*\}|\[.*\]|\\\(.*\)|%(?:\(\w+\))?[A-Za-z@]|%\w+%)$"#)
+
     private static let envVarExpansionPattern = compile(#"^\$[A-Za-z_][A-Za-z0-9_]*$"#)
     private static let functionCallPattern = compile(#"^[A-Za-z_][A-Za-z0-9_.]*\(.*\)$"#)
     private static let subscriptAccessPattern = compile(#"^[A-Za-z_][A-Za-z0-9_.]*\[.*\]$"#)
@@ -282,6 +294,14 @@ extension SensitiveDataDetector {
         "optional", "nullable", "readonly", "password", "passphrase", "contraseña"
     ]
 
+    /// Documentation and local-default passwords, only inside a URL: too short or
+    /// too common to be anyone's secret there.
+    private static let exampleURLPasswords: Set<String> = [
+        "pass", "passwd", "pwd", "secret", "token", "user", "username", "admin", "root", "guest",
+        "test", "example", "postgres", "mysql", "mypass", "mypassword", "yourpassword",
+        "my-secret-pw"
+    ]
+
     private static let codeExpressionPrefixes: [String] = [
         "process.env.", "os.environ", "req.", "request.", "config.", "settings.",
         "self.", "this.", "ctx.", "env.", "params.", "args.", "secrets.", "vault.", "keychain."
@@ -298,6 +318,11 @@ extension SensitiveDataDetector {
         "postgres://", "postgresql://", "mysql://", "mongodb://", "mongodb+srv://",
         "redis://", "rediss://", "amqp://", "amqps://"
     ]
+
+    /// Every scheme above that can carry a login, escaped for a regex.
+    private static let loginURLSchemes: [String] = (urlSchemes + serviceURISchemes)
+        .filter { $0.hasSuffix("://") }
+        .map { NSRegularExpression.escapedPattern(for: $0) }
 }
 
 // MARK: - Matchers & heuristics
@@ -409,9 +434,11 @@ extension SensitiveDataDetector {
     /// 3. Shape: a single ≥24 char all-alphanumeric token with very high
     ///    entropy — base32 TOTP seeds, random generator output.
     private func probablePasswordMatches(in text: String) -> [String] {
-        let urlLines = Self.credentialURLLines(in: text)
         let contextMatches = contextPasswordMatches(in: text)
-        let combined = contextMatches + urlLines.filter { !contextMatches.contains($0) }
+        let urls = Self.credentialURLs(in: text)
+        let combined =
+            contextMatches
+            + urls.filter { url in !contextMatches.contains { $0.contains(url) } }
         if !combined.isEmpty { return combined }
 
         let token = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -516,40 +543,50 @@ extension SensitiveDataDetector {
         return codeExpressionPrefixes.contains { lowered.hasPrefix($0) }
     }
 
-    /// Every line that is a credential URL, bare or as `[export ]NAME=url`.
-    private static func credentialURLLines(in text: String) -> [String] {
-        text.split(whereSeparator: \.isNewline).compactMap { rawLine in
-            let line = rawLine.trimmingCharacters(in: .whitespaces)
-            let assignment = line.hasPrefix("export ") ? String(line.dropFirst(7)) : line
-            let token = assignment.trimmingCharacters(in: .whitespaces)
-            guard !token.contains(where: \.isWhitespace), hasEmbeddedCredentialURL(token) else {
-                return nil
-            }
-            return line
+    /// Every credential URL, wherever it sits: YAML and JSON values, spaced
+    /// assignments, command arguments. Returns the URL alone, so a "Not a secret"
+    /// exception covers that URL and nothing around it.
+    private static func credentialURLs(in text: String) -> [String] {
+        guard text.contains("://") else { return [] }
+        return allMatches(of: credentialURLPattern, in: text).compactMap { match in
+            let url = match.prefix(2_048)
+                .trimmingCharacters(in: CharacterSet(charactersIn: ")]},;.'\\"))
+            return isURLWithEmbeddedCredential(url) ? url : nil
         }
-    }
-
-    private static func hasEmbeddedCredentialURL(_ token: String) -> Bool {
-        if isURLWithEmbeddedCredential(token) { return true }
-        guard let eq = token.firstIndex(of: "=") else { return false }
-        let lhs = token[..<eq]
-        guard !lhs.isEmpty, lhs.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "_" }) else {
-            return false
-        }
-        let rhs = unquoteValue(String(token[token.index(after: eq)...])).0
-        return isURLWithEmbeddedCredential(rhs)
     }
 
     private static func isURLWithEmbeddedCredential(_ token: String) -> Bool {
         let lowered = token.lowercased()
+        let isService = serviceURISchemes.contains { lowered.hasPrefix($0) }
         guard
-            let scheme = (urlSchemes + serviceURISchemes).first(where: { lowered.hasPrefix($0) }),
-            scheme.hasSuffix("://"),
-            let components = URLComponents(string: token),
-            let password = components.password,
-            password.count >= 8
+            isService
+                || urlSchemes.contains(where: { $0.hasSuffix("://") && lowered.hasPrefix($0) }),
+            let password = embeddedPassword(in: token, isService: isService)
         else { return false }
-        return !isNonSecretContextValue(password, wasQuoted: false)
+        return !exampleURLPasswords.contains(password.lowercased())
+            && !matches(templateSlotPattern, in: password)
+            && !isNonSecretContextValue(password, wasQuoted: false)
+    }
+
+    /// The URL's password when it is long enough to be one. A database login is
+    /// explicit and often short, so four characters count there and eight elsewhere.
+    private static func embeddedPassword(in url: String, isService: Bool) -> String? {
+        let minimum = isService ? 4 : 8
+        if let components = URLComponents(string: url) {
+            guard let password = components.password else { return nil }
+            if password.count >= minimum { return password }
+        }
+        // An unencoded `@`, `#` or `/` in the password breaks the parser or cuts
+        // the password short: read the login up to the last `@` before the host.
+        guard let scheme = url.range(of: "://") else { return nil }
+        let authority = url[scheme.upperBound...]
+            .prefix { $0 != "?" && (isService || $0 != "/") }
+        guard let at = authority.lastIndex(of: "@") else { return nil }
+        let login = authority[..<at]
+        guard let colon = login.firstIndex(of: ":") else { return nil }
+        let raw = String(login[login.index(after: colon)...])
+        let password = raw.removingPercentEncoding ?? raw
+        return password.count >= minimum ? password : nil
     }
 
     private static func isPublicStructuredToken(_ token: String) -> Bool {
