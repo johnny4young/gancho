@@ -1,0 +1,75 @@
+import GanchoDesign
+import GanchoKit
+import SwiftUI
+
+/// The panel's one question about iCloud sync. A Mac that never synced is asked
+/// before anything uploads; one that already did is asked whether to keep going.
+struct SyncOptInPrompt: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var pendingClips: Int?
+
+    private var alreadySyncing: Bool { model.syncOptIn == .alreadySyncing }
+
+    var body: some View {
+        // One question at a time.
+        if model.isSyncOptInPromptPresented, !model.isTelemetryConsentPromptPresented {
+            card
+                .task { pendingClips = try? await model.grdbForEngines?.pendingUploadCount() }
+                .transition(
+                    GanchoMotion.travel(
+                        .opacity.combined(with: .scale(scale: 0.96)), reduceMotion: reduceMotion))
+        }
+    }
+
+    private var card: some View {
+        VStack(alignment: .leading, spacing: GanchoTokens.Spacing.md) {
+            Label(
+                alreadySyncing ? "Keep iCloud sync on?" : "Sync this Mac with iCloud?",
+                systemImage: "icloud"
+            )
+            .panelFont(.headline)
+            explanation
+                .panelFont(.callout)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            if !alreadySyncing, let pendingClips {
+                Text("Clips that would upload: \(pendingClips)")
+                    .panelFont(.callout)
+                    .accessibilityIdentifier("sync-opt-in-clip-count")
+            }
+            HStack {
+                Button(alreadySyncing ? "Turn off sync" : "Not now") {
+                    model.setSyncOptIn(.disabled)
+                }
+                .accessibilityIdentifier("sync-opt-in-decline")
+                Button(alreadySyncing ? "Keep syncing" : "Turn on sync") {
+                    model.setSyncOptIn(.enabled)
+                }
+                .accessibilityIdentifier("sync-opt-in-accept")
+            }
+            .buttonStyle(.bordered)
+        }
+        .padding(GanchoTokens.Spacing.lg)
+        .frame(width: 440)
+        .ganchoSurface(radius: GanchoTokens.Radius.lg)
+        .ganchoElevation(.overlay, cornerRadius: GanchoTokens.Radius.lg)
+        .accessibilityElement(children: .contain)
+        .accessibilityAddTraits(.isModal)
+        .accessibilityIdentifier("sync-opt-in-prompt")
+    }
+
+    private var explanation: Text {
+        if alreadySyncing {
+            Text(
+                // swiftlint:disable:next line_length
+                "This Mac already syncs its clips and boards with your private iCloud database. You can change this later in Settings › Privacy."
+            )
+        } else {
+            Text(
+                // swiftlint:disable:next line_length
+                "Pro includes sync, and it stays off until you turn it on. Your clips and boards would upload to your private iCloud database. Clips marked as secret stay on this Mac. You can change this later in Settings › Privacy."
+            )
+        }
+    }
+}

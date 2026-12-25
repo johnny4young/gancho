@@ -477,6 +477,7 @@ struct PanelView: View {
         .overlay { PanelShortcutsOverlay(isPresented: $showShortcuts) }
         .overlay { boardPickerOverlay }
         .overlay { telemetryConsentPrompt }
+        .overlay { SyncOptInPrompt() }
         .overlay(alignment: .top) { uiTestMultiFileDropTarget }
         .clipShape(RoundedRectangle(cornerRadius: GanchoTokens.Radius.lg, style: .continuous))
         .ganchoSurface(radius: GanchoTokens.Radius.lg, level: .panel)

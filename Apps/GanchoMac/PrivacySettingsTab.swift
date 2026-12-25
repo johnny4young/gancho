@@ -67,6 +67,22 @@ struct PrivacySettingsTab: View {
                 footnote("Secrets and card numbers stay masked; revealing one takes a click.")
             }
 
+            SettingsSection("iCloud sync") {
+                Toggle(
+                    isOn: Binding(
+                        get: { model.tier == .pro && model.syncOptIn.allowsSync },
+                        set: { model.setSyncOptIn($0 ? .enabled : .disabled) })
+                ) {
+                    Text("Sync this Mac with iCloud")
+                    Text(
+                        // swiftlint:disable:next line_length
+                        "Uploads clips and boards to your private iCloud database, with Pro. Clips marked as secret stay on this Mac. Turning it off keeps what is here and what is already in iCloud."
+                    )
+                }
+                .disabled(model.tier != .pro)
+                .accessibilityIdentifier("privacy-icloud-sync-toggle")
+            }
+
             SettingsSection("Searches and Spotlight") {
                 Toggle(isOn: $model.rememberSearches) {
                     Text("Remember searches")

@@ -231,8 +231,11 @@ public struct PolarValidator: LicenseAuthority, Sendable {
         expectedOrgID: String, expectedBenefitID: String, now: Date
     ) -> Verdict {
         if let status, !(200...299).contains(status) {
-            // Only 403/404 are authoritative revocations; 422/400 preserve grace against schema drift.
-            guard status == 403 || status == 404 else { return .unrecognized }
+            // Only a 403 or Polar's own ResourceNotFound is a revocation. An unknown route, a proxy
+            // or a retired API version can also answer 404, and must preserve grace.
+            guard status == 403 || (status == 404 && isResourceNotFound(data)) else {
+                return .unrecognized
+            }
             return parseClientError(data: data)
         }
         guard let payload = try? Self.makeDecoder().decode(ValidateResponse.self, from: data) else {
@@ -267,6 +270,11 @@ public struct PolarValidator: LicenseAuthority, Sendable {
             return parseClientError(data: data)
         }
         return data.isEmpty ? .confirmed(instanceID) : .unrecognized
+    }
+
+    /// Polar's own answer for a missing, revoked, or expired key.
+    private static func isResourceNotFound(_ data: Data) -> Bool {
+        (try? makeDecoder().decode(ErrorEnvelope.self, from: data))?.error == "ResourceNotFound"
     }
 
     private static func parseClientError(data: Data) -> Verdict {

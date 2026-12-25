@@ -41,6 +41,7 @@ extension IOSPrivacyCenterView {
             }
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("ios-privacy-sync")
+            if model.tier == .pro { IOSSyncToggle() }
             LabeledContent {
                 Text("\(masked)").monospacedDigit()
             } label: {
@@ -54,11 +55,11 @@ extension IOSPrivacyCenterView {
         }
     }
 
-    /// Off on Free (sync is Pro); otherwise its state, with no device list,
-    /// since none is stored.
+    /// Off on Free (sync is Pro) or until this device turns it on; otherwise its
+    /// state, with no device list, since none is stored.
     @ViewBuilder private var syncDetail: some View {
         if !model.syncController.isEnabled {
-            Text("Off · Pro")
+            if model.tier == .pro { Text("Off") } else { Text("Off · Pro") }
         } else {
             switch model.syncStatus {
             case .idle: Text("Private database")
@@ -91,5 +92,25 @@ extension IOSPrivacyCenterView {
             }
         }
         .accessibilityIdentifier("ios-privacy-verify-result")
+    }
+}
+
+/// The iCloud sync switch, in the Privacy Center and on the Pro screen.
+struct IOSSyncToggle: View {
+    @Environment(IOSAppModel.self) private var model
+
+    var body: some View {
+        Toggle(
+            isOn: Binding(
+                get: { model.syncOptIn.allowsSync },
+                set: { model.setSyncOptIn($0 ? .enabled : .disabled) })
+        ) {
+            Text("Sync this device with iCloud")
+            Text(
+                // swiftlint:disable:next line_length
+                "Uploads clips and boards to your private iCloud database. Clips marked as secret stay on this device. Turning it off keeps what is here and what is already in iCloud."
+            )
+        }
+        .accessibilityIdentifier("ios-icloud-sync-toggle")
     }
 }
