@@ -47,6 +47,9 @@ enum BackgroundPurge {
             return
         }
         Task {
+            // First, while the store is surely still open: what the user
+            // deleted goes before anything that merely expired.
+            await model.commitPendingDeletions()
             await model.runMaintenance(refreshingList: false, ignoringThrottle: true)
             finish(assertion, application: application, token: token)
         }

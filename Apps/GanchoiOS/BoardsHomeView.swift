@@ -92,7 +92,7 @@ struct MoveToBoardSheet: View {
                 return
             }
             memberIDs = await model.boardMembership(for: item)
-            UISelectionFeedbackGenerator().selectionChanged()
+            Haptic.toggle.play()
         }
     }
 
@@ -103,7 +103,7 @@ struct MoveToBoardSheet: View {
         Task {
             if await model.createBoard(named: name, filing: item) != nil {
                 memberIDs = await model.boardMembership(for: item)
-                UINotificationFeedbackGenerator().notificationOccurred(.success)
+                Haptic.success.play()
             }
         }
     }

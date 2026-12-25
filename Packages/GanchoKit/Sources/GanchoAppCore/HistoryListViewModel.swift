@@ -24,6 +24,11 @@ public typealias HistoryListSource = ClipListSource
     }
     /// Date-grouped sections (Pinned + Today/Yesterday/…) for the recent view.
     public var sections: [ClipSectionGroup] = []
+    /// Clips held out of the list while their delete can still be undone.
+    /// `captures` keeps them, so the pagination offset doesn't move.
+    public var hiddenIDs: Set<UUID> = [] {
+        didSet { if hiddenIDs != oldValue { rebuildSections() } }
+    }
     public var query = "" {
         didSet { if query != oldValue { requestChanged() } }
     }
@@ -67,7 +72,7 @@ public typealias HistoryListSource = ClipListSource
     public var related: [ClipItem] {
         switch meaning.status {
         case .unavailable, .queryTooLong: []
-        default: relatedResults
+        default: relatedResults.filter { !hiddenIDs.contains($0.id) }
         }
     }
     /// The shell's on-device retrieval; nil leaves related results off.
@@ -111,8 +116,10 @@ public typealias HistoryListSource = ClipListSource
     private var loadMoreTriggerIDs: Set<UUID> = []
 
     private func rebuildVisible() {
-        visibleClips =
+        var shown =
             activeKinds.map { kinds in captures.filter { kinds.contains($0.kind) } } ?? captures
+        if !hiddenIDs.isEmpty { shown.removeAll { hiddenIDs.contains($0.id) } }
+        visibleClips = shown
         loadMoreTriggerIDs = Set(visibleClips.suffix(Self.loadMoreThreshold).map(\.id))
     }
 

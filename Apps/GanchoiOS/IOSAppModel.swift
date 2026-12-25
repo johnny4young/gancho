@@ -54,6 +54,8 @@ final class IOSAppModel {
     /// The clip the Paste button just saved, which the card offers to open
     /// for a few seconds.
     var recentPasteSave: RecentPasteSave?
+    /// The delete the banner can still undo; nil once it commits or is undone.
+    private(set) var undoableDeletion: DeletionTransaction?
     /// How many clips the active scope holds (All clips or the selected board),
     /// for its chip on the rail. Refreshed with every list load.
     var activeScopeCount: Int?
@@ -921,16 +923,16 @@ final class IOSAppModel {
         guard let full else { return }
         scopeCountsRequest += 1
         let request = scopeCountsRequest
-        guard let counts = try? await full.scopeCounts(excluding: []),
+        guard let counts = try? await full.scopeCounts(excluding: deletions.pendingIDs),
             request == scopeCountsRequest
         else { return }
         scopeCounts = counts
     }
 
-    private func refreshActiveScopeCount() async {
+    private func refreshActiveScopeCount(force: Bool = false) async {
         // Typing doesn't change a scope's total: count when the scope changes,
         // or on a load with no query (which every store change triggers).
-        guard query.isEmpty || countedScope != .some(selectedBoardID) else { return }
+        guard force || query.isEmpty || countedScope != .some(selectedBoardID) else { return }
         scopeCountRequest += 1
         let request = scopeCountRequest
         let board = selectedBoardID.flatMap { id in boards.first { $0.id == id } }
@@ -938,7 +940,10 @@ final class IOSAppModel {
         if let board { count = await clipCount(in: board) } else { count = await clipCount() }
         // Only the newest count lands, and only for the scope still shown.
         guard request == scopeCountRequest, board?.id == selectedBoardID else { return }
-        activeScopeCount = count
+        // A delete awaiting Undo is still stored, and already off the list.
+        let held = deletions.pendingIDs
+        let hidden = board == nil ? held.count : captures.count { held.contains($0.id) }
+        activeScopeCount = max(0, count - hidden)
         countedScope = .some(selectedBoardID)
     }
 
@@ -974,7 +979,7 @@ final class IOSAppModel {
             return
         }
         UIPasteboard.general.setClip(content)
-        UINotificationFeedbackGenerator().notificationOccurred(.success)
+        Haptic.success.play()
         // Frecency signal: iOS's "use" is the Copy tap (there's no paste-back).
         // The atomic return contains metadata only and never flags a re-upload.
         let suggestion = try? await full?.recordUseAndSnippetSuggestion(
@@ -1089,29 +1094,77 @@ final class IOSAppModel {
         switch await curationController.togglePin(
             item, tier: tier, store: full, engine: syncController.engine)
         {
-        case .pinned, .unpinned, .alreadyPinned, .alreadyUnpinned, .clipUnavailable:
-            await search()
-            refreshSpotlight()
-            reloadWidgets()
+        case .pinned, .unpinned:
+            Haptic.toggle.play()
+            await reloadAfterPinChange()
+        case .alreadyPinned, .alreadyUnpinned, .clipUnavailable:
+            await reloadAfterPinChange()
         case .freeLimitReached:
+            Haptic.limit.play()
             proGateTick += 1
         case .failed:
+            Haptic.failure.play()
             diagnostics.record(
                 String(localized: "Pins"), String(localized: "Couldn’t update the pin."))
         }
     }
 
-    func delete(_ item: ClipItem) async {
+    private func reloadAfterPinChange() async {
+        await search()
+        refreshSpotlight()
+        reloadWidgets()
+    }
+
+    /// Hides the clip at once and deletes it, here and on every synced device,
+    /// when the undo window closes. Deletes still inside their window fold
+    /// into one, so a single Undo restores them all.
+    func delete(_ item: ClipItem) {
+        let transaction = deletions.beginDeletion(
+            (undoableDeletion?.clipIDs ?? []) + [item.id],
+            performDelete: { [weak self] ids in await self?.commitDeletion(ids) },
+            didFinish: { [weak self] _ in await self?.reconcileAfterDeletion() })
+        // Empty when the clip is already being deleted for good.
+        guard !transaction.clipIDs.isEmpty else { return }
+        undoableDeletion = transaction
+        history.hiddenIDs = deletions.pendingIDs
+        if reuseSuggestion?.item.id == item.id { reuseSuggestion = nil }
+        Haptic.removal.play()
+        UIAccessibility.post(
+            notification: .announcement, argument: String(localized: "Clip deleted"))
+        Task { await refreshCountsAroundDeletion() }
+    }
+
+    func undoDeletion() {
+        guard let transaction = undoableDeletion else { return }
+        undoableDeletion = nil
+        let wasOpen = transaction.clipIDs.contains(where: deletions.isPending)
+        deletions.undo(transaction) { [weak self] _ in await self?.refreshCountsAroundDeletion() }
+        history.hiddenIDs = deletions.pendingIDs
+        guard wasOpen else { return }
+        Haptic.restore.play()
+        UIAccessibility.post(
+            notification: .announcement, argument: String(localized: "Delete undone"))
+    }
+
+    /// Closes every undo window now. iOS suspends a backgrounded app, and a
+    /// deleted clip must not survive because its timer never ran.
+    func commitPendingDeletions() async {
+        await deletions.commitPending()
+    }
+
+    private func commitDeletion(_ ids: [UUID]) async {
+        // The window is closed: the banner can't offer an Undo any more.
+        if undoableDeletion?.clipIDs == ids { undoableDeletion = nil }
         let outcome = await deletionWorkflow.delete(
-            ids: [item.id],
+            ids: ids,
             store: store,
             syncStore: full,
             engine: syncController.engine,
             syncEnabled: syncController.isEnabled)
         // Match on the case, not on `propagated`: with sync on but no durable
         // facet the workflow deletes locally and reports `propagated: false`,
-        // which is a success. Anything else means the row survived locally, and
-        // the list refresh below puts it back on screen.
+        // which is a success. Anything else means a row survived locally, and
+        // the list refresh after the commit puts it back on screen.
         switch outcome {
         case .deleted:
             break
@@ -1120,9 +1173,19 @@ final class IOSAppModel {
                 String(localized: "History"),
                 String(localized: "Couldn’t delete this clip."))
         }
+    }
+
+    private func reconcileAfterDeletion() async {
         await search()
+        // After the reload: until then the loaded rows still hold the clip.
+        history.hiddenIDs = deletions.pendingIDs
         reloadWidgets()
         refreshSpotlight()
+    }
+
+    private func refreshCountsAroundDeletion() async {
+        await refreshActiveScopeCount(force: true)
+        if tracksScopeCounts { await refreshScopeCounts() }
     }
 
     /// How many clips without a sync record this iPhone's key can't open. A
@@ -1196,6 +1259,8 @@ final class IOSAppModel {
     private let inboxDrainer = SharedInboxDrainer()
     private let curationController = ClipCurationController()
     private let deletionWorkflow = ClipDeletionWorkflow()
+    /// Deletes inside their undo window: still stored, held out of the lists.
+    private let deletions = DeletionCoordinator(grace: IOSAppModel.undoWindow())
     private let secretDemotionController = ClipSecretDemotionController()
     private let ingestionCoordinator = ClipIngestionCoordinator()
     private let enrichmentScheduler = EnrichmentScheduler()
@@ -1412,6 +1477,7 @@ final class IOSAppModel {
     private func flashNote(_ text: String, kind: CaptureStatusNote.Kind) {
         saveNoteTask?.cancel()
         saveNote = CaptureStatusNote(text: text, kind: kind)
+        kind.haptic.play()
         // The note is a transient overlay VoiceOver won't focus on its own; speak
         // it so a blind user gets the same confirmation a sighted one sees.
         UIAccessibility.post(notification: .announcement, argument: text)

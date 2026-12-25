@@ -56,6 +56,7 @@ struct IPadSplitView: View {
                 if keyboard.isConnected { KeyboardLegend() }
             }
             .reuseSuggestionInset()
+            .deletionUndoInset()
             .searchable(
                 text: $model.query, placement: .toolbar, prompt: Text("Search your clipboard")
             )

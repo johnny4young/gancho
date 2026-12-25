@@ -124,6 +124,23 @@ extension IOSAppModel {
         return .seconds(2)
     }
 
+    /// How long a delete can be undone: six seconds, like the Mac, or the
+    /// value of `-ui-test-undo-window <seconds>` in a DEBUG build, so a UI
+    /// test can hold the banner on a slow runner or watch the commit.
+    static func undoWindow(
+        arguments: [String] = ProcessInfo.processInfo.arguments
+    ) -> Duration {
+        #if DEBUG
+            if let index = arguments.firstIndex(of: "-ui-test-undo-window"),
+                arguments.indices.contains(index + 1),
+                let seconds = Double(arguments[index + 1]), seconds > 0
+            {
+                return .seconds(seconds)
+            }
+        #endif
+        return .seconds(6)
+    }
+
     #if DEBUG
         /// `-ui-test-pasteboard-hints link`: the card as if a link were on the
         /// clipboard, without writing to the simulator's (synced) clipboard.

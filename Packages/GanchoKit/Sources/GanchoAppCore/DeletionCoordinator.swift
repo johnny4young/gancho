@@ -14,16 +14,16 @@ public struct DeletionTransaction: Identifiable, Equatable, Hashable, Sendable {
     }
 }
 
-/// Owns the macOS undo-window deletion STATE MACHINE that used to be inlined in
-/// `AppModel` (`pendingDeletionIDs`/`deletionTasks` plus `delete`/`undoDelete`/
-/// `commitDeletion`): the pending set, the per-id grace timer, and the
-/// "commit only if still pending" boundary check. Living in the package keeps
-/// the timing/state logic reachable by `swift test`.
+/// Owns the undo-window deletion STATE MACHINE that used to be inlined in the
+/// macOS `AppModel` (`pendingDeletionIDs`/`deletionTasks` plus `delete`/
+/// `undoDelete`/`commitDeletion`): the pending set, the per-id grace timer, and
+/// the "commit only if still pending" boundary check. Living in the package
+/// keeps the timing/state logic reachable by `swift test`.
 ///
-/// `ReuseController` owns the immediate recent-list update and post-commit
-/// reconciliation. The platform shell keeps the user-facing Undo toast and
-/// supplies the concrete sync-aware store mutation as a closure. iOS deletes
-/// immediately (no undo window) and does not use this type.
+/// The platform shell keeps the user-facing Undo (a toast on macOS, a banner
+/// on iOS), hides the pending clips from its lists, and supplies the concrete
+/// sync-aware store mutation as a closure. iOS also calls `commitPending` when
+/// it leaves the foreground, because a suspended app runs no timer.
 ///
 /// The grace is injectable so tests drive the commit deterministically instead
 /// of waiting the real window; production keeps the shell's `.seconds(6)`.
@@ -46,6 +46,9 @@ public final class DeletionCoordinator {
     /// bookkeeping, and Tasks are not a view input.
     @ObservationIgnored private var tasks: [UUID: Task<Void, Never>] = [:]
     @ObservationIgnored private var transactions: [UUID: DeletionTransaction] = [:]
+    /// What commits each open transaction, kept so `commitPending` can run it
+    /// before its timer does.
+    @ObservationIgnored private var commits: [UUID: Commit] = [:]
     /// Clip IDs currently inside `performDelete`: their undo window is closed,
     /// so new delete requests ignore them and concurrent finishes never clear
     /// another active transaction's pending state.
@@ -152,12 +155,14 @@ public final class DeletionCoordinator {
             tasks[transaction.id]?.cancel()
             tasks[transaction.id] = nil
             transactions[transaction.id] = nil
+            commits[transaction.id] = nil
             sequences[transaction.id] = nil
             pending.subtract(transaction.clipIDs)
         }
 
         let transaction = DeletionTransaction(clipIDs: clipIDs)
         transactions[transaction.id] = transaction
+        commits[transaction.id] = Commit(performDelete: performDelete, didFinish: didFinish)
         sequences[transaction.id] = nextSequence
         nextSequence += 1
         pending.formUnion(clipIDs)
@@ -165,22 +170,37 @@ public final class DeletionCoordinator {
         tasks[transaction.id] = Task { [weak self] in
             try? await Task.sleep(for: grace)
             guard !Task.isCancelled else { return }
-            guard let self else { return }
-            guard transactions[transaction.id] != nil else { return }
-            // Close the undo window BEFORE the delete suspends: an undo accepted
-            // mid-delete would show the clip again and then lose it anyway.
-            tasks[transaction.id] = nil
-            transactions[transaction.id] = nil
-            sequences[transaction.id] = nil
-            inFlight[transaction.id] = transaction.clipIDs
-            await performDelete(transaction.clipIDs)
-            inFlight[transaction.id] = nil
-            let stillHeld = Set(transactions.values.flatMap(\.clipIDs))
-                .union(inFlight.values.flatMap { $0 })
-            pending.subtract(Set(transaction.clipIDs).subtracting(stillHeld))
-            await didFinish(transaction.clipIDs)
+            await self?.commit(transaction.id)
         }
         return transaction
+    }
+
+    /// Commits every open undo window now, oldest first, instead of waiting for
+    /// its timer. For a shell about to stop running: a clip the user deleted
+    /// must not survive because the app was suspended inside the window.
+    public func commitPending() async {
+        let open = transactions.keys.sorted { (sequences[$0] ?? 0) < (sequences[$1] ?? 0) }
+        for id in open {
+            tasks[id]?.cancel()
+            await commit(id)
+        }
+    }
+
+    private func commit(_ id: UUID) async {
+        guard let transaction = transactions[id], let commit = commits[id] else { return }
+        // Close the undo window BEFORE the delete suspends: an undo accepted
+        // mid-delete would show the clip again and then lose it anyway.
+        tasks[id] = nil
+        transactions[id] = nil
+        commits[id] = nil
+        sequences[id] = nil
+        inFlight[id] = transaction.clipIDs
+        await commit.performDelete(transaction.clipIDs)
+        inFlight[id] = nil
+        let stillHeld = Set(transactions.values.flatMap(\.clipIDs))
+            .union(inFlight.values.flatMap { $0 })
+        pending.subtract(Set(transaction.clipIDs).subtracting(stillHeld))
+        await commit.didFinish(transaction.clipIDs)
     }
 
     /// Reverses a pending delete before its window closes: cancel and drop the
@@ -204,9 +224,15 @@ public final class DeletionCoordinator {
         tasks[current.id]?.cancel()
         tasks[current.id] = nil
         transactions[current.id] = nil
+        commits[current.id] = nil
         sequences[current.id] = nil
         pending.subtract(current.clipIDs)
         Task { await then(current.clipIDs) }
+    }
+
+    private struct Commit {
+        let performDelete: @MainActor ([UUID]) async -> Void
+        let didFinish: @MainActor ([UUID]) async -> Void
     }
 
     private func unique(_ ids: [UUID]) -> [UUID] {

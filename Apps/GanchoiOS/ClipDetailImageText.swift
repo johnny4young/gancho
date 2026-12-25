@@ -223,6 +223,7 @@ struct ClipImageTextSection: View {
                 } label: {
                     Image(systemName: copiedLine == index ? "checkmark" : "doc.on.doc")
                         .font(.system(size: 16))
+                        .contentTransition(.symbolEffect(.replace))
                         .foregroundStyle(GanchoTokens.Palette.ink2)
                         .frame(width: 32, height: 32)
                         .contentShape(Rectangle())
@@ -259,7 +260,9 @@ struct ClipImageTextSection: View {
             } label: {
                 actionLabel(
                     Text("Copy all · \(released.count)"),
-                    systemImage: copiedAll ? "checkmark" : "doc.on.doc", primary: true)
+                    systemImage: copiedAll ? "checkmark" : "doc.on.doc", primary: true
+                )
+                .contentTransition(.symbolEffect(.replace))
             }
             .buttonStyle(.plain)
             .disabled(released.isEmpty)
