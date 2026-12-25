@@ -297,25 +297,9 @@ extension GanchoArchive {
         policy: RetentionPolicy,
         now: Date
     ) async throws -> RestoreSummary {
-        let mergeOptions: StoreSnapshotMerge.Options
-        switch protection {
-        case .none:
-            mergeOptions = StoreSnapshotMerge.Options()
-        case .putAtRiskInBoard(let name):
-            let inspected = try await StoreSnapshotMerge.inspect(
-                clips: archive.rows, boards: archive.boards, memberships: archive.memberships,
-                archiveVersion: archive.version, into: store, policy: policy, now: now)
-            mergeOptions = StoreSnapshotMerge.Options(
-                protectionBoardName: name,
-                atRiskClipIDs: inspected.protectableAtRiskClipIDs)
-        case .pinAtRisk:
-            let inspected = try await StoreSnapshotMerge.inspect(
-                clips: archive.rows, boards: archive.boards, memberships: archive.memberships,
-                archiveVersion: archive.version, into: store, policy: policy, now: now)
-            mergeOptions = StoreSnapshotMerge.Options(
-                pinAtRiskClipIDs: inspected.protectableAtRiskClipIDs,
-                atRiskClipIDs: inspected.protectableAtRiskClipIDs)
-        }
+        let mergeOptions = try await StoreSnapshotMerge.options(
+            for: protection, clips: archive.rows, boards: archive.boards,
+            memberships: archive.memberships, into: store, policy: policy, now: now)
 
         // Hold the same cross-process boundary as capture and orphan cleanup
         // from the first blob adoption until every restored row commits.
@@ -506,7 +490,7 @@ extension GanchoArchive {
         return path.hasPrefix(root.hasSuffix("/") ? root : root + "/")
     }
 
-    private static func isLowercaseSHA256(_ value: String) -> Bool {
+    static func isLowercaseSHA256(_ value: String) -> Bool {
         let bytes = value.utf8
         return bytes.count == 64
             && bytes.allSatisfy { byte in

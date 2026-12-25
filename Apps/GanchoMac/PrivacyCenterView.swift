@@ -18,6 +18,8 @@ struct PrivacyCenterView: View {
     @State private var unrecoverableSynced = 0
     @State private var confirmsUnrecoverableRemoval = false
     @State var pendingArchiveToRestore: RecoverableStoreArchive?
+    @State var pendingUndoRestore: RecoverableStoreArchive?
+    @State var pendingArchiveDeletion: RecoverableStoreArchive?
     @State var confirmsArchivedCopiesDeletion = false
     @State private var mcpAccesses: [MCPAccessEvent] = []
     @State var mcpCalls = 0
@@ -30,6 +32,10 @@ struct PrivacyCenterView: View {
     private var weekAgo: Date { Date(timeIntervalSinceNow: -7 * 86_400) }
 
     var body: some View {
+        archiveQuestions(on: dashboard)
+    }
+
+    private var dashboard: some View {
         VStack(alignment: .leading, spacing: GanchoTokens.Spacing.md) {
             heroClaim
 
@@ -67,9 +73,9 @@ struct PrivacyCenterView: View {
                 .accessibilityIdentifier("privacy-storage-warning")
             }
 
-            archivedHistoryRecoveryCard
-
             Form {
+                archiveSections
+
                 verifySection
 
                 Section {
@@ -326,28 +332,6 @@ struct PrivacyCenterView: View {
                 "They’re removed from this device only; iCloud and your other devices aren’t touched."
             )
         }
-        .alert(
-            "Restore archived history?",
-            isPresented: Binding(
-                get: { pendingArchiveToRestore != nil },
-                set: { if !$0 { pendingArchiveToRestore = nil } }),
-            presenting: pendingArchiveToRestore
-        ) { archive in
-            Button("Restore and Relaunch") {
-                pendingArchiveToRestore = nil
-                // Refused, without a relaunch, while another archive action runs.
-                runArchiveRestoreAction {
-                    if await model.scheduleArchiveRestore(archive) {
-                        model.relaunchAfterArchiveRestore()
-                    }
-                }
-            }
-            Button("Cancel", role: .cancel) { pendingArchiveToRestore = nil }
-        } message: { archive in
-            Text(
-                "Gancho will set aside the current database, restore \(archive.clipCount) archived clips on restart, and keep a backup of the replaced store."
-            )
-        }
     }
 
     private func refresh() async {
@@ -423,6 +407,11 @@ struct PrivacyCenterView: View {
 @MainActor
 final class PrivacyCenterWindowController {
     private var window: NSWindow?
+
+    /// Leaves an open window where it is instead of taking the focus.
+    func showIfHidden(model: AppModel) {
+        if window?.isVisible != true { show(model: model) }
+    }
 
     func show(model: AppModel) {
         if let window {

@@ -18,8 +18,9 @@ extension ArchivedStoreRecovery {
     static func readInProgressJournal(in directory: URL) throws -> InProgressRestoreJournal {
         let data = try Data(contentsOf: directory.appendingPathComponent(inProgressJournalName))
         let journal = try JSONDecoder().decode(InProgressRestoreJournal.self, from: data)
-        guard isSafeArchiveName(journal.archiveName),
-            isSafeSiblingName(journal.backupName, prefix: replacedPrefix),
+        guard isSafeRestorableName(journal.archiveName),
+            isSafeSiblingName(journal.backupName, prefix: replacedPrefix)
+                || isSafeSiblingName(journal.backupName, prefix: unreadablePrefix),
             journal.setAsideName.map({ isSafeSiblingName($0, prefix: setAsidePrefix) })
                 ?? true,
             journal.currentMembers.allSatisfy({ replacedMembers.contains($0) }),

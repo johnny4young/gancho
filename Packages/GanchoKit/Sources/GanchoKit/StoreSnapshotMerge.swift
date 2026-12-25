@@ -47,6 +47,35 @@ struct BoardMembershipRow: Codable, Sendable, Equatable {
     var boardID: String
 }
 
+extension BoardArchiveRow {
+    /// The boards of a store to carry over: every one but the unnamed stubs sync
+    /// creates. Boards a person left without a name are kept.
+    static func fetchAll(_ db: Database) throws -> [BoardArchiveRow] {
+        try PinboardRow.filter(
+            sql: "NOT (isSystem = 0 AND name = '' AND needsUpload = 0 "
+                + "AND syncSystemFields IS NULL)"
+        ).order(
+            Column("isSystem").desc, Column("sortIndex").asc,
+            Column("createdAt").asc, Column("id").asc
+        ).fetchAll(db).map(BoardArchiveRow.init(row:))
+    }
+}
+
+extension BoardMembershipRow {
+    static func fetchAll(
+        _ db: Database, clipIDs: Set<String>, boardIDs: Set<String>
+    ) throws -> [BoardMembershipRow] {
+        try Row.fetchAll(
+            db, sql: "SELECT clipID, boardID FROM clip_board ORDER BY clipID ASC, boardID ASC"
+        ).compactMap { row in
+            let clipID: String = row["clipID"]
+            let boardID: String = row["boardID"]
+            guard clipIDs.contains(clipID), boardIDs.contains(boardID) else { return nil }
+            return BoardMembershipRow(clipID: clipID, boardID: boardID)
+        }
+    }
+}
+
 /// Transactional clip + board + membership merge engine shared across portable
 /// archive restores and archived-store recovery merges.
 enum StoreSnapshotMerge {
@@ -69,8 +98,12 @@ enum StoreSnapshotMerge {
     struct Summary: Sendable, Equatable {
         var inserted: Int
         var skippedDuplicates: Int
+        /// Archived clips with a text, title, keyword or snippet status that stayed out.
+        var clipsLeft: Int
         var boardsCreated: Int
         var membershipsAdded: Int
+        var savedFiltersAdded: Int
+        var recipesAdded: Int
     }
 
     struct InspectionResult: Sendable, Equatable {
@@ -112,6 +145,7 @@ enum StoreSnapshotMerge {
         var createdBoardIDs: Set<String> = []
         var inserted = 0
         var skippedDuplicates = 0
+        var clipsLeft = 0
     }
 
     /// Merges clips, boards, and memberships in one atomic write transaction.
@@ -121,13 +155,15 @@ enum StoreSnapshotMerge {
         clips: [ClipRow],
         boards: [BoardArchiveRow],
         memberships: [BoardMembershipRow],
+        definitions: SavedDefinitions = SavedDefinitions(),
         into store: GRDBClipboardStore,
         options: Options = Options(),
         now: Date = .now
     ) async throws -> Summary {
-        try await store.writer.write { db in
+        let blobs = store.blobsForMaintenance
+        return try await store.writer.write { db in
             let preexisting = try PreexistingBoards(in: db)
-            var clipState = try mergeClips(clips, options: options, in: db)
+            var clipState = try mergeClips(clips, options: options, blobs: blobs, in: db)
             clipState.createdBoardIDs = createdBoardIDs(from: boards, in: preexisting)
             var nextSortIndex =
                 (try Int.fetchOne(db, sql: "SELECT MAX(sortIndex) FROM pinboard") ?? -1) + 1
@@ -145,8 +181,12 @@ enum StoreSnapshotMerge {
             return Summary(
                 inserted: clipState.inserted,
                 skippedDuplicates: clipState.skippedDuplicates,
+                clipsLeft: clipState.clipsLeft,
                 boardsCreated: boardsCreated,
-                membershipsAdded: membershipsAdded)
+                membershipsAdded: membershipsAdded,
+                savedFiltersAdded: try add(
+                    definitions.filters(movingBoards: boardIDMap), to: "saved_filter", in: db),
+                recipesAdded: try add(definitions.recipes, to: "text_recipe", in: db))
         }
     }
 }
@@ -185,7 +225,7 @@ extension StoreSnapshotMerge {
     /// The archived ID, then the ones a restore uses while an earlier one is
     /// still being deleted from iCloud. Derived, so restoring again finds the
     /// same row instead of adding another.
-    private static func restoredIDs(for archivedID: String) -> [String] {
+    static func restoredIDs(for archivedID: String) -> [String] {
         guard var id = UUID(uuidString: archivedID) else { return [] }
         var ids = [id.uuidString]
         while ids.count < 4 {
@@ -213,7 +253,7 @@ extension StoreSnapshotMerge {
 
     /// Queues restored curation for upload without making the archived text and
     /// title look newer than the iCloud copy. `mark` says what must survive it.
-    private static func queueUpload(
+    static func queueUpload(
         _ clipID: String, mark: Int, isInserted: Bool, in db: Database
     ) throws {
         try db.execute(
@@ -235,10 +275,62 @@ extension StoreSnapshotMerge {
             arguments: [updatedAt.addingTimeInterval(0.0015), clipID])
     }
 
+    /// Gives a clip already here the image or file it lacks. A clip with text of
+    /// its own is left alone; for an image that text was only recognized in it.
+    private static func fillMissingBlob(
+        of existing: ClipRow, from row: ClipRow, blobs: BlobStore, isInserted: Bool,
+        in db: Database
+    ) throws {
+        guard existing.contentBlobHash == nil, let hash = row.contentBlobHash,
+            existing.kind == row.kind,
+            existing.contentText == nil || row.kind == ClipContentKind.image.rawValue,
+            blobs.contains(hash: hash)
+        else { return }
+        try db.execute(
+            sql: """
+                UPDATE clip SET contentBlobHash = ?, contentTypeIdentifier = ?,
+                    imageWidth = ?, imageHeight = ?, contentText = COALESCE(contentText, ?)
+                WHERE id = ?
+                """,
+            arguments: [
+                hash, row.contentTypeIdentifier, row.imageWidth, row.imageHeight,
+                row.contentText, existing.id
+            ])
+        try queueUpload(existing.id, mark: UploadMark.pending, isInserted: isInserted, in: db)
+    }
+
+    /// The archived clip as this store inserts it.
+    private static func freshRow(
+        for row: ClipRow, usedKeywords: Set<String>, in db: Database
+    ) throws -> ClipRow {
+        var fresh = row
+        // Paste times belong to the device that pasted.
+        fresh.lastPastedAt = nil
+        fresh.isLiteralText = literalText(of: row)
+        if row.isSnippet, let keyword = row.keyword,
+            usedKeywords.contains(keyword.lowercased())
+        {
+            fresh.keyword = nil
+        }
+        // Reset Free-tier archival so restored clips stay visible on the
+        // target device until its own TierEnforcement runs.
+        fresh.isArchived = false
+        // A secret never uploads, so it can share its ID with the deletion.
+        fresh.id =
+            row.isSensitive && UUID(uuidString: row.id) != nil
+            ? canonicalID(row.id)
+            : try insertionID(for: row.id, tombstones: "sync_tombstone", in: db)
+        if try ClipRow.filter(key: fresh.id).fetchCount(db) > 0 {
+            fresh.id = UUID().uuidString
+        }
+        return fresh
+    }
+
     private static func mergeClips(
-        _ clips: [ClipRow], options: Options, in db: Database
+        _ clips: [ClipRow], options: Options, blobs: BlobStore, in db: Database
     ) throws -> ClipMergeState {
         var state = ClipMergeState()
+        let usedKeywords = try usedKeywords(in: db)
         for row in clips {
             try Task.checkCancellation()
             let canonical = canonicalID(row.id)
@@ -250,9 +342,17 @@ extension StoreSnapshotMerge {
                 || options.pinAtRiskClipIDs.contains(canonical)
             if let existing = try findExistingDuplicate(for: row, in: db) {
                 state.skippedDuplicates += 1
+                let isInserted = state.insertedClipIDs.contains(existing.id)
+                try fillMissingBlob(
+                    of: existing, from: row, blobs: blobs, isInserted: isInserted, in: db)
+                if try !addEdits(
+                    of: row, to: existing, isInserted: isInserted, usedKeywords: usedKeywords,
+                    in: db)
+                {
+                    state.clipsLeft += 1
+                }
                 if isAtRisk { state.atRiskClipIDs.append(existing.id) }
-                let appliesCuration =
-                    state.insertedClipIDs.contains(existing.id) || isNewer(row, than: existing)
+                let appliesCuration = isInserted || isNewer(row, than: existing)
                 if appliesCuration {
                     state.clipIDMap[row.id] = existing.id
                     state.clipIDMap[canonical] = existing.id
@@ -265,30 +365,13 @@ extension StoreSnapshotMerge {
                         sql: "UPDATE clip SET isPinned = 1 WHERE id = ?", arguments: [existing.id])
                     try queueUpload(
                         existing.id, mark: pinsAtRisk ? UploadMark.restoredPin : UploadMark.pending,
-                        isInserted: state.insertedClipIDs.contains(existing.id), in: db)
+                        isInserted: isInserted, in: db)
                 }
                 continue
             }
 
-            var fresh = row
-            // Paste times belong to the device that pasted.
-            fresh.lastPastedAt = nil
-            // An older archive gets the default its own store got on upgrade.
-            fresh.isLiteralText =
-                row.isLiteralText
-                ?? (row.isSnippet
-                    && GanchoDatabaseMigrator.predatesBraceEscapes(row.contentText ?? ""))
-            // Reset Free-tier archival so restored clips stay visible on the
-            // target device until its own TierEnforcement runs.
-            fresh.isArchived = false
-            // A secret never uploads, so it can share its ID with the deletion.
-            fresh.id =
-                row.isSensitive && UUID(uuidString: row.id) != nil
-                ? canonical
-                : try insertionID(for: row.id, tombstones: "sync_tombstone", in: db)
-            if try ClipRow.filter(key: fresh.id).fetchCount(db) > 0 {
-                fresh.id = UUID().uuidString
-            }
+            var fresh = try freshRow(for: row, usedKeywords: usedKeywords, in: db)
+            if !holdsEdits(of: row, in: fresh) { state.clipsLeft += 1 }
             if pinsAtRisk { fresh.isPinned = true }
             try fresh.insert(db)
             if pinsAtRisk {

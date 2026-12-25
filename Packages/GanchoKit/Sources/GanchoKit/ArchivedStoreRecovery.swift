@@ -1,13 +1,18 @@
 import Darwin
 import Foundation
 
-/// Metadata describing an archived `.unreadable-*` store directory that can be
-/// opened with a key currently reachable in the Keychain. Never carries key
-/// material or clipboard content.
+/// Metadata describing an archived store directory (`.unreadable-*` or
+/// `.replaced-by-restore-*`) that opens with a key reachable in the Keychain.
+/// Never carries key material or clipboard content.
 public struct RecoverableStoreArchive: Sendable, Equatable, Identifiable {
     public enum KeySource: String, Sendable, Equatable {
         case synchronizable
         case local
+    }
+
+    public enum Kind: String, Sendable, Equatable {
+        case unreadable
+        case replacedByRestore
     }
 
     public let id: String
@@ -15,15 +20,20 @@ public struct RecoverableStoreArchive: Sendable, Equatable, Identifiable {
     public let archivedAt: Date
     public let clipCount: Int
     public let keySource: KeySource
+    public let kind: Kind
+    public let expiresAt: Date?
 
     public init(
-        id: String, url: URL, archivedAt: Date, clipCount: Int, keySource: KeySource
+        id: String, url: URL, archivedAt: Date, clipCount: Int, keySource: KeySource,
+        kind: Kind = .unreadable, expiresAt: Date? = nil
     ) {
         self.id = id
         self.url = url
         self.archivedAt = archivedAt
         self.clipCount = clipCount
         self.keySource = keySource
+        self.kind = kind
+        self.expiresAt = expiresAt
     }
 }
 
@@ -40,6 +50,9 @@ public enum ArchivedStoreRecovery {
         case recoveryInProgress
     }
 
+    /// Retention window for superseded archived copies before automatic pruning.
+    public static let archivedCopyRetentionInterval: TimeInterval = 30 * 86_400
+
     static let pendingRestoreJournalName = ".pending-restore.json"
     static let inProgressJournalName = ".store-restore-in-progress.json"
     static let claimedRestoreJournalName = ".pending-restore.claimed.json"
@@ -53,13 +66,15 @@ public enum ArchivedStoreRecovery {
         let archiveName: String
     }
 
-    /// Scans `directory` for `.unreadable-*` archives that open read-only with
-    /// a reachable Keychain key and contain at least one clip. Sorted newest
-    /// first.
+    /// Scans `directory` for `.unreadable-*` and `.replaced-by-restore-*`
+    /// archives that open read-only with a reachable Keychain key. Unreadable
+    /// archives require at least one clip; replaced backups are returned even
+    /// when empty so Undo stays available. Sorted newest first.
     public static func discover(
         in directory: URL,
         keychain: KeychainPassphraseStore = KeychainPassphraseStore(),
-        expectedCipherMajor: Int = SQLCipherKeying.expectedMajorVersion
+        expectedCipherMajor: Int = SQLCipherKeying.expectedMajorVersion,
+        expiryFloor: Date? = nil
     ) -> [RecoverableStoreArchive] {
         let manager = FileManager.default
         let recoveryJournal = directory.appendingPathComponent(StoreGenerationRecovery.journalName)
@@ -80,37 +95,62 @@ public enum ArchivedStoreRecovery {
         let keys = reachableKeys(from: keychain)
         guard !keys.isEmpty else { return [] }
 
-        var found: [RecoverableStoreArchive] = []
-        for entry in entries {
-            let name = entry.lastPathComponent
-            guard isSafeArchiveName(name),
-                let values = try? entry.resourceValues(forKeys: [
-                    .isDirectoryKey, .isSymbolicLinkKey, .creationDateKey,
-                    .contentModificationDateKey
-                ]),
-                values.isDirectory == true,
-                values.isSymbolicLink != true
-            else {
-                continue
-            }
-            guard
-                let probe = probeArchive(
-                    at: entry, keys: keys, expectedCipherMajor: expectedCipherMajor),
-                probe.clipCount > 0
-            else {
-                continue
-            }
-            let archivedAt =
-                values.creationDate ?? values.contentModificationDate ?? Date.distantPast
-            found.append(
-                RecoverableStoreArchive(
-                    id: name,
-                    url: entry,
-                    archivedAt: archivedAt,
-                    clipCount: probe.clipCount,
-                    keySource: probe.source))
+        let lostHistory =
+            entries.contains { $0.lastPathComponent.hasPrefix(replacedPrefix) }
+            ? lastLostHistoryDate(
+                among: entries, keys: keys, expectedCipherMajor: expectedCipherMajor) : nil
+        let found = entries.compactMap { entry in
+            discoverEntry(
+                entry, keys: keys, expectedCipherMajor: expectedCipherMajor,
+                expiryFloor: expiryFloor, lostHistory: lostHistory)
         }
         return found.sorted { $0.archivedAt > $1.archivedAt }
+    }
+
+    private static func discoverEntry(
+        _ entry: URL,
+        keys: [(RecoverableStoreArchive.KeySource, String)],
+        expectedCipherMajor: Int,
+        expiryFloor: Date?,
+        lostHistory: Date?
+    ) -> RecoverableStoreArchive? {
+        let name = entry.lastPathComponent
+        let kind: RecoverableStoreArchive.Kind
+        if isSafeSiblingName(name, prefix: unreadablePrefix) {
+            kind = .unreadable
+        } else if isSafeSiblingName(name, prefix: replacedPrefix) {
+            kind = .replacedByRestore
+        } else {
+            return nil
+        }
+        guard
+            let values = try? entry.resourceValues(forKeys: [
+                .isDirectoryKey, .isSymbolicLinkKey, .creationDateKey,
+                .contentModificationDateKey
+            ]),
+            values.isDirectory == true,
+            values.isSymbolicLink != true,
+            let probe = probeArchive(
+                at: entry, keys: keys, expectedCipherMajor: expectedCipherMajor),
+            kind == .replacedByRestore || probe.clipCount > 0
+        else {
+            return nil
+        }
+        let archivedAt =
+            values.creationDate ?? values.contentModificationDate ?? Date.distantPast
+        let expiresAt =
+            kind == .replacedByRestore
+            ? archivedCopyExpiryDate(
+                forName: name, expiryFloor: expiryFloor, lostHistory: lostHistory)
+            : nil
+        return RecoverableStoreArchive(
+            id: name,
+            url: entry,
+            archivedAt: archivedAt,
+            clipCount: probe.clipCount,
+            keySource: probe.source,
+            kind: kind,
+            expiresAt: expiresAt)
     }
 
     /// Schedules an archive to be restored on the next `.owner` store open,
@@ -147,7 +187,8 @@ public enum ArchivedStoreRecovery {
     }
 
     /// Restores an archive under an exclusive generation lease; callers must not
-    /// hold an open store. The replaced generation goes to `.replaced-by-restore-*`.
+    /// hold an open store. The replaced generation goes to `.replaced-by-restore-*`,
+    /// or to `.unreadable-*` when no reachable key opens it.
     /// With `requiringPendingJournal`, returns false without moving anything
     /// unless the pending journal still names this archive once the lease is held.
     @discardableResult
@@ -187,7 +228,15 @@ public enum ArchivedStoreRecovery {
             named: name, in: directory, keychain: keychain,
             expectedCipherMajor: expectedCipherMajor)
 
-        let backupName = replacedPrefix + uniqueSuffix()
+        // Only a store that opens can be offered for Undo and expire. One that
+        // does not, or that an undo displaced, stays as an archive to merge.
+        let isUndo = isSafeSiblingName(name, prefix: replacedPrefix)
+        let canUndo =
+            !isUndo
+            && probeArchive(
+                at: directory, keys: reachableKeys(from: keychain),
+                expectedCipherMajor: expectedCipherMajor) != nil
+        let backupName = (canUndo ? replacedPrefix : unreadablePrefix) + uniqueSuffix()
         let currentMembers = replacedMembers.filter {
             manager.fileExists(atPath: directory.appendingPathComponent($0).path)
         }
@@ -253,6 +302,11 @@ public enum ArchivedStoreRecovery {
         }
 
         try StoreGenerationRecovery.synchronizeDirectory(directory)
+        // Leftover sync checkpoints belong to an older generation and would
+        // block rmdir from cleaning up the retired folder on Undo or re-Replace.
+        for syncFile in [SyncStateStore.filename, SyncStateStore.pollFilename] {
+            try? manager.removeItem(at: archiveURL.appendingPathComponent(syncFile))
+        }
         // Remove the archive directory only if it is now completely empty so
         // non-member files are never deleted.
         _ = Darwin.rmdir(archiveURL.path)
@@ -299,8 +353,9 @@ public enum ArchivedStoreRecovery {
         try StoreGenerationRecovery.synchronizeDirectory(directory)
     }
 
-    static func isSafeArchiveName(_ name: String) -> Bool {
+    static func isSafeRestorableName(_ name: String) -> Bool {
         isSafeSiblingName(name, prefix: unreadablePrefix)
+            || isSafeSiblingName(name, prefix: replacedPrefix)
     }
 
     @discardableResult
@@ -310,7 +365,7 @@ public enum ArchivedStoreRecovery {
         keychain: KeychainPassphraseStore,
         expectedCipherMajor: Int
     ) throws -> URL {
-        guard isSafeArchiveName(name) else { throw Failure.invalidArchiveName }
+        guard isSafeRestorableName(name) else { throw Failure.invalidArchiveName }
         let archiveURL = directory.appendingPathComponent(name, isDirectory: true)
         guard
             let values = try? archiveURL.resourceValues(forKeys: [
@@ -347,7 +402,7 @@ public enum ArchivedStoreRecovery {
         return result
     }
 
-    private static func probeArchive(
+    static func probeArchive(
         at archiveDirectory: URL,
         keys: [(RecoverableStoreArchive.KeySource, String)],
         expectedCipherMajor: Int

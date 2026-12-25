@@ -47,8 +47,10 @@ extension AppModel {
     #endif
 
     #if DEBUG
-        /// `-ui-test-archive-restore scheduled|interrupted` pins the restore card;
-        /// `copies` seeds one archived folder into the throwaway store, once.
+        /// `-ui-test-archive-restore scheduled|interrupted|copies|recoverable|replaced|older|many|unopened`
+        /// pins the Privacy Center archive cards on a throwaway store. The ones from
+        /// `recoverable` on combine with commas; `older` and `many` add one and four
+        /// archives to it, and `unopened` is a history that can't be read.
         private static var uiTestArchiveRestoreState: String? {
             guard let index = CommandLine.arguments.firstIndex(of: "-ui-test-archive-restore"),
                 CommandLine.arguments.indices.contains(index + 1)
@@ -61,10 +63,92 @@ extension AppModel {
         private func seedUITestArchivedCopy() {
             guard !isProductionStoreLaunch, !Self.seededUITestArchivedCopy else { return }
             Self.seededUITestArchivedCopy = true
+            let epoch = Int(Date().timeIntervalSince1970)
             let folder = mcpConfigDirectory.appendingPathComponent(
-                ".replaced-by-restore-ui-test", isDirectory: true)
+                ".replaced-by-restore-\(epoch)-uitest", isDirectory: true)
             try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             try? Data(count: 4096).write(to: folder.appendingPathComponent("gancho.sqlite"))
+        }
+
+        private static let uiTestArchiveDate = Date()
+        private static var seededUITestArchives = false
+
+        /// Archives whose folders exist, so deleting one takes its card away.
+        private func uiTestRecoverableArchives(
+            olderCount: Int, in directory: URL
+        ) -> [RecoverableStoreArchive] {
+            guard !isProductionStoreLaunch else { return [] }
+            let manager = FileManager.default
+            let pinned = (0...olderCount).map { index in
+                (
+                    Self.uiTestArchiveDate.addingTimeInterval(Double(index) * -40 * 86_400),
+                    index == 0 ? 18 : 8 - index
+                )
+            }
+            let archives = pinned.map { date, clipCount in
+                let name = ".unreadable-\(Int(date.timeIntervalSince1970))-uitest"
+                return RecoverableStoreArchive(
+                    id: name, url: directory.appendingPathComponent(name, isDirectory: true),
+                    archivedAt: date, clipCount: clipCount,
+                    keySource: .synchronizable, kind: .unreadable, expiresAt: nil)
+            }
+            if !Self.seededUITestArchives {
+                Self.seededUITestArchives = true
+                for archive in archives {
+                    try? manager.createDirectory(
+                        at: archive.url, withIntermediateDirectories: true)
+                }
+            }
+            return archives.filter { manager.fileExists(atPath: $0.url.path) }
+        }
+
+        /// Returns `true` when the launch flag pins the archive cards completely.
+        private func applyUITestArchiveRestoreStateIfRequested(in directory: URL) -> Bool {
+            guard let state = Self.uiTestArchiveRestoreState else { return false }
+            if state == "scheduled" || state == "interrupted" {
+                pendingArchiveRestore = state == "scheduled"
+                interruptedArchiveRestore = state == "interrupted"
+                recoverableArchives = []
+                replacedArchives = []
+                return true
+            }
+            if state == "copies" {
+                pendingArchiveRestore = false
+                interruptedArchiveRestore = false
+                seedUITestArchivedCopy()
+                return false
+            }
+            let tokens = Set(state.split(separator: ",").map(String.init))
+            guard tokens.contains("recoverable") || tokens.contains("replaced") else {
+                return false
+            }
+            pendingArchiveRestore = false
+            interruptedArchiveRestore = false
+            currentClipCountForPrivacy = tokens.contains("unopened") ? nil : 42
+            let now = Date()
+            let expiry = now.addingTimeInterval(
+                ArchivedStoreRecovery.archivedCopyRetentionInterval)
+            recoverableArchives =
+                tokens.contains("recoverable")
+                ? uiTestRecoverableArchives(
+                    olderCount: tokens.contains("many") ? 4 : tokens.contains("older") ? 1 : 0,
+                    in: directory) : []
+            replacedArchives =
+                tokens.contains("replaced")
+                ? [
+                    RecoverableStoreArchive(
+                        id: ".replaced-by-restore-\(Int(now.timeIntervalSince1970))-uitest",
+                        url: directory.appendingPathComponent(
+                            ".replaced-by-restore-uitest", isDirectory: true),
+                        archivedAt: now, clipCount: 25,
+                        keySource: .local, kind: .replacedByRestore, expiresAt: expiry)
+                ] : []
+            let folderCount = recoverableArchives.count + replacedArchives.count
+            archivedCopies = ArchivedCopies(
+                folders: folderCount,
+                bytes: Int64(folderCount * 4096),
+                earliestExpiry: replacedArchives.first?.expiresAt)
+            return true
         }
     #endif
 
@@ -109,33 +193,59 @@ extension AppModel {
         storeKeyBroker = nil
     }
 
+    /// Persisted first-run activation floor for 30-day superseded copy auto-expiry.
+    func archivedCopyExpiryFloor(now: Date = .now) -> Date {
+        ArchivedStoreRecovery.expiryActivationDate(in: defaults, now: now)
+    }
+
+    /// Prunes expired superseded archived copies off the main actor during launch
+    /// and retention ticks. Never touches `.unreadable-*` archives.
+    func pruneExpiredArchivedCopiesIfNeeded(now: Date = .now) async {
+        // Without an open store, a copy may be the only history left.
+        guard isProductionStoreLaunch, !archiveActionInFlight, let store = grdbForEngines
+        else { return }
+        let directory = mcpConfigDirectory
+        let floor = archivedCopyExpiryFloor(now: now)
+        let deleted = await Task.detached(priority: .utility) {
+            let result = try? await ArchivedStoreRecovery.pruneExpiredArchivedCopies(
+                in: directory, beside: store, expiryFloor: floor, now: now)
+            return result?.deleted.folders ?? 0
+        }.value
+        if deleted > 0 {
+            await refreshRecoverableArchives()
+        }
+    }
+
     /// Scans the store directory off the main actor for archived `.unreadable-*`
-    /// generations that open with a currently reachable Keychain key.
+    /// and `.replaced-by-restore-*` generations that open with a reachable Keychain key.
     func refreshRecoverableArchives() async {
         let directory = mcpConfigDirectory
+        let expiryFloor = archivedCopyExpiryFloor()
         #if DEBUG
-            if let state = Self.uiTestArchiveRestoreState {
-                pendingArchiveRestore = state == "scheduled"
-                interruptedArchiveRestore = state == "interrupted"
-                guard state == "copies" else { return }
-                seedUITestArchivedCopy()
+            if applyUITestArchiveRestoreStateIfRequested(in: directory) {
+                return
             }
         #endif
         // Refreshes overlap (launch, Privacy Center, after an action): only the
         // newest may publish, or a slow older scan brings back a deleted archive.
         archiveRefreshGeneration += 1
         let generation = archiveRefreshGeneration
+        let totalCount = try? await grdbForEngines?.totalRowCount()
         guard isProductionStoreLaunch else {
             let copies = await Task.detached(priority: .utility) {
-                ArchivedStoreRecovery.archivedCopies(in: directory)
+                ArchivedStoreRecovery.archivedCopies(in: directory, expiryFloor: expiryFloor)
             }.value
-            if generation == archiveRefreshGeneration { archivedCopies = copies }
+            if generation == archiveRefreshGeneration {
+                archivedCopies = copies
+                currentClipCountForPrivacy = totalCount
+            }
             return
         }
         let (archives, copies) = await Task.detached(priority: .utility) {
             (
-                ArchivedStoreRecovery.discover(in: directory),
-                ArchivedStoreRecovery.deletableArchivedCopies(in: directory)
+                ArchivedStoreRecovery.discover(in: directory, expiryFloor: expiryFloor),
+                ArchivedStoreRecovery.deletableArchivedCopies(
+                    in: directory, expiryFloor: expiryFloor)
             )
         }.value
         guard generation == archiveRefreshGeneration else { return }
@@ -143,8 +253,10 @@ extension AppModel {
         let interrupted = ArchivedStoreRecovery.hasInterruptedRestore(in: directory)
         let wasInterrupted = lastReportedInterruptedArchiveRestore
         let wasPending = lastReportedPendingArchiveRestore
-        recoverableArchives = archives
+        recoverableArchives = archives.filter { $0.kind == .unreadable }
+        replacedArchives = archives.filter { $0.kind == .replacedByRestore }
         archivedCopies = copies
+        currentClipCountForPrivacy = totalCount
         pendingArchiveRestore = stillPending
         interruptedArchiveRestore = interrupted
         lastReportedInterruptedArchiveRestore = interrupted
@@ -160,6 +272,113 @@ extension AppModel {
                     localized:
                         "Archived history restore is waiting for active CLI or MCP sessions to close before restarting."
                 ))
+        }
+    }
+
+    /// Reads the count again, for a question about to show it.
+    func refreshCurrentClipCount() async {
+        #if DEBUG
+            if Self.uiTestArchiveRestoreState != nil {
+                currentClipCountForPrivacy = currentClipCountForPrivacy.map { $0 + 1 }
+                return
+            }
+        #endif
+        currentClipCountForPrivacy = try? await grdbForEngines?.totalRowCount()
+    }
+
+    /// Merges the archive, or leaves the question about its expiring clips in
+    /// `archiveMerge.pending`. The model owns that question, so it still arrives
+    /// after the Privacy Center closes.
+    func mergeRecoverableArchive(_ archive: RecoverableStoreArchive) async {
+        guard !archiveActionInFlight, !archiveMerge.isBusy else { return }
+        archiveActionInFlight = true
+        defer { archiveActionInFlight = false }
+        let directory = mcpConfigDirectory
+        let policy = retentionPolicy
+        await archiveMerge.begin(archive.url, in: grdbForEngines) { store in
+            try await ArchivedStoreRecovery.inspectMerge(
+                archive: archive, in: directory, into: store, policy: policy)
+        } restore: { store in
+            try await mergeArchive(archive, into: store, protection: .none, policy: policy)
+        }
+        if archiveMerge.pending != nil {
+            privacyCenterWindow.showIfHidden(model: self)
+        } else {
+            await finishArchiveMerge()
+        }
+    }
+
+    func confirmArchiveMerge(
+        _ pending: BackupRestoreSession.Pending, choice: RestoreProtectionChoice
+    ) async {
+        guard !archiveActionInFlight else { return }
+        guard let archive = recoverableArchives.first(where: { $0.url == pending.url }) else {
+            archiveMerge.cancel()
+            reportArchiveMergeFailure()
+            return
+        }
+        archiveActionInFlight = true
+        defer { archiveActionInFlight = false }
+        await confirmRestore(archiveMerge, choice: choice) { store, protection, policy in
+            try await mergeArchive(archive, into: store, protection: protection, policy: policy)
+        }
+        await finishArchiveMerge()
+    }
+
+    private func mergeArchive(
+        _ archive: RecoverableStoreArchive, into store: GRDBClipboardStore,
+        protection: GanchoArchive.RestoreProtection, policy: RetentionPolicy
+    ) async throws -> GanchoArchive.RestoreSummary {
+        let summary = try await ArchivedStoreRecovery.merge(
+            archive: archive, in: mcpConfigDirectory, into: store,
+            protection: protection, policy: policy)
+        announceArchiveMergeSummary(summary)
+        return GanchoArchive.RestoreSummary(
+            inserted: summary.insertedClips, skippedDuplicates: summary.skippedDuplicates,
+            boardsCreated: summary.boardsCreated)
+    }
+
+    private func finishArchiveMerge() async {
+        if case .restored = archiveMerge.outcome {
+            await refreshAfterRestore()
+        } else {
+            reportArchiveMergeFailure()
+        }
+        await refreshRecoverableArchives()
+    }
+
+    private func reportArchiveMergeFailure() {
+        diagnostics.record(
+            String(localized: "Storage"),
+            String(localized: "Couldn’t merge archived history."))
+        toasts.show(GanchoToast(message: "Couldn’t merge archived history.", style: .warning))
+    }
+
+    private func announceArchiveMergeSummary(_ summary: ArchivedStoreRecovery.MergeSummary) {
+        let skippedBlobs = summary.missingBlobs + summary.damagedBlobs
+        if skippedBlobs > 0 {
+            diagnostics.record(
+                String(localized: "Storage"),
+                String(
+                    localized:
+                        "Merged archived history with \(skippedBlobs) unreadable media items skipped."
+                ))
+        }
+        if skippedBlobs + summary.clipsLeft > 0 {
+            toasts.show(
+                GanchoToast(
+                    message: "Merged \(summary.insertedClips) clips.",
+                    detail: "Some archived content wasn’t added.",
+                    style: .warning))
+        } else if summary.boardsCreated > 0 {
+            toasts.show(
+                GanchoToast(
+                    message:
+                        "Merged \(summary.insertedClips) clips and \(summary.boardsCreated) boards.",
+                    style: .success))
+        } else {
+            toasts.show(
+                GanchoToast(message: "Merged \(summary.insertedClips) clips.", style: .success))
         }
     }
 
@@ -238,15 +457,19 @@ extension AppModel {
         return cancelled
     }
 
-    /// Permanently deletes the archived copies, then refreshes the card. Refused
-    /// while a restore is scheduled or under way.
-    func deleteArchivedCopies() async {
+    /// Permanently deletes one archived copy, or all of them, then refreshes the
+    /// cards. Refused while a restore is scheduled or under way.
+    func deleteArchivedCopies(only archive: RecoverableStoreArchive? = nil) async {
         guard !archiveActionInFlight else { return }
         archiveActionInFlight = true
         defer { archiveActionInFlight = false }
         let directory = mcpConfigDirectory
         let result = await Task.detached(priority: .userInitiated) {
-            try? ArchivedStoreRecovery.deleteArchivedCopies(in: directory)
+            if let archive {
+                return try? ArchivedStoreRecovery.deleteArchivedCopy(
+                    named: archive.id, in: directory)
+            }
+            return try? ArchivedStoreRecovery.deleteArchivedCopies(in: directory)
         }.value
         if result == nil {
             diagnostics.record(

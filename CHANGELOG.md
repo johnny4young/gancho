@@ -7,6 +7,24 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Merge an archived history, or undo a restore** (macOS Privacy Center): when
+  Gancho finds a history it had set aside, **Merge clips** adds its clips,
+  boards, pins, saved filters and recipes to the current one without
+  relaunching, and asks first when some clips are past the history limit.
+  Each history it finds is listed with its date, and can be deleted on its own.
+  **Replace history…** now shows how many clips each history has, and **Undo
+  last restore** brings the replaced one back. A replaced or merged copy is
+  removed after 30 days, counted from this update at the earliest, and the
+  Privacy Center shows the date. A merge also brings back the snippets iCloud
+  returned as plain clips, and never replaces a text, title or keyword you already
+  have. A history that was never merged or restored, that Gancho can’t open, or
+  that still holds images, text, titles or keywords the merge couldn’t add is not
+  removed. Nothing is removed while the current
+  history can’t be read, nor a copy made before a history Gancho can’t open was
+  set aside.
+
 ### Changed
 
 - **Sparkle 2.11.1** (macOS direct download): the updater rejects malformed delta
