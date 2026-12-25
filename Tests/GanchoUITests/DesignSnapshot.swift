@@ -2,8 +2,8 @@ import AppKit
 import XCTest
 
 /// Captures real app surfaces as rendered by the app itself (never a screen
-/// region, which would include any window covering it) as `design-snapshot-<name>` attachments. The sandboxed
-/// runner cannot write into the repo, so `make test-snapshots` exports them to
+/// region, which would include any window covering it) as `design-snapshot-<name>` attachments.
+/// `make test-snapshots` exports them to
 /// `build/design-snapshots/<name>.png` and the `Tests/DesignSnapshots` package
 /// compares them with swift-snapshot-testing, which UI test bundles cannot
 /// link. Baselines are recorded on a Retina Mac, so capture runs only through
