@@ -199,30 +199,31 @@
   color-scheme: dark;
 }
 
-/* Showcase panel theme scoping (independent of page theme) */
+/* Showcase panel theme scoping (independent of page theme). The surface and
+ * the lime are the app's own; the lime appears only inside the panel. */
 .panel[data-panel-theme="light"] {
   --text-primary:    rgba(0, 0, 0, 0.88);
   --text-secondary:  rgba(0, 0, 0, 0.70);
   --text-tertiary:   rgba(0, 0, 0, 0.65);
   --surface-card:    var(--gray-0);
-  --surface-selection: rgba(0, 0, 0, 0.06);
-  --hairline:        rgba(0, 0, 0, 0.10);
+  --surface-selection: rgba(18, 20, 19, 0.06);
+  --hairline:        rgba(18, 20, 19, 0.10);
   --green-500:       #34c759;
   --green-600:       #0d5422;
   --accent:          #34c759;
   --accent-text:     #0d5422;
-  --kind-url:        #036296;
-  --kind-color:      #0369a1;
-  --kind-code:       #035e8f;
-  --kind-image:      #9a3412;
-  --kind-secret:     #b42318;
-  --panel-solid-bg:       #ffffff;
-  --panel-solid-border:   rgba(0, 0, 0, 0.10);
-  --panel-glass-bg:       rgba(255, 255, 255, 0.84);
+  --panel-lime:      #c3f22e;
+  --panel-lime-ink:  #47750a;
+  --panel-on-lime:   #161c00;
+  --panel-control:   rgba(18, 20, 19, 0.055);
+  --panel-keycap:    rgba(18, 20, 19, 0.2);
+  --panel-solid-bg:       #f6f7f6;
+  --panel-solid-border:   rgba(18, 20, 19, 0.10);
+  --panel-glass-bg:       rgba(246, 247, 246, 0.88);
   --panel-glass-border:   rgba(255, 255, 255, 0.78);
   --panel-glass-ring:     rgba(0, 0, 0, 0.07);
   --panel-glass-sheen:    rgba(255, 255, 255, 0.44);
-  --panel-glass-fallback: rgba(255, 255, 255, 0.96);
+  --panel-glass-fallback: rgba(246, 247, 246, 0.96);
   color-scheme: only light;
 }
 
@@ -237,27 +238,55 @@
   --green-600:       #4ade80;
   --accent:          #30d158;
   --accent-text:     #4ade80;
-  --kind-url:        #38bdf8;
-  --kind-color:      #38bdf8;
-  --kind-code:       #78b4ff;
-  --kind-image:      #fb923c;
-  --kind-secret:     #ff8078;
-  --panel-solid-bg:       #1c1c1e;
+  --panel-lime:      #c8f53c;
+  --panel-lime-ink:  #c8f53c;
+  --panel-on-lime:   #161c00;
+  --panel-control:   rgba(255, 255, 255, 0.075);
+  --panel-keycap:    rgba(255, 255, 255, 0.17);
+  --panel-solid-bg:       #171716;
   --panel-solid-border:   rgba(255, 255, 255, 0.14);
-  --panel-glass-bg:       rgba(18, 18, 21, 0.90);
+  --panel-glass-bg:       rgba(23, 23, 22, 0.92);
   --panel-glass-border:   rgba(255, 255, 255, 0.22);
   --panel-glass-ring:     rgba(0, 0, 0, 0.35);
   --panel-glass-sheen:    rgba(255, 255, 255, 0.04);
-  --panel-glass-fallback: rgba(28, 28, 30, 0.96);
+  --panel-glass-fallback: rgba(23, 23, 22, 0.96);
   color-scheme: only dark;
 }
 
 /* ========================= TYPOGRAPHY ========================= */
+/* The app's own faces, as Latin subsets (assets/fonts/LICENSE.txt). */
+@font-face {
+  font-family: "Instrument Serif";
+  src: url("assets/fonts/instrument-serif-latin.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Geist";
+  src: url("assets/fonts/geist-latin.woff2") format("woff2");
+  font-weight: 400 700;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Geist Mono";
+  src: url("assets/fonts/geist-mono-latin.woff2") format("woff2");
+  font-weight: 400 600;
+  font-style: normal;
+  font-display: swap;
+}
+
 :root {
-  --font-sans: -apple-system, BlinkMacSystemFont, "Helvetica Neue",
+  --font-display: "Instrument Serif", "Iowan Old Style", "Palatino Linotype",
+    Palatino, Georgia, serif;
+  --font-sans: "Geist", -apple-system, BlinkMacSystemFont, "Helvetica Neue",
     system-ui, sans-serif;
-  --font-mono: ui-monospace, "SF Mono", "SFMono-Regular", Menlo, Monaco,
-    monospace;
+  --font-mono: "Geist Mono", ui-monospace, "SF Mono", "SFMono-Regular", Menlo,
+    Monaco, monospace;
+  /* x-height of each face, so a fallback sets at the same size before the swap */
+  --xheight-display: 0.51;
+  --xheight-sans: 0.53;
 
   --text-caption: 11px;
   --text-body:    13px;

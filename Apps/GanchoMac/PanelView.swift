@@ -814,10 +814,11 @@ struct PanelView: View {
                         model.setTelemetryConsent(.enabled)
                     }
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(GanchoButtonStyle(.secondary))
             }
             .padding(GanchoTokens.Spacing.lg)
-            .frame(width: 440)
+            // Both Spanish choices fit side by side at this width.
+            .frame(width: 480)
             .ganchoSurface(radius: GanchoTokens.Radius.lg)
             .ganchoElevation(.overlay, cornerRadius: GanchoTokens.Radius.lg)
             .accessibilityElement(children: .contain)
@@ -1421,6 +1422,7 @@ struct PanelView: View {
                     Image(systemName: "xmark.circle.fill")
                 }
                 .buttonStyle(.plain).foregroundStyle(.tertiary)
+                .help(Text("Dismiss"))
                 .accessibilityLabel(Text("Dismiss"))
             }
             ScrollView {

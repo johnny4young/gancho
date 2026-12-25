@@ -122,6 +122,7 @@ struct MigrationImportView: View {
                     .keyboardShortcut(.cancelAction)
             }
         }
+        .buttonStyle(GanchoButtonStyle(.secondary))
         .padding(.horizontal, GanchoTokens.Spacing.md)
         .padding(.vertical, GanchoTokens.Spacing.sm)
     }

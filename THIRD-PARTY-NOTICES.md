@@ -5,6 +5,9 @@ Gancho bundles the typefaces below inside the `GanchoDesign` resource bundle
 distributed unmodified under the SIL Open Font License, Version 1.1.
 Versions and sources are recorded in `docs/DEPENDENCIES.md`.
 
+The website serves Latin subsets of the same three files, converted to WOFF2,
+from `site/assets/fonts/`, with the license text beside them.
+
 ## Instrument Serif
 
 File: `InstrumentSerif-Regular.ttf`

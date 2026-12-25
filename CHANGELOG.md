@@ -21,6 +21,17 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
   that Gancho can’t open, or that still holds images it couldn’t open is not
   removed, and nothing is removed while the current history can’t be read.
 
+### Changed
+
+- **Sparkle 2.11.1** (macOS direct download): the updater rejects malformed delta
+  patches that could write outside their buffer (`GHSA-gp69-q8j4-86h7`). Gancho's
+  feed lists no delta updates, so this is preventive.
+- **One clear button in every dialog** (macOS): the Pro window's upgrade button is
+  now the filled one, Return runs it when you open the window from Settings, and
+  the second buttons in onboarding, import and the review sheets share one style.
+  The menu bar's capture toggle shows a play icon while paused, and icon-only
+  remove and dismiss buttons name what they do when you hover them.
+
 ### Fixed
 
 - **iCloud sync waits for your yes** (macOS, iOS): activating Pro no longer starts
@@ -37,6 +48,9 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
   longer undoes newer pins and boards, or newer text and titles in iCloud, and a
   deletion still waiting for iCloud no longer removes what you restored. Older
   backups still restore; an older Gancho version refuses a new one.
+- **Pro survives an unrecognized license-service error** (macOS): Gancho now ends
+  Pro on a "not found" answer only when Polar says that the license itself was not
+  found. Any other "not found" answer keeps Pro within the 30-day offline period.
 - **Logins inside URLs are caught in more places** (macOS, iOS): a URL that
   carries a password now counts as a secret in YAML, JSON, spaced assignments
   and commands such as `docker run -e` or `git clone`, not only on a line of its

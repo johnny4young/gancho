@@ -315,7 +315,7 @@ extension LibraryView {
                 .background(.bar, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
                 .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
         }
-        .buttonStyle(.plain)
+        .ganchoPlainButton(cornerRadius: 7)
         .help(Text(title))
         .accessibilityLabel(Text(title))
         .accessibilityIdentifier(id)

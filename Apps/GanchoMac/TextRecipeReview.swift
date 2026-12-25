@@ -84,6 +84,7 @@ struct TextRecipeReview: View {
                     .disabled(result == nil || operation != nil)
                     .accessibilityIdentifier("text-recipe-copy")
             }
+            .buttonStyle(GanchoButtonStyle(.secondary))
         }.padding(20).frame(minWidth: 680, idealWidth: 680, minHeight: 560)
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("text-recipe-review")
