@@ -118,9 +118,13 @@ final class IOSAppModel {
     /// Sync boundary: pull-to-refresh forces a cycle. The controller owns the
     /// engine lifecycle (make/start/stop/reset + the enabled flag); this model
     /// keeps only the status state below and its inline UI mapping. A
-    /// `NoopSyncEngine` until the user is Pro on an iCloud-signed-in device; the
-    /// adapter swaps in transparently — the pull-to-refresh contract is identical.
+    /// `NoopSyncEngine` until the user is Pro on an iCloud-signed-in device and
+    /// turned sync on; the adapter swaps in transparently — the pull-to-refresh
+    /// contract is identical.
     let syncController: SyncController
+    /// This device's answer to "sync with iCloud?"; `setSyncOptIn` changes it.
+    var syncOptIn: SyncOptIn
+    var isSyncOptInPromptPresented = false
     let backupRestore = BackupRestoreSession()
     private(set) var syncStatus: SyncStatus = .idle
     /// The entitlement tier — readable so the Pro screen can show "free vs Pro"
@@ -252,11 +256,13 @@ final class IOSAppModel {
         grdbForEngines = store as? GRDBClipboardStore
         thumbnails = ClipThumbnailStore(store: store)
         detailImages = ClipThumbnailStore.detailPreviews(store: store)
+        let syncStateURL = SharedStorageLocation.storeDirectory(
+            appGroupID: SharedInbox.appGroupID
+        ).appendingPathComponent(SyncStateStore.filename)
+        syncOptIn = SyncOptIn.load(from: defaults, syncStateURL: syncStateURL)
         syncController = SyncController(
             store: store as? any SyncLocalStore,
-            stateStoreURL: SharedStorageLocation.storeDirectory(
-                appGroupID: SharedInbox.appGroupID
-            ).appendingPathComponent(SyncStateStore.filename),
+            stateStoreURL: syncStateURL,
             hasCloudKitEntitlement: {
                 StoreBootstrap.request().allowsCloudSync
                     && CloudKitEntitlements.currentTaskAllowsSync()
@@ -301,6 +307,7 @@ final class IOSAppModel {
                 resolved = current
             }
             await applyTier(resolved)
+            offerSyncIfNeeded()
         }
         // Log a data-loss-level storage failure eagerly (before any view reads
         // the diagnostics log), so the Privacy Center shows it the moment it
@@ -344,7 +351,7 @@ final class IOSAppModel {
     /// to Pro immediately releases archived clips.
     private func applyTier(_ newTier: UserTier) async {
         tier = newTier
-        syncController.configure(tier: tier)
+        syncController.configure(tier: tier, optIn: syncOptIn)
         guard let grdb = grdbForEngines else { return }
         let previous = tierEnforcementTask
         let task = Task { @MainActor [weak self] in
@@ -393,7 +400,7 @@ final class IOSAppModel {
         /// what it actually stored (older records never re-arrive on an
         /// incremental fetch). Local rows are kept; remote records re-upsert.
         func resetSyncAndRepull() {
-            syncController.reset(tier: tier)
+            syncController.reset(tier: tier, optIn: syncOptIn)
         }
     #endif
 
