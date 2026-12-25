@@ -676,6 +676,8 @@
         animation: reveal-rise linear backwards;
         animation-timeline: view();
         animation-range: cover calc(var(--rv, 0) * 1.2vh) cover calc(20vh + var(--rv, 0) * 2.4vh);
+        /* Tabbing scrolls a block only just into view; never leave the focused control faded. */
+        &:focus-within { animation: none; }
       }
       /* Side-by-side blocks arrive one after another; stacked ones already do. */
       @media (min-width: 1041px) {
@@ -2200,7 +2202,8 @@
   const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
   function withTransition(update) {
     if (reducedMotion.matches || typeof document.startViewTransition !== "function") { update(); return; }
-    document.startViewTransition(update);
+    // A second click skips the running transition and rejects its `ready`; the update still applies.
+    document.startViewTransition(update).ready.catch(() => {});
   }
   function swapIn(el) {
     if (!el || reducedMotion.matches || typeof el.animate !== "function") return;
