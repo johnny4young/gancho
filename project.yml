@@ -299,8 +299,15 @@ targets:
         # can bootstrap. Generate the bundle plist so Xcode can sign the
         # runner for `make test-ui`; the app build targets stay unsigned.
         GENERATE_INFOPLIST_FILE: YES
+        # The app renders evidence into the runner's temporary directory.
+        # macOS 27 denies it another app's sandbox container without asking.
+        ENABLE_APP_SANDBOX: NO
         # Renders the menu-bar glyphs from the shared files below.
         SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) STANDALONE_MENU_BAR"
+    entitlements:
+      path: Tests/GanchoUITests/GanchoUITests.entitlements
+      properties:
+        com.apple.security.app-sandbox: false
     sources:
       - path: Tests/GanchoUITests
       - path: Packages/GanchoKit/Sources/GanchoKit/MenuBarBadge.swift
