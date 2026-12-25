@@ -365,6 +365,10 @@ final class GanchoAppDelegate: NSObject, NSApplicationDelegate {
                 guard let backup = await BackupRestoreUITestFixture.requestedBackup() else {
                     return
                 }
+                if CommandLine.arguments.contains("-show-migration-importer") {
+                    // The question has to arrive while the importer is open.
+                    try? await Task.sleep(for: .seconds(3))
+                }
                 GanchoRuntime.model?.restoreBackup(from: backup)
             }
             if let deepLink = GanchoRuntime.deepLinkForUITests {

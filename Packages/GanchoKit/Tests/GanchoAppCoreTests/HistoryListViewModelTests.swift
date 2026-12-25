@@ -83,24 +83,43 @@ import Testing
 }
 
 /// Parks one read until the test releases it, and reports when it is parked.
+///
+/// Signalled, not polled: a wall-clock deadline expires on a starved CI pool
+/// before the read is scheduled. Every suite that uses it has a time limit,
+/// which cancels a lost signal and returns false instead of hanging the run.
 actor SearchGate {
     private var waiter: CheckedContinuation<Void, Never>?
     private var entered = false
+    private var entryWaiters: [CheckedContinuation<Bool, Never>] = []
 
     func hold() async {
         entered = true
+        resumeEntryWaiters()
         await withCheckedContinuation { waiter = $0 }
     }
 
     func waitUntilEntered() async -> Bool {
-        let deadline = ContinuousClock.now + .seconds(5)
-        while !entered, ContinuousClock.now < deadline { await Task.yield() }
-        return entered
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                if entered || Task.isCancelled {
+                    continuation.resume(returning: entered)
+                } else {
+                    entryWaiters.append(continuation)
+                }
+            }
+        } onCancel: {
+            Task { await self.resumeEntryWaiters() }
+        }
     }
 
     func release() {
         waiter?.resume()
         waiter = nil
+    }
+
+    private func resumeEntryWaiters() {
+        for continuation in entryWaiters { continuation.resume(returning: entered) }
+        entryWaiters = []
     }
 }
 
@@ -111,10 +130,10 @@ struct HistoryListViewModelTests {
         (0..<n).map { ClipItem(kind: kind, preview: "item \($0)") }
     }
 
+    /// No wall-clock deadline; the suite's time limit fails a lookup that never ends.
     private func waitForMeaning(_ model: HistoryListViewModel) async {
-        let deadline = ContinuousClock.now + .seconds(5)
-        while model.meaning.status == .loading, ContinuousClock.now < deadline {
-            await Task.yield()
+        while model.meaning.status == .loading {
+            do { try await Task.sleep(for: .milliseconds(1)) } catch { return }
         }
     }
 

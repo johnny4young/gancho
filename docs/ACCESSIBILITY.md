@@ -37,13 +37,15 @@ that complements the automated checks.
   commands are inactive while a dialog owns the keyboard. The iOS curation
   suggestion reserves space above the history toolbar instead of covering it.
 
-The required `Build macOS + iOS apps` job in `ci.yml` runs the interface
-regressions with zero failures or skips, including Settings navigation, the
-board picker, live Library curation, draft-preserving navigation, and a
-twenty-field template with reachable actions at large text. The iOS reuse check
-runs after each merge to `main` and on the weekly schedule, and checks that its
+The manual `Build macOS + iOS apps` job in `ci.yml` (`workflow_dispatch`, also
+run locally via `make test-ui`) runs the interface regressions with zero
+failures or skips, including Settings navigation, the board picker, live Library
+curation, draft-preserving navigation, and a twenty-field template with
+reachable actions at large text. The iOS reuse check (`ios-ui`) runs via manual
+`workflow_dispatch` (or locally via `make test-ui-ios`), and checks that its
 suggestion does not intersect the Paste control. Spanish/dark Settings, panel
-captures and the remaining interactions run in the weekly UI workflow.
+captures and the remaining interactions run in the manual `ui-tests.yml`
+workflow.
 
 ## Validation limits
 
