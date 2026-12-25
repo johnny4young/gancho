@@ -2197,6 +2197,15 @@
     });
   }
 
+  async function copyText(el) {
+    try {
+      await navigator.clipboard.writeText(el?.textContent || "");
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }
+
   /* ---------- interactive Smart Actions ---------- */
   document.querySelector(".sa-kinds")?.addEventListener("click", e => {
     const btn = e.target.closest("[data-sa-kind]");
@@ -2212,13 +2221,7 @@
       const code = document.getElementById("sa-code");
       const label = document.getElementById("sa-copy-label");
       if (!code || !label) return;
-      let ok = false;
-      try {
-        if (navigator.clipboard?.writeText) {
-          await navigator.clipboard.writeText(code.textContent || "");
-          ok = true;
-        }
-      } catch (e) {}
+      const ok = await copyText(code);
       clearTimeout(saCopyTimer);
       const isEnNow = html.dataset.lang === "en";
       label.textContent = ok ? (isEnNow ? "Copied" : "Copiado") : (isEnNow ? "Copy failed" : "Error");
@@ -2234,13 +2237,7 @@
   const brewNote = document.getElementById("hero-brew-note");
   let brewTimer = 0;
   brewCopy?.addEventListener("click", async () => {
-    let ok = false;
-    try {
-      if (navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(document.getElementById("hero-brew-cmd")?.textContent || "");
-        ok = true;
-      }
-    } catch (e) {}
+    const ok = await copyText(document.getElementById("hero-brew-cmd"));
     const isEnNow = html.dataset.lang === "en";
     clearTimeout(brewTimer);
     brewCopy.toggleAttribute("data-copied", ok);
