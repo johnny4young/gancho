@@ -1,8 +1,59 @@
 # Portable archive publication
 
-`GanchoArchive.export` creates a version-1 `.ganchoarchive` directory containing
-`clips.json`, declared binary blobs, and a checksummed manifest. The row encoding
-and restore format are unchanged.
+`GanchoArchive.export` creates a version-2 `.ganchoarchive` directory containing
+`clips.json`, `boards.json`, `memberships.json`, declared binary blobs, and a
+checksummed `manifest.json` (`version: 2`, `clipCount`, `boardCount`,
+`membershipCount`, and SHA-256 entries for each archive file). Clips, boards,
+and clip-to-board memberships are read inside a single SQLite read transaction
+so all three JSON files represent one consistent snapshot. Unnamed non-system
+sync placeholder boards and memberships pointing to excluded clips or boards are
+omitted from exports.
+
+## Format compatibility
+
+- **Version 2 (current):** writes and validates `clips.json`, `boards.json`,
+  `memberships.json`, and `boardCount`/`membershipCount` in `manifest.json`.
+  Restoring merges clips, reconciles boards (preserving Favorites and avoiding
+  duplicate boards), and re-attaches board memberships in one transaction.
+- **Version 1 (legacy):** remains readable indefinitely. Restoring a version-1
+  archive requires `clips.json` only and rejects `boardCount`,
+  `membershipCount`, `boards.json`, or `memberships.json`.
+- **Future versions:** any manifest with `version > GanchoArchive.currentVersion`
+  is rejected cleanly with `ArchiveError.unsupportedVersion`. Older v1 apps
+  likewise reject version-2 archives with `unsupportedVersion(2)` instead of
+  silently dropping boards.
+
+## Restore rules
+
+A restore is a merge. It never deletes a clip or a board.
+
+- **Clips already here:** the archived pin and board memberships apply only when
+  the archived clip has a newer `updatedAt`. Archives drop fractions of a second,
+  so a tie keeps the local choice.
+- **Boards:** an archived board matches a local one by ID, then by unique name. When it
+  matches none, the restore creates it and gives it back all its archived clips,
+  including clips already here with newer local changes. A membership in a board
+  that still exists follows the rule for clips above.
+- **Deletions waiting for iCloud:** a restored clip or board whose ID has a local
+  tombstone gets a new ID derived from the archived one. The tombstone stays, so
+  the old iCloud record is still deleted, and a repeated restore finds the same
+  row. Secrets keep their ID because they never sync.
+- **Clips at risk:** `inspectRestore` counts clips that the history limit or their
+  own expiry would delete, both archived clips and their copies already here. The
+  protection chosen by the person applies to all of them.
+- **iCloud copies:** a restored clip keeps its archived `updatedAt`, so a newer
+  iCloud copy still brings its text, title and pin. The boards the restore gave the
+  clip, and the pin when the person chose it as protection, are added to that copy
+  and uploaded. `clip.needsUpload` holds this as a mark above 1 (`UploadMark`) that
+  survives edits and an iCloud account reset, and is cleared once iCloud has the
+  result. After that, later changes from other devices win as usual. Changing the
+  pin, taking the clip off a board, or a clip too large to sync also clears it.
+- **Keep history forever:** offered only on the Mac, when sync is off and the plan
+  would still show the clips. With sync on, an iPhone would still apply its own
+  one-year limit and sync the deletions.
+- **Known limit:** a deletion that iCloud already confirmed, but that this device
+  has not fetched yet, has no local tombstone. The next fetch can still delete the
+  restored row.
 
 ## Destination replacement policy
 
@@ -25,7 +76,7 @@ and again at promotion time.
 
 Current production call sites:
 
-- macOS: `Apps/GanchoMac/SettingsView.swift`, `backupHistory()`, passes
+- macOS: `Apps/GanchoMac/GeneralSettingsTab.swift`, `backupHistory()`, passes
   `.replaceExisting` after `NSSavePanel` accepts the destination and its normal
   replacement decision
 - iOS: `Apps/GanchoiOS/IOSAppModel.swift`, `makeBackupArchive()`, passes

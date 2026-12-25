@@ -214,16 +214,13 @@ struct SyncOutboundWork: Sendable {
             // dirty row needs a save; a tombstone must retain its delete intent.
             return try await !stillDirty([record.recordID]).isEmpty
         }
-        // A plain server win is clean, so this cannot loop. Only a membership
-        // rebuild that dropped a board re-flags the applied row, so the queue
-        // is read just then: a resync full of server wins must not scan it per
-        // record. The apply has committed, so an unreadable state re-sends
-        // instead of reporting a failed apply; preparation skips a clean row.
+        // A plain server win is clean, so this cannot loop. The applied row stays
+        // dirty when a deleted board was dropped, or when a restore's boards or
+        // pin were added to it. One lookup by id: a resync full of server wins
+        // must not scan the queue per record. The apply has committed, so an
+        // unreadable state re-sends; preparation skips a clean row.
         do {
-            guard try await store.boardIDs(forClip: decoded.item.id) != boardIDs else {
-                return false
-            }
-            return try await !stillDirty([record.recordID]).isEmpty
+            return try await store.pendingUpload(id: decoded.item.id) != nil
         } catch {
             return true
         }

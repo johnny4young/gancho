@@ -200,13 +200,14 @@ struct GeneralSettingsTab: View {
                     Button("Back up history…") { backupHistory() }
                         .accessibilityIdentifier("general-backup-history")
                     Button("Restore from backup…") { restoreHistory() }
+                        .disabled(model.backupRestore.isBusy)
                         .accessibilityIdentifier("general-restore-history")
                 }
                 Text("Backups are portable archives on YOUR disk — never uploaded.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
-                if let transferNote {
-                    Text(transferNote)
+                if let note = transferNote ?? restoreNote {
+                    Text(note)
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                         .accessibilityIdentifier("backup-transfer-note")
@@ -312,7 +313,9 @@ struct GeneralSettingsTab: View {
                 if let preset { model.panel.resize(to: preset) }
             })
     }
+}
 
+extension GeneralSettingsTab {
     private func exportSettings() {
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.json]
@@ -361,28 +364,22 @@ struct GeneralSettingsTab: View {
     }
 
     private func restoreHistory() {
-        guard let store = model.grdbForEngines else { return }
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true
         panel.canChooseFiles = false
         guard panel.runModal() == .OK, let url = panel.url else { return }
         transferNote = nil
-        Task {
-            do {
-                let summary = try await GanchoArchive.restore(from: url, into: store)
-                await model.refreshRecents()
-                model.notifyStoreChanged(for: .clips)
-                transferNote =
-                    "Restored \(summary.inserted) clips (\(summary.skippedDuplicates) already here)."
-            } catch {
-                // The selected path and decoder/storage details can contain
-                // private filesystem metadata. UI gets one actionable,
-                // content-free result; no archive payload is logged.
-                transferNote = "That backup couldn’t be restored."
-                model.diagnostics.record(
-                    AppLanguage.localizedString("Backup"),
-                    AppLanguage.localizedString("A backup couldn’t be restored."))
-            }
+        model.restoreBackup(from: url)
+    }
+
+    private var restoreNote: LocalizedStringResource? {
+        switch model.backupRestore.outcome {
+        case .restored(let summary) where summary.boardsCreated > 0:
+            "Restored \(summary.inserted) clips and \(summary.boardsCreated) boards (\(summary.skippedDuplicates) already here)."
+        case .restored(let summary):
+            "Restored \(summary.inserted) clips (\(summary.skippedDuplicates) already here)."
+        case .failed: "That backup couldn’t be restored."
+        case nil: nil
         }
     }
 

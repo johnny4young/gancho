@@ -425,6 +425,41 @@ struct SyncOutboundWorkTests {
 }
 
 extension SyncOutboundWorkTests {
+    @Test(
+        "A server win over a protected restore sends the protection again",
+        arguments: [GanchoArchive.RestoreProtection.pinAtRisk, .putAtRiskInBoard(name: "Restored")])
+    func conflictResendsRestoredProtection(
+        _ protection: GanchoArchive.RestoreProtection
+    ) async throws {
+        let source = try Fixture()
+        let target = try Fixture()
+        defer {
+            source.clean()
+            target.clean()
+        }
+        // Whole seconds: the store keeps milliseconds, and a rounded-up date
+        // would make the same server copy look older.
+        let old = Date(timeIntervalSince1970: 1_600_000_000)
+        let item = ClipItem(
+            createdAt: old, updatedAt: old, preview: "synthetic", contentHash: "old")
+        try await source.store.insert(item, content: .text("synthetic"))
+        let backup = source.directory.appendingPathComponent("backup")
+        try await GanchoArchive.export(from: source.store, to: backup)
+        try await GanchoArchive.restore(
+            from: backup, into: target.store, protection: protection,
+            policy: RetentionPolicy(global: .year))
+        let server = try target.record(item)
+        server["updatedAt"] = item.updatedAt.addingTimeInterval(60)
+
+        #expect(try await target.work.resolveConflict(server))
+        #expect(try await target.store.pendingUploadIDs() == [item.id])
+
+        // Once the server has the pin, the same win has nothing left to send.
+        guard protection == .pinAtRisk else { return }
+        server["isPinned"] = 1
+        #expect(try await !target.work.resolveConflict(server))
+    }
+
     @Test("A conflicted save never requests an upload for a locally deleted clip")
     func deletedClipConflictDoesNotRequestSave() async throws {
         let fixture = try Fixture()

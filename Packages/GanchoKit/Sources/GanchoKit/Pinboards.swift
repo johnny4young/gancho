@@ -175,6 +175,7 @@ extension GRDBClipboardStore {
         guard !uniqueIDs.isEmpty else { return }
         let now = Date()
         try await writer.write { db in
+            let queued = member ? UploadMark.queued : "\(UploadMark.pending)"
             for clipID in uniqueIDs {
                 if member {
                     try db.execute(
@@ -186,7 +187,7 @@ extension GRDBClipboardStore {
                         arguments: [clipID.uuidString, boardID.uuidString])
                 }
                 try db.execute(
-                    sql: "UPDATE clip SET needsUpload = 1, updatedAt = ? WHERE id = ?",
+                    sql: "UPDATE clip SET needsUpload = \(queued), updatedAt = ? WHERE id = ?",
                     arguments: [now, clipID.uuidString])
             }
         }
@@ -291,7 +292,7 @@ extension GRDBClipboardStore {
         // other devices take an equal-timestamp remote, so the upload wins.
         if eligibleBoardIDs.count != boardIDs.count {
             try db.execute(
-                sql: "UPDATE clip SET needsUpload = 1 WHERE id = ?",
+                sql: "UPDATE clip SET needsUpload = \(UploadMark.queued) WHERE id = ?",
                 arguments: [clipID.uuidString])
         }
     }

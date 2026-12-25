@@ -7,7 +7,7 @@ import GRDB
 /// anywhere by Gancho; it also powers importers, support, and future
 /// non-Apple clients. Always available — Free included (no lock-in).
 public enum GanchoArchive {
-    public static let currentVersion = 1
+    public static let currentVersion = 2
 
     public enum ReplacementPolicy: Sendable, Equatable {
         case failIfExists
@@ -34,13 +34,102 @@ public enum GanchoArchive {
         public var version: Int
         public var exportedAt: Date
         public var clipCount: Int
-        /// SHA-256 per archive file (clips.json + each blob).
+        public var boardCount: Int?
+        public var membershipCount: Int?
+        /// SHA-256 per archive file (clips.json, boards.json, memberships.json, plus each blob).
         public var checksums: [String: String]
+
+        public init(
+            version: Int, exportedAt: Date, clipCount: Int,
+            boardCount: Int? = nil, membershipCount: Int? = nil,
+            checksums: [String: String]
+        ) {
+            self.version = version
+            self.exportedAt = exportedAt
+            self.clipCount = clipCount
+            self.boardCount = boardCount
+            self.membershipCount = membershipCount
+            self.checksums = checksums
+        }
     }
 
     public struct RestoreSummary: Sendable, Equatable {
         public var inserted: Int
         public var skippedDuplicates: Int
+        public var boardsCreated: Int
+
+        public init(inserted: Int, skippedDuplicates: Int, boardsCreated: Int = 0) {
+            self.inserted = inserted
+            self.skippedDuplicates = skippedDuplicates
+            self.boardsCreated = boardsCreated
+        }
+    }
+
+    /// Read-only preview of what restoring an archive will insert and which of
+    /// its clips, new or already here, the retention policy would purge afterward.
+    public struct RestoreInspection: Sendable, Equatable {
+        public var archiveVersion: Int
+        public var totalClips: Int
+        public var newClips: Int
+        public var duplicateClips: Int
+        /// Total board records declared in the archive (0 for v1 archives).
+        public var boardsInArchive: Int
+        public var atRiskByWindow: Int
+        public var atRiskByExplicitExpiry: Int
+        public var atRiskBySensitive: Int
+
+        /// Whether "Keep history forever" also keeps the at-risk clips in view on
+        /// Free, which archives what is past its own limits.
+        public var foreverKeepsVisibleOnFree: Bool
+
+        /// "Keep history forever" is only worth offering when it would work. With
+        /// sync on, another device's own limit still deletes the clips everywhere.
+        public func offersKeepForever(tier: UserTier, syncEnabled: Bool) -> Bool {
+            !syncEnabled && atRiskByWindow > 0
+                && (tier == .pro || foreverKeepsVisibleOnFree)
+        }
+
+        public var atRiskProtectable: Int {
+            atRiskByWindow + atRiskByExplicitExpiry
+        }
+
+        public init(
+            archiveVersion: Int,
+            totalClips: Int,
+            newClips: Int,
+            duplicateClips: Int,
+            boardsInArchive: Int,
+            atRiskByWindow: Int,
+            atRiskByExplicitExpiry: Int,
+            atRiskBySensitive: Int,
+            foreverKeepsVisibleOnFree: Bool = true
+        ) {
+            self.archiveVersion = archiveVersion
+            self.totalClips = totalClips
+            self.newClips = newClips
+            self.duplicateClips = duplicateClips
+            self.boardsInArchive = boardsInArchive
+            self.atRiskByWindow = atRiskByWindow
+            self.atRiskByExplicitExpiry = atRiskByExplicitExpiry
+            self.atRiskBySensitive = atRiskBySensitive
+            self.foreverKeepsVisibleOnFree = foreverKeepsVisibleOnFree
+        }
+    }
+
+    /// How restore protects the archive's clips that would otherwise expire
+    /// under the active retention policy, including those already in the store.
+    public enum RestoreProtection: Sendable, Equatable {
+        case none
+        case putAtRiskInBoard(name: String)
+        case pinAtRisk
+    }
+
+    private struct StreamedSnapshot {
+        let clipCount: Int
+        let blobs: Set<String>
+        let clipsDigest: String
+        let boards: [BoardArchiveRow]
+        let memberships: [BoardMembershipRow]
     }
 
     public enum ArchiveError: Error, Equatable {
@@ -105,24 +194,29 @@ public enum GanchoArchive {
             throw ArchiveError.corruptArchive("could not stage the export")
         }
 
-        // Everything the stream touches lives INSIDE the read closure: it is
-        // `@Sendable`, so state mutated across that boundary would not compile,
-        // and keeping the handle and the hasher local is also what makes the
-        // export a single pass with nothing held afterwards.
-        let streamed = try await streamRows(
+        // Clips, boards, and memberships come from one SQLite read transaction
+        // so the exported archive files always describe a single snapshot.
+        let snapshot = try await streamSnapshot(
             from: store, to: clipsURL, options: options, encoder: encoder)
         try checkpoint(.rows)
         try Task.checkCancellation()
 
-        let clipCount = streamed.count
-        let referencedBlobs = streamed.blobs
-        var checksums = ["clips.json": streamed.digest]
+        let boardsData = try encoder.encode(snapshot.boards)
+        try boardsData.write(to: directory.appendingPathComponent("boards.json"))
+        let membershipsData = try encoder.encode(snapshot.memberships)
+        try membershipsData.write(to: directory.appendingPathComponent("memberships.json"))
+
+        var checksums = [
+            "clips.json": snapshot.clipsDigest,
+            "boards.json": sha256(boardsData),
+            "memberships.json": sha256(membershipsData)
+        ]
 
         if !options.metadataOnly {
             let blobDir = directory.appendingPathComponent("blobs", isDirectory: true)
             try FileManager.default.createDirectory(
                 at: blobDir, withIntermediateDirectories: true)
-            for hash in referencedBlobs {
+            for hash in snapshot.blobs {
                 try Task.checkCancellation()
                 guard let data = try store.blobsForMaintenance.read(hash: hash) else {
                     throw ArchiveError.corruptArchive(
@@ -142,7 +236,8 @@ public enum GanchoArchive {
         try checkpoint(.blobs)
         try Task.checkCancellation()
         let manifest = Manifest(
-            version: currentVersion, exportedAt: .now, clipCount: clipCount,
+            version: currentVersion, exportedAt: .now, clipCount: snapshot.clipCount,
+            boardCount: snapshot.boards.count, membershipCount: snapshot.memberships.count,
             checksums: checksums)
         let manifestEncoder = JSONEncoder()
         manifestEncoder.dateEncodingStrategy = .iso8601
@@ -159,6 +254,8 @@ public enum GanchoArchive {
         let manifestURL = directory.appendingPathComponent("manifest.json")
         let stored = try decoder.decode(Manifest.self, from: Data(contentsOf: manifestURL))
         guard stored.version == manifest.version, stored.clipCount == manifest.clipCount,
+            stored.boardCount == manifest.boardCount,
+            stored.membershipCount == manifest.membershipCount,
             stored.checksums == manifest.checksums
         else { throw ArchiveError.corruptArchive("staged manifest does not match the export") }
         for (path, expected) in manifest.checksums {
@@ -195,7 +292,22 @@ public enum GanchoArchive {
     public static func restore(
         from directory: URL, into store: GRDBClipboardStore
     ) async throws -> RestoreSummary {
-        try await restore(from: directory, into: store, limits: .production)
+        try await restore(
+            from: directory, into: store, protection: .none,
+            policy: RetentionPolicy(), now: .now, limits: .production)
+    }
+
+    @discardableResult
+    public static func restore(
+        from directory: URL,
+        into store: GRDBClipboardStore,
+        protection: RestoreProtection,
+        policy: RetentionPolicy = RetentionPolicy(),
+        now: Date = .now
+    ) async throws -> RestoreSummary {
+        try await restore(
+            from: directory, into: store, protection: protection,
+            policy: policy, now: now, limits: .production)
     }
 
     static func sha256(_ data: Data) -> String {
@@ -206,23 +318,20 @@ public enum GanchoArchive {
         digest.map { String(format: "%02x", $0) }.joined()
     }
 
-    /// Writes every exported row to `destination` as one JSON array, hashing
-    /// the bytes as they go.
-    ///
-    /// Split out so `export` stays inside the body-length limit — and because
-    /// the streaming pass is the part with an invariant worth naming: the bytes
-    /// must match what encoding the whole array would have produced, since the
-    /// digest of this file is a restore contract.
-    private static func streamRows(
+    /// Streams every exported clip row to `destination` and captures boards and
+    /// memberships inside the same SQLite read transaction so every archive
+    /// file reflects one consistent snapshot.
+    private static func streamSnapshot(
         from store: GRDBClipboardStore, to destination: URL, options: Options,
         encoder: JSONEncoder
-    ) async throws -> (count: Int, blobs: Set<String>, digest: String) {
+    ) async throws -> StreamedSnapshot {
         try await store.writer.read { db in
             let handle = try FileHandle(forWritingTo: destination)
             defer { try? handle.close() }
             var hasher = SHA256()
             var count = 0
             var blobs = Set<String>()
+            var exportedClipIDs = Set<String>()
 
             func emit(_ bytes: Data) throws {
                 hasher.update(data: bytes)
@@ -237,16 +346,43 @@ public enum GanchoArchive {
                     row.contentText = nil
                     row.contentBlobHash = nil
                 }
+                exportedClipIDs.insert(row.id)
                 if let hash = row.contentBlobHash { blobs.insert(hash) }
                 if count > 0 { try emit(Data(",".utf8)) }
                 try emit(try encoder.encode(row))
                 count += 1
             }
             try emit(Data("]".utf8))
-            return (
-                count, blobs,
-                hasher.finalize().map { String(format: "%02x", $0) }.joined()
-            )
+
+            // Leave out sync stubs, not blank-named boards the person made.
+            let boardRows = try PinboardRow.filter(
+                sql: "NOT (isSystem = 0 AND name = '' AND needsUpload = 0 "
+                    + "AND syncSystemFields IS NULL)"
+            ).order(
+                Column("isSystem").desc, Column("sortIndex").asc,
+                Column("createdAt").asc, Column("id").asc
+            ).fetchAll(db)
+            let boards = boardRows.map(BoardArchiveRow.init(row:))
+            let exportedBoardIDs = Set(boards.map(\.id))
+
+            let membershipRows = try Row.fetchAll(
+                db,
+                sql: "SELECT clipID, boardID FROM clip_board ORDER BY clipID ASC, boardID ASC")
+            let memberships = membershipRows.compactMap { row -> BoardMembershipRow? in
+                let clipID: String = row["clipID"]
+                let boardID: String = row["boardID"]
+                guard exportedClipIDs.contains(clipID), exportedBoardIDs.contains(boardID) else {
+                    return nil
+                }
+                return BoardMembershipRow(clipID: clipID, boardID: boardID)
+            }
+
+            return StreamedSnapshot(
+                clipCount: count,
+                blobs: blobs,
+                clipsDigest: hasher.finalize().map { String(format: "%02x", $0) }.joined(),
+                boards: boards,
+                memberships: memberships)
         }
     }
 }

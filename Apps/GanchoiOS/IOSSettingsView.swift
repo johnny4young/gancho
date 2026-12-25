@@ -77,19 +77,15 @@ struct IOSSettingsView: View {
                     }
                     .disabled(backupTask != nil)
                     .accessibilityIdentifier("backup-history")
-                    Button {
-                        showImporter = true
-                    } label: {
-                        Label("Restore from backup…", systemImage: "arrow.up.doc")
-                    }
-                    .accessibilityIdentifier("restore-history")
+                    restoreButton
                     Text("Backups are .ganchoarchive files on your device — never uploaded.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
-                    if let transferNote {
-                        Text(verbatim: transferNote)
+                    if let note = transferNote ?? restoreNote {
+                        Text(verbatim: note)
                             .font(.footnote)
                             .foregroundStyle(.secondary)
+                            .accessibilityIdentifier("restore-note")
                     }
                 }
                 #if DEBUG
@@ -115,6 +111,11 @@ struct IOSSettingsView: View {
             }
             .navigationTitle(Text("Settings"))
             .sheet(item: $guide) { IOSOnboardingGuideSheet(guide: $0) }
+            // On the form: a row scrolled out of view could not present it.
+            .modifier(
+                RestoreProtectionDialog(
+                    isBlocked: showImporter || showExporter || guide != nil)
+            )
             .task {
                 snippetCount = await model.snippetList().count
                 maskedCount = await model.maskedCount()
@@ -137,21 +138,40 @@ struct IOSSettingsView: View {
             )
             .fileImporter(isPresented: $showImporter, allowedContentTypes: [.folder]) { result in
                 guard case .success(let url) = result else { return }
-                Task {
-                    if let summary = await model.restoreBackup(from: url) {
-                        transferNote = String(
-                            localized:
-                                "Restored \(summary.inserted) clips (\(summary.skippedDuplicates) already here)."
-                        )
-                    } else {
-                        transferNote = String(localized: "That backup couldn’t be restored.")
-                    }
-                }
+                transferNote = nil
+                model.restoreBackup(from: url)
             }
         }
         .onDisappear {
             backupTask?.cancel()
             if !showExporter { discardStagedBackup() }
+        }
+    }
+
+    private var restoreButton: some View {
+        Button {
+            showImporter = true
+        } label: {
+            Label("Restore from backup…", systemImage: "arrow.up.doc")
+        }
+        .disabled(model.backupRestore.isBusy)
+        .accessibilityIdentifier("restore-history")
+    }
+
+    private var restoreNote: String? {
+        switch model.backupRestore.outcome {
+        case .restored(let summary) where summary.boardsCreated > 0:
+            String(
+                localized:
+                    "Restored \(summary.inserted) clips and \(summary.boardsCreated) boards (\(summary.skippedDuplicates) already here)."
+            )
+        case .restored(let summary):
+            String(
+                localized:
+                    "Restored \(summary.inserted) clips (\(summary.skippedDuplicates) already here)."
+            )
+        case .failed: String(localized: "That backup couldn’t be restored.")
+        case nil: nil
         }
     }
 
@@ -223,5 +243,60 @@ struct GanchoArchiveDocument: FileDocument {
         let parent = archiveURL.deletingLastPathComponent()
         let target = parent.lastPathComponent.hasPrefix("gancho-backup-") ? parent : archiveURL
         try? FileManager.default.removeItem(at: target)
+    }
+}
+
+private struct RestoreProtectionDialog: ViewModifier {
+    @Environment(IOSAppModel.self) private var model
+    /// Another sheet is up; the question waits for it.
+    let isBlocked: Bool
+    @State private var isPresented = false
+
+    private struct Trigger: Equatable {
+        let pendingID: UUID?
+        let isBlocked: Bool
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .task(id: Trigger(pendingID: model.backupRestore.pending?.id, isBlocked: isBlocked)) {
+                guard model.backupRestore.pending != nil, !isBlocked else {
+                    isPresented = false
+                    return
+                }
+                // The file picker reports its result before it leaves the
+                // screen, and a dialog shown over it would be dropped.
+                try? await Task.sleep(for: .milliseconds(600))
+                guard !Task.isCancelled else { return }
+                isPresented = true
+            }
+            .confirmationDialog(
+                "Older clips would be deleted",
+                isPresented: Binding(
+                    get: { isPresented },
+                    set: {
+                        isPresented = $0
+                        if !$0 { model.backupRestore.cancel() }
+                    }),
+                titleVisibility: .visible,
+                presenting: model.backupRestore.pending
+            ) { pending in
+                Button("Put them in a “Restored” board") {
+                    model.confirmBackupRestore(
+                        from: pending.url,
+                        protection: .putAtRiskInBoard(name: String(localized: "Restored")))
+                }
+                Button("Pin them") {
+                    model.confirmBackupRestore(from: pending.url, protection: .pinAtRisk)
+                }
+                Button("Restore without keeping expired clips", role: .destructive) {
+                    model.confirmBackupRestore(from: pending.url, protection: .none)
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: { pending in
+                Text(
+                    "\(pending.inspection.atRiskProtectable) clips are past your history limit or their own expiry date and would be deleted after restoring."
+                )
+            }
     }
 }

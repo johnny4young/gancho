@@ -13,6 +13,10 @@ extension GanchoArchive {
         var manifestBytes = 32 << 20
         var clipsBytes = 1 << 30
         var rowCount = 1_000_000
+        var boardsBytes = 32 << 20
+        var boardCount = 10_000
+        var membershipsBytes = 128 << 20
+        var membershipCount = 5_000_000
         var blobCount = 100_000
         var blobBytes = 1 << 30
         var totalBlobBytes: Int64 = 100 << 30
@@ -20,17 +24,48 @@ extension GanchoArchive {
         static let production = RestoreLimits()
     }
 
+    public static func inspectRestore(
+        from directory: URL,
+        into store: GRDBClipboardStore,
+        policy: RetentionPolicy,
+        now: Date = .now
+    ) async throws -> RestoreInspection {
+        let archive = try validatedArchive(from: directory, limits: .production)
+        let result = try await StoreSnapshotMerge.inspect(
+            clips: archive.rows, boards: archive.boards, memberships: archive.memberships,
+            archiveVersion: archive.version, into: store, policy: policy, now: now)
+        return result.inspection
+    }
+
     @discardableResult
     static func restore(
         from directory: URL, into store: GRDBClipboardStore, limits: RestoreLimits
     ) async throws -> RestoreSummary {
+        try await restore(
+            from: directory, into: store, protection: .none,
+            policy: RetentionPolicy(), now: .now, limits: limits)
+    }
+
+    @discardableResult
+    static func restore(
+        from directory: URL,
+        into store: GRDBClipboardStore,
+        protection: RestoreProtection,
+        policy: RetentionPolicy,
+        now: Date,
+        limits: RestoreLimits
+    ) async throws -> RestoreSummary {
         let archive = try validatedArchive(from: directory, limits: limits)
-        return try await apply(archive, to: store)
+        return try await apply(
+            archive, to: store, protection: protection, policy: policy, now: now)
     }
 
     private struct ValidatedArchive {
+        let version: Int
         let root: ArchiveRoot
         let rows: [ClipRow]
+        let boards: [BoardArchiveRow]
+        let memberships: [BoardMembershipRow]
         let blobs: [ArchiveBlob]
         let limits: RestoreLimits
     }
@@ -55,6 +90,8 @@ extension GanchoArchive {
 
     private struct DeclaredFiles {
         let clipsChecksum: String
+        let boardsChecksum: String?
+        let membershipsChecksum: String?
         let blobs: [ArchiveBlob]
     }
 
@@ -69,9 +106,24 @@ extension GanchoArchive {
         let rows = try validatedRows(
             in: root, manifest: manifest, declared: declared,
             decoder: decoder, limits: limits)
+        let boards: [BoardArchiveRow]
+        let memberships: [BoardMembershipRow]
+        if manifest.version == 2 {
+            boards = try validatedBoards(
+                in: root, manifest: manifest, declared: declared,
+                decoder: decoder, limits: limits)
+            memberships = try validatedMemberships(
+                in: root, manifest: manifest, declared: declared,
+                decoder: decoder, limits: limits)
+        } else {
+            boards = []
+            memberships = []
+        }
         let declaredBlobs = try validatedBlobs(in: root, declared: declared, limits: limits)
         let blobs = try referencedBlobs(in: rows, among: declaredBlobs)
-        return ValidatedArchive(root: root, rows: rows, blobs: blobs, limits: limits)
+        return ValidatedArchive(
+            version: manifest.version, root: root, rows: rows, boards: boards,
+            memberships: memberships, blobs: blobs, limits: limits)
     }
 
     /// Whether `directory` holds a manifest that decodes as a supported Gancho
@@ -103,6 +155,22 @@ extension GanchoArchive {
         guard (0...limits.rowCount).contains(manifest.clipCount) else {
             throw ArchiveError.corruptArchive("manifest.json exceeds the clip-count limit")
         }
+        if manifest.version == 1 {
+            guard manifest.boardCount == nil, manifest.membershipCount == nil else {
+                throw ArchiveError.corruptArchive("v1 manifest must not declare board counts")
+            }
+        } else {
+            guard let boardCount = manifest.boardCount,
+                (0...limits.boardCount).contains(boardCount)
+            else {
+                throw ArchiveError.corruptArchive("manifest.json has an invalid board count")
+            }
+            guard let membershipCount = manifest.membershipCount,
+                (0...limits.membershipCount).contains(membershipCount)
+            else {
+                throw ArchiveError.corruptArchive("manifest.json has an invalid membership count")
+            }
+        }
         return manifest
     }
 
@@ -129,6 +197,59 @@ extension GanchoArchive {
             throw ArchiveError.corruptArchive("manifest clip count does not match clips.json")
         }
         return rows
+    }
+
+    private static func validatedBoards(
+        in root: ArchiveRoot, manifest: Manifest, declared: DeclaredFiles,
+        decoder: JSONDecoder, limits: RestoreLimits
+    ) throws -> [BoardArchiveRow] {
+        guard let checksum = declared.boardsChecksum else {
+            throw ArchiveError.corruptArchive("manifest has no valid boards.json checksum")
+        }
+        let file = try regularFile(
+            "boards.json", in: root, maximumBytes: limits.boardsBytes,
+            unreadableMessage: "boards.json missing or unreadable")
+        let data = try read(file)
+        guard sha256(data) == checksum else {
+            throw ArchiveError.checksumMismatch("boards.json")
+        }
+        let boards: [BoardArchiveRow]
+        do {
+            boards = try decoder.decode([BoardArchiveRow].self, from: data)
+        } catch {
+            throw ArchiveError.corruptArchive("boards.json does not decode")
+        }
+        guard boards.count == manifest.boardCount else {
+            throw ArchiveError.corruptArchive("manifest board count does not match boards.json")
+        }
+        return boards
+    }
+
+    private static func validatedMemberships(
+        in root: ArchiveRoot, manifest: Manifest, declared: DeclaredFiles,
+        decoder: JSONDecoder, limits: RestoreLimits
+    ) throws -> [BoardMembershipRow] {
+        guard let checksum = declared.membershipsChecksum else {
+            throw ArchiveError.corruptArchive("manifest has no valid memberships.json checksum")
+        }
+        let file = try regularFile(
+            "memberships.json", in: root, maximumBytes: limits.membershipsBytes,
+            unreadableMessage: "memberships.json missing or unreadable")
+        let data = try read(file)
+        guard sha256(data) == checksum else {
+            throw ArchiveError.checksumMismatch("memberships.json")
+        }
+        let memberships: [BoardMembershipRow]
+        do {
+            memberships = try decoder.decode([BoardMembershipRow].self, from: data)
+        } catch {
+            throw ArchiveError.corruptArchive("memberships.json does not decode")
+        }
+        guard memberships.count == manifest.membershipCount else {
+            throw ArchiveError.corruptArchive(
+                "manifest membership count does not match memberships.json")
+        }
+        return memberships
     }
 
     private static func validatedBlobs(
@@ -170,17 +291,46 @@ extension GanchoArchive {
     }
 
     private static func apply(
-        _ archive: ValidatedArchive, to store: GRDBClipboardStore
+        _ archive: ValidatedArchive,
+        to store: GRDBClipboardStore,
+        protection: RestoreProtection,
+        policy: RetentionPolicy,
+        now: Date
     ) async throws -> RestoreSummary {
+        let mergeOptions: StoreSnapshotMerge.Options
+        switch protection {
+        case .none:
+            mergeOptions = StoreSnapshotMerge.Options()
+        case .putAtRiskInBoard(let name):
+            let inspected = try await StoreSnapshotMerge.inspect(
+                clips: archive.rows, boards: archive.boards, memberships: archive.memberships,
+                archiveVersion: archive.version, into: store, policy: policy, now: now)
+            mergeOptions = StoreSnapshotMerge.Options(
+                protectionBoardName: name,
+                atRiskClipIDs: inspected.protectableAtRiskClipIDs)
+        case .pinAtRisk:
+            let inspected = try await StoreSnapshotMerge.inspect(
+                clips: archive.rows, boards: archive.boards, memberships: archive.memberships,
+                archiveVersion: archive.version, into: store, policy: policy, now: now)
+            mergeOptions = StoreSnapshotMerge.Options(
+                pinAtRiskClipIDs: inspected.protectableAtRiskClipIDs,
+                atRiskClipIDs: inspected.protectableAtRiskClipIDs)
+        }
+
         // Hold the same cross-process boundary as capture and orphan cleanup
         // from the first blob adoption until every restored row commits.
-        // A rollback may leave an orphan; it never authorizes eager deletion.
         // A text-only archive adopts no blob, so it never waits for the lease.
         let adoptsBlobs = archive.rows.contains { $0.contentBlobHash != nil }
         let ownership = adoptsBlobs ? try await store.acquireBlobOwnership() : nil
         defer { ownership?.release() }
         try writeBlobs(archive, to: store)
-        return try await restoreRows(archive.rows, into: store)
+        let merged = try await StoreSnapshotMerge.merge(
+            clips: archive.rows, boards: archive.boards, memberships: archive.memberships,
+            into: store, options: mergeOptions, now: now)
+        return RestoreSummary(
+            inserted: merged.inserted,
+            skippedDuplicates: merged.skippedDuplicates,
+            boardsCreated: merged.boardsCreated)
     }
 
     private static func writeBlobs(
@@ -200,47 +350,6 @@ extension GanchoArchive {
                 throw ArchiveError.checksumMismatch(blob.path)
             }
             _ = try store.blobsForMaintenance.write(data)
-        }
-    }
-
-    private static func restoreRows(
-        _ rows: [ClipRow], into store: GRDBClipboardStore
-    ) async throws -> RestoreSummary {
-        try await store.writer.write { db in
-            var summary = RestoreSummary(inserted: 0, skippedDuplicates: 0)
-            for row in rows {
-                try Task.checkCancellation()
-                // Without a hash on either side, only the id says it's the same clip.
-                let sameID = ClipRow.filter(key: UUID(uuidString: row.id)?.uuidString ?? row.id)
-                let sameCopy = ClipRow.filter(Column("contentHash") == row.contentHash)
-                    .filter(Column("sourceDeviceName") == row.sourceDeviceName)
-                let exists =
-                    row.contentHash.isEmpty
-                    ? try sameID.fetchCount(db) > 0
-                    : try sameCopy.fetchCount(db) > 0
-                        || sameID.filter(sql: "contentHash = ''").fetchCount(db) > 0
-                if exists {
-                    summary.skippedDuplicates += 1
-                } else {
-                    var fresh = row
-                    // Paste times belong to the device that pasted.
-                    fresh.lastPastedAt = nil
-                    // An older archive gets the default its own store got on upgrade.
-                    fresh.isLiteralText =
-                        row.isLiteralText
-                        ?? (row.isSnippet
-                            && GanchoDatabaseMigrator.predatesBraceEscapes(row.contentText ?? ""))
-                    // Every store lookup keys by the canonical UUID string, so a
-                    // malformed or non-canonical id would restore unreachable.
-                    fresh.id = UUID(uuidString: row.id)?.uuidString ?? UUID().uuidString
-                    if try ClipRow.filter(key: fresh.id).fetchCount(db) > 0 {
-                        fresh.id = UUID().uuidString
-                    }
-                    try fresh.insert(db)
-                    summary.inserted += 1
-                }
-            }
-            return summary
         }
     }
 
@@ -270,9 +379,31 @@ extension GanchoArchive {
             throw ArchiveError.corruptArchive("manifest has no valid clips.json checksum")
         }
 
+        let boardsChecksum: String?
+        let membershipsChecksum: String?
+        var metadataPaths: Set<String> = ["clips.json"]
+        if manifest.version == 2 {
+            guard let boards = manifest.checksums["boards.json"], isLowercaseSHA256(boards) else {
+                throw ArchiveError.corruptArchive("manifest has no valid boards.json checksum")
+            }
+            guard let memberships = manifest.checksums["memberships.json"],
+                isLowercaseSHA256(memberships)
+            else {
+                throw ArchiveError.corruptArchive(
+                    "manifest has no valid memberships.json checksum")
+            }
+            boardsChecksum = boards
+            membershipsChecksum = memberships
+            metadataPaths.insert("boards.json")
+            metadataPaths.insert("memberships.json")
+        } else {
+            boardsChecksum = nil
+            membershipsChecksum = nil
+        }
+
         var blobs: [ArchiveBlob] = []
-        blobs.reserveCapacity(max(0, manifest.checksums.count - 1))
-        for (path, checksum) in manifest.checksums where path != "clips.json" {
+        blobs.reserveCapacity(max(0, manifest.checksums.count - metadataPaths.count))
+        for (path, checksum) in manifest.checksums where !metadataPaths.contains(path) {
             guard path.hasPrefix("blobs/"), path.utf8.count == 70 else {
                 throw ArchiveError.corruptArchive("manifest contains an invalid checksum path")
             }
@@ -285,7 +416,11 @@ extension GanchoArchive {
         guard blobs.count <= limits.blobCount else {
             throw ArchiveError.corruptArchive("manifest exceeds the blob-count limit")
         }
-        return DeclaredFiles(clipsChecksum: clipsChecksum, blobs: blobs)
+        return DeclaredFiles(
+            clipsChecksum: clipsChecksum,
+            boardsChecksum: boardsChecksum,
+            membershipsChecksum: membershipsChecksum,
+            blobs: blobs)
     }
 
     private static func validateBlobDirectory(in root: ArchiveRoot) throws {

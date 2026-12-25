@@ -121,6 +121,7 @@ final class IOSAppModel {
     /// `NoopSyncEngine` until the user is Pro on an iCloud-signed-in device; the
     /// adapter swaps in transparently — the pull-to-refresh contract is identical.
     let syncController: SyncController
+    let backupRestore = BackupRestoreSession()
     private(set) var syncStatus: SyncStatus = .idle
     /// The entitlement tier — readable so the Pro screen can show "free vs Pro"
     /// state, set only here from the purchase handler / debug toggle.
@@ -1299,21 +1300,61 @@ final class IOSAppModel {
         return dir
     }
 
-    /// Restore a `.ganchoarchive` (merge + dedupe by hash+device; checksummed,
-    /// transactional). Returns the summary; refreshes the list on success.
-    @discardableResult
-    func restoreBackup(from url: URL) async -> GanchoArchive.RestoreSummary? {
-        guard let grdb = grdbForEngines else { return nil }
-        let scoped = url.startAccessingSecurityScopedResource()
-        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-        guard let summary = try? await GanchoArchive.restore(from: url, into: grdb) else {
+    /// Starts on the model, so the question about older clips still arrives
+    /// after Settings closes.
+    func restoreBackup(from url: URL) {
+        guard !backupRestore.isBusy else { return }
+        let store = grdbForEngines
+        let policy = RetentionPolicy.load(from: SharedCapture.preferences)
+        Task {
+            await backupRestore.begin(url, in: store) { grdb in
+                try await Self.accessing(url) {
+                    try await GanchoArchive.inspectRestore(from: url, into: grdb, policy: policy)
+                }
+            } restore: { grdb in
+                try await Self.accessing(url) {
+                    try await GanchoArchive.restore(from: url, into: grdb)
+                }
+            }
+            if backupRestore.pending == nil { await finishBackupRestore(from: url) }
+        }
+    }
+
+    func confirmBackupRestore(from url: URL, protection: GanchoArchive.RestoreProtection) {
+        let store = grdbForEngines
+        let policy = RetentionPolicy.load(from: SharedCapture.preferences)
+        Task {
+            await backupRestore.confirm(in: store) { grdb in
+                try await Self.accessing(url) {
+                    try await GanchoArchive.restore(
+                        from: url, into: grdb, protection: protection, policy: policy)
+                }
+            }
+            await finishBackupRestore(from: url)
+        }
+    }
+
+    private func finishBackupRestore(from url: URL) async {
+        #if DEBUG
+            BackupRestoreUITestFixture.discard(url)
+        #endif
+        guard case .restored = backupRestore.outcome else {
             diagnostics.record(
                 String(localized: "Backup"), String(localized: "A backup couldn’t be restored."))
-            return nil
+            return
         }
+        await refreshBoards()
         await search()
         reloadWidgets()
-        return summary
+        syncController.syncNow()
+    }
+
+    private static func accessing<Value: Sendable>(
+        _ url: URL, _ work: () async throws -> Value
+    ) async throws -> Value {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        return try await work()
     }
 
     /// Metadata-only refresh — safe on every activation, never alerts.
