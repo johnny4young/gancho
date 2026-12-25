@@ -215,6 +215,19 @@ interface uses resolves its own instance.
 
 ## December 2026 storage stack refresh
 
+### Sparkle 2.11.0 → 2.11.1
+
+[The release](https://github.com/sparkle-project/Sparkle/releases/tag/2.11.1)
+fixes a heap underflow and overflow when a crafted binary delta is applied
+(`GHSA-gp69-q8j4-86h7`), hardens delta patching and signature decoding, and
+fixes resuming an update that carries `informationalUpdate`. Exposure here is
+low: `site/appcast.xml` lists no delta, and a delta would also need a valid EdDSA
+signature. The nested helpers are the same four, and the hardening adopted with
+2.11.0 stays as it was.
+
+The download pin, the SHA-256 digest and the canary pin moved together. The
+[Sparkle](#sparkle) merge gate and the signed updater smoke check still apply.
+
 ### Sparkle 2.10.1 → 2.11.0
 
 [The release](https://github.com/sparkle-project/Sparkle/releases/tag/2.11.0)
