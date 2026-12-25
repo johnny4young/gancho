@@ -127,8 +127,9 @@ extension ClipPeek {
                 // whose focus task never runs again.
                 .id(actionPanelOpenCount)
             }
+            // Unscaled: the panel holds a text field and a scroll view.
             .transition(
-                GanchoMotion.replace(reduceMotion: reduceMotion)
+                GanchoMotion.replaceUnscaled(reduceMotion: reduceMotion)
                     .combined(with: AnyTransition(InertWhileClosing())))
         }
     }

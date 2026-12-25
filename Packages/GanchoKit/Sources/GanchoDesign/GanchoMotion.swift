@@ -91,4 +91,23 @@ public enum GanchoMotion {
         usesBlurReplace(reduceMotion: reduceMotion)
             ? AnyTransition(BlurReplaceTransition(configuration: .downUp)) : .identity
     }
+
+    /// `replace` for content built on AppKit controls (a text field, a scroll
+    /// view): the same swap without the scale on the way in. Scaled as they
+    /// arrive, a field editor and a scroll offset stay where an animation frame
+    /// left them, a point or two off and different on every appearance.
+    @MainActor public static func replaceUnscaled(reduceMotion: Bool) -> AnyTransition {
+        guard usesBlurReplace(reduceMotion: reduceMotion) else { return .identity }
+        return .asymmetric(
+            insertion: AnyTransition(BlurIn()), removal: replace(reduceMotion: reduceMotion))
+    }
+}
+
+/// The blur and fade of a blur-replace insertion, at the view's final size.
+private struct BlurIn: Transition {
+    func body(content: Content, phase: TransitionPhase) -> some View {
+        content
+            .blur(radius: phase.isIdentity ? 0 : 4)
+            .opacity(phase.isIdentity ? 1 : 0)
+    }
 }
