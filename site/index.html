@@ -2200,11 +2200,24 @@
 
   /* Cross-fade a whole-page change where the browser can and the visitor allows motion. */
   const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+  let pageTransition = null;
+  let pressedMidTransition = false;
   function withTransition(update) {
     if (reducedMotion.matches || typeof document.startViewTransition !== "function") { update(); return; }
     // A second click skips the running transition and rejects its `ready`; the update still applies.
-    document.startViewTransition(update).ready.catch(() => {});
+    const current = pageTransition = document.startViewTransition(update);
+    current.ready.catch(() => {});
+    current.finished.finally(() => { if (pageTransition === current) pageTransition = null; });
   }
+  /* During a transition the browser targets <html>, not the control under the pointer:
+   * end it on press and hand the click to that control. */
+  window.addEventListener("pointerdown", () => { pressedMidTransition = Boolean(pageTransition); pageTransition?.skipTransition(); }, true);
+  window.addEventListener("click", e => {
+    if (!pressedMidTransition || e.target !== html) return;
+    pressedMidTransition = false;
+    e.stopImmediatePropagation();
+    document.elementFromPoint(e.clientX, e.clientY)?.dispatchEvent(new MouseEvent("click", e));
+  }, true);
   function swapIn(el) {
     if (!el || reducedMotion.matches || typeof el.animate !== "function") return;
     el.animate([{ opacity: 0, translate: "0 6px" }, { opacity: 1, translate: "0 0" }], { duration: 240, easing: "cubic-bezier(0.16, 1, 0.3, 1)" });
