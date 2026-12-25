@@ -7,6 +7,12 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Sparkle 2.11.1** (macOS direct download): the updater rejects malformed delta
+  patches that could write outside their buffer (`GHSA-gp69-q8j4-86h7`). Gancho's
+  feed lists no delta updates, so this is preventive.
+
 ### Fixed
 
 - **Restored backups keep older clips** (macOS, iOS): backups now include boards,
