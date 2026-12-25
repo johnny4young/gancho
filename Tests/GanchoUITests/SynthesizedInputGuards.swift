@@ -14,6 +14,11 @@ enum SynthesizedInput {
     /// would type into someone else's windows.
     @MainActor
     static func requireForeground(_ app: XCUIApplication) throws {
+        if app.state != .runningForeground {
+            // A launch does not take the foreground from an app the user is in.
+            app.activate()
+            _ = app.wait(for: .runningForeground, timeout: 3)
+        }
         guard app.state == .runningForeground else {
             throw XCTSkip("app under test is not frontmost — skipping synthesized input")
         }
