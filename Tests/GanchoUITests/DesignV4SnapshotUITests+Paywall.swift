@@ -18,6 +18,7 @@ extension DesignV4SnapshotUITests {
         XCTAssertTrue(open.appears(within: 5))
         open.click()
         XCTAssertTrue(app.descendants(matching: .any)["paywall"].firstMatch.appears(within: 6))
+        XCTAssertTrue(app.buttons["stay-free-button"].firstMatch.exists)
         RunLoop.current.run(until: Date().addingTimeInterval(1))
         try DesignSnapshot.save(
             DesignSnapshot.renderWindow(titled: "Gancho Pro", named: "paywall", in: renders),

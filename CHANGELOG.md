@@ -13,10 +13,10 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
   patches that could write outside their buffer (`GHSA-gp69-q8j4-86h7`). Gancho's
   feed lists no delta updates, so this is preventive.
 - **One clear button in every dialog** (macOS): the Pro window's upgrade button is
-  now the filled one and Return runs it, and the second buttons in onboarding,
-  import and the review sheets share one style. The menu bar's capture toggle
-  shows a play icon while paused, and icon-only remove and dismiss buttons name
-  what they do when you hover them.
+  now the filled one, Return runs it when you open the window from Settings, and
+  the second buttons in onboarding, import and the review sheets share one style.
+  The menu bar's capture toggle shows a play icon while paused, and icon-only
+  remove and dismiss buttons name what they do when you hover them.
 
 ### Fixed
 

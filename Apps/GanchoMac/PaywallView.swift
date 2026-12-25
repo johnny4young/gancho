@@ -15,6 +15,8 @@ struct PaywallView: View {
     private let copy = PaywallCopy.standard
     @State private var licenseKey = ""
     @State private var licenseError: String?
+    /// A second request would supersede the first and spend another seat.
+    @State private var isSubmittingLicense = false
     /// Flips to the in-window "Welcome to Pro" celebration on a successful
     /// activation, instead of dismissing in silence — the success moment.
     @State private var didActivate = false
@@ -35,6 +37,8 @@ struct PaywallView: View {
         // loop its layout passes (the ">100 update passes" abort). Every other
         // hosted window pins both dimensions; this one only pinned width.
         .fixedSize(horizontal: false, vertical: true)
+        // Without a container, the identifier replaces every child's own.
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("paywall")
         .onAppear {
             // Funnel instrumentation, local counters (telemetry buckets
@@ -78,10 +82,10 @@ struct PaywallView: View {
                 } else {
                     earlyAdopterPricing
                     // Direct download: buy on Polar, then paste the key.
-                    // Return buys until a key is pasted, then it activates.
+                    // The primary is Buy until a key is pasted, then Activate.
                     verbButton(
                         "Get Gancho Pro", systemImage: "cart.fill", identifier: "buy-pro",
-                        isPrimary: !hasLicenseKey
+                        isPrimary: !hasLicenseKey, runsOnReturn: returnBuys
                     ) {
                         NSWorkspace.shared.open(PolarStore.checkoutURL)
                     }
@@ -99,7 +103,7 @@ struct PaywallView: View {
                     ) {
                         Task { await activate() }
                     }
-                    .disabled(!hasLicenseKey)
+                    .disabled(!hasLicenseKey || isSubmittingLicense)
                 }
             #else
                 if model.purchases.isPurchaseAvailable {
@@ -110,7 +114,8 @@ struct PaywallView: View {
                             LocalizedStringKey("Upgrade — \(product.displayName)"),
                             systemImage: "star.fill",
                             identifier: "upgrade-\(product.plan.rawValue)",
-                            isPrimary: product.id == ProCatalog.all.first?.id
+                            isPrimary: product.id == ProCatalog.all.first?.id,
+                            runsOnReturn: returnBuys
                         ) {
                             model.buyPlan(product.plan)
                             dismiss()
@@ -134,13 +139,17 @@ struct PaywallView: View {
         }
     }
 
-    /// One filled verb per state, and Return runs it.
+    /// A contextual paywall appears on its own, so a Return meant for the panel
+    /// must not buy.
+    private var returnBuys: Bool { trigger == .settingsPro }
+
+    /// One filled verb per state; Return runs it unless `runsOnReturn` says no.
     private func verbButton(
         _ title: LocalizedStringKey, systemImage: String, identifier: String,
-        isPrimary: Bool = true, action: @escaping () -> Void
+        isPrimary: Bool = true, runsOnReturn: Bool = true, action: @escaping () -> Void
     ) -> some View {
         Button(action: action) { Label(title, systemImage: systemImage) }
-            .keyboardShortcut(isPrimary ? KeyboardShortcut.defaultAction : nil)
+            .keyboardShortcut(isPrimary && runsOnReturn ? KeyboardShortcut.defaultAction : nil)
             .ganchoButtonStyle(isPrimary ? .primary : .secondary)
             .accessibilityIdentifier(identifier)
     }
@@ -212,6 +221,9 @@ struct PaywallView: View {
                 "Check again", systemImage: "arrow.clockwise", identifier: "recheck-license"
             ) {
                 Task {
+                    guard !isSubmittingLicense else { return }
+                    isSubmittingLicense = true
+                    defer { isSubmittingLicense = false }
                     licenseError = nil
                     await model.recheckLicense()
                     switch model.licenseEntitlement {
@@ -235,6 +247,7 @@ struct PaywallView: View {
                     }
                 }
             }
+            .disabled(isSubmittingLicense)
         }
 
         /// Validates the pasted key and reports the *specific* reason it didn't
@@ -242,6 +255,9 @@ struct PaywallView: View {
         /// network problem, or a build that can't license. On success it shows the
         /// "Welcome to Pro" moment rather than dismissing in silence.
         private func activate() async {
+            guard !isSubmittingLicense else { return }
+            isSubmittingLicense = true
+            defer { isSubmittingLicense = false }
             let key = licenseKey.trimmingCharacters(in: .whitespacesAndNewlines)
             licenseError = nil
             switch await model.activateLicense(key) {
