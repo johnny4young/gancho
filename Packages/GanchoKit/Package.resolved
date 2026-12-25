@@ -1,5 +1,5 @@
 {
-  "originHash" : "20cdf1da2779154b8ba3d52001259f5d532d63bc06d11d4a92a8bb1acb99388b",
+  "originHash" : "95c42f764afb181a9d4802378b232652363a9ecea0fb079e386edda3fbdac007",
   "pins" : [
     {
       "identity" : "grdb.swift",
@@ -32,8 +32,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/TelemetryDeck/SwiftSDK",
       "state" : {
-        "revision" : "ceda59679ed2cea415faef705141d5f0b51715e8",
-        "version" : "2.14.3"
+        "revision" : "1ff6c3d58be464592c8a4dd9bbc3479e6260541d",
+        "version" : "3.0.1"
       }
     }
   ],
