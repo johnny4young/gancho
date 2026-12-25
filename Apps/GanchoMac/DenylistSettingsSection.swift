@@ -64,6 +64,7 @@ struct DenylistSettingsSection: View {
                     .foregroundStyle(GanchoTokens.Palette.danger)
             }
             .buttonStyle(.borderless)
+            .help(Text("Remove \(info.name)"))
             .accessibilityLabel(Text("Remove \(info.name)"))
             .accessibilityIdentifier(denylistAccessibilityIdentifier("remove", bundleID: bundleID))
         }

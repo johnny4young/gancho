@@ -477,6 +477,7 @@ struct PanelView: View {
         .overlay { PanelShortcutsOverlay(isPresented: $showShortcuts) }
         .overlay { boardPickerOverlay }
         .overlay { telemetryConsentPrompt }
+        .overlay { SyncOptInPrompt() }
         .overlay(alignment: .top) { uiTestMultiFileDropTarget }
         .clipShape(RoundedRectangle(cornerRadius: GanchoTokens.Radius.lg, style: .continuous))
         .ganchoSurface(radius: GanchoTokens.Radius.lg, level: .panel)
@@ -813,10 +814,11 @@ struct PanelView: View {
                         model.setTelemetryConsent(.enabled)
                     }
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(GanchoButtonStyle(.secondary))
             }
             .padding(GanchoTokens.Spacing.lg)
-            .frame(width: 440)
+            // Both Spanish choices fit side by side at this width.
+            .frame(width: 480)
             .ganchoSurface(radius: GanchoTokens.Radius.lg)
             .ganchoElevation(.overlay, cornerRadius: GanchoTokens.Radius.lg)
             .accessibilityElement(children: .contain)
@@ -1420,6 +1422,7 @@ struct PanelView: View {
                     Image(systemName: "xmark.circle.fill")
                 }
                 .buttonStyle(.plain).foregroundStyle(.tertiary)
+                .help(Text("Dismiss"))
                 .accessibilityLabel(Text("Dismiss"))
             }
             ScrollView {

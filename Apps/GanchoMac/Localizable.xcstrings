@@ -17394,6 +17394,116 @@
           }
         }
       }
+    },
+    "Keep iCloud sync on?": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Mantener la sincronización con iCloud?"
+          }
+        }
+      }
+    },
+    "Turn off sync": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Desactivar la sincronización"
+          }
+        }
+      }
+    },
+    "Not now": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ahora no"
+          }
+        }
+      }
+    },
+    "Keep syncing": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seguir sincronizando"
+          }
+        }
+      }
+    },
+    "Turn on sync": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Activar la sincronización"
+          }
+        }
+      }
+    },
+    "Sync this Mac with iCloud?": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Sincronizar esta Mac con iCloud?"
+          }
+        }
+      }
+    },
+    "Clips that would upload: %lld": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clips que se subirían: %lld"
+          }
+        }
+      }
+    },
+    "This Mac already syncs its clips and boards with your private iCloud database. You can change this later in Settings › Privacy.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta Mac ya sincroniza sus clips y tableros con tu base privada de iCloud. Puedes cambiarlo después en Ajustes › Privacidad."
+          }
+        }
+      }
+    },
+    "Pro includes sync, and it stays off until you turn it on. Your clips and boards would upload to your private iCloud database. Clips marked as secret stay on this Mac. You can change this later in Settings › Privacy.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pro incluye la sincronización, y sigue apagada hasta que la actives. Tus clips y tableros se subirían a tu base privada de iCloud. Los clips marcados como secretos se quedan en esta Mac. Puedes cambiarlo después en Ajustes › Privacidad."
+          }
+        }
+      }
+    },
+    "Sync this Mac with iCloud": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sincronizar esta Mac con iCloud"
+          }
+        }
+      }
+    },
+    "Uploads clips and boards to your private iCloud database, with Pro. Clips marked as secret stay on this Mac. Turning it off keeps what is here and what is already in iCloud.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sube clips y tableros a tu base privada de iCloud, con Pro. Los clips marcados como secretos se quedan en esta Mac. Al apagarla se conserva lo que hay aquí y lo que ya está en iCloud."
+          }
+        }
+      }
     }
   },
   "version": "1.1"

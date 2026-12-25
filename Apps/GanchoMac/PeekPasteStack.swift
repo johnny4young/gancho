@@ -245,7 +245,7 @@ private struct PasteStackRow: View {
             if row.canMoveDown { Button("Move down") { move(up: false) } }
             Button("Remove from stack") { remove() }
             Divider()
-            Button("Clear") { model.clearStack() }
+            Button("Clear", role: .destructive) { model.clearStack() }
         }
         .accessibilityElement(children: .combine)
         .accessibilityValue(stateText)

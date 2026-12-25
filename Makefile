@@ -49,7 +49,7 @@ endif
 endif
 endif
 
-.PHONY: help catalog-noise project fetch-sparkle resolve-dependencies dependency-check build build-signed build-ios install-ios test check-pr test-storekit coverage coverage-check test-ui capture-snapshots test-snapshots record-snapshots bench-ui test-ui-ios test-ui-ipad test-sync-e2e test-shortcuts-menu test-shortcuts-recorder ui-evidence bench format lint swiftlint warnings-check release-check package-macos package-dmg appcast qa-release site-check hooks clean-artifacts clean open
+.PHONY: help catalog-noise project fetch-sparkle resolve-dependencies dependency-check build build-signed build-tests build-ios install-ios test check-pr test-storekit coverage coverage-check test-ui capture-snapshots test-snapshots record-snapshots bench-ui test-ui-ios test-ui-ipad test-sync-e2e test-shortcuts-menu test-shortcuts-recorder ui-evidence bench format lint swiftlint warnings-check release-check package-macos package-dmg appcast qa-release site-check hooks clean-artifacts clean open
 
 help: ## List available targets
 	@grep -E '^[a-zA-Z0-9_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  make %-24s %s\n", $$1, $$2}'
@@ -73,6 +73,10 @@ build: project ## Build the macOS app (Debug, unsigned)
 build-signed: project ## Build the macOS app (Debug, team-signed) — stable identity so the Accessibility grant persists across rebuilds (paste-back testing)
 	xcodebuild $(XCODE_PACKAGE_FLAGS) -project Gancho.xcodeproj -scheme $(SCHEME_MAC) -configuration Debug \
 		CODE_SIGN_STYLE=Automatic DEVELOPMENT_TEAM=$(DEVELOPMENT_TEAM) -allowProvisioningUpdates build
+
+build-tests: project ## Build the macOS app and its test bundles without running them (signed like test-ui)
+	xcodebuild $(XCODE_PACKAGE_FLAGS) build-for-testing -project Gancho.xcodeproj -scheme $(SCHEME_MAC) \
+		$(TEST_UI_SIGNING_FLAGS)
 
 build-ios: project ## Build the iOS app (Debug, generic device, unsigned)
 	xcodebuild $(XCODE_PACKAGE_FLAGS) -project Gancho.xcodeproj -scheme $(SCHEME_IOS) -configuration Debug \

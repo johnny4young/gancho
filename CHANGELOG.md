@@ -7,8 +7,28 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Sparkle 2.11.1** (macOS direct download): the updater rejects malformed delta
+  patches that could write outside their buffer (`GHSA-gp69-q8j4-86h7`). Gancho's
+  feed lists no delta updates, so this is preventive.
+- **One clear button in every dialog** (macOS): the Pro window's upgrade button is
+  now the filled one, Return runs it when you open the window from Settings, and
+  the second buttons in onboarding, import and the review sheets share one style.
+  The menu bar's capture toggle shows a play icon while paused, and icon-only
+  remove and dismiss buttons name what they do when you hover them.
+
 ### Fixed
 
+- **Gancho no longer freezes at launch** (macOS): loading the bundled typefaces in
+  the background could wait for the main thread while the main thread waited for
+  it, so the app hung before its menu bar icon appeared. A settings change made in
+  the background no longer waits for the main thread.
+- **iCloud sync waits for your yes** (macOS, iOS): activating Pro no longer starts
+  uploading the history already on the device. Gancho asks once, and a new switch
+  in `Settings` → `Privacy` (Privacy Center on iOS) turns sync on or off at any
+  time, keeping what is on the device and in iCloud. A device that already syncs
+  keeps syncing and is asked whether to continue.
 - **Restored backups keep older clips** (macOS, iOS): backups now include boards,
   so a clip that a board protected from the history limit stays protected after
   you restore it. If other clips are older than the limit, including clips already
@@ -18,6 +38,15 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
   longer undoes newer pins and boards, or newer text and titles in iCloud, and a
   deletion still waiting for iCloud no longer removes what you restored. Older
   backups still restore; an older Gancho version refuses a new one.
+- **Pro survives an unrecognized license-service error** (macOS): Gancho now ends
+  Pro on a "not found" answer only when Polar says that the license itself was not
+  found. Any other "not found" answer keeps Pro within the 30-day offline period.
+- **Logins inside URLs are caught in more places** (macOS, iOS): a URL that
+  carries a password now counts as a secret in YAML, JSON, spaced assignments
+  and commands such as `docker run -e` or `git clone`, not only on a line of its
+  own. Database URLs count from four characters. "Not a secret" now remembers the
+  URL instead of its whole line, so a `NAME=url` line you allowed before can be
+  masked once more.
 - Align post-release documentation, the bilingual website, the Sparkle feed
   mirror, and Homebrew cask metadata with the published v0.15.0 DMG.
   Physical-device and macOS 15 VM acceptance remain pending; the published app,

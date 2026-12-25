@@ -411,12 +411,11 @@ targets:
         BUNDLE_LOADER: $(TEST_HOST)
     sources:
       - path: Tests/GanchoSyncE2ETests
+    # No package products: the bundle binds them from its host. Linking them
+    # again makes Xcode build them as dynamic frameworks, and the second
+    # SQLCipher.framework that adds breaks the explicit module build.
     dependencies:
       - target: Gancho
-      - package: GanchoKit
-        products:
-          - GanchoKit
-          - GanchoSync
 
   # iOS UI smoke harness — the iOS sibling of GanchoUITests. XCTest is allowed
   # ONLY in UI-test targets; unit tests stay Swift Testing in the package.

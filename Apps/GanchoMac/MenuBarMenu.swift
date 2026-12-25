@@ -170,10 +170,10 @@ final class MenuBarMenu: NSObject, NSMenuDelegate {
     }
 
     private func commandItem(_ command: GanchoMenuBarCommand, model: AppModel) -> NSMenuItem {
+        let captureIsRunning =
+            model.monitorStatus == .running || model.monitorStatus == .waitingForSystemConsent
         let item = NSMenuItem(
-            title: command.title(
-                captureIsRunning: model.monitorStatus == .running
-                    || model.monitorStatus == .waitingForSystemConsent),
+            title: command.title(captureIsRunning: captureIsRunning),
             action: #selector(performCommand(_:)), keyEquivalent: command.keyEquivalent)
         item.target = self
         item.keyEquivalentModifierMask = command.modifiers
@@ -196,7 +196,9 @@ final class MenuBarMenu: NSObject, NSMenuDelegate {
         default: break
         }
         item.representedObject = command.rawValue
-        item.image = NSImage(systemSymbolName: command.iconSymbol, accessibilityDescription: nil)
+        item.image = NSImage(
+            systemSymbolName: command.iconSymbol(captureIsRunning: captureIsRunning),
+            accessibilityDescription: nil)
         item.setAccessibilityIdentifier(command.accessibilityIdentifier)
         item.setAccessibilityLabel(command.accessibilityLabel)
         return item

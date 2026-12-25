@@ -72,6 +72,7 @@ struct NewMCPGrantView: View {
                     .disabled(board == nil || (client == nil && trimmedClientName.isEmpty))
                     .accessibilityIdentifier("mcp-create-grant-button")
             }
+            .buttonStyle(GanchoButtonStyle(.secondary))
         }
         .padding(GanchoTokens.Spacing.lg)
         .frame(width: 540, height: 660)

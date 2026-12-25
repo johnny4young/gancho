@@ -213,6 +213,7 @@ extension ClipPeek {
                 Image(systemName: "xmark")
             }
             .buttonStyle(.borderless).foregroundStyle(GanchoTokens.Palette.ink3)
+            .help(Text("Dismiss"))
             .accessibilityLabel(Text("Dismiss"))
         }
         .panelFont(.subheadline)

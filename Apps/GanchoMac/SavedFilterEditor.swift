@@ -104,6 +104,7 @@ struct SavedFilterEditor: View {
                 .ganchoButtonStyle(.primary)
                 .accessibilityIdentifier("filter-confirm")
             }
+            .buttonStyle(GanchoButtonStyle(.secondary))
         }
         .padding(20)
         .frame(width: 420)

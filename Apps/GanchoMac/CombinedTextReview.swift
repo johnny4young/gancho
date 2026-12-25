@@ -81,6 +81,7 @@ struct CombinedTextReview: View {
                     .disabled(loading || combined == nil || copyTask != nil)
                     .accessibilityIdentifier("combined-text-copy")
             }
+            .buttonStyle(GanchoButtonStyle(.secondary))
         }.padding(20).frame(width: 540, height: 470)
             .task { await load() }
             .onChange(of: model.previewsHidden) { _, hidden in
