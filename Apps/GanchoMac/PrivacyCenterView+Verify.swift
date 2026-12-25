@@ -267,9 +267,14 @@ extension PrivacyCenterView {
                         Button("Delete…") { pendingArchiveDeletion = archive }
                             .disabled(model.archiveActionInFlight)
                             .accessibilityIdentifier("privacy-delete-archive-button")
-                        Button("Replace history…") { pendingArchiveToRestore = archive }
-                            .disabled(model.archiveActionInFlight)
-                            .accessibilityIdentifier("privacy-restore-archive-button")
+                        Button("Replace history…") {
+                            runArchiveRestoreAction {
+                                await model.refreshCurrentClipCount()
+                                pendingArchiveToRestore = archive
+                            }
+                        }
+                        .disabled(model.archiveActionInFlight)
+                        .accessibilityIdentifier("privacy-restore-archive-button")
                         if model.currentClipCountForPrivacy != nil {
                             Button("Merge clips") {
                                 runArchiveRestoreAction {
@@ -289,9 +294,14 @@ extension PrivacyCenterView {
                     id: "privacy-archive-undo-card",
                     title: Text("Undo last restore"),
                     detail: undoRestoreDetail(for: replaced),
-                    action: Button("Undo last restore…") { pendingUndoRestore = replaced }
-                        .disabled(model.archiveActionInFlight)
-                        .accessibilityIdentifier("privacy-undo-last-restore-button")
+                    action: Button("Undo last restore…") {
+                        runArchiveRestoreAction {
+                            await model.refreshCurrentClipCount()
+                            pendingUndoRestore = replaced
+                        }
+                    }
+                    .disabled(model.archiveActionInFlight)
+                    .accessibilityIdentifier("privacy-undo-last-restore-button")
                 )
             }
 
@@ -308,11 +318,7 @@ extension PrivacyCenterView {
 
     private func recoverableDetail(for archive: RecoverableStoreArchive) -> Text {
         let dateText = archive.archivedAt.formatted(date: .abbreviated, time: .omitted)
-        guard model.currentClipCountForPrivacy != nil else {
-            return Text("\(archive.clipCount) clips set aside on \(dateText).")
-        }
-        return Text(
-            "\(archive.clipCount) clips set aside on \(dateText) can be merged into your history.")
+        return Text("\(archive.clipCount) clips set aside on \(dateText).")
     }
 
     private func undoRestoreDetail(for archive: RecoverableStoreArchive) -> Text {

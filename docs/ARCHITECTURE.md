@@ -498,11 +498,12 @@ inside the decrypted database.
   archive. The source is retired only after the blobs are synced and
   the WAL is checkpointed into the database file. It keeps its name, ready to
   merge again without duplicates, when a reader blocks that checkpoint, while
-  it holds a blob that could not be read or opened, or while it holds a snippet
-  that a clip already here did not take whole; only a blob that is not there
-  counts as missing. A clip already here gains the archived snippet status,
-  keyword, title and literal flag it lacks, unless it is newer, has another text
-  or either one is a secret; backup restore follows the same rule. A blob that cannot be written stops the merge
+  it holds a blob that could not be read or opened, or while it holds a text,
+  title, keyword or snippet status that did not come across; only a blob that is
+  not there counts as missing. A clip already here gains the archived title,
+  snippet status, keyword and literal flag it lacks, unless it is newer, has
+  another text or either one is a secret, and a keyword in use by another snippet
+  here is never taken over; backup restore follows the same rule. A blob that cannot be written stops the merge
   before any row changes. Completed restores keep the displaced store in
   `.replaced-by-restore-*` and surface **Undo last restore** independently in
   Privacy Center; undoing swaps it back via the same two-phase journal and

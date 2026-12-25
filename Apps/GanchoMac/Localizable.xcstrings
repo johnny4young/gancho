@@ -17405,46 +17405,6 @@
         }
       }
     },
-    "%lld clips set aside on %@ can be merged into your history.": {
-      "localizations": {
-        "en": {
-          "variations": {
-            "plural": {
-              "one": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "%lld clip set aside on %@ can be merged into your history."
-                }
-              },
-              "other": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "%lld clips set aside on %@ can be merged into your history."
-                }
-              }
-            }
-          }
-        },
-        "es": {
-          "variations": {
-            "plural": {
-              "one": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "Se puede combinar en tu historial %lld clip apartado el %@."
-                }
-              },
-              "other": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "Se pueden combinar en tu historial %lld clips apartados el %@."
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "Delete archived history?": {
       "localizations": {
         "es": {
@@ -17501,46 +17461,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Eliminar…"
-          }
-        }
-      }
-    },
-    "%lld unreadable media items were skipped.": {
-      "localizations": {
-        "en": {
-          "variations": {
-            "plural": {
-              "one": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "%lld unreadable media item was skipped."
-                }
-              },
-              "other": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "%lld unreadable media items were skipped."
-                }
-              }
-            }
-          }
-        },
-        "es": {
-          "variations": {
-            "plural": {
-              "one": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "Se omitió %lld elemento multimedia ilegible."
-                }
-              },
-              "other": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "Se omitieron %lld elementos multimedia ilegibles."
-                }
-              }
-            }
           }
         }
       }
@@ -18005,42 +17925,18 @@
         }
       }
     },
-    "%lld snippets differ from your clips, so the archived history was kept.": {
+    "Some archived content wasn’t added.": {
       "localizations": {
         "en": {
-          "variations": {
-            "plural": {
-              "one": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "%lld snippet differs from your clips, so the archived history was kept."
-                }
-              },
-              "other": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "%lld snippets differ from your clips, so the archived history was kept."
-                }
-              }
-            }
+          "stringUnit": {
+            "state": "translated",
+            "value": "Some archived content wasn’t added."
           }
         },
         "es": {
-          "variations": {
-            "plural": {
-              "one": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "%lld snippet es distinto de tus clips, así que se conservó el historial archivado."
-                }
-              },
-              "other": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "%lld snippets son distintos de tus clips, así que se conservó el historial archivado."
-                }
-              }
-            }
+          "stringUnit": {
+            "state": "translated",
+            "value": "Parte del contenido archivado no se agregó."
           }
         }
       }

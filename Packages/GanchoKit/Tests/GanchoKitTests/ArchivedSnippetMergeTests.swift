@@ -5,8 +5,9 @@ import Testing
 @testable import GanchoKit
 
 /// Snippet status and keywords never sync, so after a key is lost the clips
-/// iCloud brings back are plain, and only the archive knows which were snippets.
-@Suite("ArchivedStoreRecovery — a merge never costs the archive a snippet")
+/// iCloud brings back are plain. An edit keeps the content hash, so copying the
+/// original again makes the edited clip a duplicate.
+@Suite("ArchivedStoreRecovery — a merge never costs the archive an edit")
 struct ArchivedSnippetMergeTests {
     private let now = Date()
     private let liveKey = String(repeating: "b2", count: 32)
@@ -53,10 +54,12 @@ struct ArchivedSnippetMergeTests {
         let atRisk: Int
         let isRetired: Bool
         let needsUpload: Bool
+        /// Preview of the clip the shortcut `;sig` inserts.
+        let keywordOwner: String?
     }
 
     /// Merges an archive that holds `archived` into a store that holds `live`.
-    private func merge(_ archived: ClipRow, into live: ClipRow) async throws -> Outcome {
+    private func merge(_ archived: ClipRow, into live: ClipRow...) async throws -> Outcome {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("gancho-snippet-merge-\(UUID().uuidString)", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -69,7 +72,7 @@ struct ArchivedSnippetMergeTests {
         }
         let store = try GRDBClipboardStore(directory: directory, passphrase: liveKey)
         try await store.writer.write { db in
-            try live.insert(db)
+            for row in live { try row.insert(db) }
             try db.execute(sql: "UPDATE clip SET needsUpload = 0, isArchived = 1")
         }
         let archive = try #require(
@@ -83,14 +86,16 @@ struct ArchivedSnippetMergeTests {
             keychain: keychain)
         let (clip, needsUpload) = try await store.writer.read { db in
             (
-                try #require(try ClipRow.fetchOne(db)),
-                try Bool.fetchOne(db, sql: "SELECT needsUpload != 0 FROM clip") ?? false
+                try #require(
+                    try ClipRow.filter(Column("contentHash") == archived.contentHash).fetchOne(db)),
+                try Bool.fetchOne(db, sql: "SELECT MAX(needsUpload) > 0 FROM clip") ?? false
             )
         }
         return Outcome(
             summary: summary, clip: clip, atRisk: inspection.atRiskProtectable,
             isRetired: !FileManager.default.fileExists(atPath: folder.path),
-            needsUpload: needsUpload)
+            needsUpload: needsUpload,
+            keywordOwner: try await store.snippet(matchingKeyword: ";sig")?.preview)
     }
 
     @Test("A plain clip already here becomes the snippet the archive has", arguments: [0.0, -60])
@@ -102,7 +107,7 @@ struct ArchivedSnippetMergeTests {
         #expect(!outcome.clip.isArchived)
         #expect(outcome.needsUpload)
         #expect(outcome.atRisk == 0)
-        #expect(outcome.summary.snippetsLeft == 0)
+        #expect(outcome.summary.clipsLeft == 0)
         #expect(outcome.isRetired)
     }
 
@@ -127,7 +132,7 @@ struct ArchivedSnippetMergeTests {
             })
         #expect(kept.clip.keyword == ";bye")
         #expect(kept.clip.title == "Goodbye")
-        #expect(kept.summary.snippetsLeft == 1)
+        #expect(kept.summary.clipsLeft == 1)
         #expect(!kept.isRetired)
     }
 
@@ -139,7 +144,52 @@ struct ArchivedSnippetMergeTests {
         for outcome in [copiedAgain, otherText] {
             #expect(!outcome.clip.isSnippet && outcome.clip.keyword == nil)
             #expect(outcome.clip.contentText == "Regards {name}")
-            #expect(outcome.summary.snippetsLeft == 1)
+            #expect(outcome.summary.clipsLeft == 1)
+            #expect(!outcome.isRetired)
+        }
+    }
+
+    @Test("An edited clip that a fresh copy keeps out stays in the archive")
+    func editedClipKeepsArchive() async throws {
+        for edited in [
+            signature(edited: 0) { $0.contentText = "edited by hand" },
+            signature(edited: 0) { $0.title = "My title" }
+        ] {
+            let outcome = try await merge(edited, into: signature(edited: 60))
+            #expect(outcome.clip.contentText == "Regards {name}" && outcome.clip.title.isEmpty)
+            #expect(outcome.summary.clipsLeft == 1)
+            #expect(!outcome.isRetired)
+        }
+    }
+
+    @Test("Clips that match retire the archive, and a missing title comes across")
+    func ordinaryMergeRetiresArchive() async throws {
+        let same = try await merge(signature(edited: 0), into: signature(edited: 60))
+        #expect(!same.needsUpload)
+        let titled = try await merge(
+            signature(edited: 0) { $0.title = "My title" }, into: signature(edited: -60))
+        #expect(titled.clip.title == "My title" && !titled.clip.isSnippet)
+        for outcome in [same, titled] {
+            #expect(outcome.summary.clipsLeft == 0)
+            #expect(outcome.isRetired)
+        }
+    }
+
+    @Test("A keyword in use here is not taken over")
+    func usedKeywordStaysWithItsSnippet() async throws {
+        var other = snippet {
+            $0.contentHash = "new"
+            $0.preview = "New"
+            $0.keyword = ";SIG"
+        }
+        other.id = UUID().uuidString
+        for outcome in [
+            try await merge(snippet(), into: signature(edited: -60), other),
+            try await merge(snippet(), into: other)
+        ] {
+            #expect(outcome.keywordOwner == "New")
+            #expect(outcome.clip.isSnippet && outcome.clip.keyword == nil)
+            #expect(outcome.summary.clipsLeft == 1)
             #expect(!outcome.isRetired)
         }
     }
@@ -159,7 +209,7 @@ struct ArchivedSnippetMergeTests {
         #expect(archivedSecret.clip.title.isEmpty && archivedSecret.clip.keyword == nil)
         for outcome in [liveSecret, archivedSecret] {
             #expect(!outcome.needsUpload)
-            #expect(outcome.summary.snippetsLeft == 1)
+            #expect(outcome.summary.clipsLeft == 1)
             #expect(!outcome.isRetired)
         }
     }

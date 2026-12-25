@@ -98,8 +98,8 @@ enum StoreSnapshotMerge {
     struct Summary: Sendable, Equatable {
         var inserted: Int
         var skippedDuplicates: Int
-        /// Archived snippets the clips already here did not take whole.
-        var snippetsLeft: Int
+        /// Archived clips with a text, title, keyword or snippet status that stayed out.
+        var clipsLeft: Int
         var boardsCreated: Int
         var membershipsAdded: Int
         var savedFiltersAdded: Int
@@ -145,7 +145,7 @@ enum StoreSnapshotMerge {
         var createdBoardIDs: Set<String> = []
         var inserted = 0
         var skippedDuplicates = 0
-        var snippetsLeft = 0
+        var clipsLeft = 0
     }
 
     /// Merges clips, boards, and memberships in one atomic write transaction.
@@ -181,7 +181,7 @@ enum StoreSnapshotMerge {
             return Summary(
                 inserted: clipState.inserted,
                 skippedDuplicates: clipState.skippedDuplicates,
-                snippetsLeft: clipState.snippetsLeft,
+                clipsLeft: clipState.clipsLeft,
                 boardsCreated: boardsCreated,
                 membershipsAdded: membershipsAdded,
                 savedFiltersAdded: try add(
@@ -299,10 +299,38 @@ extension StoreSnapshotMerge {
         try queueUpload(existing.id, mark: UploadMark.pending, isInserted: isInserted, in: db)
     }
 
+    /// The archived clip as this store inserts it.
+    private static func freshRow(
+        for row: ClipRow, usedKeywords: Set<String>, in db: Database
+    ) throws -> ClipRow {
+        var fresh = row
+        // Paste times belong to the device that pasted.
+        fresh.lastPastedAt = nil
+        fresh.isLiteralText = literalText(of: row)
+        if row.isSnippet, let keyword = row.keyword,
+            usedKeywords.contains(keyword.lowercased())
+        {
+            fresh.keyword = nil
+        }
+        // Reset Free-tier archival so restored clips stay visible on the
+        // target device until its own TierEnforcement runs.
+        fresh.isArchived = false
+        // A secret never uploads, so it can share its ID with the deletion.
+        fresh.id =
+            row.isSensitive && UUID(uuidString: row.id) != nil
+            ? canonicalID(row.id)
+            : try insertionID(for: row.id, tombstones: "sync_tombstone", in: db)
+        if try ClipRow.filter(key: fresh.id).fetchCount(db) > 0 {
+            fresh.id = UUID().uuidString
+        }
+        return fresh
+    }
+
     private static func mergeClips(
         _ clips: [ClipRow], options: Options, blobs: BlobStore, in db: Database
     ) throws -> ClipMergeState {
         var state = ClipMergeState()
+        let usedKeywords = try usedKeywords(in: db)
         for row in clips {
             try Task.checkCancellation()
             let canonical = canonicalID(row.id)
@@ -317,8 +345,11 @@ extension StoreSnapshotMerge {
                 let isInserted = state.insertedClipIDs.contains(existing.id)
                 try fillMissingBlob(
                     of: existing, from: row, blobs: blobs, isInserted: isInserted, in: db)
-                if try !addSnippet(row, to: existing, isInserted: isInserted, in: db) {
-                    state.snippetsLeft += 1
+                if try !addEdits(
+                    of: row, to: existing, isInserted: isInserted, usedKeywords: usedKeywords,
+                    in: db)
+                {
+                    state.clipsLeft += 1
                 }
                 if isAtRisk { state.atRiskClipIDs.append(existing.id) }
                 let appliesCuration = isInserted || isNewer(row, than: existing)
@@ -339,21 +370,8 @@ extension StoreSnapshotMerge {
                 continue
             }
 
-            var fresh = row
-            // Paste times belong to the device that pasted.
-            fresh.lastPastedAt = nil
-            fresh.isLiteralText = literalText(of: row)
-            // Reset Free-tier archival so restored clips stay visible on the
-            // target device until its own TierEnforcement runs.
-            fresh.isArchived = false
-            // A secret never uploads, so it can share its ID with the deletion.
-            fresh.id =
-                row.isSensitive && UUID(uuidString: row.id) != nil
-                ? canonical
-                : try insertionID(for: row.id, tombstones: "sync_tombstone", in: db)
-            if try ClipRow.filter(key: fresh.id).fetchCount(db) > 0 {
-                fresh.id = UUID().uuidString
-            }
+            var fresh = try freshRow(for: row, usedKeywords: usedKeywords, in: db)
+            if !holdsEdits(of: row, in: fresh) { state.clipsLeft += 1 }
             if pinsAtRisk { fresh.isPinned = true }
             try fresh.insert(db)
             if pinsAtRisk {

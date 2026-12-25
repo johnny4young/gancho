@@ -83,6 +83,11 @@ final class PrivacyCenterArchiveRestoreUITests: XCTestCase {
         XCTAssertTrue(merge.appears(within: 10))
         XCTAssertEqual(merge.label, "Merge clips")
 
+        // Some clips may already be here, so the card promises nothing about them.
+        let card = app.descendants(matching: .any)["privacy-archive-recovery-card"].firstMatch
+        XCTAssertTrue(texts(in: card).contains("18 clips set aside on"))
+        XCTAssertFalse(texts(in: card).contains("merged"), texts(in: card))
+
         let replace = app.buttons["privacy-restore-archive-button"].firstMatch
         XCTAssertTrue(replace.exists)
         XCTAssertEqual(replace.label, "Replace history…")
@@ -96,8 +101,8 @@ final class PrivacyCenterArchiveRestoreUITests: XCTestCase {
         XCTAssertTrue(alert.appears(within: 3))
         let alertTexts = texts(in: alert)
         XCTAssertTrue(
-            alertTexts.contains("42") && alertTexts.contains("18"),
-            "Replace confirmation must show both current (42) and archived (18) counts, got: \(alertTexts)"
+            alertTexts.contains("43") && alertTexts.contains("18"),
+            "Replace confirmation must show both current (43, read again) and archived (18) counts, got: \(alertTexts)"
         )
         XCTAssertTrue(alert.buttons["Replace and Relaunch"].exists)
         alert.buttons["Cancel"].click()
@@ -251,8 +256,9 @@ final class PrivacyCenterArchiveRestoreUITests: XCTestCase {
         XCTAssertTrue(alert.appears(within: 3))
         let alertTexts = texts(in: alert)
         XCTAssertTrue(
-            alertTexts.contains("25") && alertTexts.contains("42"),
-            "Undo alert must show both previous (25) and current (42) counts, got: \(alertTexts)")
+            alertTexts.contains("25") && alertTexts.contains("43"),
+            "Undo alert must show both previous (25) and current (43, read again) counts, got: \(alertTexts)"
+        )
         XCTAssertTrue(alert.buttons["Undo and Relaunch"].exists)
         alert.buttons["Cancel"].click()
         XCTAssertTrue(alert.waitForNonexistence(timeout: 3))

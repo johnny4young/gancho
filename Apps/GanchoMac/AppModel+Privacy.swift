@@ -275,6 +275,17 @@ extension AppModel {
         }
     }
 
+    /// Reads the count again, for a question about to show it.
+    func refreshCurrentClipCount() async {
+        #if DEBUG
+            if Self.uiTestArchiveRestoreState != nil {
+                currentClipCountForPrivacy = currentClipCountForPrivacy.map { $0 + 1 }
+                return
+            }
+        #endif
+        currentClipCountForPrivacy = try? await grdbForEngines?.totalRowCount()
+    }
+
     /// Merges the archive, or leaves the question about its expiring clips in
     /// `archiveMerge.pending`. The model owns that question, so it still arrives
     /// after the Privacy Center closes.
@@ -352,17 +363,12 @@ extension AppModel {
                     localized:
                         "Merged archived history with \(skippedBlobs) unreadable media items skipped."
                 ))
+        }
+        if skippedBlobs + summary.clipsLeft > 0 {
             toasts.show(
                 GanchoToast(
                     message: "Merged \(summary.insertedClips) clips.",
-                    detail: "\(skippedBlobs) unreadable media items were skipped.",
-                    style: .warning))
-        } else if summary.snippetsLeft > 0 {
-            toasts.show(
-                GanchoToast(
-                    message: "Merged \(summary.insertedClips) clips.",
-                    detail:
-                        "\(summary.snippetsLeft) snippets differ from your clips, so the archived history was kept.",
+                    detail: "Some archived content wasn’t added.",
                     style: .warning))
         } else if summary.boardsCreated > 0 {
             toasts.show(
