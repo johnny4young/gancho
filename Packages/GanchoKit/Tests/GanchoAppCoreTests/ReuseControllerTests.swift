@@ -111,7 +111,7 @@ private final class ReuseRecorder {
     var searchClearFailures = 0
 }
 
-@Suite("Reuse controller — recent history and actions")
+@Suite("Reuse controller — recent history and actions", .timeLimit(.minutes(2)))
 @MainActor
 struct ReuseControllerTests {
     private func clip(_ preview: String) -> ClipItem {
@@ -139,13 +139,12 @@ struct ReuseControllerTests {
         return controller
     }
 
-    private func waitUntil(
-        timeout: Duration = .seconds(30),
-        _ condition: @MainActor () async -> Bool
-    ) async {
-        let deadline = ContinuousClock.now.advanced(by: timeout)
-        while !(await condition()), ContinuousClock.now < deadline {
-            try? await Task.sleep(for: .milliseconds(1))
+    /// Suspend between checks so the controller's main-actor work gets
+    /// scheduled. No wall-clock deadline: a starved test process expires it
+    /// before that work runs. The suite's time limit fails a lost update.
+    private func waitUntil(_ condition: @MainActor () async -> Bool) async {
+        while !(await condition()) {
+            do { try await Task.sleep(for: .milliseconds(1)) } catch { return }
         }
     }
 
