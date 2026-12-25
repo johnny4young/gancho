@@ -36,6 +36,10 @@ extension DesignV4SnapshotUITests {
         XCTAssertTrue(
             app.descendants(matching: .any)["onboarding-page-dots"].firstMatch
                 .appears(within: 8))
+        // The pointer rests on the title bar, so no button shows its hover wash.
+        try SynthesizedInput.requireForeground(app)
+        app.windows["Welcome to Gancho"].firstMatch
+            .coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.01)).hover()
         if step == 3 {
             XCTAssertTrue(
                 app.descendants(matching: .any)["clip-row"].firstMatch
