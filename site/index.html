@@ -118,7 +118,7 @@
     background:
       radial-gradient(80% 70% at 14% -10%, color-mix(in srgb, var(--accent) 16%, transparent) 0%, transparent 55%),
       radial-gradient(70% 60% at 100% 0%, color-mix(in srgb, var(--kind-file) 12%, transparent) 0%, transparent 55%); }
-  .hero-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 480px); gap: 56px; align-items: center; }
+  .hero-grid { display: grid; grid-template-columns: minmax(420px, 1fr) minmax(0, 480px); gap: 56px; align-items: center; }
   .hero h1 { margin: 20px 0 0; }
   .hero .lede { margin: 22px 0 0; max-width: 31em; }
   .hero-cta { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 28px; }
@@ -2261,6 +2261,15 @@
     });
   }
 
+  async function copyText(el) {
+    try {
+      await navigator.clipboard.writeText(el?.textContent || "");
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }
+
   /* ---------- interactive Smart Actions ---------- */
   document.querySelector(".sa-kinds")?.addEventListener("click", e => {
     const btn = e.target.closest("[data-sa-kind]");
@@ -2280,13 +2289,7 @@
       const code = document.getElementById("sa-code");
       const label = document.getElementById("sa-copy-label");
       if (!code || !label) return;
-      let ok = false;
-      try {
-        if (navigator.clipboard?.writeText) {
-          await navigator.clipboard.writeText(code.textContent || "");
-          ok = true;
-        }
-      } catch (e) {}
+      const ok = await copyText(code);
       clearTimeout(saCopyTimer);
       const isEnNow = html.dataset.lang === "en";
       label.textContent = ok ? (isEnNow ? "Copied" : "Copiado") : (isEnNow ? "Copy failed" : "Error");
@@ -2302,13 +2305,7 @@
   const brewNote = document.getElementById("hero-brew-note");
   let brewTimer = 0;
   brewCopy?.addEventListener("click", async () => {
-    let ok = false;
-    try {
-      if (navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(document.getElementById("hero-brew-cmd")?.textContent || "");
-        ok = true;
-      }
-    } catch (e) {}
+    const ok = await copyText(document.getElementById("hero-brew-cmd"));
     const isEnNow = html.dataset.lang === "en";
     clearTimeout(brewTimer);
     brewCopy.toggleAttribute("data-copied", ok);
