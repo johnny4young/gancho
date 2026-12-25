@@ -37,6 +37,9 @@ struct ProInfoView: View {
                     .font(.headline)
                 }
             }
+            if model.tier == .pro {
+                Section("iCloud sync") { IOSSyncToggle() }
+            }
             Section("What Pro unlocks") {
                 ForEach(copy.proPoints, id: \.self) { point in
                     Label(LocalizedStringKey(point), systemImage: "checkmark")

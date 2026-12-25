@@ -26,13 +26,76 @@ struct SyncControllerTests {
             hasCloudKitEntitlement: { true },
             makeEngine: { _, _, _, _, _, _, _, _ in fake })
 
-        controller.configure(tier: .free)
+        controller.configure(tier: .free, optIn: .enabled)
 
         #expect(!controller.isEnabled)
         // The engine was never rebuilt (enable stayed false == initial), so it
         // is still the constructor's Noop, and the fake was never started.
         #expect(controller.engine is NoopSyncEngine)
         #expect(await fake.startCount == 0)
+    }
+
+    @Test(
+        "Becoming Pro starts nothing until this device opts in",
+        arguments: [SyncOptIn.notAsked, .disabled])
+    func proAloneNeverStartsSync(optIn: SyncOptIn) async {
+        var built = 0
+        let controller = SyncController(
+            store: FakeSyncLocalStore(),
+            stateStoreURL: Self.tempURL(),
+            iCloudAvailable: { true },
+            hasCloudKitEntitlement: { true },
+            makeEngine: { _, _, _, _, _, _, _, _ in
+                built += 1
+                return FakeSyncEngine()
+            })
+
+        controller.configure(tier: .free, optIn: optIn)
+        controller.configure(tier: .pro, optIn: optIn)
+        controller.reset(tier: .pro, optIn: optIn)
+        await controller.settle()
+
+        // It can be offered, but no engine exists to take an upload.
+        #expect(controller.canSync(tier: .pro))
+        #expect(!controller.isEnabled)
+        #expect(controller.engine is NoopSyncEngine)
+        #expect(built == 0)
+    }
+
+    @Test("Turning sync off while Pro stops the engine and leaves none to enqueue into")
+    func optingOutWhileProDropsTheEngine() async {
+        let fake = FakeSyncEngine()
+        let controller = SyncController(
+            store: FakeSyncLocalStore(),
+            stateStoreURL: Self.tempURL(),
+            iCloudAvailable: { true },
+            hasCloudKitEntitlement: { true },
+            makeEngine: { _, _, _, _, _, _, _, _ in fake })
+
+        controller.configure(tier: .pro, optIn: .alreadySyncing)
+        #expect(controller.isEnabled)
+        controller.configure(tier: .pro, optIn: .disabled)
+
+        #expect(!controller.isEnabled)
+        #expect(controller.engine is NoopSyncEngine)
+        await Self.until { await fake.stopCount == 1 }
+        #expect(await fake.stopCount == 1)
+    }
+
+    @Test("Sync is offered only where it could run")
+    func canSyncNeedsProAndAStore() {
+        func controller(store: (any SyncLocalStore)?, iCloud: Bool) -> SyncController {
+            SyncController(
+                store: store,
+                stateStoreURL: Self.tempURL(),
+                iCloudAvailable: { iCloud },
+                hasCloudKitEntitlement: { true },
+                makeEngine: { _, _, _, _, _, _, _, _ in FakeSyncEngine() })
+        }
+        #expect(controller(store: FakeSyncLocalStore(), iCloud: true).canSync(tier: .pro))
+        #expect(!controller(store: FakeSyncLocalStore(), iCloud: true).canSync(tier: .free))
+        #expect(!controller(store: FakeSyncLocalStore(), iCloud: false).canSync(tier: .pro))
+        #expect(!controller(store: nil, iCloud: true).canSync(tier: .pro))
     }
 
     @Test("Enabling flips isEnabled, arms the fake engine, and starts it")
@@ -47,7 +110,7 @@ struct SyncControllerTests {
             onIdle: { idleFired = true },
             makeEngine: { _, _, _, _, _, _, _, _ in fake })
 
-        controller.configure(tier: .pro)
+        controller.configure(tier: .pro, optIn: .enabled)
 
         #expect(controller.isEnabled)
         // The engine swap is synchronous, so this is race-free.
@@ -71,8 +134,8 @@ struct SyncControllerTests {
             onIdle: { idleCount += 1 },
             makeEngine: { _, _, _, _, _, _, _, _ in fake })
 
-        controller.configure(tier: .pro)  // arm
-        controller.configure(tier: .free)  // disarm
+        controller.configure(tier: .pro, optIn: .enabled)  // arm
+        controller.configure(tier: .free, optIn: .enabled)  // disarm
 
         #expect(!controller.isEnabled)
         // The disable branch assigns `.idle` raw (via onIdle), never through the
@@ -99,7 +162,7 @@ struct SyncControllerTests {
         var received: [SyncStatus] = []
         controller.onStatus = { received.append($0) }
 
-        controller.configure(tier: .pro)
+        controller.configure(tier: .pro, optIn: .enabled)
         // Simulate the engine emitting a settled status; the controller's sink
         // hops to the main actor and forwards to `onStatus`.
         sink?(.upToDate(at: nil))
@@ -125,7 +188,7 @@ struct SyncControllerTests {
         // Set post-init, exactly like the shells wire it (beside onStatus).
         controller.diagnostics = log
 
-        controller.configure(tier: .pro)
+        controller.configure(tier: .pro, optIn: .enabled)
 
         // The factory received the SAME log instance the shell surfaces in its
         // Privacy Center — the adapter's content-free entries land there.
@@ -145,9 +208,9 @@ struct SyncControllerTests {
             iCloudAvailable: { true },
             hasCloudKitEntitlement: { true },
             makeEngine: { _, _, _, _, _, _, _, _ in fake })
-        controller.configure(tier: .pro)  // arm over the existing file
+        controller.configure(tier: .pro, optIn: .enabled)  // arm over the existing file
 
-        controller.reset(tier: .pro)
+        controller.reset(tier: .pro, optIn: .enabled)
         await controller.settle()
 
         // The state file is gone and sync is armed again from scratch.
@@ -170,10 +233,10 @@ struct SyncControllerTests {
                 built += 1
                 return OrderedFakeEngine(name: "engine\(built)", stateURL: url, events: events)
             })
-        controller.configure(tier: .pro)
+        controller.configure(tier: .pro, optIn: .enabled)
         await Self.until { await events.entries.count == 1 }
 
-        controller.reset(tier: .pro)
+        controller.reset(tier: .pro, optIn: .enabled)
         await Self.until { await events.entries.count == 3 }
 
         // engine1 persists its state on stop; the reset must still start fresh.
@@ -206,21 +269,21 @@ struct SyncControllerTests {
         var received: [SyncStatus] = []
         controller.onStatus = { received.append($0) }
 
-        controller.configure(tier: .pro)
+        controller.configure(tier: .pro, optIn: .enabled)
         #expect(iCloudCalls.withLock { $0 } == 1)
         #expect(entitlementCalls.withLock { $0 } == 1)
         #expect(sinks.count == 1)
         let firstSink = sinks[0]
 
         // Disable retires engine 1; late status from engine 1 must be ignored.
-        controller.configure(tier: .free)
+        controller.configure(tier: .free, optIn: .enabled)
         firstSink(.failed(.unknown))
         await Task.yield()
         await Task.yield()
         #expect(received.isEmpty)
 
         // Reset retires the previous generation; only the active generation's status lands.
-        controller.reset(tier: .pro)
+        controller.reset(tier: .pro, optIn: .enabled)
         let activeSink = sinks.last
         firstSink(.syncing)
         activeSink?(.upToDate(at: nil))

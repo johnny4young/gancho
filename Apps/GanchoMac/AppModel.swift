@@ -198,9 +198,13 @@ final class AppModel {
     /// Encrypted iCloud sync, behind the boundary. Owns the engine lifecycle
     /// (make/start/stop/reset + the enabled flag); this model keeps only the
     /// status state below and its UI mapping. A `NoopSyncEngine` until the user
-    /// is Pro on an iCloud-signed-in device; `syncController.configure(tier:)`
-    /// swaps in the real adapter and back as the tier or account changes.
+    /// is Pro on an iCloud-signed-in device and turned sync on; `configureSync()`
+    /// swaps in the real adapter and back as any of those changes.
     let syncController: SyncController
+
+    /// This Mac's answer to "sync with iCloud?"; `setSyncOptIn` changes it.
+    var syncOptIn: SyncOptIn
+    var isSyncOptInPromptPresented = false
 
     /// Current sync state for the UI (panel indicator + Privacy Center).
     private(set) var syncStatus: SyncStatus = .idle
@@ -455,10 +459,12 @@ final class AppModel {
             onRememberSearchesChanged: {
                 appDefaults.set($0, forKey: "remember-searches")
             })
+        // Beside the store, so a test store's reset can't remove a real state file.
+        let syncStateURL = mcpConfigDirectory.appendingPathComponent(SyncStateStore.filename)
+        self.syncOptIn = SyncOptIn.load(from: appDefaults, syncStateURL: syncStateURL)
         self.syncController = SyncController(
             store: grdb,
-            // Beside the store, so a test store's reset can't remove a real state file.
-            stateStoreURL: mcpConfigDirectory.appendingPathComponent(SyncStateStore.filename),
+            stateStoreURL: syncStateURL,
             hasCloudKitEntitlement: {
                 storeRequest.allowsCloudSync && CloudKitEntitlements.currentTaskAllowsSync()
             },
@@ -752,7 +758,7 @@ final class AppModel {
                     }
                 #endif
             }
-            syncController.configure(tier: tier)
+            configureSync()
         }
         telemetry.record(.appLaunched)
         startStoreKeyBrokerIfNeeded()
@@ -1995,7 +2001,7 @@ final class AppModel {
         #if GANCHO_DIRECT_DOWNLOAD
             syncLicenseState()
         #endif
-        syncController.configure(tier: tier)
+        configureSync()
         guard let grdbForEngines else { return }
         Task {
             _ = try? await TierEnforcement(store: grdbForEngines).enforce(tier: newTier)
@@ -2020,7 +2026,7 @@ final class AppModel {
     /// of what it actually stored — older records never re-arrive on an
     /// incremental fetch. Local rows are kept; remote records re-upsert.
     func resetSyncAndRepull() {
-        syncController.reset(tier: tier)
+        syncController.reset(tier: tier, optIn: syncOptIn)
     }
 
     /// Applies a status from the engine: updates the indicator and logs a

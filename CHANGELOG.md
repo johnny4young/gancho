@@ -9,6 +9,11 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **iCloud sync waits for your yes** (macOS, iOS): activating Pro no longer starts
+  uploading the history already on the device. Gancho asks once, and a new switch
+  in `Settings` → `Privacy` (Privacy Center on iOS) turns sync on or off at any
+  time, keeping what is on the device and in iCloud. A device that already syncs
+  keeps syncing and is asked whether to continue.
 - **Restored backups keep older clips** (macOS, iOS): backups now include boards,
   so a clip that a board protected from the history limit stays protected after
   you restore it. If other clips are older than the limit, including clips already

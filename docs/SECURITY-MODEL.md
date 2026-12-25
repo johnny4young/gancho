@@ -73,6 +73,17 @@ identifier and a time. They exist only while the user has turned Up next on,
 never for secrets or masked kinds, stay on that device for a rolling 30 days,
 never sync or export, and are erased when Up next is turned off.
 
+## Turning iCloud sync on
+
+Pro makes sync available; it never starts it. `SyncEnablement` also requires
+this device's own answer (`SyncOptIn`), and until it is a yes no sync engine
+exists, so nothing can be queued for upload. The app asks once where sync could
+run, and the switch stays in Settings › Privacy on the Mac and in the Privacy
+Center on iOS. Turning it off stops the engine and keeps both the local history
+and what is already in iCloud. A device that was syncing before the question
+existed keeps syncing and is asked whether to continue. The answer is stored per
+device: it does not sync and is not part of a settings export.
+
 ## Sync record: encrypted vs plain, field by field
 
 `ClipRecordMapper` is the only code that knows the CloudKit record shape. The
