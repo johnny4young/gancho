@@ -213,6 +213,23 @@ unmodified copies), update this table and the checksum, and run `make test`:
 `GanchoFontsTests` proves each face still registers and that every weight the
 interface uses resolves its own instance.
 
+The website serves the same three faces from `site/assets/fonts/` as WOFF2
+subsets (Latin, punctuation, arrows; `wght` 400–700 for Geist and 400–600 for
+Geist Mono), about 70 KB in all. Neither face declares a Reserved Font Name, so
+the subsets keep their names; the licence texts sit beside them in
+`LICENSE.txt`. Rebuild them after updating a face, with `fonttools` and
+`brotli` installed:
+
+```sh
+FONTS=Packages/GanchoKit/Sources/GanchoDesign/Resources/Fonts
+RANGE="U+0020-007E,U+00A0-00FF,U+0131,U+0152-0153,U+02C6,U+02DA,U+02DC,U+2010-2027,U+2030-203A,U+2044,U+20AC,U+2122,U+2190-2193,U+21A9,U+21E7,U+2212,U+2215,U+2248,U+2260,U+2264-2265"
+fonttools varLib.instancer "$FONTS/Geist-Variable.ttf" wght=400:700 -o /tmp/geist.ttf
+fonttools varLib.instancer "$FONTS/GeistMono-Variable.ttf" wght=400:600 -o /tmp/geist-mono.ttf
+pyftsubset /tmp/geist.ttf --unicodes="$RANGE" --layout-features='*' --name-IDs='*' --flavor=woff2 --output-file=site/assets/fonts/geist-latin.woff2
+pyftsubset /tmp/geist-mono.ttf --unicodes="$RANGE" --layout-features='*' --name-IDs='*' --flavor=woff2 --output-file=site/assets/fonts/geist-mono-latin.woff2
+pyftsubset "$FONTS/InstrumentSerif-Regular.ttf" --unicodes="$RANGE" --layout-features='*' --name-IDs='*' --flavor=woff2 --output-file=site/assets/fonts/instrument-serif-latin.woff2
+```
+
 ## December 2026 storage stack refresh
 
 ### Sparkle 2.11.0 → 2.11.1

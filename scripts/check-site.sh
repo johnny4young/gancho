@@ -82,14 +82,15 @@ for release_id in \
 	previous_line="$release_line"
 done
 
-# Every local image or stylesheet reference in the page must resolve inside
-# site/. This catches renamed screenshots before Pages deploys a broken card.
+# Every local image, stylesheet or font reference must resolve inside site/.
+# This catches renamed files before Pages deploys a broken card or fallback type.
 while IFS= read -r asset; do
-	[ -f "site/${asset}" ] || fail "site/index.html references missing ${asset}"
+	[ -f "site/${asset}" ] || fail "the site references missing ${asset}"
 done < <(
-	grep -oE '(src|href)="(assets/[^"?]+|styles\.css)"' site/index.html \
-		| sed -E 's/^[^=]+="([^"]+)"$/\1/' \
-		| sort -u
+	{
+		grep -oE '(src|href)="(assets/[^"?]+|styles\.css)"' site/index.html
+		grep -oE 'url\("assets/[^"?]+"\)' site/styles.css
+	} | sed -E 's/^[^"]+"([^"]+)".*$/\1/' | sort -u
 )
 # Spanish is the default text in the HTML; every key used by that markup must
 # have an English dictionary entry for the language toggle.
