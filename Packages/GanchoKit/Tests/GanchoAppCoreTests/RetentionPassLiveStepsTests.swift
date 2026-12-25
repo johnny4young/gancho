@@ -41,7 +41,7 @@ struct RetentionPassLiveStepsTests {
             iCloudAvailable: { true },
             hasCloudKitEntitlement: { true },
             makeEngine: { _, _, _, _, _, _, _, _ in engine })
-        controller.configure(tier: tier)
+        controller.configure(tier: tier, optIn: .enabled)
         return controller
     }
 

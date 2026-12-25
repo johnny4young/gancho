@@ -25,20 +25,20 @@ import GanchoKit
 @MainActor
 public final class SyncController {
     /// The live engine the shells drive (`enqueue`/`enqueueDeletion`/…). A
-    /// `NoopSyncEngine` until `configure(tier:)` arms the real adapter, and back
-    /// to a `NoopSyncEngine` when enablement drops.
+    /// `NoopSyncEngine` until `configure(tier:optIn:)` arms the real adapter, and
+    /// back to a `NoopSyncEngine` when enablement drops.
     public private(set) var engine: any SyncEngine = NoopSyncEngine()
 
     /// The cached enablement decision, read wherever a shell used to consult its
     /// `syncEnabled` flag to choose a sync-aware write (tombstone vs plain
-    /// delete, whether to sweep pending deletions). Only `configure(tier:)`
+    /// delete, whether to sweep pending deletions). Only `configure(tier:optIn:)`
     /// changes it, so it stays stable between reconfigurations exactly as the
     /// stored flag did.
     public var isEnabled: Bool { enabled }
     private var enabled = false
 
     /// nil on the in-memory fallback (no durable, sync-capable store), in which
-    /// case `configure(tier:)` is a complete no-op — mirroring both shells'
+    /// case `configure(tier:optIn:)` is a complete no-op — mirroring both shells'
     /// `guard let …` at the top of `configureSync`.
     private let store: (any SyncLocalStore)?
     private let stateStoreURL: URL
@@ -49,7 +49,7 @@ public final class SyncController {
     /// Maps an engine status to the shell's UI (macOS `applySyncStatus`; iOS its
     /// inline mapping). Runs on the main actor: the make() closure hops through
     /// `Task { @MainActor in … }` exactly as the inlined code did. Set by the
-    /// shell before the first `configure(tier:)` (Swift init ordering forbids a
+    /// shell before the first `configure(tier:optIn:)` (Swift init ordering forbids a
     /// self-capturing closure in the shell's own stored-property init).
     public var onStatus: (@MainActor (SyncStatus) async -> Void)?
 
@@ -61,13 +61,14 @@ public final class SyncController {
 
     /// Content-free sync-trouble sink handed to the live adapter, so fetch/apply
     /// failures surface in the shells' "Recent issues" log instead of vanishing.
-    /// Set by the shell before the first `configure(tier:)`, like `onStatus`
+    /// Set by the shell before the first `configure(tier:optIn:)`, like `onStatus`
     /// (Swift init ordering forbids referencing the shell's own stored log in
     /// its stored-property init).
     public var diagnostics: DiagnosticLog?
 
-    /// Builds the engine `configure(tier:)` installs. The platform composition
-    /// root must inject its concrete transport; tests substitute a fake.
+    /// Builds the engine `configure(tier:optIn:)` installs when sync is on. The
+    /// platform composition root must inject its concrete transport; tests
+    /// substitute a fake.
     public typealias EngineFactory =
         @MainActor (
             _ store: any SyncLocalStore,
@@ -100,11 +101,20 @@ public final class SyncController {
         self.makeEngine = makeEngine
     }
 
-    /// Arms or disarms sync to match the current tier + account, rebuilding only
-    /// when the enablement decision flips — safe to call on launch and on every
-    /// tier/account change. Mirrors both shells' `configureSync` body exactly.
-    public func configure(tier: UserTier) {
-        reconfigure(tier: tier, removingState: false)
+    /// Whether this device could sync if the person turned it on. The shells
+    /// offer sync only where this holds.
+    public func canSync(tier: UserTier) -> Bool {
+        store != nil
+            && SyncEnablement.canSync(
+                tier: tier, iCloudAvailable: iCloudAvailable(),
+                hasCloudKitEntitlement: hasCloudKitEntitlement())
+    }
+
+    /// Arms or disarms sync to match the current tier, account and opt-in,
+    /// rebuilding only when the enablement decision flips — safe to call on
+    /// launch and on every tier, account or opt-in change.
+    public func configure(tier: UserTier, optIn: SyncOptIn) {
+        reconfigure(tier: tier, optIn: optIn, removingState: false)
     }
 
     /// Serializes engine handoffs: the previous engine stops and persisted state
@@ -119,7 +129,7 @@ public final class SyncController {
         await lifecycle?.value
     }
 
-    private func reconfigure(tier: UserTier, removingState: Bool) {
+    private func reconfigure(tier: UserTier, optIn: SyncOptIn, removingState: Bool) {
         guard let store else {
             if removingState { Self.removeStateFiles(at: stateStoreURL) }
             return
@@ -128,6 +138,7 @@ public final class SyncController {
         let entitled = hasCloudKitEntitlement()
         let enable = SyncEnablement.shouldEnable(
             tier: tier,
+            optIn: optIn,
             iCloudAvailable: iCloud,
             hasCloudKitEntitlement: entitled)
         guard enable != enabled || removingState else { return }
@@ -139,22 +150,28 @@ public final class SyncController {
         let stateStore = SyncStateStore.file(at: stateStoreURL)
         let pollStateStore = SyncStateStore.file(
             at: SyncStateStore.pollURL(for: stateStoreURL))
-        engine = makeEngine(
-            store,
-            tier,
-            iCloud,
-            entitled,
-            stateStore,
-            { [weak self] status in
-                Task { @MainActor in
-                    guard let self, self.generation == currentGeneration else { return }
-                    await self.onStatus?(status)
-                }
-            },
-            diagnostics,
-            // The explicit pull's change tokens live beside the engine blob
-            // (same directory, `.poll` suffix), so reset(tier:) wipes both.
-            pollStateStore)
+        if enable {
+            engine = makeEngine(
+                store,
+                tier,
+                iCloud,
+                entitled,
+                stateStore,
+                { [weak self] status in
+                    Task { @MainActor in
+                        guard let self, self.generation == currentGeneration else { return }
+                        await self.onStatus?(status)
+                    }
+                },
+                diagnostics,
+                // The explicit pull's change tokens live beside the engine blob
+                // (same directory, `.poll` suffix), so reset(tier:optIn:) wipes both.
+                pollStateStore)
+        } else {
+            // Never the live adapter while sync is off: the shells keep enqueuing
+            // into `engine`, and the adapter would open its transport to upload.
+            engine = NoopSyncEngine()
+        }
         let next = engine
         let prior = lifecycle
         let stateStoreURL = stateStoreURL
@@ -208,7 +225,7 @@ public final class SyncController {
     /// Drop the persisted engine state and re-arm from scratch (the "reset &
     /// re-pull" affordance): the old engine stops before its state files are
     /// removed, and the new engine starts over the fresh state.
-    public func reset(tier: UserTier) {
-        reconfigure(tier: tier, removingState: true)
+    public func reset(tier: UserTier, optIn: SyncOptIn) {
+        reconfigure(tier: tier, optIn: optIn, removingState: true)
     }
 }
