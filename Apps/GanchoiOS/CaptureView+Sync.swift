@@ -68,3 +68,42 @@ struct SyncStatusSection: View {
 extension CaptureView {
     var syncStatusSection: some View { SyncStatusSection() }
 }
+
+/// Asked once: before anything uploads on a device that never synced, and
+/// whether to keep going on one that already did.
+struct SyncOptInAlert: ViewModifier {
+    let model: IOSAppModel
+
+    private var alreadySyncing: Bool { model.syncOptIn == .alreadySyncing }
+
+    func body(content: Content) -> some View {
+        content.alert(
+            alreadySyncing ? "Keep iCloud sync on?" : "Sync this device with iCloud?",
+            isPresented: Binding(
+                // One question at a time.
+                get: {
+                    model.isSyncOptInPromptPresented && !model.isTelemetryConsentPromptPresented
+                },
+                set: { if !$0 { model.isSyncOptInPromptPresented = false } })
+        ) {
+            Button(alreadySyncing ? "Keep syncing" : "Turn on sync") {
+                model.setSyncOptIn(.enabled)
+            }
+            Button(alreadySyncing ? "Turn off sync" : "Not now", role: .cancel) {
+                model.setSyncOptIn(.disabled)
+            }
+        } message: {
+            if alreadySyncing {
+                Text(
+                    // swiftlint:disable:next line_length
+                    "This device already syncs its clips and boards with your private iCloud database. You can change this later in the Privacy Center."
+                )
+            } else {
+                Text(
+                    // swiftlint:disable:next line_length
+                    "Pro includes sync, and it stays off until you turn it on. Your clips and boards would upload to your private iCloud database. Clips marked as secret stay on this device. You can change this later in the Privacy Center."
+                )
+            }
+        }
+    }
+}

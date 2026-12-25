@@ -23,6 +23,11 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **iCloud sync waits for your yes** (macOS, iOS): activating Pro no longer starts
+  uploading the history already on the device. Gancho asks once, and a new switch
+  in `Settings` → `Privacy` (Privacy Center on iOS) turns sync on or off at any
+  time, keeping what is on the device and in iCloud. A device that already syncs
+  keeps syncing and is asked whether to continue.
 - **Restored backups keep older clips** (macOS, iOS): backups now include boards,
   so a clip that a board protected from the history limit stays protected after
   you restore it. If other clips are older than the limit, including clips already
@@ -32,6 +37,12 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
   longer undoes newer pins and boards, or newer text and titles in iCloud, and a
   deletion still waiting for iCloud no longer removes what you restored. Older
   backups still restore; an older Gancho version refuses a new one.
+- **Logins inside URLs are caught in more places** (macOS, iOS): a URL that
+  carries a password now counts as a secret in YAML, JSON, spaced assignments
+  and commands such as `docker run -e` or `git clone`, not only on a line of its
+  own. Database URLs count from four characters. "Not a secret" now remembers the
+  URL instead of its whole line, so a `NAME=url` line you allowed before can be
+  masked once more.
 - Align post-release documentation, the bilingual website, the Sparkle feed
   mirror, and Homebrew cask metadata with the published v0.15.0 DMG.
   Physical-device and macOS 15 VM acceptance remain pending; the published app,

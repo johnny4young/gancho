@@ -55,8 +55,9 @@ public enum CloudKitEntitlements {
 
 /// Builds the engine the app drives through the `SyncEngine` boundary.
 public enum SyncEngineFactory {
-    /// Returns a live `CKSyncEngineAdapter` when sync is enabled, otherwise a
-    /// `NoopSyncEngine`. Construction never touches CloudKit — the adapter
+    /// Returns a live `CKSyncEngineAdapter` when this device can sync, otherwise
+    /// a `NoopSyncEngine`. Consent is the caller's: `SyncController` asks for an
+    /// engine only after the device opted in. Construction never touches CloudKit — the adapter
     /// creates its `CKSyncEngine` lazily on first `start()`/`enqueue` — so
     /// this is safe to call on every launch and tier change.
     public static func make(
@@ -71,7 +72,7 @@ public enum SyncEngineFactory {
         pollStateStore: SyncStateStore? = nil
     ) -> any SyncEngine {
         guard
-            SyncEnablement.shouldEnable(
+            SyncEnablement.canSync(
                 tier: tier, iCloudAvailable: iCloudAvailable,
                 hasCloudKitEntitlement: hasCloudKitEntitlement)
         else {

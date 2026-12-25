@@ -188,4 +188,22 @@ final class PrivacyCenterUITests: XCTestCase {
         alert.buttons["Keep disabled"].tap()
         XCTAssertFalse(alert.appears(within: 1))
     }
+    @MainActor
+    func testSyncIsAskedForAndCanBeDeclined() {
+        let app = XCUIApplication()
+        app.launchArguments = [
+            "-skip-welcome-on-launch", "-force-ephemeral-store", "-force-free-tier",
+            "-show-sync-opt-in", "-telemetry-consent", "disabled",
+            // The argument domain hides any answer an earlier run left behind.
+            "-icloud-sync-opt-in", "notAsked", "-AppleLanguages", "(en)"
+        ]
+        app.launch()
+        defer { app.terminate() }
+
+        let alert = app.alerts["Sync this device with iCloud?"].firstMatch
+        XCTAssertTrue(alert.appears(within: 10))
+        XCTAssertTrue(alert.buttons["Turn on sync"].exists)
+        alert.buttons["Not now"].tap()
+        XCTAssertFalse(alert.appears(within: 1))
+    }
 }
