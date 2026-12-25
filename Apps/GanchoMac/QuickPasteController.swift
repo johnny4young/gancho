@@ -105,10 +105,12 @@ final class QuickPasteController: NSObject, NSWindowDelegate {
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         super.init()
+        // `queue: .main` would make a background defaults write wait for main. AppKit writes
+        // defaults while it loads fonts, so that wait can deadlock the launch.
         defaultsObserver = NotificationCenter.default.addObserver(
-            forName: UserDefaults.didChangeNotification, object: defaults, queue: .main
+            forName: UserDefaults.didChangeNotification, object: defaults, queue: nil
         ) { [weak self] _ in
-            MainActor.assumeIsolated {
+            Task { @MainActor in
                 guard let self, let panel = self.panel else { return }
                 self.applyBackground(to: panel)
             }

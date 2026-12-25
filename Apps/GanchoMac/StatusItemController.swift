@@ -89,10 +89,11 @@ final class StatusItemController: NSObject {
         }
         if languageObserver == nil {
             lastLanguage = AppLanguage.current
+            // No `queue: .main`: a background defaults write would wait for main.
             languageObserver = NotificationCenter.default.addObserver(
-                forName: UserDefaults.didChangeNotification, object: nil, queue: .main
+                forName: UserDefaults.didChangeNotification, object: nil, queue: nil
             ) { [weak self] _ in
-                MainActor.assumeIsolated {
+                Task { @MainActor in
                     guard let self else { return }
                     let current = AppLanguage.current
                     guard current != self.lastLanguage else { return }
