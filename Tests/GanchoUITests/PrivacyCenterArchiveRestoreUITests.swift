@@ -3,14 +3,17 @@ import XCTest
 /// The archived-history cards offer merge, replace, undo, and cleanup for each recovery state.
 final class PrivacyCenterArchiveRestoreUITests: XCTestCase {
     @MainActor
-    private func launch(state: String) -> GanchoUITestApplication {
+    private func launch(
+        state: String, language: String = "en", appearance: String = "light"
+    ) -> GanchoUITestApplication {
         let app = GanchoUITestApplication()
         app.launchArguments = [
             "-regular-activation-for-ui-tests",
             "-use-temp-durable-store", "-open-privacy-center-on-launch", "-start-capture-paused",
             "-has-seen-welcome", "YES",
             "-ui-test-defaults-suite", "com.johnny4young.gancho.uitests.\(UUID().uuidString)",
-            "-AppleLanguages", "(en)", "-ui-test-archive-restore", state
+            "-AppleLanguages", "(\(language))", "-appearance", appearance,
+            "-ui-test-archive-restore", state
         ]
         app.launch()
         app.activate()
@@ -101,6 +104,65 @@ final class PrivacyCenterArchiveRestoreUITests: XCTestCase {
         XCTAssertTrue(alert.buttons["Replace and Relaunch"].exists)
         alert.buttons["Cancel"].click()
         XCTAssertTrue(alert.waitForNonexistence(timeout: 3))
+    }
+
+    @MainActor
+    func testEveryArchiveHasACardAndIsDeletedAlone() throws {
+        let app = launch(state: "recoverable,older")
+        defer { app.terminate() }
+        let deletes = app.buttons.matching(identifier: "privacy-delete-archive-button")
+        XCTAssertTrue(deletes.firstMatch.appears(within: 10))
+        XCTAssertEqual(deletes.count, 2)
+        XCTAssertEqual(
+            app.buttons.matching(identifier: "privacy-merge-archive-button").count, 2)
+        let details = app.windows["Privacy Center"].staticTexts
+        func archive(of count: Int) -> XCUIElement {
+            details.matching(
+                NSPredicate(
+                    format: "label BEGINSWITH %@ OR value BEGINSWITH %@",
+                    "\(count) clips set aside on", "\(count) clips set aside on")
+            ).firstMatch
+        }
+        XCTAssertTrue(archive(of: 18).exists)
+        XCTAssertTrue(archive(of: 7).exists)
+
+        app.activate()
+        try SynthesizedInput.requireForeground(app)
+        deletes.element(boundBy: 0).click()
+        let alert = app.windows["Privacy Center"].sheets.firstMatch
+        XCTAssertTrue(alert.appears(within: 3))
+        alert.buttons["Cancel"].click()
+        XCTAssertTrue(alert.waitForNonexistence(timeout: 3))
+        XCTAssertEqual(deletes.count, 2)
+
+        deletes.element(boundBy: 0).click()
+        XCTAssertTrue(alert.appears(within: 3))
+        alert.buttons["Delete"].click()
+        XCTAssertTrue(archive(of: 18).waitForNonexistence(timeout: 5))
+        XCTAssertTrue(archive(of: 7).exists)
+        XCTAssertEqual(deletes.count, 1)
+    }
+
+    @MainActor
+    func testArchiveCardButtonsFit() throws {
+        for (language, appearance) in [("en", "light"), ("en", "dark"), ("es", "light")] {
+            let app = launch(state: "recoverable,older", language: language, appearance: appearance)
+            defer { app.terminate() }
+            let card = app.descendants(matching: .any)["privacy-archive-recovery-card"].firstMatch
+            XCTAssertTrue(card.appears(within: 10))
+            let buttons = ["delete", "restore", "merge"].map {
+                app.buttons["privacy-\($0)-archive-button"].firstMatch.frame
+            }
+            for frame in buttons {
+                XCTAssertTrue(card.frame.contains(frame), "\(language): \(frame) in \(card.frame)")
+            }
+            for (left, right) in zip(buttons, buttons.dropFirst()) {
+                XCTAssertLessThanOrEqual(left.maxX, right.minX, language)
+            }
+            try keepRender(
+                of: language == "es" ? "Centro de Privacidad" : "Privacy Center", in: app,
+                named: "archive-cards-\(language)-\(appearance)")
+        }
     }
 
     @MainActor

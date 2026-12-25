@@ -47,8 +47,9 @@ extension AppModel {
     #endif
 
     #if DEBUG
-        /// `-ui-test-archive-restore scheduled|interrupted|copies|recoverable|replaced|recoverable,replaced`
-        /// pins Privacy Center archive cards cleanly on throwaway UI-test stores.
+        /// `-ui-test-archive-restore scheduled|interrupted|copies|recoverable|replaced|older`
+        /// pins the Privacy Center archive cards on a throwaway store. The last three
+        /// combine with commas; `older` adds a second archive to `recoverable`.
         private static var uiTestArchiveRestoreState: String? {
             guard let index = CommandLine.arguments.firstIndex(of: "-ui-test-archive-restore"),
                 CommandLine.arguments.indices.contains(index + 1)
@@ -66,6 +67,34 @@ extension AppModel {
                 ".replaced-by-restore-\(epoch)-uitest", isDirectory: true)
             try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             try? Data(count: 4096).write(to: folder.appendingPathComponent("gancho.sqlite"))
+        }
+
+        private static let uiTestArchiveDate = Date()
+        private static var seededUITestArchives = false
+
+        /// Archives whose folders exist, so deleting one takes its card away.
+        private func uiTestRecoverableArchives(
+            includingOlder: Bool, in directory: URL
+        ) -> [RecoverableStoreArchive] {
+            guard !isProductionStoreLaunch else { return [] }
+            let manager = FileManager.default
+            let older = Self.uiTestArchiveDate.addingTimeInterval(-40 * 86_400)
+            let pinned = [(Self.uiTestArchiveDate, 18)] + (includingOlder ? [(older, 7)] : [])
+            let archives = pinned.map { date, clipCount in
+                let name = ".unreadable-\(Int(date.timeIntervalSince1970))-uitest"
+                return RecoverableStoreArchive(
+                    id: name, url: directory.appendingPathComponent(name, isDirectory: true),
+                    archivedAt: date, clipCount: clipCount,
+                    keySource: .synchronizable, kind: .unreadable, expiresAt: nil)
+            }
+            if !Self.seededUITestArchives {
+                Self.seededUITestArchives = true
+                for archive in archives {
+                    try? manager.createDirectory(
+                        at: archive.url, withIntermediateDirectories: true)
+                }
+            }
+            return archives.filter { manager.fileExists(atPath: $0.url.path) }
         }
 
         /// Returns `true` when the launch flag pins the archive cards completely.
@@ -96,14 +125,8 @@ extension AppModel {
                 ArchivedStoreRecovery.archivedCopyRetentionInterval)
             recoverableArchives =
                 tokens.contains("recoverable")
-                ? [
-                    RecoverableStoreArchive(
-                        id: ".unreadable-\(Int(now.timeIntervalSince1970))-uitest",
-                        url: directory.appendingPathComponent(
-                            ".unreadable-uitest", isDirectory: true),
-                        archivedAt: now, clipCount: 18,
-                        keySource: .synchronizable, kind: .unreadable, expiresAt: nil)
-                ] : []
+                ? uiTestRecoverableArchives(
+                    includingOlder: tokens.contains("older"), in: directory) : []
             replacedArchives =
                 tokens.contains("replaced")
                 ? [
