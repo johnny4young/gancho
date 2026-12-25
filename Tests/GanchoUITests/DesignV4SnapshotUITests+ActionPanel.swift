@@ -32,9 +32,28 @@ extension DesignV4SnapshotUITests {
         app.typeKey("k", modifierFlags: .command)
         XCTAssertTrue(
             app.descendants(matching: .any)["transform-popover"].firstMatch.appears(within: 5))
-        RunLoop.current.run(until: Date().addingTimeInterval(1.5))
-        try DesignSnapshot.save(
-            DesignSnapshot.renderWindow(titled: "Gancho", named: "panel", in: renders),
-            named: "panel-action-panel-\(appearance)")
+        try DesignSnapshot.save(settledPanel(of: app), named: "panel-action-panel-\(appearance)")
+    }
+
+    /// The panel once two renders in a row match, so the action panel has
+    /// finished arriving however long that took. A render taken while another
+    /// app holds the focus has no caret, so it never counts.
+    @MainActor private func settledPanel(of app: XCUIApplication) throws -> NSImage {
+        var last: Data?
+        for attempt in 0..<20 {
+            if app.state == .runningForeground {
+                let file = try DesignSnapshot.requestRender(
+                    of: "Gancho", named: "panel-\(attempt)", in: renders)
+                let render = try Data(contentsOf: file)
+                if render == last { return try XCTUnwrap(NSImage(data: render)) }
+                last = render
+            } else {
+                app.activate()
+                last = nil
+            }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.25))
+        }
+        XCTFail("the action panel never settled")
+        return try XCTUnwrap(last.flatMap(NSImage.init(data:)))
     }
 }
