@@ -26,6 +26,7 @@ struct ProInfoView: View {
                     Image(
                         systemName: model.tier == .pro ? "checkmark.seal.fill" : "seal"
                     )
+                    .contentTransition(.symbolEffect(.replace))
                     .foregroundStyle(
                         model.tier == .pro
                             ? AnyShapeStyle(GanchoTokens.Palette.ink2)

@@ -197,7 +197,7 @@ struct ClipRowActions: ViewModifier {
         content
             .swipeActions(edge: .trailing) {
                 Button(role: .destructive) {
-                    Task { await model.delete(item) }
+                    model.delete(item)
                 } label: {
                     Label("Delete", systemImage: "trash")
                 }
@@ -230,7 +230,7 @@ struct ClipRowActions: ViewModifier {
                 pinButton
                 Divider()
                 Button(role: .destructive) {
-                    Task { await model.delete(item) }
+                    model.delete(item)
                 } label: {
                     Label("Delete", systemImage: "trash")
                 }

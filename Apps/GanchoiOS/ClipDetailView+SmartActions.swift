@@ -143,7 +143,7 @@ extension ClipDetailView {
             Text(actionResult).font(.body.monospaced()).textSelection(.enabled)
             Button("Copy result", systemImage: "doc.on.doc") {
                 UIPasteboard.general.string = actionResult
-                UINotificationFeedbackGenerator().notificationOccurred(.success)
+                Haptic.success.play()
             }
         }
         if isThinking {
@@ -153,7 +153,7 @@ extension ClipDetailView {
                 .accessibilityIdentifier("intelligence-result-text")
             Button("Copy result", systemImage: "doc.on.doc") {
                 UIPasteboard.general.string = smartResult
-                UINotificationFeedbackGenerator().notificationOccurred(.success)
+                Haptic.success.play()
             }
         }
     }

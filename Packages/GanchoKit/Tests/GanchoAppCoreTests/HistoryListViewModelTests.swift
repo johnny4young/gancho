@@ -672,3 +672,47 @@ extension HistoryListViewModelTests {
         #expect(model.meaning.status == .idle)
     }
 }
+
+// Clips held out of the list while their delete can still be undone.
+extension HistoryListViewModelTests {
+    @Test("A hidden clip leaves the rows and their counts, and comes back when shown")
+    func hiddenClipsLeaveTheListButKeepThePagingOffset() async {
+        let source = FakeSource()
+        source.recent = items(150)
+        let model = HistoryListViewModel(source: source)
+        await model.search()
+        let hidden = model.captures[3]
+
+        model.hiddenIDs = [hidden.id]
+
+        #expect(model.captures.count == 100, "the raw page is the pagination offset")
+        #expect(model.visibleClips.count == model.captures.count - 1)
+        #expect(!model.sections.flatMap(\.clips).contains { $0.id == hidden.id })
+
+        await model.loadMoreIfNeeded(model.captures[85])
+        #expect(model.captures.count == 150, "the next page starts after the raw rows")
+        #expect(model.listCount?.value == model.captures.count - 1)
+
+        model.hiddenIDs = []
+        #expect(model.visibleClips.count == model.captures.count)
+        #expect(model.sections.flatMap(\.clips).contains { $0.id == hidden.id })
+    }
+
+    @Test("A hidden clip is not offered as related either")
+    func hiddenClipsLeaveTheRelatedRows() async {
+        let source = FakeSource()
+        let meaning = FakeMeaning()
+        let related = items(2)
+        meaning.items = related
+        let model = HistoryListViewModel(source: source)
+        model.meaningSource = meaning
+        model.query = "invoice"
+        await model.search()
+        await waitForMeaning(model)
+        #expect(model.related.count == related.count)
+
+        model.hiddenIDs = [related[0].id]
+
+        #expect(model.related.map(\.id) == [related[1].id])
+    }
+}

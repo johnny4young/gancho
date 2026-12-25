@@ -46,14 +46,7 @@ struct ReuseSuggestionBanner: View {
             .accessibilityLabel(Text("Dismiss"))
             .accessibilityIdentifier("reuse-suggestion-dismiss")
         }
-        .padding(GanchoTokens.Spacing.sm)
-        .background(
-            .regularMaterial,
-            in: RoundedRectangle(cornerRadius: GanchoTokens.Radius.md, style: .continuous)
-        )
-        .ganchoElevation(.raised)
-        .padding(.horizontal, GanchoTokens.Spacing.sm)
-        .padding(.bottom, GanchoTokens.Spacing.xxs)
+        .captureBanner()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("reuse-suggestion")
     }
@@ -110,4 +103,16 @@ private struct ReuseSuggestionInset: ViewModifier {
 
 extension View {
     func reuseSuggestionInset() -> some View { modifier(ReuseSuggestionInset()) }
+
+    /// The raised card every banner above the bottom bar sits on.
+    func captureBanner() -> some View {
+        padding(GanchoTokens.Spacing.sm)
+            .background(
+                .regularMaterial,
+                in: RoundedRectangle(cornerRadius: GanchoTokens.Radius.md, style: .continuous)
+            )
+            .ganchoElevation(.raised)
+            .padding(.horizontal, GanchoTokens.Spacing.sm)
+            .padding(.bottom, GanchoTokens.Spacing.xxs)
+    }
 }

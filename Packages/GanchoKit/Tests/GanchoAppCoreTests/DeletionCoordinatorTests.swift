@@ -221,6 +221,46 @@ struct DeletionCoordinatorTests {
         #expect(!coordinator.hasPending)
     }
 
+    @Test("commitPending runs every open window now, oldest first, and closes its undo")
+    func commitPendingRunsOpenWindowsInOrder() async {
+        let coordinator = DeletionCoordinator(grace: .seconds(60))
+        let first = UUID()
+        let second = UUID()
+        var log: [String] = []
+
+        let firstDelete = coordinator.beginDeletion(
+            [first], performDelete: { _ in log.append("perform:first") },
+            didFinish: { _ in log.append("finish:first") })
+        coordinator.beginDeletion(
+            [second], performDelete: { _ in log.append("perform:second") },
+            didFinish: { _ in log.append("finish:second") })
+
+        await coordinator.commitPending()
+
+        #expect(log == ["perform:first", "finish:first", "perform:second", "finish:second"])
+        #expect(!coordinator.hasPending)
+
+        coordinator.undo(firstDelete) { _ in log.append("undo") }
+        await coordinator.commitPending()
+        #expect(log.count == 4, "a committed delete can be neither undone nor run twice")
+    }
+
+    @Test("commitPending leaves an undone delete alone")
+    func commitPendingSkipsUndoneDeletes() async {
+        let coordinator = DeletionCoordinator(grace: .seconds(60))
+        var performed = 0
+        var restored = false
+        let transaction = coordinator.beginDeletion(
+            [UUID()], performDelete: { _ in performed += 1 }, didFinish: { _ in })
+
+        coordinator.undo(transaction) { _ in restored = true }
+        await coordinator.commitPending()
+        await waitUntil { restored }
+
+        #expect(performed == 0)
+        #expect(restored)
+    }
+
     @Test("Undo arriving while the delete is in flight is refused, not half-applied")
     func undoDuringDeleteIsRefused() async {
         let id = UUID()

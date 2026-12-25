@@ -84,6 +84,7 @@ struct CaptureView: View {
                     }
                     .accessibilityIdentifier("capture-screen")
                     .reuseSuggestionInset()
+                    .deletionUndoInset()
             }
             .background(GanchoTokens.Palette.listSurface.ignoresSafeArea())
         }
