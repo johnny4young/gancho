@@ -28,6 +28,7 @@ struct PaywallView: View {
             }
         }
         .padding(GanchoTokens.Spacing.xl)
+        .buttonStyle(GanchoButtonStyle(.secondary))
         .frame(width: 480)
         // Pin the height to the content's ideal. A fixed-width view with a
         // content-driven height inside a non-resizable NSWindow makes AppKit
@@ -77,8 +78,10 @@ struct PaywallView: View {
                 } else {
                     earlyAdopterPricing
                     // Direct download: buy on Polar, then paste the key.
-                    ActionButton(
-                        "Get Gancho Pro", systemImage: "cart.fill", identifier: "buy-pro"
+                    // Return buys until a key is pasted, then it activates.
+                    verbButton(
+                        "Get Gancho Pro", systemImage: "cart.fill", identifier: "buy-pro",
+                        isPrimary: !hasLicenseKey
                     ) {
                         NSWorkspace.shared.open(PolarStore.checkoutURL)
                     }
@@ -90,24 +93,24 @@ struct PaywallView: View {
                             .font(.footnote)
                             .foregroundStyle(GanchoTokens.Palette.danger)
                     }
-                    ActionButton(
+                    verbButton(
                         "Activate", systemImage: "checkmark.seal.fill",
-                        identifier: "activate-license"
+                        identifier: "activate-license", isPrimary: hasLicenseKey
                     ) {
                         Task { await activate() }
                     }
-                    .disabled(
-                        licenseKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .disabled(!hasLicenseKey)
                 }
             #else
                 if model.purchases.isPurchaseAvailable {
                     // Gancho Pro is a single one-time purchase; the live price
                     // comes from StoreKit once the product resolves.
                     ForEach(ProCatalog.all) { product in
-                        ActionButton(
+                        verbButton(
                             LocalizedStringKey("Upgrade — \(product.displayName)"),
                             systemImage: "star.fill",
-                            identifier: "upgrade-\(product.plan.rawValue)"
+                            identifier: "upgrade-\(product.plan.rawValue)",
+                            isPrimary: product.id == ProCatalog.all.first?.id
                         ) {
                             model.buyPlan(product.plan)
                             dismiss()
@@ -126,11 +129,27 @@ struct PaywallView: View {
 
             Button("Stay free") { dismiss() }
                 .keyboardShortcut(.cancelAction)
+                .ganchoButtonStyle(.tertiary)
                 .accessibilityIdentifier("stay-free-button")
         }
     }
 
+    /// One filled verb per state, and Return runs it.
+    private func verbButton(
+        _ title: LocalizedStringKey, systemImage: String, identifier: String,
+        isPrimary: Bool = true, action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) { Label(title, systemImage: systemImage) }
+            .keyboardShortcut(isPrimary ? KeyboardShortcut.defaultAction : nil)
+            .ganchoButtonStyle(isPrimary ? .primary : .secondary)
+            .accessibilityIdentifier(identifier)
+    }
+
     #if GANCHO_DIRECT_DOWNLOAD
+        private var hasLicenseKey: Bool {
+            !licenseKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }
+
         private var earlyAdopterPricing: some View {
             let offerActive = EarlyAdopterOffer.isActive()
             return VStack(spacing: GanchoTokens.Spacing.xxs) {
@@ -189,7 +208,7 @@ struct PaywallView: View {
                     .font(.footnote)
                     .foregroundStyle(GanchoTokens.Palette.danger)
             }
-            ActionButton(
+            verbButton(
                 "Check again", systemImage: "arrow.clockwise", identifier: "recheck-license"
             ) {
                 Task {
@@ -275,7 +294,7 @@ struct PaywallView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(GanchoTokens.Spacing.sm)
             .ganchoSurface()
-            ActionButton("Done", systemImage: "checkmark", identifier: "welcome-done") {
+            verbButton("Done", systemImage: "checkmark", identifier: "welcome-done") {
                 dismiss()
             }
         }
@@ -286,8 +305,12 @@ struct PaywallView: View {
         VStack(alignment: .leading, spacing: GanchoTokens.Spacing.xs) {
             Text(title).font(.headline)
             ForEach(points, id: \.self) { point in
-                Label(LocalizedStringKey(point), systemImage: "checkmark")
-                    .font(.callout)
+                Label {
+                    Text(LocalizedStringKey(point))
+                } icon: {
+                    Image(systemName: "checkmark").foregroundStyle(GanchoTokens.Palette.ink2)
+                }
+                .font(.callout)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

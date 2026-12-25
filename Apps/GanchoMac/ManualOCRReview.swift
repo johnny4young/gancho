@@ -100,6 +100,7 @@ struct ManualOCRReview: View {
                         .accessibilityIdentifier("ocr-review-copy")
                 }
             }
+            .buttonStyle(GanchoButtonStyle(.secondary))
             .disabled(isWorking)
         }
         .padding(20).frame(minWidth: 420, minHeight: 280)

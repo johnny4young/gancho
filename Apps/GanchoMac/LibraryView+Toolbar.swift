@@ -101,7 +101,7 @@ extension LibraryView {
                         .ganchoTab(selected: active, in: shape)
                         .contentShape(shape)
                 }
-                .buttonStyle(.plain)
+                .ganchoPlainButton(cornerRadius: GanchoTokens.Radius.sm)
                 .help(Text(filter.title))
                 .accessibilityLabel(Text(filter.title))
                 .accessibilityAddTraits(active ? .isSelected : [])

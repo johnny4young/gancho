@@ -117,6 +117,11 @@ enum GanchoMenuBarCommand: String, CaseIterable {
             ? AppLanguage.localizedString("Pause capture")
             : AppLanguage.localizedString("Resume capture")
     }
+
+    /// The toggle shows the action it will run, so a paused monitor offers play.
+    func iconSymbol(captureIsRunning: Bool) -> String {
+        self == .toggleCapture && !captureIsRunning ? "play" : iconSymbol
+    }
 }
 
 extension MenuBarClick {

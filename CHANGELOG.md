@@ -7,6 +7,14 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **One clear button in every dialog** (macOS): the Pro window's upgrade button is
+  now the filled one and Return runs it, and the second buttons in onboarding,
+  import and the review sheets share one style. The menu bar's capture toggle
+  shows a play icon while paused, and icon-only remove and dismiss buttons name
+  what they do when you hover them.
+
 ### Fixed
 
 - **Restored backups keep older clips** (macOS, iOS): backups now include boards,

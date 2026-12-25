@@ -139,6 +139,7 @@ struct ClipTextEditor: View {
                     .disabled(isSaving || isBlank)
                     .accessibilityIdentifier("preview-save-content")
             }
+            .buttonStyle(GanchoButtonStyle(.secondary))
         }
     }
 

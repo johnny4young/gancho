@@ -110,6 +110,7 @@ struct SelectedContextReview: View {
                     .disabled(loading || prepared?.isCopyable != true || operation != nil)
                     .accessibilityIdentifier("ai-context-copy-button")
             }
+            .buttonStyle(GanchoButtonStyle(.secondary))
         }
         .padding(20).frame(width: 580, height: 570)
         .task { await load() }

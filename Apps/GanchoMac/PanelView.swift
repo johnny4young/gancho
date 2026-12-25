@@ -813,7 +813,7 @@ struct PanelView: View {
                         model.setTelemetryConsent(.enabled)
                     }
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(GanchoButtonStyle(.secondary))
             }
             .padding(GanchoTokens.Spacing.lg)
             .frame(width: 440)
@@ -1420,6 +1420,7 @@ struct PanelView: View {
                     Image(systemName: "xmark.circle.fill")
                 }
                 .buttonStyle(.plain).foregroundStyle(.tertiary)
+                .help(Text("Dismiss"))
                 .accessibilityLabel(Text("Dismiss"))
             }
             ScrollView {
