@@ -18,6 +18,12 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
   longer undoes newer pins and boards, or newer text and titles in iCloud, and a
   deletion still waiting for iCloud no longer removes what you restored. Older
   backups still restore; an older Gancho version refuses a new one.
+- **Logins inside URLs are caught in more places** (macOS, iOS): a URL that
+  carries a password now counts as a secret in YAML, JSON, spaced assignments
+  and commands such as `docker run -e` or `git clone`, not only on a line of its
+  own. Database URLs count from four characters. "Not a secret" now remembers the
+  URL instead of its whole line, so a `NAME=url` line you allowed before can be
+  masked once more.
 - Align post-release documentation, the bilingual website, the Sparkle feed
   mirror, and Homebrew cask metadata with the published v0.15.0 DMG.
   Physical-device and macOS 15 VM acceptance remain pending; the published app,
