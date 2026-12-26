@@ -7,14 +7,16 @@ import Testing
 struct DesignTokenGuardTests {
     static let curves = "snappy|easeIn|easeOut|easeInOut|linear|spring|bouncy|smooth"
 
-    /// A literal curve, a bare `withAnimation {`, or a raw token that skips
-    /// its `reduceMotion:` function animates regardless of Reduce Motion.
+    /// A literal curve, a bare `withAnimation {`, a raw token that skips its
+    /// `reduceMotion:` function, or an AppKit animation with a literal duration
+    /// animates regardless of Reduce Motion.
     @Test func appsUseMotionTokens() throws {
         let pattern = [
             #"\.("# + Self.curves + #")\(duration:"#,
             #"withAnimation\s*\{"#,
             #"(withAnimation|\.animation)\([^,)]*(?<!GanchoMotion)\.("# + Self.curves + #")\b"#,
-            #"GanchoMotion\.(quick|smooth|leave|fade|tick)\b(?!\()"#
+            #"GanchoMotion\.(quick|smooth|leave|fade|tick)\b(?!\()"#,
+            #"\.duration\s*=\s*(0\.\d*[1-9]|[1-9])"#
         ].joined(separator: "|")
         let design = LocalizationTests.repoRoot
             .appendingPathComponent("Packages/GanchoKit/Sources/GanchoDesign")

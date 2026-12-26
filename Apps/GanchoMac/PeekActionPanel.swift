@@ -1,3 +1,4 @@
+import AppKit
 import GanchoAppCore
 import GanchoDesign
 import SwiftUI
@@ -21,6 +22,7 @@ struct PeekActionPanel: View {
 
     @State private var query = ""
     @State private var highlighted = 0
+    @State private var pointer = PointerRest(at: .zero)
     @FocusState private var filterFocused: Bool
 
     private var filtered: [TransformGroup] {
@@ -51,6 +53,7 @@ struct PeekActionPanel: View {
         .onChange(of: query, initial: true) { _, _ in
             highlighted = rows.firstIndex(where: isEnabled) ?? 0
         }
+        .onAppear { pointer = PointerRest(at: NSEvent.mouseLocation) }
         // A field inserted this frame drops an immediate focus request.
         .task {
             await Task.yield()
@@ -124,6 +127,11 @@ struct PeekActionPanel: View {
                         ForEach(group.rows) { row in
                             rowButton(row, isHighlighted: row == current)
                                 .id(row.id)
+                                .pointerHighlights($pointer) {
+                                    guard isEnabled(row), let index = rows.firstIndex(of: row)
+                                    else { return }
+                                    highlighted = index
+                                }
                         }
                     }
                     if rows.isEmpty {

@@ -1,3 +1,4 @@
+import AppKit
 import GanchoAppCore
 import GanchoDesign
 import GanchoKit
@@ -16,6 +17,7 @@ struct PanelBoardPicker: View {
     @State private var filter = ""
     @State private var memberIDs: Set<UUID> = []
     @State private var selection = 0
+    @State private var pointer = PointerRest(at: .zero)
     @State private var isCreating = false
     @State private var membershipLoaded = false
     @State private var pendingBoardIDs: Set<UUID> = []
@@ -43,6 +45,7 @@ struct PanelBoardPicker: View {
             card
         }
         .transition(.opacity)
+        .onAppear { pointer = PointerRest(at: NSEvent.mouseLocation) }
         .task(id: items.map(\.id)) { await refreshMembership(resetting: true) }
     }
 
@@ -150,6 +153,7 @@ struct PanelBoardPicker: View {
         .buttonStyle(.plain)
         .focusable(false)
         .disabled(!membershipLoaded || pendingBoardIDs.contains(board.id))
+        .pointerHighlights($pointer) { selection = index }
         .accessibilityValue(isMember ? Text("Selected") : Text("Not selected"))
         .accessibilityIdentifier("board-picker-board-row")
     }
@@ -179,6 +183,7 @@ struct PanelBoardPicker: View {
         .buttonStyle(.plain)
         .focusable(false)
         .disabled(isCreating)
+        .pointerHighlights($pointer) { selection = index }
         .accessibilityIdentifier("board-picker-create-row")
     }
 

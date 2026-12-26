@@ -58,6 +58,9 @@ extension LibraryView {
                         }
                     }
                     .padding(GanchoTokens.Spacing.md)
+                    .animation(GanchoMotion.smooth(reduceMotion: reduceMotion), value: layout)
+                    .animation(
+                        GanchoMotion.smooth(reduceMotion: reduceMotion), value: clips.map(\.id))
                     if clipList.failure == .unavailable {
                         libraryReadFailure { Task { await clipList.retry() } }
                     } else if clipList.isLoading {

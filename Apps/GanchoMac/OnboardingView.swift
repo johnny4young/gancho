@@ -11,6 +11,7 @@ import SwiftUI
 struct OnboardingView: View {
     @Environment(AppModel.self) var model
     @Environment(\.locale) var locale
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State var step = Self.initialStep
     @State var accessibilityGranted = Self.isAccessibilityTrusted()
     @State var showMigrationImporter = false
@@ -18,15 +19,20 @@ struct OnboardingView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Group {
-                switch step {
-                case .promise: promiseStep
-                case .permission: permissionStep
-                case .shortcuts: OnboardingShortcutsStep()
-                case .firstCopy: firstCopyStep
+            ZStack(alignment: .topLeading) {
+                Group {
+                    switch step {
+                    case .promise: promiseStep
+                    case .permission: permissionStep
+                    case .shortcuts: OnboardingShortcutsStep()
+                    case .firstCopy: firstCopyStep
+                    }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .id(step)
+                .transition(GanchoMotion.replaceUnscaled(reduceMotion: reduceMotion))
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .animation(GanchoMotion.smooth(reduceMotion: reduceMotion), value: step)
             Spacer(minLength: 0)
             footer
         }
@@ -115,6 +121,7 @@ struct OnboardingView: View {
                     .frame(width: 6, height: 6)
             }
         }
+        .animation(GanchoMotion.quick(reduceMotion: reduceMotion), value: step)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text("Step \(step.rawValue + 1) of \(count)"))
         .accessibilityIdentifier("onboarding-page-dots")

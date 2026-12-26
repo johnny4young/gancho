@@ -200,19 +200,14 @@ final class CopyHUDPresenter {
         panel.contentView = host
         panel.ignoresMouseEvents = hud.actions.isEmpty
         panel.setContentSize(size)
+        var origin = panel.frame.origin
         if let screen = NSScreen.underPointer {
             let top =
                 toastFrame.map { $0.minY - GanchoTokens.Spacing.xs }
                 ?? screen.visibleFrame.maxY - GanchoTokens.Spacing.xl
-            panel.setFrameOrigin(
-                NSPoint(x: screen.visibleFrame.midX - size.width / 2, y: top - size.height))
+            origin = NSPoint(x: screen.visibleFrame.midX - size.width / 2, y: top - size.height)
         }
-        // Also cancels a fade-out still running from the previous HUD.
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = 0
-            panel.animator().alphaValue = 1
-        }
-        panel.orderFrontRegardless()
+        NoticePanelMotion.present(panel, at: origin)
         // VoiceOver never focuses a non-activating panel.
         NSAccessibility.post(
             element: NSApp as Any, notification: .announcementRequested,
@@ -259,20 +254,7 @@ final class CopyHUDPresenter {
 
     func dismiss() {
         dismissTask?.cancel()
-        guard let panel, panel.isVisible else { return }
-        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
-            panel.orderOut(nil)
-            return
-        }
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = 0.2
-            panel.animator().alphaValue = 0
-        } completionHandler: {
-            Task { @MainActor in
-                guard panel.alphaValue == 0 else { return }
-                panel.orderOut(nil)
-            }
-        }
+        if let panel { NoticePanelMotion.dismiss(panel) }
     }
 
     private func ensurePanel() -> NSPanel {

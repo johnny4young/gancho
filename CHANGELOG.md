@@ -9,6 +9,12 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Motion across the Mac app** (macOS): Settings sections, the welcome steps and
+  the import sheet cross-fade when their content changes; toasts, the copy notice
+  and the paste-stack strip fade in and out; Library cards settle when one is
+  deleted or the layout changes; and the highlight in the action panel and the
+  board picker follows the pointer. With Reduce Motion on, each change is instant
+  or a short fade.
 - **Sparkle 2.11.1** (macOS direct download): the updater rejects malformed delta
   patches that could write outside their buffer (`GHSA-gp69-q8j4-86h7`). Gancho's
   feed lists no delta updates, so this is preventive.
