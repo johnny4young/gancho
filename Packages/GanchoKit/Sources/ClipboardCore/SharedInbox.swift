@@ -222,7 +222,7 @@ public struct SharedInbox: Sendable {
         var identity = Data(file.lastPathComponent.utf8)
         identity.append(0)
         identity.append(digest)
-        let id = SHA256.hash(data: identity).map { String(format: "%02x", $0) }.joined()
+        let id = ContentDigest.sha256Hex(of: identity)
         return .delivery(
             Delivery(id: id, prepared: prepared, fileName: file.lastPathComponent, digest: digest))
     }

@@ -110,14 +110,13 @@ public struct MCPToolRunner: Sendable {
         }
         guard let pack = grant.contextPack, pack.isExplicit else {
             if !requiresContextPack {
-                var query = ClipSearchQuery(
+                let query = ClipSearchQuery(
                     text: args.query,
                     mode: Self.mode(args.mode),
                     kinds: ClipContentKind.unmaskedKinds,
                     markedOnly: grant.scope == .boards,
                     excludesSensitive: true,
                     metadataOnly: metadataOnly)
-                query.markedOnly = grant.scope == .boards
                 var hits = try await store.search(query, limit: min(max(args.limit ?? 25, 1), 100))
                 hits.removeAll(where: ClipSafePresentation.requiresMasking)
                 let summaries = hits.map { ClipSummary(item: $0) }

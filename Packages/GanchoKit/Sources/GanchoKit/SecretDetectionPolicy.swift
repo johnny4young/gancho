@@ -141,7 +141,7 @@ public struct SecretDetectionPolicy: Sendable, Equatable, Codable {
         let normalized = value.trimmingCharacters(in: .whitespacesAndNewlines)
         let code = HMAC<SHA256>.authenticationCode(
             for: Data(normalized.utf8), using: SymmetricKey(data: exceptionKey.bytes))
-        return code.map { String(format: "%02x", $0) }.joined()
+        return code.lowercasedHex
     }
 
     /// Records the clip's full text hash plus the hashes of every triggering

@@ -108,7 +108,7 @@ public struct ClipItem: Identifiable, Codable, Equatable, Sendable {
         var hasher = SHA256()
         hasher.update(data: content)
         hasher.update(data: Data(kind.rawValue.utf8))
-        return hasher.finalize().map { String(format: "%02x", $0) }.joined()
+        return hasher.finalize().lowercasedHex
     }
 
     public static func hash(of text: String, kind: ClipContentKind) -> String {

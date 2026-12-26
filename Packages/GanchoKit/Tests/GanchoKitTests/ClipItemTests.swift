@@ -19,6 +19,15 @@ struct ClipItemTests {
         #expect(ClipItem.hash(of: "hello!", kind: .text) != base)
         #expect(ClipItem.hash(of: "hello", kind: .code) != base)
     }
+
+    @Test("Hex digest helper matches canonical lowercase SHA-256 and byte boundaries")
+    func hexDigestEncoding() {
+        #expect(([UInt8]()).lowercasedHex.isEmpty)
+        #expect(([UInt8]([0x00, 0x0a, 0x7f, 0xff])).lowercasedHex == "000a7fff")
+        #expect(
+            ContentDigest.sha256Hex(of: Data("abc".utf8))
+                == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
+    }
 }
 
 @Suite("InMemoryClipboardStore")
