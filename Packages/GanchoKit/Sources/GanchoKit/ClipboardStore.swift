@@ -214,9 +214,13 @@ public actor InMemoryClipboardStore: ClipboardStore, ClipImporting {
         var csv = "id,createdAt,kind,preview\n"
         let formatter = ISO8601DateFormatter()
         for item in storage {
-            csv += "\(item.id),\(formatter.string(from: item.createdAt)),"
-            csv +=
-                "\(item.kind.rawValue),\"\(item.preview.replacingOccurrences(of: "\"", with: "\"\""))\"\n"
+            let fields = [
+                item.id.uuidString,
+                formatter.string(from: item.createdAt),
+                item.kind.rawValue,
+                item.preview
+            ]
+            csv += fields.map(ClipExporter.csvEscape).joined(separator: ",") + "\n"
         }
         return Data(csv.utf8)
     }

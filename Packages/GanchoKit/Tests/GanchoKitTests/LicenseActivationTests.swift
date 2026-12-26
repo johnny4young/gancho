@@ -100,7 +100,7 @@ struct LicenseActivationTests {
 
     @Test("A 4xx denial body rejects an activation with the server's reason")
     func activationClientErrorsReject() async {
-        for status in [400, 403, 404, 422] {
+        for status in [400, 403, 422] {
             let validator = Self.makeValidator(
                 transport: Self.transport(
                     #"{"error":"NotPermitted","detail":"License key activation limit reached."}"#,
@@ -190,6 +190,7 @@ struct LicenseActivationTests {
         })
         _ = await validator.activate(licenseKey: "ABC", instanceName: "My Mac")
         _ = await validator.validate(licenseKey: "ABC", instanceID: "i-1")
+        _ = await validator.deactivate(licenseKey: "ABC", instanceID: "i-1")
 
         let bodies = box.requests.map {
             String(bytes: $0.httpBody ?? Data(), encoding: .utf8) ?? ""
@@ -199,13 +200,22 @@ struct LicenseActivationTests {
             box.requests.allSatisfy {
                 $0.value(forHTTPHeaderField: "Content-Type") == "application/json"
             })
-        #expect(box.requests.first?.url?.lastPathComponent == "activate")
-        #expect(box.requests.last?.url?.lastPathComponent == "validate")
         #expect(
-            bodies.first
+            box.requests.allSatisfy {
+                $0.value(forHTTPHeaderField: "Polar-Version") == PolarValidator.apiVersion
+            })
+        #expect(
+            box.requests.map { $0.url?.lastPathComponent } == ["activate", "validate", "deactivate"]
+        )
+        #expect(
+            bodies[0]
                 == #"{"key":"ABC","label":"My Mac","organization_id":"org-gancho-test-uuid"}"#)
         #expect(
-            bodies.last
+            bodies[1]
+                == #"{"activation_id":"i-1","key":"ABC","organization_id":"org-gancho-test-uuid"}"#
+        )
+        #expect(
+            bodies[2]
                 == #"{"activation_id":"i-1","key":"ABC","organization_id":"org-gancho-test-uuid"}"#
         )
     }
@@ -513,6 +523,33 @@ struct PolarValidatorHardeningTests {
         #expect(
             await deactivateStructured404.deactivate(licenseKey: "K", instanceID: "i-1")
                 == .rejected(reason: "Activation not found"))
+    }
+
+    @Test("Non-ResourceNotFound 404 responses on activate and deactivate stay unreachable")
+    func nonResourceNotFound404IsUnreachableOnActivateAndDeactivate() async {
+        for body in [
+            #"{"detail":"Not Found"}"#,
+            #"{"error":"NotFound","detail":"Unknown API version."}"#
+        ] {
+            let validator = PolarValidator(
+                organizationID: Self.testOrgID,
+                expectedBenefitID: Self.testBenefitID,
+                transport: Self.transport(body, status: 404))
+            guard
+                case .unreachable = await validator.activate(
+                    licenseKey: "K", instanceName: "Mac")
+            else {
+                Issue.record("non-ResourceNotFound 404 on activate must be unreachable: \(body)")
+                return
+            }
+            guard
+                case .unreachable = await validator.deactivate(
+                    licenseKey: "K", instanceID: "i-1")
+            else {
+                Issue.record("non-ResourceNotFound 404 on deactivate must be unreachable: \(body)")
+                return
+            }
+        }
     }
 
     @Test(

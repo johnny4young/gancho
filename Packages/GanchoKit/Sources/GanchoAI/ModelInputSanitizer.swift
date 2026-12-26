@@ -33,19 +33,23 @@ public enum ModelInputSanitizer {
 
     // MARK: - Patterns
 
-    /// Whole-span secrets: PEM blocks, vendor token prefixes, JWTs, bearer
-    /// credentials. Compiled once; a pattern that fails to compile is a
-    /// programmer error caught by the unit tests.
+    /// Whole-span secrets: PEM/PGP blocks, vendor token prefixes, webhooks,
+    /// Azure connection secrets, JWTs, bearer credentials. Compiled once; a
+    /// pattern that fails to compile is a programmer error caught by tests.
     private static let spanPatterns: [NSRegularExpression] = [
-        // PEM private key blocks (multi-line).
+        // PEM and PGP private key blocks (multi-line).
         "-----BEGIN [A-Z ]*PRIVATE KEY-----[\\s\\S]*?-----END [A-Z ]*PRIVATE KEY-----",
-        // Vendor-prefixed API tokens (OpenAI/Stripe-style sk-/pk-/rk-, GitHub,
-        // Slack, AWS access key ids).
+        "-----BEGIN PGP PRIVATE KEY BLOCK-----[\\s\\S]*?-----END PGP PRIVATE KEY BLOCK-----",
+        // Vendor-prefixed API tokens (OpenAI/Stripe, GitHub, Slack, AWS, Google, npm).
         "\\b(?:sk|pk|rk)-[A-Za-z0-9_-]{8,}\\b",
-        "\\bghp_[A-Za-z0-9]{20,}\\b",
-        "\\bgithub_pat_[A-Za-z0-9_]{20,}\\b",
+        "\\b(?:sk|rk)_(?:live|test)_[0-9A-Za-z]{10,}\\b",
+        "\\b(?:gh[pousr]_[0-9A-Za-z]{20,}|github_pat_[0-9A-Za-z_]{20,})\\b",
         "\\bxox[a-z]-[A-Za-z0-9-]{10,}\\b",
-        "\\bAKIA[0-9A-Z]{16}\\b",
+        "(?:https?://)?hooks\\.slack\\.com/services/T[0-9A-Z]{5,}/B[0-9A-Z]{5,}/[0-9A-Za-z]{10,}",
+        "\\b(?:AKIA|ASIA)[0-9A-Z]{16}\\b",
+        "\\bAIza[0-9A-Za-z_-]{35}\\b",
+        "\\bnpm_[0-9A-Za-z]{36}\\b",
+        "(?i)\\b(?:AccountKey|SharedAccessKey)\\s*=\\s*[0-9A-Za-z+/=]{40,}",
         // JWTs (three base64url segments, the first decoding to a JSON header).
         "\\beyJ[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{5,}\\.[A-Za-z0-9_-]{5,}\\b",
         // Bearer / Authorization credentials.

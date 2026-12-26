@@ -86,6 +86,19 @@ struct BoardSuggestionServiceTests {
         #expect(await store.pinboardsCalls == 0)
     }
 
+    @Test("Intrinsically masked kinds short-circuit even when isSensitive is false")
+    func intrinsicallyMaskedKindShortCircuits() async {
+        for kind in [ClipContentKind.jwt, .creditCard, .secret] {
+            let store = FakeStore(boards: [userBoard])
+            let item = ClipItem(kind: kind, title: "token", isSensitive: false)
+
+            let result = await BoardSuggestionService().suggest(for: item, store: store)
+
+            #expect(result == nil)
+            #expect(await store.pinboardsCalls == 0)
+        }
+    }
+
     @Test("No eligible user boards → nil without probing clip membership")
     func noUserBoardsShortCircuits() async {
         // Only a system board (Favorites): filtered out, so there is nothing to

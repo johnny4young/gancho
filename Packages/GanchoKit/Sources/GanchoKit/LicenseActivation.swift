@@ -195,7 +195,10 @@ public struct PolarValidator: LicenseAuthority, Sendable {
         expectedOrgID: String, expectedBenefitID: String, now: Date
     ) -> Verdict {
         if let status, !(200...299).contains(status) {
-            guard [400, 403, 404, 422].contains(status) else { return .unrecognized }
+            guard [400, 403, 422].contains(status) || (status == 404 && isResourceNotFound(data))
+            else {
+                return .unrecognized
+            }
             return parseClientError(data: data)
         }
         guard let payload = try? Self.makeDecoder().decode(ActivateResponse.self, from: data) else {
@@ -266,7 +269,10 @@ public struct PolarValidator: LicenseAuthority, Sendable {
             return .confirmed(instanceID)
         }
         if let status, !(200...299).contains(status) {
-            guard [400, 403, 404, 422].contains(status) else { return .unrecognized }
+            guard [400, 403, 422].contains(status) || (status == 404 && isResourceNotFound(data))
+            else {
+                return .unrecognized
+            }
             return parseClientError(data: data)
         }
         return data.isEmpty ? .confirmed(instanceID) : .unrecognized
@@ -284,6 +290,10 @@ public struct PolarValidator: LicenseAuthority, Sendable {
         return .unrecognized
     }
 
+    /// Pinned Polar API version so quarterly `Current` rotations do not silently
+    /// change response or error shapes for already-shipped builds.
+    public static let apiVersion = "2026-10"
+
     private func postJSON<Body: Encodable>(
         operation: Operation,
         body: Body,
@@ -294,6 +304,7 @@ public struct PolarValidator: LicenseAuthority, Sendable {
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue(Self.apiVersion, forHTTPHeaderField: "Polar-Version")
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
         encoder.keyEncodingStrategy = .convertToSnakeCase

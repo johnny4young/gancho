@@ -41,11 +41,13 @@ public struct ClipboardQA: Sendable {
             clips =
                 ((try? await store.semanticSearch(
                     queryVector: vector, topK: 6, snippetsOnly: false)) ?? [])
-                .filter { !$0.isSensitive }
+                .filter { ClipSafeDelivery.isEligible($0) }
         }
         if clips.isEmpty {
-            clips = ((try? await store.search(ClipSearchQuery(text: trimmed), limit: 6)) ?? [])
-                .filter { !$0.isSensitive }
+            let query = ClipSearchQuery(
+                text: trimmed, kinds: ClipContentKind.unmaskedKinds, excludesSensitive: true)
+            clips = ((try? await store.search(query, limit: 6)) ?? [])
+                .filter { ClipSafeDelivery.isEligible($0) }
         }
         return clips
     }
@@ -63,19 +65,28 @@ public struct ClipboardQA: Sendable {
         let safe = await Self.retrieve(question: trimmed, store: store, useSemantic: useSemantic)
         guard !safe.isEmpty else { return .noMatch }
 
+        var grounded: [ClipItem] = []
         var sources: [String] = []
         for clip in safe {
+            guard
+                let payload = await ClipSafeDelivery.load(
+                    id: clip.id,
+                    metadata: { try await store.item(id: $0) },
+                    content: { try await store.content(for: $0) })
+            else { continue }
             let body: String
-            if case .text(let text)? = try? await store.content(for: clip.id) {
+            if case .text(let text) = payload.content {
                 body = text
             } else {
-                body = clip.preview
+                body = payload.item.preview
             }
-            sources.append(clip.title.isEmpty ? body : "\(clip.title): \(body)")
+            grounded.append(payload.item)
+            sources.append(payload.item.title.isEmpty ? body : "\(payload.item.title): \(body)")
         }
+        guard !grounded.isEmpty else { return .noMatch }
         guard let answer = try? await service.answer(question: trimmed, sources: sources) else {
-            return .failed(safe)
+            return .failed(grounded)
         }
-        return .answered(answer, safe)
+        return .answered(answer, grounded)
     }
 }

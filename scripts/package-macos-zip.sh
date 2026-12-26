@@ -86,9 +86,11 @@ if [ -n "${CODE_SIGN_IDENTITY:-}" ]; then
 
 	if [ "${#notary_args[@]}" -gt 0 ] || [ -n "$notary_profile" ]; then
 		printf '==> Submitting app for notarization\n'
-		pre_notary_zip="$(mktemp -t gancho-notary.XXXXXX).zip"
+		notary_tmp="$(mktemp -d -t gancho-notary.XXXXXX)"
+		trap 'rm -rf "${notary_tmp:-}"' EXIT
+		pre_notary_zip="$notary_tmp/app.zip"
 		ditto -c -k --keepParent "$APP_PATH" "$pre_notary_zip"
-		notary_plist="$(mktemp -t gancho-notary-result.XXXXXX).plist"
+		notary_plist="$notary_tmp/result.plist"
 		if [ -n "$notary_profile" ]; then
 			xcrun notarytool submit "$pre_notary_zip" --keychain-profile "$notary_profile" --wait --output-format plist > "$notary_plist"
 		else
@@ -108,7 +110,8 @@ if [ -n "${CODE_SIGN_IDENTITY:-}" ]; then
 			exit 1
 		fi
 		xcrun stapler staple "$APP_PATH"
-		rm -f "$pre_notary_zip" "$notary_plist"
+		rm -rf "$notary_tmp"
+		notary_tmp=""
 		printf '✓ Notarization accepted and stapled\n'
 	else
 		printf 'warning: notarization credentials are not configured; signed ZIP is not stapled\n' >&2
