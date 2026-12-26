@@ -496,13 +496,17 @@ struct MCPToolRunnerTests {
         let allowed = ClipItem(preview: "curated pin", contentHash: "curated-pin")
         try await store.insert(allowed, content: .text(allowed.preview))
         // Curated pack: clip-ids only, no boardID — but it carries a display
-        // name that matches the requested board. It must still be pin-only.
+        // name that matches the requested board. Even with write access it must
+        // be rejected by the context guard, not the read-only gate.
         let grant = MCPClientGrant(
             clientName: "Curated client",
             scope: .all,
+            accessMode: .readWrite,
             contextPack: MCPContextPack(
                 name: "Selection", boardName: "Work", clipIDs: [allowed.id]))
-        let runner = MCPToolRunner(store: store, grantProvider: { .active(grant) })
+        let sink = EventSink()
+        let runner = MCPToolRunner(
+            store: store, grantProvider: { .active(grant) }, log: { await sink.record($0) })
 
         let result = await runner.call(
             tool: "create_pin",
@@ -510,7 +514,108 @@ struct MCPToolRunnerTests {
                 "id": .string(allowed.id.uuidString), "board": .string("Work")
             ]))
         #expect(result.isError == true)
+        #expect(await sink.events.last?.denialReason == .outsideContext)
         #expect(try await store.item(id: allowed.id)?.isPinned != true)
+    }
+
+    @Test("a read-write curated pack can pin its clip without naming a board")
+    func createPinCuratedPackAllowsUnboardedPin() async throws {
+        let store = try MCPTestStore.make()
+        let allowed = ClipItem(preview: "curated pin", contentHash: "curated-pin-ok")
+        try await store.insert(allowed, content: .text(allowed.preview))
+        let grant = MCPClientGrant(
+            clientName: "Curated client",
+            scope: .all,
+            accessMode: .readWrite,
+            contextPack: MCPContextPack(name: "Selection", clipIDs: [allowed.id]))
+        let runner = MCPToolRunner(store: store, grantProvider: { .active(grant) })
+
+        let result = await runner.call(
+            tool: "create_pin",
+            arguments: .object(["id": .string(allowed.id.uuidString)]))
+        #expect(result.isError == false)
+        let body = try resultJSON(result)
+        #expect(body["pinned"] == .bool(true))
+        #expect(body["board"] == nil)
+        #expect(try await store.item(id: allowed.id)?.isPinned == true)
+    }
+
+    @Test("a read-write board pack accepts its own board and rejects any other board")
+    func createPinBoardPackScopesBoardName() async throws {
+        let store = try MCPTestStore.make()
+        let work = try await store.createPinboard(name: "Work", sfSymbol: "briefcase")
+        let clip = ClipItem(preview: "board pin", contentHash: "board-pin")
+        try await store.insert(clip, content: .text(clip.preview))
+        try await store.assign(clipID: clip.id, toBoard: work.id)
+        let grant = MCPClientGrant(
+            clientName: "Board client",
+            scope: .all,
+            accessMode: .readWrite,
+            contextPack: MCPContextPack(name: "Work", boardID: work.id, boardName: "Work"))
+        let sink = EventSink()
+        let runner = MCPToolRunner(
+            store: store, grantProvider: { .active(grant) }, log: { await sink.record($0) })
+
+        let denied = await runner.call(
+            tool: "create_pin",
+            arguments: .object(["id": .string(clip.id.uuidString), "board": .string("Personal")]))
+        #expect(denied.isError == true)
+        #expect(await sink.events.last?.denialReason == .outsideContext)
+
+        let allowed = await runner.call(
+            tool: "create_pin",
+            arguments: .object(["id": .string(clip.id.uuidString), "board": .string("Work")]))
+        #expect(allowed.isError == false)
+        #expect(try await store.item(id: clip.id)?.isPinned == true)
+    }
+
+    @Test("malformed tool arguments fail with invalidArguments and log the denial")
+    func malformedArgumentsLogInvalidArguments() async throws {
+        let sink = EventSink()
+        let runner = try await runner(.all, sink: sink)
+
+        let result = await runner.call(
+            tool: "search_clips",
+            arguments: .object(["query": .int(123)]))
+        #expect(result.isError == true)
+        #expect(await sink.events.last?.denialReason == .invalidArguments)
+    }
+
+    @Test("a throwing store returns a content-free failure message and logs toolFailure")
+    func throwingStoreReturnsContentFreeFailure() async throws {
+        struct SecretPathError: Error, LocalizedError {
+            var errorDescription: String? { "/Users/alice/secret-db.sqlite: SQLITE_CORRUPT" }
+        }
+        struct FailingStore: MCPClipStore {
+            func search(_ query: ClipSearchQuery, limit: Int) async throws -> [ClipItem] {
+                throw SecretPathError()
+            }
+            func item(id: UUID) async throws -> ClipItem? { throw SecretPathError() }
+            func items(ids: [UUID]) async throws -> [ClipItem] { throw SecretPathError() }
+            func readForMCP(
+                id: UUID, grant: MCPClientGrant, requiresContextPack: Bool, now: Date
+            ) async throws -> MCPClipReadResult { throw SecretPathError() }
+            func setPinned(id: UUID, _ pinned: Bool) async throws { throw SecretPathError() }
+            func pinboards() async throws -> [Pinboard] { throw SecretPathError() }
+            func createPinboard(name: String, sfSymbol: String) async throws -> Pinboard {
+                throw SecretPathError()
+            }
+            func assign(clipID: UUID, toBoard boardID: UUID) async throws {
+                throw SecretPathError()
+            }
+        }
+
+        let sink = EventSink()
+        let runner = MCPToolRunner(
+            store: FailingStore(), scope: .all, accessMode: .readOnly,
+            log: { await sink.record($0) })
+
+        let result = await runner.call(tool: "list_boards", arguments: .object([:]))
+        #expect(result.isError == true)
+        let text = result.content.first?.text ?? ""
+        #expect(text == "list_boards failed.")
+        #expect(!text.contains("secret-db.sqlite"))
+        #expect(await sink.events.last?.denialReason == .toolFailure)
     }
 
     @Test("a metadata-scope get_clip returns a metadata summary, so it counts as one result")

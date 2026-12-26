@@ -1,5 +1,6 @@
 import Foundation
 import GanchoKit
+import Synchronization
 import Testing
 
 @testable import GanchoMCP
@@ -8,9 +9,10 @@ import Testing
 struct MCPAccessLedgerTests {
     private struct WriteFailed: Error {}
 
-    private actor SignalCounter {
-        private(set) var count = 0
-        func bump() { count += 1 }
+    private final class SignalCounter: Sendable {
+        private let count = Mutex(0)
+        func bump() { count.withLock { $0 += 1 } }
+        var value: Int { count.withLock { $0 } }
     }
 
     @Test("a board grant's call records its board and window")
@@ -99,18 +101,17 @@ struct MCPAccessLedgerTests {
         let counter = SignalCounter()
         let log = MCPAccessLedger.log(
             record: { try await store.recordMCPAccess($0) },
-            signal: { Task { await counter.bump() } })
+            signal: { counter.bump() })
         let runner = MCPToolRunner(store: store, scope: .metadata, log: log)
 
         _ = await runner.call(tool: "list_boards", arguments: .object([:]))
-        try await waitUntil { await counter.count == 1 }
+        #expect(counter.value == 1)
         #expect(try await store.latestMCPAccessID() == 1)
 
         let failing = MCPAccessLedger.log(
-            record: { _ in throw WriteFailed() }, signal: { Task { await counter.bump() } })
+            record: { _ in throw WriteFailed() }, signal: { counter.bump() })
         await failing(MCPAccessEvent(tool: .listBoards, scope: .metadata))
-        try await Task.sleep(for: .milliseconds(200))
-        #expect(await counter.count == 1)
+        #expect(counter.value == 1)
     }
 
     #if os(macOS)

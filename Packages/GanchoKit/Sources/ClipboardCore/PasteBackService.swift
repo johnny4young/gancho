@@ -212,8 +212,9 @@
 
             if let previous {
                 // Give the target app one beat to consume the paste.
+                let sleep = self.sleep
                 Task {
-                    try? await Task.sleep(for: Self.readingTime)
+                    await sleep(Self.readingTime)
                     writer.writeIfUnchanged(
                         .text(previous), asPlainText: true, policy: .restore, since: written)
                 }

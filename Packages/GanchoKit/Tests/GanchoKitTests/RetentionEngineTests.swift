@@ -217,6 +217,32 @@ struct RetentionEngineTests {
         #expect(afterSecond.isEmpty)
     }
 
+    @Test("Multi-chunk orphan blob cleanup removes only unreferenced blobs across chunk boundaries")
+    func multiChunkOrphanCleanup() async throws {
+        let (store, dir) = try makeStore()
+        var hashes: [String] = []
+        for idx in 0..<5 {
+            let payload = Data("blob-payload-\(idx)".utf8)
+            let hash = try store.blobsForMaintenance.write(payload)
+            hashes.append(hash)
+            // Keep blobs 1 and 3 referenced by surviving rows; 0, 2, 4 are orphaned.
+            if idx == 1 || idx == 3 {
+                try await store.insert(
+                    ClipItem(
+                        createdAt: now, kind: .image, preview: "keep-\(idx)",
+                        contentHash: "keep-\(idx)"),
+                    content: .binary(data: payload, typeIdentifier: "public.png"))
+            }
+        }
+
+        let removed = try await store.removeBlobsIfOrphaned(Set(hashes), chunkSize: 2)
+        #expect(removed == 3)
+        let remaining = Set(
+            ((try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? [])
+                .filter { $0 != "thumbnails" })
+        #expect(remaining == Set([hashes[1], hashes[3]]))
+    }
+
     @Test("Purges tombstone synced rows so deletions propagate; unsynced rows leave none")
     func purgeTombstonesSyncedRows() async throws {
         let (store, _) = try makeStore()

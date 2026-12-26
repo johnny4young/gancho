@@ -289,42 +289,50 @@
         @Test("A slow (Ask-stalled) read does not block the main actor")
         func slowReadKeepsMainResponsive() async {
             let pasteboard = FakePasteboard()
-            // A non-trivial read delay so the payload read is unmistakably
-            // scheduled asynchronously — pollOnce must return before it
-            // finishes. Non-blocking is proven DETERMINISTICALLY (the read ran
-            // off the main thread) rather than by timing the main-actor hop: a
-            // wall-clock ceiling flakes on a loaded, coverage-instrumented CI
-            // runner, since the read's Thread.sleep parks a cooperative-pool
-            // thread and hop-resumption jitter can exceed any fixed ceiling.
-            pasteboard.readDelay = 1.0
+            let gate = DispatchSemaphore(value: 0)
+            pasteboard.readGate = gate
             let monitor = makeMonitor(pasteboard: pasteboard)
             var captures: [PasteboardCapture] = []
             monitor.onCapture = { captures.append($0) }
 
             pasteboard.write(.text("slow"), types: ["public.utf8-plain-text"])
             monitor.pollOnce()
-            await waitForCaptures(monitor, into: { captures }, attempts: 1000)
-            #expect(captures.count == 1)
-            // The content read never runs on the main thread — the mechanism by
-            // which a slow read cannot block the main actor.
+            // pollOnce returns before the gated off-main read completes.
+            #expect(captures.isEmpty)
+            for _ in 0..<500 where pasteboard.readCalls == 0 {
+                try? await Task.sleep(for: .milliseconds(5))
+            }
+            #expect(pasteboard.readCalls == 1)
+
+            gate.signal()
+            await monitor.drainPendingRead()
+            #expect(captures.map(\.textRepresentation) == ["slow"])
             #expect(pasteboard.readSawMainThread == false)
         }
 
         @Test("A burst of changes coalesces to the latest content")
         func burstCoalesces() async {
             let pasteboard = FakePasteboard()
-            pasteboard.readDelay = 0.2
+            let gate = DispatchSemaphore(value: 0)
+            pasteboard.readGate = gate
             let monitor = makeMonitor(pasteboard: pasteboard)
             var captures: [PasteboardCapture] = []
             monitor.onCapture = { captures.append($0) }
 
             pasteboard.write(.text("first"), types: ["public.utf8-plain-text"])
             monitor.pollOnce()
+            for _ in 0..<500 where pasteboard.readCalls == 0 {
+                try? await Task.sleep(for: .milliseconds(5))
+            }
+            #expect(pasteboard.readCalls == 1)
+
+            // Queue a newer copy while read #1 is still blocked on the gate.
             pasteboard.write(.text("second"), types: ["public.utf8-plain-text"])
             monitor.pollOnce()
 
-            await waitForCaptures(monitor) { captures }
-            try? await Task.sleep(for: .milliseconds(300))
+            gate.signal()
+            gate.signal()
+            await monitor.drainPendingRead()
 
             #expect(captures.map(\.textRepresentation) == ["second"])
         }
