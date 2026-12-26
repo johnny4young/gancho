@@ -33,9 +33,6 @@ jobs:
     # The full suite outgrew 45 minutes, and ten stress rounds need as long.
     # Interaction timeouts and performance budgets stay unchanged.
     timeout-minutes: 90
-    outputs:
-      flaky: ${{ steps.evidence.outputs.flaky }}
-      flaky_tests: ${{ steps.evidence.outputs.flaky_tests }}
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
     steps:
@@ -56,6 +53,12 @@ jobs:
           key: xcode-spm-${{ runner.os }}-${{ hashFiles('Dependencies/Package.resolved') }}
           restore-keys: |
             xcode-spm-${{ runner.os }}-
+
+      - name: Cache Sparkle
+        uses: actions/cache@v6
+        with:
+          path: Vendor
+          key: sparkle-${{ runner.os }}-${{ hashFiles('scripts/fetch-sparkle.sh') }}
 
       - name: Install XcodeGen
         run: brew install xcodegen
@@ -119,6 +122,7 @@ jobs:
             "${test_arguments[@]}" \
             -enableCodeCoverage YES \
             -resultBundlePath build/macos-ui.xcresult \
+            COMPILER_INDEX_STORE_ENABLE=NO \
             CODE_SIGNING_ALLOWED=YES CODE_SIGNING_REQUIRED=YES \
             CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= \
             CODE_SIGN_ENTITLEMENTS= PROVISIONING_PROFILE_SPECIFIER= \
@@ -171,9 +175,6 @@ jobs:
     name: ${{ inputs.scope == 'feature-stress' && 'iOS feature stress (10x)' || inputs.scope == 'ios-interaction-stress' && 'iOS context interaction stress (10x)' || 'iOS UI tests' }}
     runs-on: macos-26
     timeout-minutes: 45
-    outputs:
-      flaky: ${{ steps.evidence.outputs.flaky }}
-      flaky_tests: ${{ steps.evidence.outputs.flaky_tests }}
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
       IOS_SIMULATOR_PREFIX: iPhone
@@ -196,6 +197,12 @@ jobs:
           key: xcode-spm-${{ runner.os }}-${{ hashFiles('Dependencies/Package.resolved') }}
           restore-keys: |
             xcode-spm-${{ runner.os }}-
+
+      - name: Cache Sparkle
+        uses: actions/cache@v6
+        with:
+          path: Vendor
+          key: sparkle-${{ runner.os }}-${{ hashFiles('scripts/fetch-sparkle.sh') }}
 
       - name: Install XcodeGen
         run: brew install xcodegen
@@ -223,8 +230,8 @@ jobs:
           echo "Selected runtime: $runtime"
           echo "Selected simulator: $simulator"
           echo "IOS_SIMULATOR_UDID=$simulator" >> "$GITHUB_ENV"
+          # Start booting in the background so it overlaps with build-for-testing.
           xcrun simctl boot "$simulator" 2>/dev/null || true
-          xcrun simctl bootstatus "$simulator" -b
 
       - name: Build the app and UI test runner
         run: |
@@ -235,9 +242,13 @@ jobs:
             build-for-testing -project Gancho.xcodeproj -scheme GanchoiOS \
             -destination "platform=iOS Simulator,id=$IOS_SIMULATOR_UDID" \
             -enableCodeCoverage YES \
+            COMPILER_INDEX_STORE_ENABLE=NO \
             CODE_SIGNING_ALLOWED=YES CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- \
             PROVISIONING_PROFILE_SPECIFIER= AD_HOC_CODE_SIGNING_ALLOWED=YES \
             2>&1 | tee build/ios-ui-build.log
+
+      - name: Wait for the simulator to finish booting
+        run: xcrun simctl bootstatus "$IOS_SIMULATOR_UDID" -b
 
       - name: Warm the simulator with an unmeasured UI launch
         timeout-minutes: 8
@@ -337,94 +348,3 @@ jobs:
       # The default warm-up case is iPhone only.
       GANCHO_WARM_UP_TEST: GanchoiOSUITests/IOSOnboardingUITests
     steps: *ios-ui-steps
-
-  # A red weekly run only reached whoever last edited the schedule; an issue keeps it in view.
-  report-scheduled-failure:
-    name: Report a failed weekly UI run
-    needs: [macos-ui, ios-ui]
-    if: >-
-      always() && github.event_name == 'schedule' &&
-      (contains(fromJSON('["failure","cancelled"]'), needs.macos-ui.result) ||
-       contains(fromJSON('["failure","cancelled"]'), needs.ios-ui.result))
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      actions: read
-      issues: write
-    steps:
-      # A job that never got a runner is a capacity gap, not a test result. On
-      # the first attempt the UI tests rerun workflow starts that job again, so
-      # the issue waits for its verdict — but only when nothing failed for real.
-      # A real failure is reported now, whatever the capacity of other jobs.
-      - name: Check for jobs that never got a runner
-        id: capacity
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          RUN_ID: ${{ github.run_id }}
-          RUN_ATTEMPT: ${{ github.run_attempt }}
-        run: |
-          jobs=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/attempts/$RUN_ATTEMPT/jobs?per_page=100")
-          unacquired=$(jq '[.jobs[] | select(.conclusion == "cancelled" and (.runner_id // 0) == 0)] | length' <<<"$jobs")
-          real_failures=$(jq '[.jobs[] | select(.conclusion == "failure" or .conclusion == "timed_out" or (.conclusion == "cancelled" and (.runner_id // 0) != 0))] | length' <<<"$jobs")
-          echo "Jobs that never got a runner: $unacquired"
-          echo "Jobs that failed for real: $real_failures"
-          if [ "$RUN_ATTEMPT" = "1" ] && [ "$unacquired" -gt 0 ] && [ "$real_failures" -eq 0 ]; then
-            echo "rerun=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "rerun=false" >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Open or update the failure issue
-        if: steps.capacity.outputs.rerun != 'true'
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          MACOS_RESULT: ${{ needs.macos-ui.result }}
-          IOS_RESULT: ${{ needs.ios-ui.result }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: |
-          title="Weekly UI test run failed"
-          body="The scheduled UI test run on $(date -u +%Y-%m-%d) finished with macOS: ${MACOS_RESULT}, iOS: ${IOS_RESULT}.
-
-          ${RUN_URL}"
-          existing=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open \
-            --search "in:title \"$title\"" --json number --jq '.[0].number')
-          if [ -n "$existing" ]; then
-            gh issue comment "$existing" --repo "$GITHUB_REPOSITORY" --body "$body"
-          else
-            gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body "$body"
-          fi
-
-  # A test that passes only on its retry leaves the weekly run green, and a
-  # green summary is rarely read. Flakes get an issue of their own.
-  report-scheduled-flakes:
-    name: Report weekly UI tests that passed only on retry
-    needs: [macos-ui, ios-ui]
-    if: >-
-      always() && github.event_name == 'schedule' &&
-      (needs.macos-ui.outputs.flaky > 0 || needs.ios-ui.outputs.flaky > 0)
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      issues: write
-    steps:
-      - name: Open or update the flaky-test issue
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          MACOS_FLAKY: ${{ needs.macos-ui.outputs.flaky_tests }}
-          IOS_FLAKY: ${{ needs.ios-ui.outputs.flaky_tests }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: |
-          title="Weekly UI tests passed only on retry"
-          body="The scheduled UI test run on $(date -u +%Y-%m-%d) had tests that failed once and passed on retry.
-
-          macOS: ${MACOS_FLAKY:-none}
-          iOS: ${IOS_FLAKY:-none}
-
-          ${RUN_URL}"
-          existing=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open \
-            --search "in:title \"$title\"" --json number --jq '.[0].number')
-          if [ -n "$existing" ]; then
-            gh issue comment "$existing" --repo "$GITHUB_REPOSITORY" --body "$body"
-          else
-            gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body "$body"
-          fi

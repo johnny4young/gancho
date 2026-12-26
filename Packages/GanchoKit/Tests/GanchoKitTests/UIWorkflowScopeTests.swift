@@ -35,72 +35,29 @@ struct UIWorkflowScopeTests {
     @Test("The iPad job runs the iPhone job's steps on an iPad, only when asked")
     func iPadJobSharesTheIOSSteps() throws {
         let parts = try workflow().components(separatedBy: "\n  ipad-ui:\n")
-        let afterIPad = try #require(parts.dropFirst().first, "no iPad job")
-        let job = afterIPad.components(separatedBy: "\n  report-scheduled-failure:\n")[0]
+        let job = try #require(parts.dropFirst().first, "no iPad job")
         #expect(parts[0].contains("    steps: &ios-ui-steps\n"))
         #expect(job.contains("    steps: *ios-ui-steps\n"))
         #expect(
             job.contains("    if: ${{ inputs.scope == 'ipad-full' }}\n"),
-            "the iPad drag test must not decide full or weekly runs")
+            "the iPad drag test must not decide full runs")
         #expect(job.contains("IOS_SIMULATOR_PREFIX: iPad"))
         #expect(job.contains("GANCHO_WARM_UP_TEST: "), "the default warm-up skips on iPad")
     }
 
-    @Test("A failed or timed-out weekly run opens one issue; dispatched runs never do")
-    func scheduledFailureOpensAnIssue() throws {
-        let parts = try workflow().components(separatedBy: "\n  report-scheduled-failure:\n")
-        let afterFailure = try #require(parts.dropFirst().first, "no report job")
-        let job = afterFailure.components(separatedBy: "\n  report-scheduled-flakes:\n")[0]
-        #expect(job.contains("needs: [macos-ui, ios-ui]"))
-        #expect(job.contains("always() && github.event_name == 'schedule'"))
-        for platform in ["macos-ui", "ios-ui"] {
-            #expect(
-                job.contains(
-                    #"contains(fromJSON('["failure","cancelled"]'), needs.\#(platform).result)"#))
-        }
-        #expect(job.contains("issues: write"))
-        #expect(!parts[0].contains("issues: write"), "only the report jobs may write issues")
-        // A real failure (including timeout or mid-run cancellation) is reported
-        // in the attempt it happens, even when another job waits on a rerun.
-        let realFailureFilter =
-            #"select(.conclusion == "failure" or .conclusion == "timed_out""#
-            + #" or (.conclusion == "cancelled" and (.runner_id // 0) != 0))"#
-        #expect(job.contains(realFailureFilter))
-        #expect(job.contains(#"[ "$real_failures" -eq 0 ]"#))
-    }
-
-    @Test("A weekly test that passes only on retry opens its own issue")
-    func scheduledFlakesOpenAnIssue() throws {
+    @Test("UI tests stay manual-only with no dead scheduled jobs or rerun workflow")
+    func manualOnlyWithoutScheduledRemnants() throws {
         let source = try workflow()
-        let parts = source.components(separatedBy: "\n  report-scheduled-flakes:\n")
-        let job = try #require(parts.dropFirst().first, "no flaky report job")
-        #expect(job.contains("needs: [macos-ui, ios-ui]"))
-        #expect(job.contains("always() && github.event_name == 'schedule'"))
-        for platform in ["macos-ui", "ios-ui"] {
-            #expect(job.contains("needs.\(platform).outputs.flaky > 0"))
-            #expect(job.contains("needs.\(platform).outputs.flaky_tests"))
-        }
-        #expect(job.contains("issues: write"))
-        // Both platform jobs export the collector's flaky count and names.
-        #expect(
-            source.components(separatedBy: "flaky: ${{ steps.evidence.outputs.flaky }}").count
-                == 3)
-        #expect(source.components(separatedBy: "        id: evidence\n").count == 3)
-    }
-
-    @Test("The capacity re-run starts only the jobs that never got a runner")
-    func capacityRerunIsScoped() throws {
+        #expect(!source.contains("\n  schedule:"))
+        #expect(!source.contains("github.event_name == 'schedule'"))
+        #expect(!source.contains("issues: write"))
         let root = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent()
-        let rerun = try String(
-            contentsOf: root.appendingPathComponent(".github/workflows/ui-tests-rerun.yml"),
-            encoding: .utf8)
-        #expect(rerun.contains(#"actions/jobs/$job_id/rerun"#))
-        #expect(rerun.contains(#"elif [ "$real_failures" -eq 0 ]; then"#))
-        #expect(rerun.contains("github.event.workflow_run.event == 'schedule'"))
-        #expect(!rerun.contains("actions/checkout"), "the re-run never checks out code")
+        #expect(
+            !FileManager.default.fileExists(
+                atPath: root.appendingPathComponent(".github/workflows/ui-tests-rerun.yml").path))
     }
 
     private func workflow() throws -> String {

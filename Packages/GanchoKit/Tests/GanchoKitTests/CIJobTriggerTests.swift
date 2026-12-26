@@ -72,6 +72,24 @@ struct CIJobTriggerTests {
         }
     }
 
+    @Test("Centinela workflow pins centinela-dev/centinela to a full commit SHA")
+    func centinelaUsesPinnedCommitSHA() throws {
+        let content = try String(
+            contentsOf: LocalizationTests.repoRoot.appendingPathComponent(
+                ".github/workflows/centinela.yml"),
+            encoding: .utf8)
+        let usesLines = content.split(separator: "\n")
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { $0.hasPrefix("- uses: centinela-dev/centinela@") }
+        #expect(usesLines.count == 2)
+        let pattern = try NSRegularExpression(
+            pattern: #"^- uses: centinela-dev/centinela@[0-9a-f]{40}(\s+#.*)?$"#)
+        for line in usesLines {
+            let range = NSRange(line.startIndex..<line.endIndex, in: line)
+            #expect(pattern.firstMatch(in: line, range: range) != nil, "Unpinned ref: \(line)")
+        }
+    }
+
     private func jobBlock(_ job: String) throws -> String {
         let source = try Self.workflowSource()
         let block = try #require(source.components(separatedBy: "\n  \(job):\n").dropFirst().first)

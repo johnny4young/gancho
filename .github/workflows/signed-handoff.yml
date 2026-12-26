@@ -9,21 +9,16 @@ on:
 permissions:
   contents: read
 
-# A newer push supersedes a pull request's or dispatch's run; each merge to main keeps its own.
+# A newer dispatch supersedes an older run on the same ref.
 concurrency:
-  group: signed-handoff-${{ github.event_name == 'push' && github.run_id || github.event.pull_request.number || github.ref }}
+  group: signed-handoff-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   signed-handoff:
     name: Signed handoff (arm64)
-    # Fork and Dependabot PRs cannot access the signing certificate. Their ordinary build and
-    # startup checks remain independent of this signed integration workflow.
-    if: >-
-      github.repository == 'johnny4young/gancho' &&
-      github.actor != 'dependabot[bot]' &&
-      (github.event_name != 'pull_request' ||
-       github.event.pull_request.head.repo.full_name == github.repository)
+    # Only the canonical repo holds the signing certificate.
+    if: github.repository == 'johnny4young/gancho' && github.actor != 'dependabot[bot]'
     runs-on: macos-26
     timeout-minutes: 30
     env:
@@ -49,6 +44,12 @@ jobs:
           restore-keys: |
             xcode-spm-${{ runner.os }}-
 
+      - name: Cache Sparkle
+        uses: actions/cache@v6
+        with:
+          path: Vendor
+          key: sparkle-${{ runner.os }}-${{ hashFiles('scripts/fetch-sparkle.sh') }}
+
       - name: Generate and check isolated test scheme
         run: |
           brew install xcodegen
@@ -66,6 +67,7 @@ jobs:
             -derivedDataPath build/signed-handoff \
             -project Gancho.xcodeproj -scheme GanchoSignedIntegration \
             -destination 'platform=macOS,arch=arm64' build-for-testing \
+            COMPILER_INDEX_STORE_ENABLE=NO \
             CODE_SIGNING_ALLOWED=YES CODE_SIGNING_REQUIRED=YES \
             CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= \
             GANCHO_MAC_ENTITLEMENTS_PATH= GANCHO_PROVISIONING_PROFILE_SPECIFIER= \
@@ -203,33 +205,3 @@ jobs:
         run: |
           security delete-keychain "$RUNNER_TEMP/gancho-handoff.keychain-db" 2>/dev/null || true
           rm -f "$RUNNER_TEMP/gancho-handoff.p12"
-
-  # Most app changes reach this check only after the merge; an issue keeps a red run on main in view.
-  report-main-failure:
-    name: Report a failed run on main
-    needs: [signed-handoff]
-    if: >-
-      always() && github.event_name == 'push' &&
-      contains(fromJSON('["failure","cancelled"]'), needs.signed-handoff.result)
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      issues: write
-    steps:
-      - name: Open or update the failure issue
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          RESULT: ${{ needs.signed-handoff.result }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: |
-          title="Signed handoff failed on main"
-          body="The signed handoff for ${GITHUB_SHA::12} finished with: ${RESULT}.
-
-          ${RUN_URL}"
-          existing=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open \
-            --search "in:title \"$title\"" --json number --jq '.[0].number')
-          if [ -n "$existing" ]; then
-            gh issue comment "$existing" --repo "$GITHUB_REPOSITORY" --body "$body"
-          else
-            gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body "$body"
-          fi
