@@ -9,6 +9,17 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **One right-click menu, one overlay look** (macOS): the panel and the Library now
+  list a clip's actions in the same order with the same icons, and boards, saved
+  filters and paste-stack rows follow suit. The board picker, the shortcuts card,
+  the action panel, the search suggestions and the sync and usage-data prompts
+  share one card and one backdrop; icon-only buttons tint on hover.
+- **Motion across the Mac app** (macOS): Settings sections, the welcome steps and
+  the import sheet cross-fade when their content changes; toasts, the copy notice
+  and the paste-stack strip fade in and out; Library cards settle when one is
+  deleted or the layout changes; and the highlight in the action panel and the
+  board picker follows the pointer. With Reduce Motion on, each change is instant
+  or a short fade.
 - **Sparkle 2.11.1** (macOS direct download): the updater rejects malformed delta
   patches that could write outside their buffer (`GHSA-gp69-q8j4-86h7`). Gancho's
   feed lists no delta updates, so this is preventive.
@@ -17,6 +28,9 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
   the second buttons in onboarding, import and the review sheets share one style.
   The menu bar's capture toggle shows a play icon while paused, and icon-only
   remove and dismiss buttons name what they do when you hover them.
+- **One typeface family across the Mac app** (macOS): onboarding, the Pro window,
+  the import sheet, toasts and the copy HUD now set their titles in Instrument
+  Serif and their text in Geist, like the panel and Library.
 
 ### Fixed
 

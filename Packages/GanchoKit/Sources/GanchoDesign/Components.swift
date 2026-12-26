@@ -54,6 +54,22 @@ extension View {
                 shape: RoundedRectangle(cornerRadius: radius, style: .continuous), level: level))
     }
 
+    /// The one container for what floats over the panel: opaque (no glass inside
+    /// the glass panel), a hairline edge and the overlay shadow.
+    public func ganchoOverlayCard(radius: CGFloat = GanchoTokens.Radius.lg) -> some View {
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        return background(GanchoTokens.Palette.surface(.card), in: shape)
+            .overlay {
+                // Decoration only: an overlay otherwise takes the card's clicks.
+                shape.strokeBorder(
+                    GanchoTokens.Palette.hairline, lineWidth: GanchoTokens.Stroke.hairline
+                )
+                .allowsHitTesting(false)
+            }
+            .clipShape(shape)
+            .ganchoElevation(.overlay, cornerRadius: radius)
+    }
+
     /// One of the four shadow steps. Dark appearance casts no shadow and gets
     /// a 1 pt top highlight instead, so raised layers still separate.
     public func ganchoElevation(

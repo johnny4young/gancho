@@ -107,30 +107,24 @@ extension ClipPeek {
     @ViewBuilder var actionPanelLayer: some View {
         if showsActionPanel {
             let actions = dockActions
-            ZStack(alignment: .topTrailing) {
-                Color.clear
-                    .contentShape(.rect)
-                    .onTapGesture { closeActionPanel() }
-                    .accessibilityHidden(true)
-                PeekActionPanel(
-                    groups: panelGroups(actions),
-                    title: { transformTitle($0) }, groupTitle: groupTitle,
-                    symbol: { transformSymbol($0, dock: actions) },
-                    key: { rowKey($0, dock: actions) }, footnote: panelFootnote,
-                    isEnabled: canRun,
-                    onSelect: { runTransformRow($0, dock: actions) },
-                    onClose: { closeActionPanel() }
-                )
-                .padding(.vertical, 10)
-                .padding(.horizontal, 14)
-                // A reopen during the closing transition would revive the old panel,
-                // whose focus task never runs again.
-                .id(actionPanelOpenCount)
-            }
-            // Unscaled: the panel holds a text field and a scroll view.
-            .transition(
-                GanchoMotion.replaceUnscaled(reduceMotion: reduceMotion)
-                    .combined(with: AnyTransition(InertWhileClosing())))
+            PanelModalLayer(
+                backdrop: .clear, alignment: .topTrailing, onDismiss: { closeActionPanel() },
+                card: {
+                    PeekActionPanel(
+                        groups: panelGroups(actions),
+                        title: { transformTitle($0) }, groupTitle: groupTitle,
+                        symbol: { transformSymbol($0, dock: actions) },
+                        key: { rowKey($0, dock: actions) }, footnote: panelFootnote,
+                        isEnabled: canRun,
+                        onSelect: { runTransformRow($0, dock: actions) },
+                        onClose: { closeActionPanel() }
+                    )
+                    .padding(.vertical, 10)
+                    .padding(.horizontal, 14)
+                    // A reopen during the closing transition would revive the old panel,
+                    // whose focus task never runs again.
+                    .id(actionPanelOpenCount)
+                })
         }
     }
 
@@ -522,13 +516,6 @@ extension ClipPeek {
                 }
             }
         }
-    }
-}
-
-/// A closing layer must not swallow the clicks meant for the peek under it.
-private struct InertWhileClosing: Transition {
-    func body(content: Content, phase: TransitionPhase) -> some View {
-        content.allowsHitTesting(phase != .didDisappear)
     }
 }
 

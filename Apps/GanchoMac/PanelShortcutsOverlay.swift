@@ -9,13 +9,8 @@ struct PanelShortcutsOverlay: View {
 
     var body: some View {
         if isPresented {
-            ZStack {
-                Color.black.opacity(0.18)
-                    .contentShape(Rectangle())
-                    .onTapGesture { isPresented = false }
-                shortcutsCard
-            }
-            .transition(.opacity)
+            PanelModalLayer(
+                backdrop: .dim, onDismiss: { isPresented = false }, card: { shortcutsCard })
         }
     }
 
@@ -40,12 +35,7 @@ struct PanelShortcutsOverlay: View {
         }
         .padding(GanchoTokens.Spacing.md)
         .frame(width: 320)
-        .ganchoSurface(radius: GanchoTokens.Radius.lg)
-        .overlay(
-            RoundedRectangle(cornerRadius: GanchoTokens.Radius.lg, style: .continuous)
-                .strokeBorder(.separator, lineWidth: GanchoTokens.Stroke.hairline)
-        )
-        .ganchoElevation(.overlay, cornerRadius: GanchoTokens.Radius.lg)
+        .ganchoOverlayCard()
         .accessibilityElement(children: .contain)
         .accessibilityAddTraits(.isModal)
         .accessibilityIdentifier("panel-shortcuts")

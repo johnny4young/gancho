@@ -58,6 +58,9 @@ extension LibraryView {
                         }
                     }
                     .padding(GanchoTokens.Spacing.md)
+                    .animation(GanchoMotion.smooth(reduceMotion: reduceMotion), value: layout)
+                    .animation(
+                        GanchoMotion.smooth(reduceMotion: reduceMotion), value: clips.map(\.id))
                     if clipList.failure == .unavailable {
                         libraryReadFailure { Task { await clipList.retry() } }
                     } else if clipList.isLoading {
@@ -333,32 +336,21 @@ extension LibraryView {
             && (clip.expiresAt.map { $0 > .now } ?? true)
     }
 
-    @ViewBuilder private func clipMenu(_ clip: ClipItem) -> some View {
-        if model.canCopyImageText(clip) {
-            Button("Copy text from image") { model.copyImageText(clip) }
-                .accessibilityIdentifier("image-copy-text")
-        }
-        Button(clip.isPinned ? "Unpin" : "Pin") { model.togglePin(clip) }
-        Menu("Add to board") {
-            ForEach(boards) { board in
-                Button {
-                    model.assign(clip, toBoard: board)
-                } label: {
-                    board.displayTitle
-                }
-            }
-        }
-        if case .board(let boardID) = selection,
-            let board = boards.first(where: { $0.id == boardID })
-        {
-            Button("Remove from board") { model.unassign(clip, fromBoard: board) }
-        }
-        Button("Save as snippet") { model.promoteToSnippet(clip) }
-        Divider()
-        Button("Copy", systemImage: "doc.on.doc") { copy(clip) }
-            .accessibilityIdentifier("library-copy-action")
-        Button("Delete", role: .destructive) { model.delete(clip) }
-            .accessibilityIdentifier("library-delete-action")
+    private func clipMenu(_ clip: ClipItem) -> some View {
+        ClipContextMenu(
+            clip: clip, model: model, boards: boards, deleteIdentifier: "library-delete-action",
+            copyImageText: { model.copyImageText(clip) },
+            removeFromBoard: shownBoard.map { board in { model.unassign(clip, fromBoard: board) } },
+            primary: {
+                Button("Copy", systemImage: "doc.on.doc") { copy(clip) }
+                    .accessibilityIdentifier("library-copy-action")
+            })
+    }
+
+    /// The board on screen, when the Library shows one.
+    private var shownBoard: Pinboard? {
+        guard case .board(let boardID) = selection else { return nil }
+        return boards.first { $0.id == boardID }
     }
 
     // MARK: - Data

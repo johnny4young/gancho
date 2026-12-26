@@ -241,11 +241,18 @@ private struct PasteStackRow: View {
         .opacity(row.state == .pasted ? 0.5 : 1)
         .onHover { isHovered = $0 }
         .contextMenu {
-            if row.canMoveUp { Button("Move up") { move(up: true) } }
-            if row.canMoveDown { Button("Move down") { move(up: false) } }
-            Button("Remove from stack") { remove() }
-            Divider()
-            Button("Clear", role: .destructive) { model.clearStack() }
+            Group {
+                if row.canMoveUp {
+                    Button("Move up", systemImage: "arrow.up") { move(up: true) }
+                }
+                if row.canMoveDown {
+                    Button("Move down", systemImage: "arrow.down") { move(up: false) }
+                }
+                Button("Remove from stack", systemImage: "minus.circle") { remove() }
+                Divider()
+                Button("Clear", systemImage: "trash", role: .destructive) { model.clearStack() }
+            }
+            .contextMenuIcons()
         }
         .accessibilityElement(children: .combine)
         .accessibilityValue(stateText)

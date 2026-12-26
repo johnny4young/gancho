@@ -40,6 +40,8 @@ extension DesignV4SnapshotUITests {
         try SynthesizedInput.requireForeground(app)
         app.windows["Welcome to Gancho"].firstMatch
             .coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.01)).hover()
+        // The focus ring animates in; capture it at rest.
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
         if step == 3 {
             XCTAssertTrue(
                 app.descendants(matching: .any)["clip-row"].firstMatch

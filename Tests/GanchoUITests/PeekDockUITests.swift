@@ -101,6 +101,49 @@ final class PeekDockUITests: XCTestCase {
         XCTAssertTrue(app.buttons["preview-paste"].firstMatch.isHittable, "Paste stays first")
     }
 
+    /// The pointer takes the highlight when it moves onto a row, and a row the
+    /// keyboard moves away from stays unhighlighted under a resting pointer.
+    @MainActor
+    func testActionPanelHighlightFollowsThePointer() throws {
+        continueAfterFailure = false
+        let app = GanchoUITestApplication()
+        app.launchArguments = [
+            "-open-panel-on-launch", "-use-temp-durable-store",
+            "-seed-clip-editing", "-force-free-tier", "-start-capture-paused",
+            "-AppleLanguages", "(en)", "-opaque-panel-for-ui-test", "-place-panel-for-ui-test",
+            "-suppress-storage-notice-for-ui-test",
+            "-ui-test-defaults-suite", "com.johnny4young.gancho.uitests.peek.\(UUID().uuidString)",
+            "-ui-test-paste-sink", "copy-only"
+        ]
+        app.launch()
+        defer { app.terminate() }
+        app.activate()
+        let row = app.descendants(matching: .any).matching(identifier: "clip-row").firstMatch
+        XCTAssertTrue(row.appears(within: 10))
+        try SynthesizedInput.requireForeground(app)
+        row.click()
+        app.typeKey("k", modifierFlags: .command)
+        let pin = app.buttons["action-row-pin"].firstMatch
+        XCTAssertTrue(pin.appears(within: 5))
+        XCTAssertFalse(pin.isSelected, "the highlight starts on the first row")
+        let filter = app.textFields["transform-filter"].firstMatch
+        XCTAssertTrue(SynthesizedInput.waitForKeyboardFocus(filter, timeout: 3))
+
+        pin.hover()
+        let selected = NSPredicate(format: "isSelected == true")
+        let followed = XCTNSPredicateExpectation(predicate: selected, object: pin)
+        XCTAssertEqual(XCTWaiter.wait(for: [followed], timeout: 5), .completed)
+
+        try SynthesizedInput.requireForeground(app)
+        XCTAssertTrue(SynthesizedInput.waitForKeyboardFocus(filter, timeout: 3))
+        app.typeKey(.downArrow, modifierFlags: [])
+        let left = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "isSelected == false"), object: pin)
+        XCTAssertEqual(
+            XCTWaiter.wait(for: [left], timeout: 5), .completed,
+            "a resting pointer leaves the keyboard's highlight alone")
+    }
+
     /// ⌘K and ⌘T open the action panel over the peek while a transform runs:
     /// clip verbs still run, new transforms wait, esc closes it.
     @MainActor

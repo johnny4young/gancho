@@ -15,20 +15,20 @@ final class PasteStackRunStripController {
     /// Shows the strip during a run with the panel closed; hides it otherwise.
     func update(model: AppModel) {
         guard model.pasteStack.isRunActive, !model.panel.isVisible else {
-            panel?.orderOut(nil)
+            if let panel { NoticePanelMotion.dismiss(panel) }
             return
         }
         let panel = ensurePanel(model: model)
         let size = panel.contentView?.fittingSize ?? .zero
         panel.setContentSize(size)
+        var origin = panel.frame.origin
         if let screen = NSScreen.underPointer {
             let visible = screen.visibleFrame
-            panel.setFrameOrigin(
-                NSPoint(
-                    x: visible.maxX - size.width - GanchoTokens.Spacing.sm,
-                    y: visible.maxY - size.height - GanchoTokens.Spacing.xs))
+            origin = NSPoint(
+                x: visible.maxX - size.width - GanchoTokens.Spacing.sm,
+                y: visible.maxY - size.height - GanchoTokens.Spacing.xs)
         }
-        panel.orderFrontRegardless()
+        NoticePanelMotion.present(panel, at: origin)
     }
 
     private func ensurePanel(model: AppModel) -> NSPanel {

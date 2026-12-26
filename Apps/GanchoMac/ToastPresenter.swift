@@ -74,10 +74,10 @@ private struct ToastView: View {
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: GanchoTokens.Spacing.xxs) {
                 Text(toast.message)
-                    .font(.body.weight(.medium))
+                    .panelFont(.body, .medium)
                 if let detail = toast.detail {
                     Text(detail)
-                        .font(.callout)
+                        .panelFont(.callout)
                         .foregroundStyle(.secondary)
                 }
             }
@@ -94,6 +94,7 @@ private struct ToastView: View {
                                 .accessibilityHidden(true)
                         }
                     }
+                    .panelFont(.body)
                 }
                 .ganchoTextButton()
                 .accessibilityIdentifier(action.accessibilityIdentifier)
@@ -142,6 +143,8 @@ final class ToastPresenter {
     @ObservationIgnored private var dismissTask: Task<Void, Never>?
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private var shownCount = 0
+    /// Where the toast rests; it starts a few points above as it arrives.
+    @ObservationIgnored private var shownFrame: NSRect?
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -180,8 +183,9 @@ final class ToastPresenter {
         let panel = ensurePanel()
         panel.setContentSize(size)
         panel.contentView = host
-        positionTopCenter(panel, size: size)
-        panel.orderFrontRegardless()
+        let origin = topCenterOrigin(for: size) ?? panel.frame.origin
+        shownFrame = NSRect(origin: origin, size: size)
+        NoticePanelMotion.present(panel, at: origin)
 
         // The toast lives in a non-activating panel VoiceOver never focuses, so a
         // blind user would otherwise get no confirmation that the action happened.
@@ -214,14 +218,14 @@ final class ToastPresenter {
 
     /// Where the toast sits while it shows, so a copy HUD can stack below it.
     var visibleFrame: NSRect? {
-        guard let panel, panel.isVisible else { return nil }
-        return panel.frame
+        panel?.isVisible == true ? shownFrame : nil
     }
 
     func dismiss() {
         dismissTask?.cancel()
         visibleUndo = nil
-        panel?.orderOut(nil)
+        shownFrame = nil
+        if let panel { NoticePanelMotion.dismiss(panel) }
     }
 
     /// Runs the visible toast's Undo, if there is one.
@@ -249,12 +253,10 @@ final class ToastPresenter {
         return panel
     }
 
-    private func positionTopCenter(_ panel: NSPanel, size: NSSize) {
-        guard let screen = NSScreen.underPointer else { return }
-        let visible = screen.visibleFrame
-        panel.setFrameOrigin(
-            NSPoint(
-                x: visible.midX - size.width / 2,
-                y: visible.maxY - size.height - GanchoTokens.Spacing.xl))
+    private func topCenterOrigin(for size: NSSize) -> NSPoint? {
+        guard let visible = NSScreen.underPointer?.visibleFrame else { return nil }
+        return NSPoint(
+            x: visible.midX - size.width / 2,
+            y: visible.maxY - size.height - GanchoTokens.Spacing.xl)
     }
 }
