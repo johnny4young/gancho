@@ -22,17 +22,19 @@ jobs:
     # Swift 6.2, verified on the same macOS 26 runner family as CI (not on 15).
     runs-on: macos-26
     timeout-minutes: 45
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+      HOMEBREW_NO_INSTALL_CLEANUP: "1"
+      XCODE_PACKAGE_FLAGS: >-
+        -disableAutomaticPackageResolution
+        -clonedSourcePackagesDirPath build/xcode-packages
+        COMPILER_INDEX_STORE_ENABLE=NO
     steps:
       - uses: actions/checkout@v7
 
-      - name: Install XcodeGen
-        run: brew install xcodegen
-
-      - name: Install SwiftLint
-        run: brew install swiftlint
-        env:
-          HOMEBREW_NO_AUTO_UPDATE: "1"
-          HOMEBREW_NO_INSTALL_CLEANUP: "1"
+      - name: Install XcodeGen and SwiftLint
+        run: brew install xcodegen swiftlint
 
       - name: Verify release metadata sync
         run: make release-check
@@ -87,6 +89,20 @@ jobs:
           restore-keys: |
             spm-${{ runner.os }}-
 
+      - name: Cache resolved Swift packages
+        uses: actions/cache@v6
+        with:
+          path: build/xcode-packages
+          key: xcode-spm-${{ runner.os }}-${{ hashFiles('Dependencies/Package.resolved') }}
+          restore-keys: |
+            xcode-spm-${{ runner.os }}-
+
+      - name: Cache Sparkle
+        uses: actions/cache@v6
+        with:
+          path: Vendor
+          key: sparkle-${{ runner.os }}-${{ hashFiles('scripts/fetch-sparkle.sh') }}
+
       - name: Lint
         run: make lint
 
@@ -104,12 +120,22 @@ jobs:
     needs: verify
     runs-on: macos-26
     timeout-minutes: 120
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+      HOMEBREW_NO_INSTALL_CLEANUP: "1"
     # The appcast deploy targets the github-pages environment.
     environment:
       name: github-pages
       url: ${{ steps.pages.outputs.page_url }}
     steps:
       - uses: actions/checkout@v7
+
+      - name: Cache Sparkle
+        uses: actions/cache@v6
+        with:
+          path: Vendor
+          key: sparkle-${{ runner.os }}-${{ hashFiles('scripts/fetch-sparkle.sh') }}
 
       - name: Install XcodeGen
         run: brew install xcodegen
