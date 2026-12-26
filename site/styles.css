@@ -144,6 +144,7 @@
   --warning:        #b45309;
   --danger:         #c92a2a;
   --kind-text:      #636366;
+  --kind-richtext:  #8a6840;
   --kind-url:       #0277b5;
   --kind-email:     #0e7c86;
   --kind-phone:     #0c7b6b;
@@ -152,8 +153,12 @@
   --kind-json:      #0f766e;
   --kind-uuid:      #b45309;
   --kind-code:      #0369a1;
+  --kind-creditcard: #c81e5a;
   --kind-image:     #c2410c;
   --kind-file:      #005fcc;
+  --kind-address:   #c2410c;
+  --kind-date:      #a16207;
+  --kind-tracking:  #526074;
   --kind-secret:    #c92a2a;
   color-scheme: light;
 }
