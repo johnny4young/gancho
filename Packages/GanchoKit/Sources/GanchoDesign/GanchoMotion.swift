@@ -16,11 +16,18 @@ public enum GanchoMotion {
     /// Selection, focus and chip moves: short and settled.
     public static let quick: Animation = .snappy(duration: 0.18, extraBounce: 0)
     /// Content that swaps or appears: a touch longer, no overshoot.
-    public static let smooth: Animation = .smooth(duration: 0.22)
+    public static let smooth: Animation = .smooth(duration: smoothDuration)
     /// Content that goes away: brief and accelerating.
-    public static let leave: Animation = .easeIn(duration: 0.14)
+    public static let leave: Animation = .easeIn(duration: leaveDuration)
     /// The Reduce Motion stand-in for `smooth` and `leave`.
-    public static let fade: Animation = .easeInOut(duration: 0.1)
+    public static let fade: Animation = .easeInOut(duration: fadeDuration)
+    /// Seconds behind `smooth`, `leave` and `fade`, for AppKit windows that
+    /// animate through `NSAnimationContext`.
+    public static let smoothDuration: TimeInterval = 0.22
+    public static let leaveDuration: TimeInterval = 0.14
+    public static let fadeDuration: TimeInterval = 0.1
+    /// How far a floating notice drops into place as it arrives.
+    public static let noticeTravel: CGFloat = 6
     /// A primary button under the pointer or key: scale and duration.
     public static let pressScale: CGFloat = 0.96
     public static let press: Animation = .easeOut(duration: 0.08)
@@ -50,6 +57,18 @@ public enum GanchoMotion {
 
     nonisolated public static func pressScale(reduceMotion: Bool) -> CGFloat {
         reduceMotion ? 1 : pressScale
+    }
+
+    nonisolated public static func arriveDuration(reduceMotion: Bool) -> TimeInterval {
+        reduceMotion ? fadeDuration : smoothDuration
+    }
+
+    nonisolated public static func leaveDuration(reduceMotion: Bool) -> TimeInterval {
+        reduceMotion ? fadeDuration : leaveDuration
+    }
+
+    nonisolated public static func noticeTravel(reduceMotion: Bool) -> CGFloat {
+        reduceMotion ? 0 : noticeTravel
     }
 
     /// The system setting, for code outside a view (async completions, button
@@ -99,7 +118,17 @@ public enum GanchoMotion {
     @MainActor public static func replaceUnscaled(reduceMotion: Bool) -> AnyTransition {
         guard usesBlurReplace(reduceMotion: reduceMotion) else { return .identity }
         return .asymmetric(
-            insertion: AnyTransition(BlurIn()), removal: replace(reduceMotion: reduceMotion))
+            insertion: AnyTransition(BlurIn()),
+            removal: replace(reduceMotion: reduceMotion).combined(
+                with: AnyTransition(FocusRingOut())))
+    }
+}
+
+/// Takes keyboard focus from content that is leaving: AppKit draws the focus
+/// ring above the fade, so it would outlast the control it belongs to.
+private struct FocusRingOut: Transition {
+    func body(content: Content, phase: TransitionPhase) -> some View {
+        content.disabled(!phase.isIdentity)
     }
 }
 

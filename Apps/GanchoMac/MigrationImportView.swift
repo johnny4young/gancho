@@ -11,6 +11,7 @@ import UniformTypeIdentifiers
 struct MigrationImportView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var phase: Phase = .choose
     @State private var operation: Task<Void, Never>?
@@ -22,8 +23,13 @@ struct MigrationImportView: View {
         VStack(spacing: 0) {
             header
             Divider()
-            content
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            ZStack {
+                content
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .id(phase.stage)
+                    .transition(GanchoMotion.replaceUnscaled(reduceMotion: reduceMotion))
+            }
+            .animation(GanchoMotion.smooth(reduceMotion: reduceMotion), value: phase.stage)
             Divider()
             footer
         }
@@ -267,6 +273,18 @@ extension MigrationImportView {
         case importing
         case complete(ClipMigrationCoordinator.Summary)
         case failed(FailureReason)
+
+        /// Which screen shows, without what it carries.
+        var stage: Int {
+            switch self {
+            case .choose: 0
+            case .checking: 1
+            case .review: 2
+            case .importing: 3
+            case .complete: 4
+            case .failed: 5
+            }
+        }
     }
 
     private enum FailureReason {

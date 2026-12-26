@@ -7,14 +7,16 @@ import Testing
 struct DesignTokenGuardTests {
     static let curves = "snappy|easeIn|easeOut|easeInOut|linear|spring|bouncy|smooth"
 
-    /// A literal curve, a bare `withAnimation {`, or a raw token that skips
-    /// its `reduceMotion:` function animates regardless of Reduce Motion.
+    /// A literal curve, a bare `withAnimation {`, a raw token that skips its
+    /// `reduceMotion:` function, or an AppKit animation with a literal duration
+    /// animates regardless of Reduce Motion.
     @Test func appsUseMotionTokens() throws {
         let pattern = [
             #"\.("# + Self.curves + #")\(duration:"#,
             #"withAnimation\s*\{"#,
             #"(withAnimation|\.animation)\([^,)]*(?<!GanchoMotion)\.("# + Self.curves + #")\b"#,
-            #"GanchoMotion\.(quick|smooth|leave|fade|tick)\b(?!\()"#
+            #"GanchoMotion\.(quick|smooth|leave|fade|tick)\b(?!\()"#,
+            #"\.duration\s*=\s*(0\.\d*[1-9]|[1-9])"#
         ].joined(separator: "|")
         let design = LocalizationTests.repoRoot
             .appendingPathComponent("Packages/GanchoKit/Sources/GanchoDesign")
@@ -214,6 +216,30 @@ struct DesignTokenGuardTests {
         }
         #expect(strokes >= 2, "the surface and elevation strokes are scanned")
         #expect(offenders.isEmpty, "add .allowsHitTesting(false): \(offenders)")
+    }
+
+    /// The Mac's branded windows and notices set text in the type roles; a
+    /// system `.font(` there may only size a symbol.
+    @Test func brandedSurfacesSetTextInTheTypeRoles() throws {
+        let files = [
+            "OnboardingView", "OnboardingView+Steps", "OnboardingShortcutsStep", "PaywallView",
+            "MigrationImportView", "MigrationImportComponents", "ToastPresenter", "CopyHUD"
+        ]
+        var offenders: [String] = []
+        for file in files {
+            let url = LocalizationTests.repoRoot
+                .appendingPathComponent("Apps/GanchoMac/\(file).swift")
+            let lines = try String(contentsOf: url, encoding: .utf8)
+                .split(separator: "\n", omittingEmptySubsequences: false)
+                .map { $0.trimmingCharacters(in: .whitespaces) }
+            for (index, line) in lines.enumerated()
+            where line.contains(".font(") && !line.contains(".font(GanchoType.") {
+                let sizesASymbol =
+                    line.hasPrefix(".font(") && index > 0 && lines[index - 1].hasPrefix("Image(")
+                if !sizesASymbol { offenders.append("\(file).swift:\(index + 1)") }
+            }
+        }
+        #expect(offenders.isEmpty, "use panelFont or GanchoType: \(offenders)")
     }
 
     static func matches(
