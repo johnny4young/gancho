@@ -183,4 +183,42 @@ struct MCPServerTests {
             #expect(reply?.id == .null)
         }
     }
+
+    @Test(
+        "stdio run() skips blank lines, emits compact single-line replies, drops notifications, and stops on EOF"
+    )
+    func stdioRunFramingEndToEnd() async throws {
+        let transport = MCPStdioTransport(server: try await server(enabled: true))
+        let inPipe = Pipe()
+        let outPipe = Pipe()
+
+        let wireInput = [
+            "",
+            "   ",
+            #"{"jsonrpc":"2.0","method":"notifications/initialized"}"#,
+            #"{"jsonrpc":"2.0","id":1,"method":"ping"}"#,
+            #"{"jsonrpc":"2.0","id":"req-2","method":"ping"}"#,
+            ""
+        ].joined(separator: "\n")
+
+        try inPipe.fileHandleForWriting.write(contentsOf: Data(wireInput.utf8))
+        try inPipe.fileHandleForWriting.close()
+
+        await transport.run(
+            input: inPipe.fileHandleForReading, output: outPipe.fileHandleForWriting)
+        try outPipe.fileHandleForWriting.close()
+
+        let rawOutput = try outPipe.fileHandleForReading.readToEnd() ?? Data()
+        let text = try #require(String(bytes: rawOutput, encoding: .utf8))
+        #expect(text.hasSuffix("\n"))
+        let lines = text.split(separator: "\n", omittingEmptySubsequences: false).dropLast()
+        // Exactly two replies (notifications emit zero bytes; blank lines are skipped).
+        #expect(lines.count == 2)
+        for (index, line) in lines.enumerated() {
+            let decoded = try JSONDecoder().decode(
+                JSONValue.self, from: Data(line.utf8))
+            #expect(decoded["result"] == .object([:]))
+            #expect(decoded["id"] == (index == 0 ? .int(1) : .string("req-2")))
+        }
+    }
 }

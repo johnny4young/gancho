@@ -93,15 +93,22 @@
             #expect(try pixels(details, .geist) == pixels(details, .monospace))
         }
 
-        @Test("Masked previews never expose content in the rendered tree")
+        @Test("Masked clips never expose unmasked preview text through presentation")
         func maskedCard() {
             let secret = ClipItem(
-                kind: .secret, preview: "●●●● 6789", contentHash: "h2", isSensitive: true)
+                kind: .secret, preview: "raw-secret-payload-9876", contentHash: "h2",
+                isSensitive: true)
+            let jwt = ClipItem(
+                kind: .jwt, preview: "eyJhbGciOiJIUzI1NiJ9.payload.sig", contentHash: "h3",
+                isSensitive: false)
+
+            let secretDisplay = ClipSafePresentation.displayText(for: secret)
+            #expect(!secretDisplay.contains("raw-secret-payload"))
+            let jwtDisplay = ClipSafePresentation.displayText(for: jwt)
+            #expect(!jwtDisplay.contains("eyJhbGciOiJIUzI1NiJ9"))
+
             let image = render(ClipCard(item: secret), dark: false)
             #expect((image?.width ?? 0) > 0)
-            // The view consumes the STORED preview — masking is guaranteed
-            // upstream (SensitiveMasking); this asserts the contract input.
-            #expect(secret.preview.hasPrefix("●●●●"))
         }
 
         @Test("Single-line rows stay compact at 40 pt and two-line rows stay under 50 pt")

@@ -94,7 +94,8 @@
         writer: SpyWriter, poster: SpyPoster, trusted: Bool, keyCode: CGKeyCode = 9,
         concealedLifetime: Duration = PasteBackService.defaultConcealedLifetime,
         conceals: @escaping @Sendable (String) -> Bool = { _ in false },
-        onSecret: @escaping @MainActor (Bool) -> Void = { _ in }
+        onSecret: @escaping @MainActor (Bool) -> Void = { _ in },
+        sleep: @escaping @MainActor (Duration) async -> Void = { _ in await Task.yield() }
     ) -> PasteBackService {
         PasteBackService(
             copier: SecretAwareCopier(
@@ -103,7 +104,8 @@
             poster: poster,
             keyCodeForV: { keyCode },
             isAccessibilityTrusted: { trusted },
-            concealedLifetime: concealedLifetime)
+            concealedLifetime: concealedLifetime,
+            sleep: sleep)
     }
 
     @Suite("PasteBackService — synthetic ⌘V")
@@ -317,12 +319,16 @@
             let writer = SpyWriter()
             writer.current = "what was there before"
             let poster = SpyPoster()
-            let service = makeService(writer: writer, poster: poster, trusted: true)
+            let service = makeService(
+                writer: writer, poster: poster, trusted: true,
+                sleep: { _ in
+                    writer.simulateExternalCopy()
+                })
 
             service.paste(.text("new content"), restorePrevious: true)
-            writer.simulateExternalCopy()
+            await Task.yield()
+            await Task.yield()
 
-            try? await Task.sleep(for: .milliseconds(400))
             #expect(writer.writes.map(\.content) == [.text("new content")])
         }
 
