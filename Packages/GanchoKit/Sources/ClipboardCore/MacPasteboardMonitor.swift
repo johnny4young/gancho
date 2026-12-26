@@ -100,13 +100,27 @@
         /// Center surfaces this so users can audit read behavior).
         public private(set) var lastContentReadAt: Date?
 
+        private final class NotificationObserverToken: @unchecked Sendable {
+            private let center: NotificationCenter
+            private let token: any NSObjectProtocol
+
+            init(center: NotificationCenter, token: any NSObjectProtocol) {
+                self.center = center
+                self.token = token
+            }
+
+            deinit {
+                center.removeObserver(token)
+            }
+        }
+
         private let reader: any PasteboardReading
         private let activity: any UserActivitySource
         private let accessPolicy: any PasteboardAccessPolicy
         private let consentWaitThreshold: Duration
         private let frontmostApp: () -> String?
         private var pollTask: Task<Void, Never>?
-        private var activationObserver: (any NSObjectProtocol)?
+        private var activationObserver: NotificationObserverToken?
         private var pendingRead: Task<Void, Never>?
         private struct PendingReadRequest {
             let change: PasteboardCapture.ChangeStamp
@@ -202,8 +216,8 @@
             center: NotificationCenter = .default,
             allowed: @escaping @MainActor () -> Bool = { true }
         ) {
-            activationObserver.map(center.removeObserver)
-            activationObserver = center.addObserver(
+            activationObserver = nil
+            let token = center.addObserver(
                 forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main
             ) { [weak self] _ in
                 MainActor.assumeIsolated {
@@ -213,6 +227,7 @@
                     self.recheckAccess()
                 }
             }
+            activationObserver = NotificationObserverToken(center: center, token: token)
         }
 
         /// Re-evaluates the OS pasteboard permission (e.g. after the user

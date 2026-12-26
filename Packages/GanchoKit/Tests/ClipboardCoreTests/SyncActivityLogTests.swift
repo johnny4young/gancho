@@ -69,4 +69,22 @@ struct SyncActivityLogTests {
         #expect(recorder.countsByReason(since: .distantPast).values.reduce(0, +) == ignoredTotal)
         #expect(recorder.recentSyncEvents(limit: syncTotal).count == syncTotal)
     }
+
+    @Test("Buffers stay bounded and drop oldest entries when full")
+    func boundedHistoryDropsOldest() {
+        let recorder = InMemoryPrivacyEventRecorder(maxEvents: 3, maxSyncEvents: 2)
+        for index in 0..<5 {
+            recorder.record(
+                IgnoredCaptureEvent(
+                    reason: .sensitiveType,
+                    occurredAt: Date(timeIntervalSince1970: Double(index))))
+            recorder.record(
+                sync: SyncActivityEvent(
+                    kind: .synced,
+                    occurredAt: Date(timeIntervalSince1970: Double(index))))
+        }
+        #expect(recorder.allEvents().map(\.occurredAt.timeIntervalSince1970) == [2, 3, 4])
+        #expect(
+            recorder.recentSyncEvents(limit: 10).map(\.occurredAt.timeIntervalSince1970) == [4, 3])
+    }
 }

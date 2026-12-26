@@ -66,6 +66,7 @@ extension GRDBClipboardStore {
         let now = Date.now
         return try await writer.read { db -> Data in
             var csv = ClipExporter.csvHeader
+            let formatter = ISO8601DateFormatter()
             let cursor =
                 try ClipRow
                 .filter(sql: Self.unexpiredPredicate, arguments: [now])
@@ -73,7 +74,7 @@ extension GRDBClipboardStore {
                 .fetchCursor(db)
             while let row = try cursor.next() {
                 if excludeSensitive && row.requiresProtectedExport { continue }
-                csv += ClipExporter.csvLine(for: row)
+                csv += ClipExporter.csvLine(for: row, formatter: formatter)
             }
             return Data(csv.utf8)
         }

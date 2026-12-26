@@ -17,6 +17,16 @@ public enum PIIRedactor {
         let placeholder: String
     }
 
+    private static let ssnPattern: NSRegularExpression = {
+        // swiftlint:disable:next force_try
+        try! NSRegularExpression(pattern: #"\b\d{3}-\d{2}-\d{4}\b"#)
+    }()
+
+    private static let cardDigitRunPattern: NSRegularExpression = {
+        // swiftlint:disable:next force_try
+        try! NSRegularExpression(pattern: #"\b\d(?:[ -]?\d){12,18}\b"#)
+    }()
+
     /// Returns `text` with every detected PII span replaced by a typed
     /// placeholder. Over-redaction is the safe failure mode, so detectors lean
     /// inclusive (e.g. any Luhn-valid 13–19 digit run is treated as a card).
@@ -29,8 +39,8 @@ public enum PIIRedactor {
         // Structured numbers first, so an SSN/card label wins an exact-overlap
         // tie against NSDataDetector's looser phone match.
         spans.append(
-            contentsOf: regexSpans(#"\b\d{3}-\d{2}-\d{4}\b"#, in: text, full: full, as: "[ssn]"))
-        for range in regexRanges(#"\b\d(?:[ -]?\d){12,18}\b"#, in: text, full: full) {
+            contentsOf: regexSpans(Self.ssnPattern, in: text, full: full, as: "[ssn]"))
+        for range in regexRanges(Self.cardDigitRunPattern, in: text, full: full) {
             let digits = ns.substring(with: range).filter(\.isNumber)
             if (13...19).contains(digits.count), Luhn.validates(digits) {
                 spans.append(Span(range: range, placeholder: "[card]"))
@@ -100,15 +110,15 @@ public enum PIIRedactor {
         return result
     }
 
-    private static func regexRanges(_ pattern: String, in text: String, full: NSRange) -> [NSRange]
-    {
-        guard let regex = try? NSRegularExpression(pattern: pattern) else { return [] }
-        return regex.matches(in: text, range: full).map(\.range)
+    private static func regexRanges(
+        _ regex: NSRegularExpression, in text: String, full: NSRange
+    ) -> [NSRange] {
+        regex.matches(in: text, range: full).map(\.range)
     }
 
     private static func regexSpans(
-        _ pattern: String, in text: String, full: NSRange, as placeholder: String
+        _ regex: NSRegularExpression, in text: String, full: NSRange, as placeholder: String
     ) -> [Span] {
-        regexRanges(pattern, in: text, full: full).map { Span(range: $0, placeholder: placeholder) }
+        regexRanges(regex, in: text, full: full).map { Span(range: $0, placeholder: placeholder) }
     }
 }

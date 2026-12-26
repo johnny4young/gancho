@@ -22,17 +22,54 @@ public enum WordDiff {
         guard before.count <= maximumTokens, after.count <= maximumTokens else {
             return [Segment(kind: .removed, text: old), Segment(kind: .added, text: new)]
         }
-        // Longest common subsequence over the tokens.
-        var table = Array(
-            repeating: Array(repeating: 0, count: after.count + 1), count: before.count + 1)
+
+        // Trim identical prefix and suffix tokens so typical small edits skip
+        // the quadratic LCS table on untouched text.
+        var prefix = 0
+        let minCount = min(before.count, after.count)
+        while prefix < minCount, before[prefix] == after[prefix] { prefix += 1 }
+
+        var suffix = 0
+        while suffix < minCount - prefix,
+            before[before.count - 1 - suffix] == after[after.count - 1 - suffix]
+        {
+            suffix += 1
+        }
+
+        var segments: [Segment] = []
+        if prefix > 0 {
+            append(.same, before[..<prefix].joined(), to: &segments)
+        }
+
+        let midBefore = Array(before[prefix..<(before.count - suffix)])
+        let midAfter = Array(after[prefix..<(after.count - suffix)])
+        if !midBefore.isEmpty || !midAfter.isEmpty {
+            appendLCSDiff(before: midBefore, after: midAfter, to: &segments)
+        }
+
+        if suffix > 0 {
+            append(.same, before[(before.count - suffix)...].joined(), to: &segments)
+        }
+        return segments
+    }
+
+    private static func appendLCSDiff(
+        before: [String], after: [String], to segments: inout [Segment]
+    ) {
+        // Flat UInt16 DP buffer (maximumTokens = 2_000 fits well inside UInt16)
+        // avoids 2_001 nested array allocations and cuts peak memory 4x.
+        let cols = after.count + 1
+        var table = [UInt16](repeating: 0, count: (before.count + 1) * cols)
         for i in stride(from: before.count - 1, through: 0, by: -1) {
+            let row = i * cols
+            let nextRow = (i + 1) * cols
             for j in stride(from: after.count - 1, through: 0, by: -1) {
-                table[i][j] =
+                table[row + j] =
                     before[i] == after[j]
-                    ? table[i + 1][j + 1] + 1 : max(table[i + 1][j], table[i][j + 1])
+                    ? table[nextRow + j + 1] + 1
+                    : max(table[nextRow + j], table[row + j + 1])
             }
         }
-        var segments: [Segment] = []
         var i = 0
         var j = 0
         while i < before.count || j < after.count {
@@ -40,7 +77,10 @@ public enum WordDiff {
                 append(.same, before[i], to: &segments)
                 i += 1
                 j += 1
-            } else if j < after.count, i == before.count || table[i][j + 1] >= table[i + 1][j] {
+            } else if j < after.count,
+                i == before.count
+                    || table[i * cols + j + 1] >= table[(i + 1) * cols + j]
+            {
                 append(.added, after[j], to: &segments)
                 j += 1
             } else {
@@ -48,7 +88,6 @@ public enum WordDiff {
                 i += 1
             }
         }
-        return segments
     }
 
     /// Words with their trailing whitespace.

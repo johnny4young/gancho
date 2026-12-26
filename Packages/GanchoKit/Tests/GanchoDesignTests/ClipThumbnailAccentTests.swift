@@ -75,7 +75,7 @@ struct ClipThumbnailAccentTests {
             ClipThumbnailStore.thumbnailPNGData(
                 from: pngData(solidImage(red: 1, green: 0, blue: 0)), maxPixel: 4))
         let decoded = try #require(ClipThumbnailStore.decodeThumbnail(from: png, maxPixel: 4))
-        #expect(!decoded.png.isEmpty)
+        #expect(decoded.image.width > 0 && decoded.image.height > 0)
         #expect(decoded.accent?.red ?? 0 > 0.9)
         #expect(decoded.palette.map(\.red) == [255])
     }

@@ -23,10 +23,10 @@ enum ClipExporter {
 
     /// One escaped CSV record for `row`, terminated by a newline — same field
     /// order, escaping, and trailing newline the store emitted inline before.
-    /// The `createdAt` value renders through a default ``ISO8601DateFormatter``,
-    /// matching the store's per-read formatter byte-for-byte.
-    static func csvLine(for row: ClipRow) -> String {
-        let formatter = ISO8601DateFormatter()
+    /// Callers streaming many rows can reuse a single ``ISO8601DateFormatter``.
+    static func csvLine(
+        for row: ClipRow, formatter: ISO8601DateFormatter = ISO8601DateFormatter()
+    ) -> String {
         let fields = [
             row.id, formatter.string(from: row.createdAt), row.kind, row.title,
             row.preview, row.contentHash, row.sourceAppBundleID ?? "",
