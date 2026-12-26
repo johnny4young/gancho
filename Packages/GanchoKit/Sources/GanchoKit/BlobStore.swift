@@ -70,7 +70,7 @@ public struct BlobStore: Sendable {
     @discardableResult
     public func write(_ data: Data) throws -> String {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        let hash = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+        let hash = ContentDigest.sha256Hex(of: data)
         let file = blobURL(for: hash)
         // A file left by an earlier store generation may be sealed under a key
         // this store no longer has; reusing it would make the new row unreadable.

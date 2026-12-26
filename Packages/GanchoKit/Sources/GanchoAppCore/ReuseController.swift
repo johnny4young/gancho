@@ -189,10 +189,6 @@ public final class ReuseController {
         stack.move(fromOffsets: source, toOffset: destination)
     }
 
-    public func popNextFromStack() -> ClipItem? {
-        stack.takeNext()
-    }
-
     /// Hands `deliver` the next stack clip that can still be pasted, or nil.
     /// Presses run one at a time, so pastes keep the stack's order.
     @discardableResult

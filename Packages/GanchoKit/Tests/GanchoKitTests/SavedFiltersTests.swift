@@ -93,13 +93,13 @@ struct SavedFiltersTests {
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let rule = SmartCollectionRule(name: "Legacy")
-        SmartCollectionRule.saveAll([rule], to: defaults)
+        defaults.set(try JSONEncoder().encode([rule]), forKey: SmartCollectionRule.defaultsKey)
         try await SavedFilterMigration.migrate(from: defaults, to: store)
         #expect(defaults.data(forKey: "smart-collections") == nil)
         var edited = rule
         edited.name = "Edited after migration"
         try await store.saveFilter(edited)
-        SmartCollectionRule.saveAll([rule], to: defaults)
+        defaults.set(try JSONEncoder().encode([rule]), forKey: SmartCollectionRule.defaultsKey)
         try await SavedFilterMigration.migrate(from: defaults, to: store)
         #expect(try await store.savedFilters() == [edited])
         defaults.set(Data([1, 2]), forKey: "smart-collections")

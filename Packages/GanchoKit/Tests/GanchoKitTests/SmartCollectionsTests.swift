@@ -40,14 +40,4 @@ struct SmartCollectionsTests {
         let pinnedOnly = SmartCollectionRule(name: "Pinned", pinnedOnly: true)
         #expect(try await store.items(matching: pinnedOnly).map(\.preview) == ["meeting notes"])
     }
-
-    @Test("Rules persist through defaults")
-    func rulePersistence() throws {
-        let suite = "smart-test-\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
-        let rules = [SmartCollectionRule(name: "Links", kinds: [.url])]
-        SmartCollectionRule.saveAll(rules, to: defaults)
-        #expect(SmartCollectionRule.loadAll(from: defaults) == rules)
-    }
 }
