@@ -48,4 +48,21 @@ struct InMemoryClipboardStoreTests {
         let items = try await store.items()
         #expect(items.isEmpty)
     }
+
+    @Test("exportCSV neutralizes spreadsheet formula injection and quotes commas")
+    func exportCSVEscapesFormulasAndCommas() async throws {
+        let store = InMemoryClipboardStore()
+        for preview in ["=CMD|' /C calc'!A0", "+1+1", "-2+3", "@SUM(A1:A2)", "a, \"quoted\" b"] {
+            try await store.insert(
+                ClipItem(preview: preview, contentHash: ClipItem.hash(of: preview, kind: .text)))
+        }
+        let csv = try #require(String(bytes: try await store.exportCSV(), encoding: .utf8))
+        let rows = csv.split(separator: "\n").dropFirst()
+        #expect(rows.count == 5)
+        #expect(csv.contains(",'=CMD|' /C calc'!A0\n"))
+        #expect(csv.contains(",'+1+1\n"))
+        #expect(csv.contains(",'-2+3\n"))
+        #expect(csv.contains(",'@SUM(A1:A2)\n"))
+        #expect(csv.contains(",\"a, \"\"quoted\"\" b\"\n"))
+    }
 }

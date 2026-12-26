@@ -98,4 +98,48 @@ struct ModelInputSanitizerTests {
             "key: sk-test-gancho-4242424242424242 and card 4242 4242 4242 4242")
         #expect(ModelInputSanitizer.sanitized(once) == once)
     }
+
+    @Test("Every structured secret family detected by SensitiveDataDetector is redacted")
+    func parityWithSensitiveDataDetector() {
+        let alnum36 = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+        let samples: [(label: String, secret: String)] = [
+            ("Stripe live", "sk_" + "live_51AbCdEfGhIjKlMnOpQrStUv"),
+            ("Stripe restricted", "rk_" + "test_99ZxYwVuTsRqPoNmLkJiHg"),
+            ("GitHub OAuth", "gh" + "o_" + alnum36),
+            ("GitHub user", "gh" + "u_" + alnum36),
+            ("GitHub server", "gh" + "s_" + alnum36),
+            ("GitHub refresh", "gh" + "r_" + alnum36),
+            ("AWS STS", "AS" + "IAIOSFODNN7EXAMPLE"),
+            ("Google API", "AI" + "zaSyDaGmWKa4JsXZ-HjGw7ISLn_3namBGewQe"),
+            ("npm token", "np" + "m_" + alnum36),
+            (
+                "Slack webhook",
+                "https://hooks.slack.com/" + "services/T00000000/B00000000/XXXXXXXXXXXXXXXXXXXXXXXX"
+            ),
+            (
+                "Azure connection key",
+                "AccountKey=" + "dGVzdGtleWZvcmF6dXJlc3RvcmFnZWNvbm5lY3Rpb25zdHJpbmc="
+            )
+        ]
+        for sample in samples {
+            let input = "memo before \(sample.secret) memo after"
+            let output = ModelInputSanitizer.sanitized(input)
+            #expect(!output.contains(sample.secret), "leaked \(sample.label): \(output)")
+            #expect(
+                output.contains(ModelInputSanitizer.placeholder),
+                "missing placeholder for \(sample.label)")
+            #expect(output.contains("memo before") && output.contains("memo after"))
+        }
+
+        let pgp = """
+            note
+            -----BEGIN PGP PRIVATE KEY BLOCK-----
+            lQOYBGX...secretbody...
+            -----END PGP PRIVATE KEY BLOCK-----
+            end
+            """
+        let sanitizedPGP = ModelInputSanitizer.sanitized(pgp)
+        #expect(!sanitizedPGP.contains("secretbody"))
+        #expect(sanitizedPGP.contains("note") && sanitizedPGP.contains("end"))
+    }
 }
