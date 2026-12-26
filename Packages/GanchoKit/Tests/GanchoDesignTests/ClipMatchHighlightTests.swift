@@ -99,6 +99,16 @@ struct ClipMatchHighlightTests {
         #expect(underlined == ["source"])
     }
 
+    @Test("Multiple matches including accented and emoji characters mark exact ranges linearly")
+    func multiMatchAttributesWithEmoji() {
+        let marked = ClipMatchHighlight.marked(
+            AttributedString("🇨🇴 café one, café two, café three"),
+            match: .words("cafe"))
+        let underlined = marked.runs.filter { $0.swiftUI.underlineStyle != nil }
+            .map { String(marked[$0.range].characters) }
+        #expect(underlined == ["café", "café", "café"])
+    }
+
     @Test("A masked row never carries the match; an ordinary one does")
     func maskedRowsNeverMark() {
         let secret = ClipItem(kind: .secret, title: "launch key", contentHash: "s")

@@ -77,21 +77,44 @@ public protocol PrivacyEventRecording: Sendable {
 
 /// Thread-safe in-memory recorder (also the test double).
 public final class InMemoryPrivacyEventRecorder: PrivacyEventRecording {
+    public static let defaultMaxEvents = 10_000
+    public static let defaultMaxSyncEvents = 512
+
     private struct State: Sendable {
         var events: [IgnoredCaptureEvent] = []
         var syncEvents: [SyncActivityEvent] = []
     }
 
+    private let maxEvents: Int
+    private let maxSyncEvents: Int
     private let state = Mutex(State())
 
-    public init() {}
+    public init(
+        maxEvents: Int = defaultMaxEvents,
+        maxSyncEvents: Int = defaultMaxSyncEvents
+    ) {
+        self.maxEvents = max(1, maxEvents)
+        self.maxSyncEvents = max(1, maxSyncEvents)
+    }
 
     public func record(_ event: IgnoredCaptureEvent) {
-        state.withLock { $0.events.append(event) }
+        let cap = maxEvents
+        state.withLock {
+            $0.events.append(event)
+            if $0.events.count > cap {
+                $0.events.removeFirst($0.events.count - cap)
+            }
+        }
     }
 
     public func record(sync event: SyncActivityEvent) {
-        state.withLock { $0.syncEvents.append(event) }
+        let cap = maxSyncEvents
+        state.withLock {
+            $0.syncEvents.append(event)
+            if $0.syncEvents.count > cap {
+                $0.syncEvents.removeFirst($0.syncEvents.count - cap)
+            }
+        }
     }
 
     public func recentSyncEvents(limit: Int) -> [SyncActivityEvent] {

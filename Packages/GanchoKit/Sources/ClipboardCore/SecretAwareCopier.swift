@@ -34,6 +34,7 @@
         private var pending: PendingCheck?
         /// The change count of the last secret written, until it is cleared.
         private var secretChange: Int?
+        private var clearTask: Task<Void, Never>?
 
         /// A copy written concealed whose check has not ended.
         private struct PendingCheck {
@@ -170,6 +171,8 @@
         /// check has not ended stays concealed and on this Mac: it may be clean,
         /// so it is neither thrown away nor made an ordinary copy.
         public func clearSecretBeforeQuitting() {
+            clearTask?.cancel()
+            clearTask = nil
             guard let secretChange else { return }
             writer.clear(ifUnchangedSince: secretChange)
         }
@@ -178,9 +181,12 @@
         /// It runs on the main actor, like every copy, so none can start between
         /// the change-count check and the clear.
         func scheduleClear(ofSecretWrittenAt change: Int, after lifetime: Duration) {
+            clearTask?.cancel()
             secretChange = change
-            Task {
+            let writer = self.writer
+            clearTask = Task {
                 try? await Task.sleep(for: lifetime)
+                guard !Task.isCancelled else { return }
                 writer.clear(ifUnchangedSince: change)
             }
         }

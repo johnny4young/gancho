@@ -14,10 +14,10 @@ enum CLIPolicy {
         let label: String
         if let category = detector.detect(text) {
             label = category.rawValue
-        } else if detector.shouldConceal(text) {
-            label = RuleClassifier().classify(text).rawValue
         } else {
-            return nil
+            let kind = RuleClassifier().classify(text)
+            guard kind.prefersMaskedPreview else { return nil }
+            label = kind.rawValue
         }
         return "gancho save: the content looks like a secret (\(label)); "
             + "pass --allow-secret to save it anyway."

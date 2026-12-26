@@ -30,6 +30,25 @@ struct WordDiffTests {
         #expect(WordDiff.diff("old", "") == [.init(kind: .removed, text: "old")])
     }
 
+    @Test(
+        "Common prefix and suffix trimming preserves exact diffs for mid-text, insertion, and deletion edits"
+    )
+    func affixTrimmingPreservesExactDiff() {
+        let pairs: [(String, String)] = [
+            ("alpha beta gamma delta", "alpha beta EPSILON delta"),
+            ("alpha beta gamma", "alpha beta EXTRA gamma"),
+            ("alpha beta EXTRA gamma", "alpha beta gamma"),
+            ("same prefix only", "same prefix changed tail"),
+            ("changed head same suffix", "new head same suffix"),
+            ("a a a b a a", "a a b a a")
+        ]
+        for (old, new) in pairs {
+            let segments = WordDiff.diff(old, new)
+            #expect(side(segments, dropping: .added) == old)
+            #expect(side(segments, dropping: .removed) == new)
+        }
+    }
+
     @Test("Very long texts fall back to a whole replacement")
     func longFallback() {
         let old = Array(repeating: "a", count: WordDiff.maximumTokens + 1).joined(separator: " ")
