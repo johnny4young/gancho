@@ -10,6 +10,9 @@ public struct IconActionButton: View {
     let role: ButtonRole?
     let action: () -> Void
     @Environment(\.panelTypeScale) private var typeScale
+    @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var isHovered = false
 
     public init(
         _ title: LocalizedStringKey, systemImage: String, identifier: String,
@@ -28,9 +31,17 @@ public struct IconActionButton: View {
             Image(systemName: systemImage)
                 .panelFont(.callout)
                 .frame(minWidth: targetSize, minHeight: targetSize)
+                .background(
+                    GanchoTokens.Palette.controlFill.opacity(isHovered && isEnabled ? 1 : 0),
+                    in: RoundedRectangle(cornerRadius: GanchoTokens.Radius.sm, style: .continuous)
+                )
                 .contentShape(Rectangle())
         }
         .buttonStyle(.borderless)
+        #if os(macOS)
+            .onHover { isHovered = $0 }
+            .animation(GanchoMotion.quick(reduceMotion: reduceMotion), value: isHovered)
+        #endif
         .help(help ?? title)
         .accessibilityLabel(Text(title))
         .accessibilityIdentifier(identifier)

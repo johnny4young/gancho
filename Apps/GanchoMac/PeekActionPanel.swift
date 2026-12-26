@@ -30,7 +30,6 @@ struct PeekActionPanel: View {
     }
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: GanchoTokens.Radius.lg, style: .continuous)
         let filtered = self.filtered
         let rows = filtered.flatMap(\.rows)
         VStack(spacing: 0) {
@@ -41,14 +40,7 @@ struct PeekActionPanel: View {
             footer
         }
         .frame(maxWidth: 336, maxHeight: .infinity)
-        // Opaque, not ganchoSurface: no glass inside the glass panel.
-        .background(GanchoTokens.Palette.surface(.card), in: shape)
-        .overlay {
-            shape.strokeBorder(
-                GanchoTokens.Palette.hairline, lineWidth: GanchoTokens.Stroke.hairline)
-        }
-        .clipShape(shape)
-        .ganchoElevation(.overlay, cornerRadius: GanchoTokens.Radius.lg)
+        .ganchoOverlayCard()
         // Return runs the highlight, so it starts on a row that can run.
         .onChange(of: query, initial: true) { _, _ in
             highlighted = rows.firstIndex(where: isEnabled) ?? 0

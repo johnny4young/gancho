@@ -32,6 +32,13 @@ struct DesignTokenGuardTests {
         #expect(offenders.isEmpty, "use ganchoElevation: \(offenders)")
     }
 
+    /// An overlay that builds its own surface drifts from the others: edge,
+    /// shadow and the no-glass-in-glass rule live in `ganchoOverlayCard`.
+    @Test func overlaysUseTheSharedCard() throws {
+        let offenders = try Self.matches(of: #"ganchoElevation\(\s*\.overlay"#)
+        #expect(offenders.isEmpty, "use ganchoOverlayCard: \(offenders)")
+    }
+
     /// The warning hue and the system tints fail 4.5:1 as text on light
     /// surfaces, also inside a ternary. Widgets are skipped: the system renders
     /// their tint.

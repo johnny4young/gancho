@@ -128,11 +128,7 @@ struct SearchTokenPopover: View {
         }
         .padding(6)
         .frame(width: 280, alignment: .leading)
-        .background(
-            GanchoTokens.Palette.surface(.card),
-            in: RoundedRectangle(cornerRadius: GanchoTokens.Radius.md, style: .continuous)
-        )
-        .ganchoElevation(.overlay, cornerRadius: GanchoTokens.Radius.md)
+        .ganchoOverlayCard(radius: GanchoTokens.Radius.md)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("search-token-popover")
     }

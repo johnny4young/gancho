@@ -6,7 +6,6 @@ import SwiftUI
 /// before anything uploads; one that already did is asked whether to keep going.
 struct SyncOptInPrompt: View {
     @Environment(AppModel.self) private var model
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var pendingClips: Int?
 
     private var alreadySyncing: Bool { model.syncOptIn == .alreadySyncing }
@@ -14,11 +13,8 @@ struct SyncOptInPrompt: View {
     var body: some View {
         // One question at a time.
         if model.isSyncOptInPromptPresented, !model.isTelemetryConsentPromptPresented {
-            card
+            PanelModalLayer(backdrop: .none) { card }
                 .task { pendingClips = try? await model.grdbForEngines?.pendingUploadCount() }
-                .transition(
-                    GanchoMotion.travel(
-                        .opacity.combined(with: .scale(scale: 0.96)), reduceMotion: reduceMotion))
         }
     }
 
@@ -52,8 +48,7 @@ struct SyncOptInPrompt: View {
         }
         .padding(GanchoTokens.Spacing.lg)
         .frame(width: 440)
-        .ganchoSurface(radius: GanchoTokens.Radius.lg)
-        .ganchoElevation(.overlay, cornerRadius: GanchoTokens.Radius.lg)
+        .ganchoOverlayCard()
         .accessibilityElement(children: .contain)
         .accessibilityAddTraits(.isModal)
         .accessibilityIdentifier("sync-opt-in-prompt")

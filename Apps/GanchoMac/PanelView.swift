@@ -797,37 +797,37 @@ struct PanelView: View {
 
     @ViewBuilder private var telemetryConsentPrompt: some View {
         if model.isTelemetryConsentPromptPresented {
-            VStack(alignment: .leading, spacing: GanchoTokens.Spacing.md) {
-                Label("Help improve Gancho?", systemImage: "chart.bar.xaxis")
-                    .panelFont(.headline)
-                Text(
-                    // swiftlint:disable:next line_length
-                    "Gancho can share anonymous feature counts and broad performance buckets. It never sends clipboard content, titles, searches, or source-app names."
-                )
-                .panelFont(.callout)
-                .foregroundStyle(.secondary)
-                HStack {
-                    Button("Keep disabled") {
-                        model.setTelemetryConsent(.disabled)
-                    }
-                    Button("Allow anonymous diagnostics") {
-                        model.setTelemetryConsent(.enabled)
-                    }
-                }
-                .buttonStyle(GanchoButtonStyle(.secondary))
-            }
-            .padding(GanchoTokens.Spacing.lg)
-            // Both Spanish choices fit side by side at this width.
-            .frame(width: 480)
-            .ganchoSurface(radius: GanchoTokens.Radius.lg)
-            .ganchoElevation(.overlay, cornerRadius: GanchoTokens.Radius.lg)
-            .accessibilityElement(children: .contain)
-            .accessibilityAddTraits(.isModal)
-            .accessibilityIdentifier("telemetry-consent-prompt")
-            .transition(
-                GanchoMotion.travel(
-                    .opacity.combined(with: .scale(scale: 0.96)), reduceMotion: reduceMotion))
+            PanelModalLayer(backdrop: .none) { telemetryConsentCard }
         }
+    }
+
+    private var telemetryConsentCard: some View {
+        VStack(alignment: .leading, spacing: GanchoTokens.Spacing.md) {
+            Label("Help improve Gancho?", systemImage: "chart.bar.xaxis")
+                .panelFont(.headline)
+            Text(
+                // swiftlint:disable:next line_length
+                "Gancho can share anonymous feature counts and broad performance buckets. It never sends clipboard content, titles, searches, or source-app names."
+            )
+            .panelFont(.callout)
+            .foregroundStyle(.secondary)
+            HStack {
+                Button("Keep disabled") {
+                    model.setTelemetryConsent(.disabled)
+                }
+                Button("Allow anonymous diagnostics") {
+                    model.setTelemetryConsent(.enabled)
+                }
+            }
+            .buttonStyle(GanchoButtonStyle(.secondary))
+        }
+        .padding(GanchoTokens.Spacing.lg)
+        // Both Spanish choices fit side by side at this width.
+        .frame(width: 480)
+        .ganchoOverlayCard()
+        .accessibilityElement(children: .contain)
+        .accessibilityAddTraits(.isModal)
+        .accessibilityIdentifier("telemetry-consent-prompt")
     }
 
     /// Search, then one rail (boards · types · apps · save filter), across the
@@ -1334,21 +1334,17 @@ struct PanelView: View {
             .boardDropTarget(board, ring: railShape)
         }
         .contextMenu {
-            if !board.isSystem {
-                Button("Customize board…") {
-                    // Context-menu views can outlive an async model refresh.
-                    // Resolve the latest value by id so a second edit starts
-                    // from the durable metadata, not the old menu's snapshot.
-                    let current = model.boards.first { $0.id == board.id } ?? board
-                    presentedSheet = .boardAppearance(current)
-                }
-                Button("Rename board…") {
-                    boardNameField = board.name
-                    boardSheet = .rename(board)
-                }
-                Button("Delete board", role: .destructive) {
-                    boardPendingDeletion = board
-                }
+            BoardContextMenu(board: board) {
+                // Context-menu views can outlive an async model refresh.
+                // Resolve the latest value by id so a second edit starts
+                // from the durable metadata, not the old menu's snapshot.
+                let current = model.boards.first { $0.id == board.id } ?? board
+                presentedSheet = .boardAppearance(current)
+            } rename: {
+                boardNameField = board.name
+                boardSheet = .rename(board)
+            } delete: {
+                boardPendingDeletion = board
             }
         }
     }
@@ -1544,7 +1540,6 @@ struct PanelView: View {
                 showBoardPicker = false
                 focus = boardPickerReturnFocus
             }
-            .transition(.opacity)
         }
     }
 
@@ -1737,7 +1732,7 @@ struct PanelView: View {
     @ViewBuilder
     private func quickOpenContextMenuItems(for item: ClipItem) -> some View {
         if ClipQuickOpenTarget.canOfferOpenURL(item: item, previewsHidden: model.previewsHidden) {
-            Button("Open in browser") {
+            Button("Open in browser", systemImage: "globe") {
                 model.openInBrowser(item, dismissesMainPanel: true)
             }
             .keyboardShortcut("o", modifiers: [.command, .shift])
@@ -1746,7 +1741,7 @@ struct PanelView: View {
         if ClipQuickOpenTarget.canOfferRevealInFinder(
             item: item, previewsHidden: model.previewsHidden)
         {
-            Button("Reveal in Finder") {
+            Button("Reveal in Finder", systemImage: "folder") {
                 model.revealInFinder(item, dismissesMainPanel: true)
             }
             .keyboardShortcut("r", modifiers: [.command, .shift])
@@ -1754,20 +1749,11 @@ struct PanelView: View {
         }
     }
 
-    /// A row's context menu: quick-open, context, pin and board assignment, and the rest.
-    @ViewBuilder
+    /// A row's context menu: the shared clip menu, led by quick-open and context.
     private func contextMenu(for item: ClipItem) -> some View {
-        quickOpenContextMenuItems(for: item)
-        if !search.isShowingContext {
-            Button("Show context") {
-                if let index = search.visibleIndex(of: item.id) { select(index) }
-                showContext()
-            }
-            .keyboardShortcut("j", modifiers: .command)
-            .accessibilityIdentifier("row-show-context")
-        }
-        if model.canCopyImageText(item) {
-            Button("Copy text from image") {
+        ClipContextMenu(
+            clip: item, model: model, boards: model.boards, deleteIdentifier: "row-delete",
+            copyImageText: {
                 // Land the result in the peek when this row can be selected;
                 // otherwise fall back to the detached toast flow — never silence.
                 if let index = search.filtered.firstIndex(where: { $0.id == item.id }) {
@@ -1776,49 +1762,25 @@ struct PanelView: View {
                 let surface: AppModel.ManualOCRSurface =
                     search.selectedItem?.id == item.id ? .peek : .detached
                 model.copyImageText(item, surface: surface)
-            }
-            .accessibilityIdentifier("image-copy-text")
-        }
-        Button(item.isPinned ? "Unpin" : "Pin") {
-            model.togglePin(item)
-        }
-        Button("Save as snippet") {
-            model.promoteToSnippet(item)
-        }
-        Button("Add to paste stack") {
-            model.pushToStack(item)
-        }
-        Menu("Paste as") {
-            ForEach(PasteTransform.allCases, id: \.self) { transform in
-                Button(LocalizedStringKey(transform.title)) {
-                    model.paste(item, transform: transform)
-                }
-            }
-        }
-        Menu("Add to board") {
-            ForEach(model.boards) { board in
-                Button {
-                    model.assign(item, toBoard: board)
-                } label: {
-                    board.displayTitle
-                }
-            }
-            Divider()
-            Button("New board…") {
+            },
+            paste: { model.paste(item, transform: $0) },
+            newBoard: {
                 boardNameField = ""
                 boardSheet = .newForClip(item)
-            }
-            Button("Remove from board") { model.removeFromAllBoards(item) }
-        }
-        if item.isSensitive, item.kind != .image, model.secretRevealAllowed {
-            Button("Not a secret") { model.clipPendingNotSecret = item }
-        } else if model.canMarkSecret(item) {
-            Button("Mark as secret") { model.markSecret(item) }
-        }
-        Divider()
-        Button("Delete", role: .destructive) {
-            model.delete(item)
-        }
+            },
+            removeFromBoard: { model.removeFromAllBoards(item) },
+            offersStack: true, offersSecrecy: true,
+            primary: {
+                quickOpenContextMenuItems(for: item)
+                if !search.isShowingContext {
+                    Button("Show context", systemImage: "clock") {
+                        if let index = search.visibleIndex(of: item.id) { select(index) }
+                        showContext()
+                    }
+                    .keyboardShortcut("j", modifiers: .command)
+                    .accessibilityIdentifier("row-show-context")
+                }
+            })
     }
 
     /// The peek beside the list, for the row under the cursor.

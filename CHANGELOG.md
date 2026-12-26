@@ -9,6 +9,11 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **One right-click menu, one overlay look** (macOS): the panel and the Library now
+  list a clip's actions in the same order with the same icons, and boards, saved
+  filters and paste-stack rows follow suit. The board picker, the shortcuts card,
+  the action panel, the search suggestions and the sync and usage-data prompts
+  share one card and one backdrop; icon-only buttons tint on hover.
 - **Motion across the Mac app** (macOS): Settings sections, the welcome steps and
   the import sheet cross-fade when their content changes; toasts, the copy notice
   and the paste-stack strip fade in and out; Library cards settle when one is
