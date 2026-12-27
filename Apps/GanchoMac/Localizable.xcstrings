@@ -17395,6 +17395,266 @@
         }
       }
     },
+    "%@ · Next automatic removal on %@": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · Próxima eliminación automática el %@"
+          }
+        }
+      }
+    },
+    "Delete archived history?": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Eliminar el historial archivado?"
+          }
+        }
+      }
+    },
+    "Its %lld clips are permanently deleted from this Mac. Your current history stays.": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Its %lld clip is permanently deleted from this Mac. Your current history stays."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Its %lld clips are permanently deleted from this Mac. Your current history stays."
+                }
+              }
+            }
+          }
+        },
+        "es": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Su %lld clip se elimina permanentemente de este Mac. Tu historial actual se conserva."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Sus %lld clips se eliminan permanentemente de este Mac. Tu historial actual se conserva."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Delete…": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eliminar…"
+          }
+        }
+      }
+    },
+    "Couldn’t merge archived history.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo combinar el historial archivado."
+          }
+        }
+      }
+    },
+    "Merge clips": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Combinar clips"
+          }
+        }
+      }
+    },
+    "Merged %lld clips.": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Merged %lld clip."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Merged %lld clips."
+                }
+              }
+            }
+          }
+        },
+        "es": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Se combinó %lld clip."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Se combinaron %lld clips."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Merged %lld clips and %lld boards.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se combinaron %lld clips y %lld tableros."
+          }
+        }
+      }
+    },
+    "Merged archived history with %lld unreadable media items skipped.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se combinó el historial archivado y se omitieron %lld elementos multimedia ilegibles."
+          }
+        }
+      }
+    },
+    "Replace and Relaunch": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reemplazar y reiniciar"
+          }
+        }
+      }
+    },
+    "Replace current history?": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Reemplazar el historial actual?"
+          }
+        }
+      }
+    },
+    "Replace history…": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reemplazar historial…"
+          }
+        }
+      }
+    },
+    "Restore %lld replaced clips over your current %lld.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restaura %lld clips reemplazados sobre tus %lld actuales."
+          }
+        }
+      }
+    },
+    "Restore %lld replaced clips over your current %lld. Kept until %@.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restaura %lld clips reemplazados sobre tus %lld actuales. Conservado hasta el %@."
+          }
+        }
+      }
+    },
+    "This replaces your current %lld clips with %lld archived clips. Your current history will be kept for 30 days so you can undo this restore.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esto reemplaza tus %lld clips actuales por %lld clips archivados. Tu historial actual se conservará durante 30 días para que puedas deshacer esta restauración."
+          }
+        }
+      }
+    },
+    "This restores your previous %lld clips and sets aside your current %lld clips as an archived history you can merge later.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esto restaura tus %lld clips anteriores y aparta tus %lld clips actuales como un historial archivado que puedes combinar más tarde."
+          }
+        }
+      }
+    },
+    "Undo and Relaunch": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deshacer y reiniciar"
+          }
+        }
+      }
+    },
+    "Undo last restore": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deshacer última restauración"
+          }
+        }
+      }
+    },
+    "Undo last restore?": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Deshacer la última restauración?"
+          }
+        }
+      }
+    },
+    "Undo last restore…": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deshacer última restauración…"
+          }
+        }
+      }
+    },
     "Keep iCloud sync on?": {
       "localizations": {
         "es": {
@@ -17501,6 +17761,182 @@
           "stringUnit": {
             "state": "translated",
             "value": "Sube clips y tableros a tu base privada de iCloud, con Pro. Los clips marcados como secretos se quedan en esta Mac. Al apagarla se conserva lo que hay aquí y lo que ya está en iCloud."
+          }
+        }
+      }
+    },
+    "Your current history can’t be read. Gancho sets it aside and replaces it with %lld archived clips.": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Your current history can’t be read. Gancho sets it aside and replaces it with %lld archived clip."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Your current history can’t be read. Gancho sets it aside and replaces it with %lld archived clips."
+                }
+              }
+            }
+          }
+        },
+        "es": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "No se puede leer tu historial actual. Gancho lo aparta y lo reemplaza con %lld clip archivado."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "No se puede leer tu historial actual. Gancho lo aparta y lo reemplaza con %lld clips archivados."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Your current history can’t be read. Gancho sets it aside and restores your previous %lld clips.": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Your current history can’t be read. Gancho sets it aside and restores your previous %lld clip."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Your current history can’t be read. Gancho sets it aside and restores your previous %lld clips."
+                }
+              }
+            }
+          }
+        },
+        "es": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "No se puede leer tu historial actual. Gancho lo aparta y restaura tu %lld clip anterior."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "No se puede leer tu historial actual. Gancho lo aparta y restaura tus %lld clips anteriores."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld clips set aside on %@.": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%1$lld clip set aside on %2$@."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%1$lld clips set aside on %2$@."
+                }
+              }
+            }
+          }
+        },
+        "es": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%1$lld clip apartado el %2$@."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%1$lld clips apartados el %2$@."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Restore %lld replaced clips.": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Restore %lld replaced clip."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Restore %lld replaced clips."
+                }
+              }
+            }
+          }
+        },
+        "es": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Restaura %lld clip reemplazado."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Restaura %lld clips reemplazados."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Some archived content wasn’t added.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Some archived content wasn’t added."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Parte del contenido archivado no se agregó."
           }
         }
       }
