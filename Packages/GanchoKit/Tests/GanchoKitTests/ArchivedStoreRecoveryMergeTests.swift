@@ -36,7 +36,7 @@ struct ArchivedStoreRecoveryMergeTests {
         let archived = try GRDBClipboardStore(directory: archiveDir, passphrase: key)
         let workBoard = try await archived.createPinboard(name: "Archived Work", sfSymbol: "folder")
         for idx in 0..<10 {
-            // The live store has all of these; only the first is newer in the archive.
+            // The live store has all of these, copied again; only the first is newer in the archive.
             let item = ClipItem(
                 createdAt: now.addingTimeInterval(-Double(idx + 10)),
                 updatedAt: now.addingTimeInterval(idx == 0 ? 60 : -60),
@@ -138,9 +138,9 @@ struct ArchivedStoreRecoveryMergeTests {
         #expect(try await live.totalRowCount() == 140)
 
         let pinned = try await live.writer.read { db in
-            try String.fetchAll(db, sql: "SELECT contentHash FROM clip WHERE isPinned = 1")
+            try String.fetchSet(db, sql: "SELECT contentHash FROM clip WHERE isPinned = 1")
         }
-        #expect(pinned == ["shared-dup-0"])
+        #expect(pinned == ["shared-dup-0", "shared-dup-2"])
         if case .binary(let data, _) = try await live.content(for: imageClipID) {
             #expect(data == imagePayload)
         } else {

@@ -108,7 +108,8 @@ extension ArchivedStoreRecovery {
         return ArchivedCopies(
             folders: folders.count,
             bytes: folders.reduce(0) { $0 + GRDBClipboardStore.allocatedSize(of: $1) },
-            earliestExpiry: earliestExpiry(among: folders, expiryFloor: expiryFloor))
+            earliestExpiry: earliestExpiry(
+                among: folders, in: directory, expiryFloor: expiryFloor))
     }
 
     /// Allocated bytes of every archived copy by folder name, without opening them.
@@ -145,7 +146,7 @@ extension ArchivedStoreRecovery {
                 among: expendableCopies(
                     folders, beside: folders, keys: keys,
                     expectedCipherMajor: expectedCipherMajor),
-                expiryFloor: expiryFloor))
+                in: directory, expiryFloor: expiryFloor))
     }
 
     /// The superseded copies among `candidates` that may expire: a key opens them
@@ -191,7 +192,8 @@ extension ArchivedStoreRecovery {
     /// interrupted delete. A copy goes only when a reachable key opens it and no
     /// history was lost since it was made. None goes unless `store` is the durable
     /// store of `directory` and has history to read: otherwise a copy may be the
-    /// only history left.
+    /// only history left. The first pass that finds a copy expired only notes it;
+    /// a pass at least a day later deletes it, see `ArchivedCopyExpiryWait`.
     @discardableResult
     public static func pruneExpiredArchivedCopies(
         in directory: URL,
@@ -221,17 +223,26 @@ extension ArchivedStoreRecovery {
                     + expendableCopies(
                         due, beside: folders, keys: keys,
                         expectedCipherMajor: expectedCipherMajor)
+                let names = expired.map(\.lastPathComponent)
+                let stored = ArchivedCopyExpiryWait(in: directory)
+                let wait = stored.updated(for: names, now: now)
+                // Unsaved, the next pass starts the wait again.
+                if wait != stored { try? wait.save(in: directory) }
                 return KeptArchives(
                     folders: Set(folders.map(\.lastPathComponent))
-                        .subtracting(expired.map(\.lastPathComponent)))
+                        .subtracting(names.filter { wait.isOver(for: $0, now: now) }))
             },
             afterRenaming: { _ in })
     }
 
-    private static func earliestExpiry(among folders: [URL], expiryFloor: Date?) -> Date? {
-        folders
-            .compactMap {
-                archivedCopyExpiryDate(forName: $0.lastPathComponent, expiryFloor: expiryFloor)
+    private static func earliestExpiry(
+        among folders: [URL], in directory: URL, expiryFloor: Date?
+    ) -> Date? {
+        let wait = ArchivedCopyExpiryWait(in: directory)
+        return folders.map(\.lastPathComponent)
+            .compactMap { name in
+                archivedCopyExpiryDate(forName: name, expiryFloor: expiryFloor)
+                    .map { wait.removalDate(of: name, expiry: $0) }
             }
             .min()
     }

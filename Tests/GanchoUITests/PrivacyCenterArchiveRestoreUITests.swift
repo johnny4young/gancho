@@ -200,6 +200,26 @@ final class PrivacyCenterArchiveRestoreUITests: XCTestCase {
     }
 
     @MainActor
+    func testArchiveWithNothingToMergeOffersNoMerge() throws {
+        for appearance in ["light", "dark"] {
+            let app = launch(state: "recoverable,older,merged", appearance: appearance)
+            defer { app.terminate() }
+            let cards = app.descendants(matching: .any).matching(
+                identifier: "privacy-archive-recovery-card")
+            XCTAssertTrue(cards.element(boundBy: 1).appears(within: 10))
+            let merged = cards.element(boundBy: 0)
+            XCTAssertTrue(texts(in: merged).contains("18 clips set aside on"))
+            XCTAssertFalse(merged.buttons["privacy-merge-archive-button"].exists)
+            XCTAssertTrue(merged.buttons["privacy-delete-archive-button"].exists)
+            XCTAssertTrue(merged.buttons["privacy-restore-archive-button"].exists)
+            XCTAssertTrue(
+                cards.element(boundBy: 1).buttons["privacy-merge-archive-button"].exists)
+            try keepRender(
+                of: "Privacy Center", in: app, named: "nothing-to-merge-\(appearance)")
+        }
+    }
+
+    @MainActor
     private func texts(in element: XCUIElement) -> String {
         element.staticTexts.allElementsBoundByIndex.map {
             (($0.value as? String).flatMap { $0.isEmpty ? nil : $0 }) ?? $0.label

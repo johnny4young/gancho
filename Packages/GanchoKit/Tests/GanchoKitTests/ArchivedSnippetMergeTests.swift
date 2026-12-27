@@ -234,4 +234,60 @@ struct ArchivedSnippetMergeTests {
         let clip = try await target.writer.read { try #require(try ClipRow.fetchOne($0)) }
         #expect(clip.isSnippet && clip.keyword == ";sig" && clip.title == "Signature")
     }
+
+    @Test("A keyword cleared in the editor stays cleared after a restore", arguments: [false, true])
+    func clearedKeywordStaysCleared(backupIsNewer: Bool) async throws {
+        let folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent("gancho-cleared-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = try GRDBClipboardStore(directory: folder.appendingPathComponent("store"))
+        let saved = snippet()
+        let id = try #require(UUID(uuidString: saved.id))
+        try await store.writer.write { try saved.insert($0) }
+        let backup = folder.appendingPathComponent("backup")
+        try await GanchoArchive.export(from: store, to: backup)
+        if backupIsNewer {
+            try await store.writer.write { db in
+                try db.execute(
+                    sql: "UPDATE clip SET updatedAt = ?", arguments: [now.addingTimeInterval(-60)])
+            }
+        }
+        #expect(
+            try await store.updateSnippetDraft(
+                id: id, title: "Signature", text: "Regards {name}", keyword: " ",
+                isLiteralText: true))
+        #expect(try await store.item(id: id)?.keyword == nil)
+
+        _ = try await GanchoArchive.restore(from: backup, into: store)
+        #expect(try await store.item(id: id)?.keyword == nil)
+        #expect(try await store.snippet(matchingKeyword: ";sig") == nil)
+
+        // A backup of the cleared snippet carries the choice to another store.
+        let cleared = folder.appendingPathComponent("cleared")
+        try await GanchoArchive.export(from: store, to: cleared)
+        let other = try GRDBClipboardStore(directory: folder.appendingPathComponent("other"))
+        for source in [cleared, backup] {
+            _ = try await GanchoArchive.restore(from: source, into: other)
+        }
+        #expect(try await other.item(id: id)?.keyword == nil)
+
+        #expect(
+            try await store.updateSnippetDraft(
+                id: id, title: "Signature", text: "Regards {name}", keyword: ";new",
+                isLiteralText: true))
+        #expect(try await store.snippet(matchingKeyword: ";new")?.id == id)
+    }
+
+    @Test("A cleared keyword stays in the archive, and one cleared there is nothing to add")
+    func clearedKeywordInArchive() async throws {
+        let clearedHere = try await merge(snippet(), into: snippet { $0.keyword = "" })
+        #expect(clearedHere.keywordOwner == nil)
+        #expect(clearedHere.summary.clipsLeft == 1)
+        #expect(!clearedHere.isRetired)
+
+        let clearedThere = try await merge(snippet { $0.keyword = "" }, into: snippet())
+        #expect(clearedThere.keywordOwner == "Regards")
+        #expect(clearedThere.summary.clipsLeft == 0)
+        #expect(clearedThere.isRetired)
+    }
 }

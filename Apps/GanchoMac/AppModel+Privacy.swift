@@ -47,10 +47,11 @@ extension AppModel {
     #endif
 
     #if DEBUG
-        /// `-ui-test-archive-restore scheduled|interrupted|copies|recoverable|replaced|older|many|unopened`
+        /// `-ui-test-archive-restore scheduled|interrupted|copies|recoverable|replaced|older|many|unopened|merged`
         /// pins the Privacy Center archive cards on a throwaway store. The ones from
         /// `recoverable` on combine with commas; `older` and `many` add one and four
-        /// archives to it, and `unopened` is a history that can't be read.
+        /// archives to it, `unopened` is a history that can't be read, and `merged`
+        /// leaves the newest archive nothing to merge.
         private static var uiTestArchiveRestoreState: String? {
             guard let index = CommandLine.arguments.firstIndex(of: "-ui-test-archive-restore"),
                 CommandLine.arguments.indices.contains(index + 1)
@@ -133,6 +134,8 @@ extension AppModel {
                 ? uiTestRecoverableArchives(
                     olderCount: tokens.contains("many") ? 4 : tokens.contains("older") ? 1 : 0,
                     in: directory) : []
+            exhaustedArchiveIDs =
+                tokens.contains("merged") ? Set(recoverableArchives.prefix(1).map(\.id)) : []
             replacedArchives =
                 tokens.contains("replaced")
                 ? [
@@ -241,11 +244,16 @@ extension AppModel {
             }
             return
         }
-        let (archives, copies) = await Task.detached(priority: .utility) {
-            (
-                ArchivedStoreRecovery.discover(in: directory, expiryFloor: expiryFloor),
+        let store = grdbForEngines
+        let policy = retentionPolicy
+        let (archives, copies, exhausted) = await Task.detached(priority: .utility) {
+            let archives = ArchivedStoreRecovery.discover(in: directory, expiryFloor: expiryFloor)
+            return (
+                archives,
                 ArchivedStoreRecovery.deletableArchivedCopies(
-                    in: directory, expiryFloor: expiryFloor)
+                    in: directory, expiryFloor: expiryFloor),
+                await Self.exhaustedArchiveIDs(
+                    among: archives, in: directory, beside: store, policy: policy)
             )
         }.value
         guard generation == archiveRefreshGeneration else { return }
@@ -254,6 +262,7 @@ extension AppModel {
         let wasInterrupted = lastReportedInterruptedArchiveRestore
         let wasPending = lastReportedPendingArchiveRestore
         recoverableArchives = archives.filter { $0.kind == .unreadable }
+        exhaustedArchiveIDs = exhausted
         replacedArchives = archives.filter { $0.kind == .replacedByRestore }
         archivedCopies = copies
         currentClipCountForPrivacy = totalCount
@@ -273,6 +282,21 @@ extension AppModel {
                         "Archived history restore is waiting for active CLI or MCP sessions to close before restarting."
                 ))
         }
+    }
+
+    /// An archive that can't be examined keeps its Merge clips.
+    nonisolated private static func exhaustedArchiveIDs(
+        among archives: [RecoverableStoreArchive], in directory: URL,
+        beside store: GRDBClipboardStore?, policy: RetentionPolicy
+    ) async -> Set<String> {
+        guard let store else { return [] }
+        var exhausted: Set<String> = []
+        for archive in archives where archive.kind == .unreadable {
+            let addsAnything = try? await ArchivedStoreRecovery.hasAnythingToMerge(
+                archive: archive, in: directory, into: store, policy: policy)
+            if addsAnything == false { exhausted.insert(archive.id) }
+        }
+        return exhausted
     }
 
     /// Reads the count again, for a question about to show it.

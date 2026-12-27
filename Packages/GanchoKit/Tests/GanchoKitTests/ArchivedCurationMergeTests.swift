@@ -1,0 +1,173 @@
+import Foundation
+import GRDB
+import Testing
+
+@testable import GanchoKit
+
+/// The archive expires after a merge, so a pin or board it had must be here by
+/// then, or the archive must stay.
+@Suite("ArchivedStoreRecovery — a merge never costs a clip its pin or its boards")
+struct ArchivedCurationMergeTests {
+    private let now = Date()
+    private let liveKey = String(repeating: "b2", count: 32)
+    private let archiveKey = String(repeating: "a1", count: 32)
+
+    private var keychain: KeychainPassphraseStore {
+        KeychainPassphraseStore(
+            operations: RecoveryMemoryKeychain(local: liveKey, sync: archiveKey))
+    }
+
+    private struct Fixture {
+        let directory: URL
+        let live: GRDBClipboardStore
+        let archive: RecoverableStoreArchive
+
+        var isRetired: Bool { !FileManager.default.fileExists(atPath: archive.url.path) }
+    }
+
+    /// One text, last changed `seconds` from now and older than a month.
+    private func clip(
+        id: UUID = UUID(), changed seconds: Double, isPinned: Bool = false
+    )
+        -> ClipItem
+    {
+        ClipItem(
+            id: id, createdAt: now.addingTimeInterval(-300 * 86_400),
+            updatedAt: now.addingTimeInterval(seconds), kind: .text, preview: "address",
+            contentHash: "address", sourceDeviceName: "Mac", isPinned: isPinned)
+    }
+
+    /// Inserts the clip as an uploaded one, in `boards`, without changing its date.
+    private func seed(
+        _ item: ClipItem, boards: [String], in store: GRDBClipboardStore
+    ) async throws {
+        _ = try await store.insert(item, content: .text("address"))
+        var ids = boards.contains("Favorites") ? [Pinboard.favoritesID] : []
+        for name in boards where name != "Favorites" {
+            ids.append(try await store.createPinboard(name: name).id)
+        }
+        let boardIDs = ids
+        try await store.writer.write { db in
+            for id in boardIDs {
+                try db.execute(
+                    sql: "INSERT INTO clip_board (clipID, boardID) VALUES (?, ?)",
+                    arguments: [item.id.uuidString, id.uuidString])
+            }
+            try db.execute(
+                sql: "UPDATE clip SET needsUpload = 0, syncSystemFields = ?", arguments: [Data([1])]
+            )
+        }
+    }
+
+    private func makeFixture(
+        archived: ClipItem, archivedBoards: [String] = [],
+        live: ClipItem, liveBoards: [String] = [], emptyBoards: [String] = []
+    ) async throws -> Fixture {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("gancho-curation-\(UUID().uuidString)", isDirectory: true)
+        let folder = directory.appendingPathComponent(
+            ".unreadable-\(Int(now.timeIntervalSince1970))-pins", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try await seed(
+            archived, boards: archivedBoards,
+            in: GRDBClipboardStore(directory: folder, passphrase: archiveKey))
+        let store = try GRDBClipboardStore(directory: directory, passphrase: liveKey)
+        try await seed(live, boards: liveBoards, in: store)
+        for name in emptyBoards { try await store.createPinboard(name: name) }
+        return Fixture(
+            directory: directory, live: store,
+            archive: try #require(
+                ArchivedStoreRecovery.discover(in: directory, keychain: keychain).first))
+    }
+
+    private func merge(_ fixture: Fixture) async throws -> ArchivedStoreRecovery.MergeSummary {
+        try await ArchivedStoreRecovery.merge(
+            archive: fixture.archive, in: fixture.directory, into: fixture.live,
+            policy: RetentionPolicy(global: .month), now: now, keychain: keychain)
+    }
+
+    private func boards(of id: UUID, in store: GRDBClipboardStore) async throws -> Set<String> {
+        let ids = try await store.boardIDs(forClip: id)
+        return Set(
+            try await store.pinboards().filter { ids.contains($0.id) }
+                .map { $0.isSystem ? "Favorites" : $0.name })
+    }
+
+    @Test("A clip copied again here gains the archived pin and boards, and keeps its own")
+    func copiedAgainGainsCuration() async throws {
+        let live = clip(changed: 60)
+        let fixture = try await makeFixture(
+            archived: clip(changed: 0, isPinned: true), archivedBoards: ["Work", "Favorites"],
+            live: live, liveBoards: ["Mine"], emptyBoards: ["Work"])
+        defer { try? FileManager.default.removeItem(at: fixture.directory) }
+
+        let summary = try await merge(fixture)
+        let merged = try #require(try await fixture.live.item(id: live.id))
+        #expect(merged.isPinned)
+        #expect(try await boards(of: live.id, in: fixture.live) == ["Mine", "Work", "Favorites"])
+        #expect(summary.boardsCreated == 0 && summary.membershipsAdded == 2)
+        #expect(summary.clipsLeft == 0)
+        #expect(fixture.isRetired)
+        #expect(merged.updatedAt > live.updatedAt)
+        #expect(try await fixture.live.pendingUploadIDs() == [live.id])
+    }
+
+    @Test("The merged pin and boards survive a newer iCloud copy of the clip here")
+    func mergedCurationSurvivesNewerCopy() async throws {
+        let live = clip(changed: 60)
+        let fixture = try await makeFixture(
+            archived: clip(changed: 0, isPinned: true), archivedBoards: ["Work"],
+            live: live, emptyBoards: ["Work"])
+        defer { try? FileManager.default.removeItem(at: fixture.directory) }
+        // Protected by what it gains, so the merge has nothing to ask about.
+        let inspection = try await ArchivedStoreRecovery.inspectMerge(
+            archive: fixture.archive, in: fixture.directory, into: fixture.live,
+            policy: RetentionPolicy(global: .month), now: now, keychain: keychain)
+        #expect(inspection.atRiskProtectable == 0)
+        _ = try await merge(fixture)
+
+        _ = try await fixture.live.applyRemoteChanges(
+            clips: [
+                RemoteClipChange(
+                    item: clip(id: live.id, changed: 600), content: .text("address"),
+                    systemFields: Data([2]), boardIDs: [])
+            ],
+            boards: [], clipDeletions: [], boardDeletions: [])
+        #expect(try await fixture.live.item(id: live.id)?.isPinned == true)
+        #expect(try await boards(of: live.id, in: fixture.live) == ["Work"])
+        #expect(try await fixture.live.pendingUploadIDs() == [live.id])
+    }
+
+    @Test("A pin or board here is never taken away by an archive without it")
+    func mergeNeverRemovesCuration() async throws {
+        for changed in [-60.0, 60] {
+            let live = clip(changed: changed, isPinned: true)
+            let fixture = try await makeFixture(
+                archived: clip(changed: 0), live: live, liveBoards: ["Mine"])
+            defer { try? FileManager.default.removeItem(at: fixture.directory) }
+            #expect(try await merge(fixture).clipsLeft == 0)
+            #expect(try await fixture.live.item(id: live.id)?.isPinned == true)
+            #expect(try await boards(of: live.id, in: fixture.live) == ["Mine"])
+            #expect(try await fixture.live.pendingUploadIDs().isEmpty)
+            #expect(fixture.isRetired)
+        }
+    }
+
+    @Test("A pin or board taken off that same clip later stays off, and the archive stays")
+    func laterRemovalIsRespected() async throws {
+        let id = UUID()
+        let removals: [(Bool, [String])] = [(true, []), (false, ["Work"]), (true, ["Work"])]
+        for (isPinned, boardNames) in removals {
+            let fixture = try await makeFixture(
+                archived: clip(id: id, changed: 0, isPinned: isPinned),
+                archivedBoards: boardNames,
+                live: clip(id: id, changed: 60), emptyBoards: ["Work"])
+            defer { try? FileManager.default.removeItem(at: fixture.directory) }
+            let summary = try await merge(fixture)
+            #expect(try await fixture.live.item(id: id)?.isPinned == false)
+            #expect(try await boards(of: id, in: fixture.live).isEmpty)
+            #expect(summary.clipsLeft == 1)
+            #expect(!fixture.isRetired)
+        }
+    }
+}

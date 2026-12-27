@@ -52,6 +52,14 @@ struct ArchivedCopiesExpiryTests {
             })
     }
 
+    /// The pass that notes the expired copies, then the one a day later.
+    private func pruneTwice(
+        _ directory: URL, beside store: GRDBClipboardStore?, floor: Date? = nil, days: Double = 0
+    ) async throws -> Int {
+        #expect(try await prune(directory, beside: store, floor: floor, days: days) == 0)
+        return try await prune(directory, beside: store, floor: floor, days: days + 1)
+    }
+
     private func prune(
         _ directory: URL, beside store: GRDBClipboardStore?, floor: Date? = nil, days: Double = 0
     ) async throws -> Int {
@@ -86,7 +94,7 @@ struct ArchivedCopiesExpiryTests {
 
         #expect(try await prune(directory, beside: live, floor: floor, days: 29) == 0)
         let fresh = try await addCopy(".merged-archive-", daysOld: -10, in: directory)
-        #expect(try await prune(directory, beside: live, floor: floor, days: 31) == 2)
+        #expect(try await pruneTwice(directory, beside: live, floor: floor, days: 31) == 2)
         #expect(try copies(in: directory) == [fresh])
     }
 
@@ -109,7 +117,7 @@ struct ArchivedCopiesExpiryTests {
             _ = try await addCopy(prefix, daysOld: 90, in: directory)
         }
 
-        #expect(try await prune(directory, beside: live) == 3)
+        #expect(try await pruneTwice(directory, beside: live) == 3)
         #expect(try copies(in: directory) == kept)
     }
 
@@ -129,7 +137,7 @@ struct ArchivedCopiesExpiryTests {
         #expect(try copies(in: directory) == [copy])
 
         try await seedStore(in: directory, key: liveKey)
-        #expect(try await prune(directory, beside: live) == 1)
+        #expect(try await pruneTwice(directory, beside: live) == 1)
     }
 
     @Test("A copy made before a history was lost never expires; a later one does")
@@ -151,7 +159,7 @@ struct ArchivedCopiesExpiryTests {
                 == [nil])
 
         _ = try await addCopy(".merged-archive-", daysOld: 40, in: directory)
-        #expect(try await prune(directory, beside: live) == 1)
+        #expect(try await pruneTwice(directory, beside: live) == 1)
         #expect(try copies(in: directory) == kept)
     }
 
@@ -184,5 +192,57 @@ struct ArchivedCopiesExpiryTests {
         }
         #expect(try copies(in: directory) == [kept])
         #expect(try await live.totalRowCount() == 1)
+    }
+
+    @Test("A clock set forward expires nothing unless it is still ahead a day later")
+    func clockSetForward() async throws {
+        let directory = try makeDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let live = try await seedStore(in: directory, key: liveKey)
+        let copy = try await addCopy(".merged-archive-", daysOld: 1, in: directory)
+
+        // Set forward, back, then forward again: the first look counts for nothing.
+        #expect(try await prune(directory, beside: live, days: 40) == 0)
+        #expect(try await prune(directory, beside: live, days: 40.9) == 0)
+        #expect(try await prune(directory, beside: live, days: 0) == 0)
+        #expect(try await prune(directory, beside: live, days: 42) == 0)
+        #expect(try copies(in: directory) == [copy])
+
+        #expect(try await prune(directory, beside: live, days: 43) == 1)
+    }
+
+    @Test("A clock set back starts the wait again")
+    func clockSetBack() async throws {
+        let directory = try makeDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let live = try await seedStore(in: directory, key: liveKey)
+        let copy = try await addCopy(".merged-archive-", daysOld: 1, in: directory)
+
+        #expect(try await prune(directory, beside: live, days: 400) == 0)
+        // Still past the 30 days, but before the first look.
+        #expect(try await prune(directory, beside: live, days: 35) == 0)
+        #expect(try await prune(directory, beside: live, days: 35.5) == 0)
+        #expect(try copies(in: directory) == [copy])
+        #expect(try await prune(directory, beside: live, days: 36) == 1)
+    }
+
+    @Test("A lost or damaged record of the wait means wait", arguments: [nil, "", "{", "{}"])
+    func damagedWaitStartsAgain(record: String?) async throws {
+        let directory = try makeDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let live = try await seedStore(in: directory, key: liveKey)
+        let copy = try await addCopy(".merged-archive-", daysOld: 40, in: directory)
+        #expect(try await prune(directory, beside: live) == 0)
+        let file = directory.appendingPathComponent(ArchivedCopyExpiryWait.filename)
+        try FileManager.default.removeItem(at: file)
+        if let record { try Data(record.utf8).write(to: file) }
+
+        #expect(try await prune(directory, beside: live, days: 5) == 0)
+        #expect(try copies(in: directory) == [copy])
+        #expect(
+            ArchivedStoreRecovery.deletableArchivedCopies(in: directory, keychain: keychain)
+                .earliestExpiry == now.addingTimeInterval(6 * 86_400),
+            "the date shown is the day it can really go")
+        #expect(try await prune(directory, beside: live, days: 6) == 1)
     }
 }

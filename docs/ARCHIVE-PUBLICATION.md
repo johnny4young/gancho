@@ -29,7 +29,7 @@ A restore is a merge. It never deletes a clip or a board.
 
 - **Clips already here:** the archived pin and board memberships apply only when
   the archived clip has a newer `updatedAt`. Archives drop fractions of a second,
-  so a tie keeps the local choice.
+  so a tie keeps the local choice. A snippet keyword cleared here stays cleared.
 - **Boards:** an archived board matches a local one by ID, then by unique name. When it
   matches none, the restore creates it and gives it back all its archived clips,
   including clips already here with newer local changes. A membership in a board

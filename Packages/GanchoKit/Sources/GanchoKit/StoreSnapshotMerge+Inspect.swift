@@ -13,10 +13,11 @@ extension StoreSnapshotMerge {
         archiveVersion: Int,
         into store: GRDBClipboardStore,
         policy: RetentionPolicy,
-        now: Date
+        now: Date,
+        carryingAllCuration: Bool = false
     ) async throws -> InspectionResult {
         try await store.writer.read { db in
-            var simulation = Simulation()
+            var simulation = Simulation(carryingAllCuration: carryingAllCuration)
             for row in clips {
                 try Task.checkCancellation()
                 try simulation.add(row, in: db)
@@ -50,18 +51,24 @@ extension StoreSnapshotMerge {
         memberships: [BoardMembershipRow],
         into store: GRDBClipboardStore,
         policy: RetentionPolicy,
-        now: Date
+        now: Date,
+        carryingAllCuration: Bool = false
     ) async throws -> Options {
         // swiftlint:enable function_parameter_count
-        if protection == .none { return Options() }
+        if protection == .none { return Options(carriesAllCuration: carryingAllCuration) }
         let atRisk = try await inspect(
             clips: clips, boards: boards, memberships: memberships,
-            archiveVersion: GanchoArchive.currentVersion, into: store, policy: policy, now: now
+            archiveVersion: GanchoArchive.currentVersion, into: store, policy: policy, now: now,
+            carryingAllCuration: carryingAllCuration
         ).protectableAtRiskClipIDs
         if case .putAtRiskInBoard(let name) = protection {
-            return Options(protectionBoardName: name, atRiskClipIDs: atRisk)
+            return Options(
+                protectionBoardName: name, atRiskClipIDs: atRisk,
+                carriesAllCuration: carryingAllCuration)
         }
-        return Options(pinAtRiskClipIDs: atRisk, atRiskClipIDs: atRisk)
+        return Options(
+            pinAtRiskClipIDs: atRisk, atRiskClipIDs: atRisk,
+            carriesAllCuration: carryingAllCuration)
     }
 
     private struct CopyKey: Hashable {
@@ -84,6 +91,7 @@ extension StoreSnapshotMerge {
     }
 
     private struct Simulation {
+        private let carryingAllCuration: Bool
         private(set) var clips: [SimulatedClip] = []
         private(set) var duplicateCount = 0
         private var newByID: [String: Int] = [:]
@@ -95,6 +103,10 @@ extension StoreSnapshotMerge {
         private var curated: [String: Int] = [:]
         private var kept: [String: Int] = [:]
 
+        init(carryingAllCuration: Bool) {
+            self.carryingAllCuration = carryingAllCuration
+        }
+
         mutating func add(_ row: ClipRow, in db: Database) throws {
             let id = canonicalID(row.id)
             let index: Int
@@ -105,7 +117,8 @@ extension StoreSnapshotMerge {
             } else if let local = try findExistingDuplicate(for: row, in: db) {
                 duplicateCount += 1
                 index = try existing[local.id] ?? addExisting(local, in: db)
-                appliesCuration = isNewer(row, than: local)
+                appliesCuration = takesCuration(
+                    of: row, local: local, carryingAll: carryingAllCuration)
             } else {
                 index = addNew(row, id: id)
             }

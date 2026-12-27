@@ -218,6 +218,8 @@ final class AppModel {
     @ObservationIgnored var storeKeyBroker: StoreKeyBrokerServer?
     /// Archived `.unreadable-*` stores readable with a current Keychain key.
     var recoverableArchives: [RecoverableStoreArchive] = []
+    /// The IDs of those with nothing the current history lacks and could take.
+    var exhaustedArchiveIDs: Set<String> = []
     /// Superseded `.replaced-by-restore-*` backups available for Undo.
     var replacedArchives: [RecoverableStoreArchive] = []
     /// Total clip rows (including Free-tier archived rows) for Replace/Undo alerts.

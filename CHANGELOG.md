@@ -17,13 +17,16 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
   **Replace history…** now shows how many clips each history has, and **Undo
   last restore** brings the replaced one back. A replaced or merged copy is
   removed after 30 days, counted from this update at the earliest, and the
-  Privacy Center shows the date. A merge also brings back the snippets iCloud
-  returned as plain clips, and never replaces a text, title or keyword you already
-  have. A history that was never merged or restored, that Gancho can’t open, or
-  that still holds images, text, titles or keywords the merge couldn’t add is not
-  removed. Nothing is removed while the current
-  history can’t be read, nor a copy made before a history Gancho can’t open was
-  set aside.
+  Privacy Center shows the date. A copy must look expired for a full day, so a
+  clock that jumps ahead removes nothing at once. A merge also brings back the
+  snippets iCloud returned as plain clips, and never replaces a text, title or
+  keyword you already have. A clip you copied again since gets its archived pin and
+  boards, on top of its own; a pin or board you took off that same clip later stays
+  off. A history that was never merged or restored, that Gancho can’t open, or
+  that still holds images, text, titles, keywords, pins or boards the merge
+  couldn’t add is not removed, and **Merge clips** goes away once it has nothing
+  more to add. Nothing is removed while the current history can’t be read, nor a
+  copy made before a history Gancho can’t open was set aside.
 
 ### Changed
 
@@ -54,7 +57,8 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
   them or, on the Mac with iCloud sync off, keep history forever when your plan
   would still show them. Closing Settings no longer loses that question. A backup no
   longer undoes newer pins and boards, or newer text and titles in iCloud, and a
-  deletion still waiting for iCloud no longer removes what you restored. Older
+  deletion still waiting for iCloud no longer removes what you restored. A
+  snippet keyword you clear in the editor no longer comes back. Older
   backups still restore; an older Gancho version refuses a new one.
 - **Pro survives an unrecognized license-service error** (macOS): Gancho now ends
   Pro on a "not found" answer only when Polar says that the license itself was not
