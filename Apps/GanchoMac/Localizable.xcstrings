@@ -4832,17 +4832,6 @@
         }
       }
     },
-    "Share anonymous usage analytics": {
-      "extractionState": "stale",
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Compartir analíticas de uso anónimas"
-          }
-        }
-      }
-    },
     "Sign in to iCloud in System Settings.": {
       "extractionState": "stale",
       "localizations": {
@@ -6113,92 +6102,32 @@
         }
       }
     },
-    "Help improve Gancho?": {
+    "Gancho has no analytics or tracking code.": {
       "localizations": {
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "¿Ayudas a mejorar Gancho?"
+            "value": "Gancho no tiene código de analítica ni de rastreo."
           }
         }
       }
     },
-    "Allow anonymous diagnostics": {
+    "analytics requests": {
       "localizations": {
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Permitir diagnósticos anónimos"
+            "value": "solicitudes de analítica"
           }
         }
       }
     },
-    "Keep disabled": {
+    "Gancho has no analytics. Optional iCloud sync uses your private iCloud account; verify the boundary with Little Snitch or any network monitor.": {
       "localizations": {
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mantener desactivados"
-          }
-        }
-      }
-    },
-    "Gancho can share anonymous feature counts and broad performance buckets. It never sends clipboard content, titles, searches, or source-app names.": {
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Gancho puede compartir conteos anónimos de funciones y rangos generales de rendimiento. Nunca envía contenido del portapapeles, títulos, búsquedas ni nombres de apps de origen."
-          }
-        }
-      }
-    },
-    "Share anonymous usage diagnostics": {
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Compartir diagnósticos de uso anónimos"
-          }
-        }
-      }
-    },
-    "Anonymous feature counts and broad performance buckets are off until you allow them. Clipboard content, titles, searches, and source-app names are never sent.": {
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Los conteos anónimos de funciones y los rangos generales de rendimiento están desactivados hasta que los autorices. Nunca se envían contenido del portapapeles, títulos, búsquedas ni nombres de apps de origen."
-          }
-        }
-      }
-    },
-    "Optional diagnostics contain anonymous counts and broad buckets only.": {
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Los diagnósticos opcionales solo contienen conteos anónimos y rangos generales."
-          }
-        }
-      }
-    },
-    "clipboard-content analytics requests": {
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "solicitudes analíticas con contenido del portapapeles"
-          }
-        }
-      }
-    },
-    "Gancho never sends clipboard content to analytics. Optional iCloud sync uses your private iCloud account; verify the boundary with Little Snitch or any network monitor.": {
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Gancho nunca envía contenido del portapapeles a servicios de analítica. La sincronización opcional usa tu cuenta privada de iCloud; verifica este límite con Little Snitch o cualquier monitor de red."
+            "value": "Gancho no tiene analítica. La sincronización opcional usa tu cuenta privada de iCloud; verifica este límite con Little Snitch o cualquier monitor de red."
           }
         }
       }
@@ -7499,26 +7428,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Abrir el panel de Gancho"
-          }
-        }
-      }
-    },
-    "Session counts reset when Gancho quits. Turning diagnostics off also deletes the local activation receipt and terminates the analytics transport.": {
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Los conteos de la sesión se restablecen cuando Gancho se cierra. Desactivar los diagnósticos también elimina el recibo local de activación y finaliza el transporte de analíticas."
-          }
-        }
-      }
-    },
-    "Successful reuses this session": {
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Reutilizaciones exitosas en esta sesión"
           }
         }
       }
@@ -11857,16 +11766,6 @@
         }
       }
     },
-    "Counts and broad buckets only — never clipboard content, titles, searches or source-app names.": {
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Solo conteos y rangos amplios — nunca contenido del portapapeles, títulos, búsquedas ni nombres de apps de origen."
-          }
-        }
-      }
-    },
     "Developer": {
       "localizations": {
         "es": {
@@ -12043,16 +11942,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Abre el Centro de privacidad para verificar"
-          }
-        }
-      }
-    },
-    "Optional diagnostics · Recent issues": {
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Diagnósticos opcionales · Problemas recientes"
           }
         }
       }
@@ -12567,12 +12456,12 @@
         }
       }
     },
-    "No content analytics · receipt · agents": {
+    "No analytics · receipt · agents": {
       "localizations": {
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sin analítica de contenido · recibo · agentes"
+            "value": "Sin analítica · recibo · agentes"
           }
         }
       }

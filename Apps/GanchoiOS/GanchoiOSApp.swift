@@ -4,7 +4,6 @@ import GanchoAI
 import GanchoAppCore
 import GanchoDesign
 import GanchoKit
-import GanchoTelemetry
 import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
@@ -75,24 +74,6 @@ struct GanchoiOSApp: App {
                 }
             }
             .environment(model)
-            .alert(
-                "Help improve Gancho?",
-                isPresented: Binding(
-                    get: { model.isTelemetryConsentPromptPresented },
-                    set: { model.isTelemetryConsentPromptPresented = $0 })
-            ) {
-                Button("Allow anonymous diagnostics") {
-                    model.setTelemetryConsent(.enabled)
-                }
-                Button("Keep disabled", role: .cancel) {
-                    model.setTelemetryConsent(.disabled)
-                }
-            } message: {
-                Text(
-                    // swiftlint:disable:next line_length
-                    "Gancho can share anonymous feature counts and broad performance buckets. It never sends clipboard content, titles, searches, or source-app names."
-                )
-            }
             .modifier(SyncOptInAlert(model: model))
             // Post-launch maintenance: the cosmetic legacy-preview backfill
             // moved off the synchronous store open (it scanned image rows on
@@ -159,7 +140,6 @@ struct GanchoiOSApp: App {
                 content: {
                     IOSOnboardingView(
                         onDone: {
-                            model.completeOnboarding()
                             hasSeenWelcome = true
                             forcesWelcome = false
                         },

@@ -2,15 +2,13 @@ import Foundation
 
 /// The diagnostic file users attach to support emails. Content-free BY
 /// SCHEMA: versions, settings snapshot (itself content-free, tested),
-/// store statistics, and telemetry counters. There is no field a clip
-/// could ride in — the threat-model release checklist depends on that.
+/// and store statistics. There is no field a clip could ride in — the threat-model release checklist depends on that.
 public struct SupportBundle: Sendable, Codable {
     public var generatedAt: Date
     public var appVersion: String
     public var osVersion: String
     public var settings: SettingsSnapshot
     public var statistics: Statistics
-    public var telemetryCounts: [String: Int]
 
     public struct Statistics: Sendable, Codable, Equatable {
         public var visibleClips: Int
@@ -33,14 +31,13 @@ public struct SupportBundle: Sendable, Codable {
 
     public init(
         generatedAt: Date = .now, appVersion: String, osVersion: String,
-        settings: SettingsSnapshot, statistics: Statistics, telemetryCounts: [String: Int]
+        settings: SettingsSnapshot, statistics: Statistics
     ) {
         self.generatedAt = generatedAt
         self.appVersion = appVersion
         self.osVersion = osVersion
         self.settings = settings
         self.statistics = statistics
-        self.telemetryCounts = telemetryCounts
     }
 
     /// Gathers statistics from the store (counters only — no row data).

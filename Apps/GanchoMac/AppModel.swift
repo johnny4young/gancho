@@ -7,7 +7,6 @@ import GanchoAppCore
 import GanchoDesign
 import GanchoKit
 import GanchoSync
-import GanchoTelemetry
 import KeyboardShortcuts
 import SwiftUI
 
@@ -194,7 +193,6 @@ final class AppModel {
         // Sparkle auto-updater, started at launch (direct-download channel only).
         let updater = SparkleUpdater()
     #endif
-    let telemetry: TelemetryPipeline
 
     /// Encrypted iCloud sync, behind the boundary. Owns the engine lifecycle
     /// (make/start/stop/reset + the enabled flag); this model keeps only the
@@ -250,30 +248,6 @@ final class AppModel {
     @ObservationIgnored var registeredRecipeShortcuts: Set<UUID> = []
     @ObservationIgnored let releaseShortcuts = ReleaseShortcuts()
 
-    /// Optional anonymous diagnostics are off until the user explicitly
-    /// consents. Withdrawing consent tears down the transport immediately.
-    private(set) var telemetryConsent: TelemetryConsent {
-        didSet {
-            telemetryConsent.save(to: defaults)
-            telemetry.setConsent(telemetryConsent)
-            if telemetryConsent != .notAsked {
-                isTelemetryConsentPromptPresented = false
-            }
-        }
-    }
-    var isTelemetryConsentPromptPresented = false
-
-    #if DEBUG
-        /// UI-test-only consent pin (see init). Nil when the launch argument
-        /// is absent or malformed, so a normal launch reads real defaults.
-        private static var uiTestTelemetryConsentOverride: TelemetryConsent? {
-            guard let index = CommandLine.arguments.firstIndex(of: "-telemetry-consent"),
-                CommandLine.arguments.indices.contains(index + 1)
-            else { return nil }
-            return TelemetryConsent(rawValue: CommandLine.arguments[index + 1])
-        }
-    #endif
-
     private let curationController = ClipCurationController()
     private let deletionWorkflow = ClipDeletionWorkflow()
     private let editingController = ClipEditingController()
@@ -283,7 +257,6 @@ final class AppModel {
     let ingestionCoordinator = ClipIngestionCoordinator()
     private let enrichmentScheduler = EnrichmentScheduler()
     let defaults: UserDefaults
-    private let activationTracker: ActivationTracker
     private var retentionTimer: Timer?
     /// Light periodic sync pull for the menu-bar agent (see `scheduleSyncPoll`).
     private var syncPollTimer: Timer?
@@ -414,12 +387,12 @@ final class AppModel {
         // is now permanently menu-bar-only, so an existing `true` must not
         // survive as latent configuration or reappear in an exported snapshot.
         appDefaults.removeObject(forKey: "show-in-dock")
+        LegacyAnalyticsCleanup.run(defaults: appDefaults)
         PanelTextSize.migrateLegacyLarge(in: appDefaults)
         defaults = appDefaults
         panel = PanelController(defaults: appDefaults)
         quickPaste = QuickPasteController(defaults: appDefaults)
         detachedPeekWindows = DetachedPeekWindowController(defaults: appDefaults)
-        activationTracker = ActivationTracker(defaults: appDefaults)
         let directory = SharedStorageLocation.macAppStoreDirectory
         // Which store this launch wants, and opening it, both live in
         // `StoreBootstrap` — including the two UI-test hooks (a throwaway
@@ -543,23 +516,6 @@ final class AppModel {
         // force Pro and make `PaywallGatekeeper` suppress every trigger).
         let forceFreeTier = CommandLine.arguments.contains("-force-free-tier")
         tier = forceFreeTier ? .free : UserTier.load(from: appDefaults)
-
-        // Telemetry is a real opt-in. Loading `.notAsked` or `.disabled` keeps
-        // the SDK uninitialized; the factory runs only after explicit consent.
-        var telemetryConsent = TelemetryConsent.load(from: appDefaults)
-        #if DEBUG
-            // UI-test hook: `-telemetry-consent <notAsked|enabled|disabled>`
-            // pins the state so consent-flow tests don't depend on whatever a
-            // previous run left in the runner's real defaults.
-            if let override = Self.uiTestTelemetryConsentOverride {
-                telemetryConsent = override
-            }
-        #endif
-        self.telemetryConsent = telemetryConsent
-        telemetry = TelemetryPipeline(
-            consent: telemetryConsent,
-            senderFactory: { TelemetryDeckSender(appID: GanchoTelemetryConfig.appID) })
-        if telemetryConsent != .disabled { activationTracker.start() }
 
         let pasteboardAccessPolicy: any PasteboardAccessPolicy
         #if DEBUG
@@ -766,16 +722,12 @@ final class AppModel {
             }
             configureSync()
         }
-        telemetry.record(.appLaunched)
         startStoreKeyBrokerIfNeeded()
         Task { [weak self] in
             await self?.pruneExpiredArchivedCopiesIfNeeded()
             await self?.refreshRecoverableArchives()
         }
         #if DEBUG
-            if CommandLine.arguments.contains("-show-telemetry-consent") {
-                requestTelemetryConsentAfterFirstValue()
-            }
         #endif
         // A data-loss-level storage failure also lands in the support log (the
         // banner already shouts; this keeps a copyable, timestamped trail).
@@ -990,12 +942,6 @@ final class AppModel {
                 String(localized: "Capture"), String(localized: "Couldn’t save a copied clip."))
             return nil
         }
-        // Bucketized analytics: kind + a length BUCKET, never the content.
-        telemetry.record(
-            .itemCaptured(
-                type: outcome.item.kind,
-                lengthBucket: .init(characterCount: outcome.contentLength)))
-        if outcome.isNew { recordActivationMilestone(.firstCapture) }
         try? await fullStore?.recordPrivateCapture(
             sourceAppBundleID: capture.sourceAppBundleID,
             count: 1,
@@ -1325,7 +1271,7 @@ final class AppModel {
                 endInterval: { Signpost.pasteDispatch.end(interval) },
                 recordReuse: { confirmedTarget in
                     await recordSuccessfulReuse(
-                        .paste, items: [item], targetBundleID: confirmedTarget)
+                        items: [item], targetBundleID: confirmedTarget)
                 })
             guard case .delivered(let outcome) = delivery else { return delivery }
             if outcome == .pasted, asPlainText {
@@ -1334,22 +1280,6 @@ final class AppModel {
             await recordPasteReuse(of: item, delivery: delivery)
             return delivery
         }
-    }
-
-    func setTelemetryConsent(_ consent: TelemetryConsent) {
-        guard consent != .notAsked, consent != telemetryConsent else { return }
-        if consent == .enabled { activationTracker.start() }
-        telemetryConsent = consent
-        if consent == .enabled {
-            telemetry.record(.activationSnapshot(activationTracker.snapshot()))
-        } else {
-            activationTracker.reset()
-        }
-    }
-
-    func requestTelemetryConsentAfterFirstValue() {
-        guard telemetryConsent == .notAsked else { return }
-        isTelemetryConsentPromptPresented = true
     }
 
     func privateActivityReceipt() async -> PrivateActivityReceipt {
@@ -1401,26 +1331,16 @@ final class AppModel {
         notifyStoreChanged(for: .clips)
     }
 
-    func recordActivationMilestone(_ milestone: ActivationMilestone) {
-        guard telemetryConsent != .disabled,
-            let receipt = activationTracker.record(milestone)
-        else { return }
-        guard telemetryConsent == .enabled else { return }
-        telemetry.record(
-            .activationMilestone(
-                milestone: receipt.milestone, elapsedBucket: receipt.elapsedBucket))
-    }
-
     private func recordSuccessfulReuse(
-        _ method: SuccessfulReuseMethod,
         items: [ClipItem],
         itemCount: Int? = nil,
-        targetBundleID: String?
+        targetBundleID: String?,
+        isPasteBack: Bool = true
     ) async {
         let count = itemCount ?? items.count
         guard count > 0 else { return }
         // Local and content-free: the first paste-back ever, by any route.
-        if method.isPasteBack {
+        if isPasteBack {
             if defaults.object(forKey: PanelFirstRunStage.pasteBackKey) == nil {
                 defaults.set(Date().timeIntervalSince1970, forKey: PanelFirstRunStage.pasteBackKey)
             }
@@ -1429,15 +1349,7 @@ final class AppModel {
         }
         try? await fullStore?.recordPrivateReuse(
             targetAppBundleID: targetBundleID, itemCount: count, at: .now)
-        if method.isPasteBack { recordUpNextPastes(items, targetBundleID: targetBundleID) }
-        recordActivationMilestone(.firstSuccessfulReuse)
-        let ageBucket: TelemetryEvent.AgeBucket =
-            items.count == 1
-            ? .init(age: Date().timeIntervalSince(items[0].createdAt)) : .unknown
-        telemetry.record(
-            .successfulReuse(
-                method: method, batchSize: .init(count: count), ageBucket: ageBucket))
-        requestTelemetryConsentAfterFirstValue()
+        if isPasteBack { recordUpNextPastes(items, targetBundleID: targetBundleID) }
     }
 
     /// Where a paste lands, kept current while the panel is up so the dock
@@ -1478,9 +1390,8 @@ final class AppModel {
         return bundleID
     }
 
-    func finishOnboarding(completed: Bool, openPanel: Bool) {
+    func finishOnboarding(openPanel: Bool) {
         defaults.set(true, forKey: "has-seen-welcome")
-        if completed { recordActivationMilestone(.onboardingCompleted) }
         welcomeWindow.close()
         if openPanel { panel.show(model: self) }
     }
@@ -1513,7 +1424,8 @@ final class AppModel {
             }
         }
         if let firstSuggestion { await presentReuseSuggestion(firstSuggestion) }
-        await recordSuccessfulReuse(.drag, items: items, targetBundleID: targetBundleID)
+        await recordSuccessfulReuse(
+            items: items, targetBundleID: targetBundleID, isPasteBack: false)
     }
 
     /// Paste with a pure transform applied at paste time.
@@ -1538,7 +1450,7 @@ final class AppModel {
                 intendedTarget: intendedTarget,
                 recordReuse: { confirmedTarget in
                     await recordSuccessfulReuse(
-                        .transform, items: [item], targetBundleID: confirmedTarget)
+                        items: [item], targetBundleID: confirmedTarget)
                 })
             await recordPasteReuse(of: item, delivery: delivery)
         }
@@ -1693,7 +1605,7 @@ final class AppModel {
             onlyIntoIntended: true,
             recordReuse: { confirmedTarget in
                 await recordSuccessfulReuse(
-                    .snippet, items: [snippet], targetBundleID: confirmedTarget)
+                    items: [snippet], targetBundleID: confirmedTarget)
             })
         guard case .delivered(let outcome) = delivery else { return }
         if outcome == .pasted, let back = rendered.charactersAfterCursor {
@@ -1812,7 +1724,7 @@ final class AppModel {
                 onlyIntoIntended: target != nil,
                 recordReuse: { confirmedTarget in
                     await recordSuccessfulReuse(
-                        .smartPaste, items: [], itemCount: 1, targetBundleID: confirmedTarget)
+                        items: [], itemCount: 1, targetBundleID: confirmedTarget)
                 })
             guard let sourceID, delivery.stampsPasteTime else { return }
             await reuseController.recordDerivedPaste(of: sourceID)
@@ -2561,7 +2473,6 @@ final class AppModel {
             {
             case .promoted:
                 toasts.show(GanchoToast(message: "Saved as snippet"))
-                recordActivationMilestone(.firstSnippetCreated)
                 await refreshRecents()
                 notifyStoreChanged()
             case .freeLimitReached:
@@ -2672,7 +2583,6 @@ final class AppModel {
             recordBoardFailure("The board was created, but the clip couldn’t be added.")
         }
         guard outcome != .blocked else { return outcome }
-        if case .created = outcome { recordActivationMilestone(.firstBoardCreated) }
         await refreshBoards()
         if case .created(let boardID, filedClip: true) = outcome {
             lastAssignedBoardID = boardID

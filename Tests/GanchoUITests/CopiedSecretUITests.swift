@@ -22,7 +22,7 @@ final class CopiedSecretUITests: XCTestCase {
             "-opaque-panel-for-ui-test", "-place-panel-for-ui-test",
             "-place-library-for-ui-test", "-hold-toasts-for-ui-test",
             "-AppleLanguages", "(\(language))", "-appearance", appearance,
-            "-telemetry-consent", "disabled", "-command-nonce", token
+            "-command-nonce", token
         ]
         app.launch()
         defer { app.terminate() }
@@ -108,7 +108,7 @@ final class CopiedSecretUITests: XCTestCase {
             "-seed-unflagged-secret", "-start-capture-paused",
             "-suppress-storage-notice-for-ui-test", "-ui-test-paste-sink", "copy-only",
             "-opaque-panel-for-ui-test", "-place-panel-for-ui-test",
-            "-hold-toasts-for-ui-test", "-appearance", "light", "-telemetry-consent", "disabled"
+            "-hold-toasts-for-ui-test", "-appearance", "light"
         ]
         app.launch()
         app.activate()

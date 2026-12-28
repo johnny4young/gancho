@@ -101,17 +101,6 @@ struct PrivacySettingsTab: View {
             }
 
             SettingsSection("Diagnostics") {
-                Toggle(
-                    isOn: Binding(
-                        get: { model.telemetryConsent == .enabled },
-                        set: { model.setTelemetryConsent($0 ? .enabled : .disabled) })
-                ) {
-                    Text("Share anonymous usage diagnostics")
-                    Text(
-                        "Counts and broad buckets only — never clipboard content, titles, searches or source-app names."
-                    )
-                }
-                .accessibilityIdentifier("telemetry-consent-toggle")
                 HStack {
                     Button("Save support bundle…") { saveSupportBundle() }
                         .accessibilityIdentifier("privacy-save-support-bundle")
@@ -193,8 +182,7 @@ extension PrivacySettingsTab {
                     as? String ?? "dev",
                 osVersion: ProcessInfo.processInfo.operatingSystemVersionString,
                 settings: model.settingsSnapshot(),
-                statistics: stats,
-                telemetryCounts: [:])
+                statistics: stats)
             // This is the path a user reaches BECAUSE something already went
             // wrong. Failing it silently leaves them with nothing to send and
             // no idea why.

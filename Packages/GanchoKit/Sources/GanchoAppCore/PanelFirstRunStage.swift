@@ -1,11 +1,9 @@
-import GanchoKit
-
 /// The empty panel's three-key lesson: shown in the peek column while the
 /// history is genuinely empty and nothing has been pasted back yet. Once the
 /// first paste lands it never returns.
 public enum PanelFirstRunStage {
     /// Set on the first paste-back by any route (Enter, a transform, a snippet,
-    /// Smart Paste); local and content-free, never gated on telemetry consent.
+    /// Smart Paste); local and content-free.
     public static let pasteBackKey = "first-pasteback-at"
 
     /// A shortcut's display string as keycaps: each leading modifier glyph on
@@ -25,15 +23,5 @@ public enum PanelFirstRunStage {
     /// The footer says capture is waiting while the history itself is empty.
     public static func awaitsFirstCopy(historyEmpty: Bool, narrowed: Bool) -> Bool {
         historyEmpty && !narrowed
-    }
-}
-
-extension SuccessfulReuseMethod {
-    /// Whether the reuse wrote into another app; a drag or a copy does not.
-    public var isPasteBack: Bool {
-        switch self {
-        case .paste, .transform, .snippet, .smartPaste: true
-        case .drag, .copy: false
-        }
     }
 }

@@ -3,7 +3,7 @@ import GRDB
 
 /// One local application's aggregate contribution to the private activity
 /// receipt. Bundle identifiers are retained only on this device and never ride
-/// sync, telemetry, support bundles, or export.
+/// sync, support bundles, or export.
 public struct PrivateActivityAppStat: Sendable, Equatable {
     /// Nil is the honest bucket when the platform supplied no identifier or
     /// when the content-free identifier whitelist rejected the supplied value.
@@ -248,7 +248,7 @@ extension GRDBClipboardStore {
     }
 
     /// Explicitly erases the receipt without touching clips, settings, sync,
-    /// diagnostics, or the optional telemetry consent state.
+    /// or diagnostics.
     public func clearPrivateActivityReceipt() async throws {
         try await writer.write { db in
             try db.execute(sql: "DELETE FROM clip_app_stats")

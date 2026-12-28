@@ -1,4 +1,3 @@
-import GanchoKit
 import Testing
 
 @testable import GanchoAppCore
@@ -30,13 +29,5 @@ struct PanelFirstRunStageTests {
         #expect(PanelFirstRunStage.awaitsFirstCopy(historyEmpty: true, narrowed: false))
         #expect(!PanelFirstRunStage.awaitsFirstCopy(historyEmpty: true, narrowed: true))
         #expect(!PanelFirstRunStage.awaitsFirstCopy(historyEmpty: false, narrowed: false))
-    }
-
-    @Test("Paste-back methods stamp the first paste; a drag or a copy does not")
-    func pasteBackMethods() {
-        #expect(
-            SuccessfulReuseMethod.allCases.filter(\.isPasteBack) == [
-                .paste, .transform, .snippet, .smartPaste
-            ])
     }
 }

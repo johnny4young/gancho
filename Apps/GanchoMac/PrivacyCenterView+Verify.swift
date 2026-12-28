@@ -60,7 +60,7 @@ extension PrivacyCenterView {
                 Text("Network")
                 Text(
                     // swiftlint:disable:next line_length
-                    "Gancho never sends clipboard content to analytics. Optional iCloud sync uses your private iCloud account; verify the boundary with Little Snitch or any network monitor."
+                    "Gancho has no analytics. Optional iCloud sync uses your private iCloud account; verify the boundary with Little Snitch or any network monitor."
                 )
             } action: {
                 EmptyView()

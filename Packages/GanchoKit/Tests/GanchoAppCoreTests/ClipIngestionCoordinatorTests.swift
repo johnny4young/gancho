@@ -150,7 +150,7 @@ struct ClipIngestionCoordinatorTests {
         #expect(await sync.enqueuedItems.isEmpty, "a failed insert must not enqueue")
     }
 
-    @Test("New capture maps, persists, enqueues, and exposes only a size metric")
+    @Test("New capture maps, persists, and enqueues")
     func newCapture() async throws {
         let store = IngestionStoreSpy()
         let sync = IngestionSyncSpy()
@@ -165,7 +165,6 @@ struct ClipIngestionCoordinatorTests {
         #expect(outcome.isNew)
         #expect(outcome.item.kind == .url)
         #expect(outcome.content == .text("https://example.com/path?q=1"))
-        #expect(outcome.contentLength == "https://example.com/path?q=1".count)
         #expect(outcome.enrichment.writesTitle)
         #expect(outcome.enrichment.usesFreeTitle)
         #expect(await store.insertedContent == outcome.content)

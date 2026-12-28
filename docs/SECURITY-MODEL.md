@@ -21,7 +21,7 @@ flowchart LR
     E --> I[Export\nuser-initiated file]
     E -->|curated, opt-in| S[Local Spotlight index]
     E -->|explicit scoped grant| M[Local MCP client]
-    E -.->|CONTENT NEVER| T[Optional telemetry / crash logs /\nsupport bundles]
+    E -.->|CONTENT NEVER| T[Crash logs /\nsupport bundles]
 ```
 
 Primary storage and delivery locations are the pasteboard, the encrypted local
@@ -56,12 +56,10 @@ extension uses the inbox rather than opening the store; it seals captures with t
 same content key (`StoreContentKey` → `SealedEnvelope`) and the app unseals it
 on the next drain. Without that key the extension refuses to deposit rather
 than writing plaintext. Everything else —
-ignore events, purge logs, private activity totals, activation metrics, and explicitly enabled telemetry
-— is counters and timestamps by construction (the types carry no content
-field). Telemetry is disabled until the user consents and stops immediately
-when consent is withdrawn.
+ignore events, purge logs, and private activity totals — is counters and
+timestamps by construction (the types carry no content field).
 
-The private activity receipt is independent of optional diagnostics. Its
+The private activity receipt's
 `clip_app_stats` rows contain a validated, bounded bundle identifier, a UTC day,
 and integer capture/reuse/skip/protection/expiry counters only. Rows remain on
 that device, are pruned beyond a rolling 13 months, never sync or export, and
@@ -113,26 +111,16 @@ would mean introducing a NEW field and migrating writers, never converting.
 | `boardIDs` | plain | Structural membership (UUIDs). Board *names* and emoji sync encrypted on the `Board` record. |
 | `contentTypeIdentifier` | plain | UTI from a bounded vocabulary; needed to decode the asset. |
 
-## Optional diagnostics lifecycle and deletion
+## No analytics
 
-- Before consent, Gancho keeps only a local activation receipt: the first date
-  for each closed milestone and the start date used to derive a coarse
-  time-to-value bucket. It contains no clip, query, title, source application,
-  path, identifier, or hash. The telemetry SDK is not constructed and no event
-  is queued or sent.
-- Opting in sends one aggregate activation snapshot, not a replay of individual
-  pre-consent actions. Later events are closed enum values and coarse buckets.
-  The transport uses only its app-scoped anonymous identifier; Gancho adds no
-  account, email, advertising identifier, or cross-app identity.
-- Optional diagnostics' per-event counters live in memory and reset on quit.
-  Turning diagnostics off clears them, deletes the local activation receipt,
-  detaches the sender, and terminates the SDK synchronously. Re-enabling starts
-  a new local activation window; disabled-period actions are not backfilled.
-- Events already delivered to the diagnostics provider cannot be recalled by
-  the client. Server-side retention and deletion are administered in Gancho's
-  provider workspace and published privacy policy; this source repository does
-  not claim a duration it cannot enforce. Removing Gancho or its preferences
-  deletes the remaining local consent and activation data.
+Gancho links no analytics SDK and records no usage events. Versions up to
+v0.15.0 included the TelemetryDeck SDK for content-free diagnostics: on by
+default through v0.5.0, off until explicit consent from v0.6.0.
+
+At launch, `LegacyAnalyticsCleanup` deletes what those versions left on the
+device: the saved choice, the activation dates, the paywall counters, the SDK's
+own defaults suite, and any unsent Gancho signals in its cache file. Events
+already delivered to the provider cannot be recalled by the app.
 
 ## Threat table
 
@@ -151,7 +139,6 @@ would mean introducing a NEW field and migrating writers, never converting.
 | Lost/stolen device | content sits in the OS user account protected by FileVault/iOS data protection; sensitive items expire on their own. macOS purges every five minutes on a timer. iOS purges on leaving the app and again through an opportunistic background refresh, so a phone that is never opened again narrows to those windows rather than expiring on a schedule iOS does not offer — the background refresh is granted at the OS's discretion, not on request. Between purges, list, search, count, content and MCP reads already hide rows retention would purge | retention engine and expired-visibility tests |
 | Support bundles leaking content | support/diagnostics may include settings snapshot + counters ONLY (snapshot is content-free by schema); the in-app error log (`DiagnosticLog`, the Privacy Center "Recent issues" + "Copy for support") stores a category, a fixed operational message, and a timestamp only — never clip text, capped in memory, never persisted or uploaded | `SettingsSnapshotTests.contentFree`, `DiagnosticLogTests` |
 | Private activity receipt grows or becomes a shadow history | `clip_app_stats` accepts bounded bundle IDs plus UTC days and integer counters only; atomic upserts prune beyond 13 months; Privacy Center exposes an independent clear action; the table never syncs or exports | `PrivateActivityReceiptTests` schema, retention, concurrency, and clear coverage |
-| Consent withdrawal leaves analytics running | sender detaches under lock, SDK termination runs synchronously, session counters and local activation receipts are erased; a concurrently constructed sender is terminated instead of attached | `TelemetryTests.forwards`, disabled-state and activation-receipt tests |
 | Direct-download license activation leaking the user's real Mac name | `/activate` sends only the license key and a random anonymous label (`"Gancho Mac · XXXX"` using 4 unambiguous characters) stored alongside the Keychain record; `/validate` and `/deactivate` send only the license key and `instance_id`; `Host.current().localizedName` is never sent for new activations (pre-existing instances keep their earlier portal label until deactivated and reactivated) | `LicensePurchaseHandlerTests`, host-name source sweep |
 
 ## Release checklist (blocks the release if any item fails)
@@ -160,8 +147,8 @@ would mean introducing a NEW field and migrating writers, never converting.
    gate, and masking suites.
 2. Grep release diff for new `print(`/`Logger`/`os_log` in engine modules —
    the sweep enforces this automatically.
-3. Any NEW telemetry event ships counters/buckets only, remains behind explicit
-   consent, and has its schema reviewed against this document.
+3. No analytics SDK, module, or usage event was added (`PrivacyManifestTests`
+   checks the dependencies and manifests).
 4. PrivacyInfo.xcprivacy matches reality before App Store submission.
 5. Complete the manual VoiceOver + 1Password smoke in
    `docs/ACCESSIBILITY.md` and attach the evidence to the release record.

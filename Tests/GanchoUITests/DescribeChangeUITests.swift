@@ -16,7 +16,7 @@ final class DescribeChangeUITests: XCTestCase {
             "-seed-clip-editing", "-ui-test-describe-change", "-force-free-tier",
             "-start-capture-paused", "-ui-test-paste-sink", "copy-only",
             "-opaque-panel-for-ui-test", "-place-panel-for-ui-test", "-AppleLanguages", "(en)",
-            "-appearance", dark ? "dark" : "light", "-telemetry-consent", "disabled",
+            "-appearance", dark ? "dark" : "light",
             "-panel-content-width", "720", "-panel-content-height", "640",
             "-ui-test-defaults-suite",
             "com.johnny4young.gancho.uitests.describe.\(UUID().uuidString)"
