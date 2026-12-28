@@ -118,8 +118,10 @@ v0.15.0 included the TelemetryDeck SDK for content-free diagnostics: on by
 default through v0.5.0, off until explicit consent from v0.6.0.
 
 At launch, `LegacyAnalyticsCleanup` deletes what those versions left on the
-device: the saved choice, the activation dates, the paywall counters, the SDK's
-own defaults suite, and any unsent Gancho signals in its cache file. Events
+device: the saved choice, the first-use dates, the paywall, purchase and developer-action
+counters, the SDK's own defaults suite, and any unsent Gancho signals in its cache
+file. Outside a sandbox other apps share that file, so it is cleaned once and left
+alone when it changes meanwhile. Events
 already delivered to the provider cannot be recalled by the app.
 
 ## Threat table
@@ -147,8 +149,8 @@ already delivered to the provider cannot be recalled by the app.
    gate, and masking suites.
 2. Grep release diff for new `print(`/`Logger`/`os_log` in engine modules —
    the sweep enforces this automatically.
-3. No analytics SDK, module, or usage event was added (`PrivacyManifestTests`
-   checks the dependencies and manifests).
+3. No analytics SDK, module, or usage event was added. `PrivacyManifestTests`
+   checks only the dependency files and privacy manifests.
 4. PrivacyInfo.xcprivacy matches reality before App Store submission.
 5. Complete the manual VoiceOver + 1Password smoke in
    `docs/ACCESSIBILITY.md` and attach the evidence to the release record.

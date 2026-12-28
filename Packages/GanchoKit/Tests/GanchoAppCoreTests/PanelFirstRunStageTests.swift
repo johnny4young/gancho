@@ -30,4 +30,12 @@ struct PanelFirstRunStageTests {
         #expect(!PanelFirstRunStage.awaitsFirstCopy(historyEmpty: true, narrowed: true))
         #expect(!PanelFirstRunStage.awaitsFirstCopy(historyEmpty: false, narrowed: false))
     }
+
+    @Test("Every route but a drag counts as a paste-back")
+    func pasteBackRoutes() {
+        #expect(
+            ReuseRoute.allCases.filter(\.isPasteBack) == [
+                .paste, .transform, .snippet, .smartPaste
+            ])
+    }
 }

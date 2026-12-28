@@ -44,7 +44,8 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Optional diagnostics and the TelemetryDeck SDK** (macOS, iOS): Gancho no longer
   contains analytics of any kind. The question after your first paste and the
   switches in Settings and the Privacy Center are gone, and the first launch
-  deletes the saved choice, the first-use dates, and the identifier and unsent
+  deletes the saved choice, the first-use dates, the unused purchase counters, and
+  the identifier and unsent
   events the SDK kept on the device. The private activity receipt, recent issues
   and support bundles stay as they were: local, and shared only if you export them.
 

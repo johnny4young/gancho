@@ -265,15 +265,6 @@ struct PrivacyCenterView: View {
                         }
                     }
                 }
-
-                #if DEBUG
-                    Section("Developer") {
-                        // Internal usage counter, kept out of release builds.
-                        LabeledContent(
-                            "Developer actions run",
-                            value: "\(model.defaults.integer(forKey: "dev-actions-run"))")
-                    }
-                #endif
             }
             .formStyle(.grouped)
         }

@@ -727,8 +727,6 @@ final class AppModel {
             await self?.pruneExpiredArchivedCopiesIfNeeded()
             await self?.refreshRecoverableArchives()
         }
-        #if DEBUG
-        #endif
         // A data-loss-level storage failure also lands in the support log (the
         // banner already shouts; this keeps a copyable, timestamped trail).
         if storageIsEphemeral {
@@ -1271,7 +1269,7 @@ final class AppModel {
                 endInterval: { Signpost.pasteDispatch.end(interval) },
                 recordReuse: { confirmedTarget in
                     await recordSuccessfulReuse(
-                        items: [item], targetBundleID: confirmedTarget)
+                        .paste, items: [item], targetBundleID: confirmedTarget)
                 })
             guard case .delivered(let outcome) = delivery else { return delivery }
             if outcome == .pasted, asPlainText {
@@ -1332,15 +1330,15 @@ final class AppModel {
     }
 
     private func recordSuccessfulReuse(
+        _ route: ReuseRoute,
         items: [ClipItem],
         itemCount: Int? = nil,
-        targetBundleID: String?,
-        isPasteBack: Bool = true
+        targetBundleID: String?
     ) async {
         let count = itemCount ?? items.count
         guard count > 0 else { return }
         // Local and content-free: the first paste-back ever, by any route.
-        if isPasteBack {
+        if route.isPasteBack {
             if defaults.object(forKey: PanelFirstRunStage.pasteBackKey) == nil {
                 defaults.set(Date().timeIntervalSince1970, forKey: PanelFirstRunStage.pasteBackKey)
             }
@@ -1349,7 +1347,7 @@ final class AppModel {
         }
         try? await fullStore?.recordPrivateReuse(
             targetAppBundleID: targetBundleID, itemCount: count, at: .now)
-        if isPasteBack { recordUpNextPastes(items, targetBundleID: targetBundleID) }
+        if route.isPasteBack { recordUpNextPastes(items, targetBundleID: targetBundleID) }
     }
 
     /// Where a paste lands, kept current while the panel is up so the dock
@@ -1425,7 +1423,7 @@ final class AppModel {
         }
         if let firstSuggestion { await presentReuseSuggestion(firstSuggestion) }
         await recordSuccessfulReuse(
-            items: items, targetBundleID: targetBundleID, isPasteBack: false)
+            .drag, items: items, targetBundleID: targetBundleID)
     }
 
     /// Paste with a pure transform applied at paste time.
@@ -1450,7 +1448,7 @@ final class AppModel {
                 intendedTarget: intendedTarget,
                 recordReuse: { confirmedTarget in
                     await recordSuccessfulReuse(
-                        items: [item], targetBundleID: confirmedTarget)
+                        .transform, items: [item], targetBundleID: confirmedTarget)
                 })
             await recordPasteReuse(of: item, delivery: delivery)
         }
@@ -1605,7 +1603,7 @@ final class AppModel {
             onlyIntoIntended: true,
             recordReuse: { confirmedTarget in
                 await recordSuccessfulReuse(
-                    items: [snippet], targetBundleID: confirmedTarget)
+                    .snippet, items: [snippet], targetBundleID: confirmedTarget)
             })
         guard case .delivered(let outcome) = delivery else { return }
         if outcome == .pasted, let back = rendered.charactersAfterCursor {
@@ -1724,7 +1722,7 @@ final class AppModel {
                 onlyIntoIntended: target != nil,
                 recordReuse: { confirmedTarget in
                     await recordSuccessfulReuse(
-                        items: [], itemCount: 1, targetBundleID: confirmedTarget)
+                        .smartPaste, items: [], itemCount: 1, targetBundleID: confirmedTarget)
                 })
             guard let sourceID, delivery.stampsPasteTime else { return }
             await reuseController.recordDerivedPaste(of: sourceID)
@@ -2134,19 +2132,13 @@ final class AppModel {
     }
 
     func buyPlan(_ plan: ProProduct.Plan) {
-        defaults.set(defaults.integer(forKey: "upgrade-started") + 1, forKey: "upgrade-started")
         Task {
             do {
-                // Only a cancel is silent. A product that would not load or a
-                // transaction StoreKit could not verify used to be
-                // indistinguishable from one, which left the user staring at an
-                // unchanged tier with nothing said.
+                // A purchase shows through the tier. Of the rest, only a cancel is
+                // silent: a product that would not load or a transaction StoreKit
+                // could not verify must not look like one.
                 switch try await purchases.purchase(plan) {
-                case .entitled:
-                    defaults.set(
-                        defaults.integer(forKey: "upgrade-completed") + 1,
-                        forKey: "upgrade-completed")
-                case .cancelled:
+                case .entitled, .cancelled:
                     break
                 case .pending:
                     toasts.show(

@@ -25,3 +25,16 @@ public enum PanelFirstRunStage {
         historyEmpty && !narrowed
     }
 }
+
+/// How a clip was reused.
+public enum ReuseRoute: Sendable, CaseIterable {
+    case paste, transform, snippet, smartPaste, drag
+
+    /// Whether Gancho pasted into another app; a drag does not count.
+    public var isPasteBack: Bool {
+        switch self {
+        case .paste, .transform, .snippet, .smartPaste: true
+        case .drag: false
+        }
+    }
+}

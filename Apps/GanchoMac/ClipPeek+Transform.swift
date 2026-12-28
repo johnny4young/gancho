@@ -435,16 +435,12 @@ extension ClipPeek {
         return !isThinking || row.isVerb
     }
 
-    /// Adds a step to the chain; only a step that joined it counts as a run.
+    /// Adds a step to the chain.
     private func chainStep(_ step: TransformStep) {
         guard transformPipeline.chain(step, on: presentedText) else { return }
         actionResult = nil
         smartPasteFailed = false
         translationFailed = false
-        if case .dev = step {
-            model.defaults.set(
-                model.defaults.integer(forKey: "dev-actions-run") + 1, forKey: "dev-actions-run")
-        }
     }
 
     /// A verb runs what its dock button or key runs.

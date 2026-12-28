@@ -31,7 +31,8 @@ struct PrivacyManifestTests {
         "No analytics SDK or module is declared or resolved",
         arguments: [
             "project.yml", "Packages/GanchoKit/Package.swift",
-            "Packages/GanchoKit/Package.resolved", "Dependencies/Package.resolved"
+            "Packages/GanchoKit/Package.resolved", "Dependencies/Package.resolved",
+            "Tests/DesignSnapshots/Package.swift", "Tests/DesignSnapshots/Package.resolved"
         ])
     func noAnalyticsDependency(path: String) throws {
         let source = try String(

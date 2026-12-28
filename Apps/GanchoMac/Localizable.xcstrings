@@ -1660,17 +1660,6 @@
         }
       }
     },
-    "Developer actions run": {
-      "extractionState": "stale",
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Acciones de desarrollador ejecutadas"
-          }
-        }
-      }
-    },
     "Edit": {
       "extractionState": "stale",
       "localizations": {
@@ -11766,16 +11755,6 @@
         }
       }
     },
-    "Developer": {
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Desarrollador"
-          }
-        }
-      }
-    },
     "Diagnostics": {
       "localizations": {
         "es": {
@@ -12456,12 +12435,12 @@
         }
       }
     },
-    "No analytics · receipt · agents": {
+    "No analytics": {
       "localizations": {
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sin analítica · recibo · agentes"
+            "value": "Sin analítica"
           }
         }
       }
