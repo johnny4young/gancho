@@ -50,8 +50,9 @@ extension AppModel {
         /// `-ui-test-archive-restore scheduled|interrupted|copies|recoverable|replaced|older|many|unopened`
         /// pins the Privacy Center archive cards on a throwaway store. The ones from
         /// `recoverable` on combine with commas; `older` and `many` add one and four
-        /// archives to it, and `unopened` is a history that can't be read. A merge in
-        /// `merged` adds nothing, and in `partial` it also leaves something out.
+        /// archives to it, and `unopened` is a history that can't be read. `nothing`,
+        /// `updated` or `added` fixes what a merge did, and `partial` that it left
+        /// something out.
         private static var uiTestArchiveRestoreState: String? {
             guard let index = CommandLine.arguments.firstIndex(of: "-ui-test-archive-restore"),
                 CommandLine.arguments.indices.contains(index + 1)
@@ -292,11 +293,12 @@ extension AppModel {
     /// after the Privacy Center closes.
     func mergeRecoverableArchive(_ archive: RecoverableStoreArchive) async {
         #if DEBUG
-            if let state = Self.uiTestArchiveRestoreState?.split(separator: ","),
-                state.contains("merged") || state.contains("partial")
-            {
-                announceArchiveMerge(
-                    clips: 0, boards: 0, isComplete: state.contains("merged"), addedAnything: false)
+            let state = Self.uiTestArchiveRestoreState?.split(separator: ",") ?? []
+            let outcomes: [Substring: ArchivedStoreRecovery.MergeOutcome] = [
+                "nothing": .nothingNew, "updated": .updatedHistory, "added": .addedClips(3)
+            ]
+            if let outcome = state.compactMap({ outcomes[$0] }).first {
+                announceArchiveMerge(outcome, isComplete: !state.contains("partial"))
                 return
             }
         #endif
@@ -374,37 +376,25 @@ extension AppModel {
                         "Merged archived history with \(skippedBlobs) unreadable media items skipped."
                 ))
         }
-        announceArchiveMerge(
-            clips: summary.insertedClips, boards: summary.boardsCreated,
-            isComplete: skippedBlobs + summary.clipsLeft == 0,
-            addedAnything: summary.addedAnything)
+        announceArchiveMerge(summary.outcome, isComplete: summary.isComplete)
     }
 
     private func announceArchiveMerge(
-        clips: Int, boards: Int, isComplete: Bool, addedAnything: Bool
+        _ outcome: ArchivedStoreRecovery.MergeOutcome, isComplete: Bool
     ) {
-        if !addedAnything {
-            toasts.show(
-                GanchoToast(
-                    message: "Nothing new to merge.",
-                    detail: isComplete ? nil : "Some archived content wasn’t added.",
-                    style: isComplete ? .success : .warning))
-        } else if !isComplete {
-            toasts.show(
-                GanchoToast(
-                    message: "Merged \(clips) clips.",
-                    detail: "Some archived content wasn’t added.",
-                    style: .warning))
-        } else if boards > 0 {
-            toasts.show(
-                GanchoToast(
-                    message:
-                        "Merged \(clips) clips and \(boards) boards.",
-                    style: .success))
-        } else {
-            toasts.show(
-                GanchoToast(message: "Merged \(clips) clips.", style: .success))
-        }
+        let message: LocalizedStringResource =
+            switch outcome {
+            case .nothingNew: "Nothing new to merge."
+            case .updatedHistory: "Updated your current history."
+            case .addedClips(let clips): "Merged \(clips) clips."
+            case .addedClipsAndBoards(let clips, let boards):
+                "Merged \(clips) clips and \(boards) boards."
+            }
+        toasts.show(
+            GanchoToast(
+                message: message,
+                detail: isComplete ? nil : "Some archived content wasn’t added.",
+                style: isComplete ? .success : .warning))
     }
 
     /// Schedules an archived history restore off the main actor for the next

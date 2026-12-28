@@ -109,30 +109,43 @@ final class PrivacyCenterArchiveRestoreUITests: XCTestCase {
         XCTAssertTrue(alert.waitForNonexistence(timeout: 3))
     }
 
-    /// The toast says when a merge added nothing, and when the archive still holds more.
+    /// The toast says what the merge did, and when the archive still holds more.
     @MainActor
-    func testMergeThatAddsNothingSaysSo() throws {
-        let expected = [
-            ("en", "Nothing new to merge.", "Some archived content wasn’t added."),
-            (
-                "es", "No hay nada nuevo que combinar.",
-                "Parte del contenido archivado no se agregó."
-            )
+    func testMergeSaysWhatItDid() throws {
+        let messages = [
+            "en": [
+                "nothing": "Nothing new to merge.", "updated": "Updated your current history.",
+                "added": "Merged 3 clips."
+            ],
+            "es": [
+                "nothing": "No hay nada nuevo que combinar.",
+                "updated": "Se actualizó tu historial actual.",
+                "added": "Se combinaron 3 clips."
+            ]
         ]
-        for (language, message, detail) in expected {
-            for (state, isPartial) in [("merged", false), ("partial", true)] {
-                let app = launch(
-                    state: "recoverable,\(state)", language: language,
-                    appearance: isPartial ? "dark" : "light")
-                defer { app.terminate() }
-                let merge = app.buttons["privacy-merge-archive-button"].firstMatch
-                XCTAssertTrue(merge.appears(within: 10))
-                try SynthesizedInput.requireForeground(app)
-                merge.click()
-                XCTAssertTrue(app.staticTexts[message].firstMatch.appears(within: 5))
-                XCTAssertEqual(app.staticTexts[detail].firstMatch.exists, isPartial)
-                XCTAssertTrue(merge.exists)
-                try keepRender(of: "gancho-toast-panel", in: app, named: "\(state)-\(language)")
+        let details = [
+            "en": "Some archived content wasn’t added.",
+            "es": "Parte del contenido archivado no se agregó."
+        ]
+        for (language, outcomes) in messages {
+            let detail = try XCTUnwrap(details[language])
+            for (outcome, message) in outcomes {
+                for isPartial in [false, true] {
+                    let app = launch(
+                        state: "recoverable,\(outcome)" + (isPartial ? ",partial" : ""),
+                        language: language, appearance: isPartial ? "dark" : "light")
+                    defer { app.terminate() }
+                    let merge = app.buttons["privacy-merge-archive-button"].firstMatch
+                    XCTAssertTrue(merge.appears(within: 10))
+                    try SynthesizedInput.requireForeground(app)
+                    merge.click()
+                    XCTAssertTrue(app.staticTexts[message].firstMatch.appears(within: 5), message)
+                    XCTAssertEqual(app.staticTexts[detail].firstMatch.exists, isPartial)
+                    XCTAssertTrue(merge.exists)
+                    try keepRender(
+                        of: "gancho-toast-panel", in: app,
+                        named: "\(outcome)-\(isPartial ? "partial" : "complete")-\(language)")
+                }
             }
         }
     }

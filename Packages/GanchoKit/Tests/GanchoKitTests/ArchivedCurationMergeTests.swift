@@ -231,6 +231,87 @@ struct ArchivedCurationMergeTests {
         #expect(try await merge(fixture).addedAnything)
     }
 
+    private struct MergeCase {
+        let archived: ClipItem
+        var boards: [String] = []
+        var emptyBoards: [String] = []
+        let expected: ArchivedStoreRecovery.MergeOutcome
+    }
+
+    @Test("The message after a merge matches what the merge did", arguments: [false, true])
+    func outcomeMatchesTheMerge(leavesSomething: Bool) async throws {
+        let same = clip(changed: 0)
+        var other = clip(changed: 0)
+        other.contentHash = "other"
+        let cases: [MergeCase] = [
+            MergeCase(archived: same, expected: .nothingNew),
+            MergeCase(archived: clip(changed: 0, isPinned: true), expected: .updatedHistory),
+            MergeCase(
+                archived: same, boards: ["Work"], emptyBoards: ["Work"], expected: .updatedHistory),
+            MergeCase(archived: other, expected: .addedClips(1)),
+            MergeCase(
+                archived: other, boards: ["Work"],
+                expected: leavesSomething
+                    ? .addedClips(1) : .addedClipsAndBoards(clips: 1, boards: 1)),
+            MergeCase(
+                archived: same, boards: ["Work"],
+                expected: leavesSomething
+                    ? .updatedHistory : .addedClipsAndBoards(clips: 0, boards: 1))
+        ]
+        for testCase in cases {
+            var archived = testCase.archived
+            var live = clip(changed: 60)
+            if leavesSomething { live.title = "Mine" }
+            if leavesSomething, archived.contentHash == live.contentHash {
+                archived.title = "Theirs"
+            }
+            let fixture = try await makeFixture(
+                archived: archived, archivedBoards: testCase.boards, live: live,
+                emptyBoards: testCase.emptyBoards)
+            defer { try? FileManager.default.removeItem(at: fixture.directory) }
+            if leavesSomething, archived.contentHash != live.contentHash {
+                // A second archived clip whose title differs from the one here.
+                var left = clip(changed: 0)
+                left.title = "Theirs"
+                try await insert(left, content: .text("address"), intoArchiveOf: fixture)
+            }
+            let summary = try await merge(fixture)
+            #expect(summary.outcome == testCase.expected)
+            #expect(summary.isComplete == !leavesSomething)
+            #expect(fixture.isRetired == !leavesSomething)
+        }
+    }
+
+    @Test("Bringing back a missing image file counts as an update", arguments: [false, true])
+    func repairedImageIsAnUpdate(isDamaged: Bool) async throws {
+        let fixture = try await makeFixture(archived: clip(changed: 0), live: clip(changed: 60))
+        defer { try? FileManager.default.removeItem(at: fixture.directory) }
+        let picture = ClipContent.binary(
+            data: Data([0x89, 0x50, 0x42]), typeIdentifier: "public.png")
+        let image = ClipItem(
+            createdAt: now, updatedAt: now, kind: .image, preview: "image", contentHash: "image",
+            sourceDeviceName: "Mac")
+        try await insert(image, content: picture, intoArchiveOf: fixture)
+        _ = try await fixture.live.insert(image, content: picture)
+        let hash = GanchoArchive.sha256(Data([0x89, 0x50, 0x42]))
+        let file = fixture.live.blobsForMaintenance.directory.appendingPathComponent(hash)
+        try FileManager.default.removeItem(at: file)
+        if isDamaged { try Data([1]).write(to: file) }
+
+        let summary = try await merge(fixture)
+        #expect(try await fixture.live.content(for: image.id) == picture)
+        #expect(summary.outcome == .updatedHistory)
+        #expect(summary.isComplete)
+        #expect(fixture.isRetired)
+    }
+
+    private func insert(
+        _ item: ClipItem, content: ClipContent, intoArchiveOf fixture: Fixture
+    ) async throws {
+        let store = try GRDBClipboardStore(directory: fixture.archive.url, passphrase: archiveKey)
+        _ = try await store.insert(item, content: content)
+    }
+
     @Test("A pin or board here is never taken away by an archive without it")
     func mergeNeverRemovesCuration() async throws {
         for changed in [-60.0, 60] {

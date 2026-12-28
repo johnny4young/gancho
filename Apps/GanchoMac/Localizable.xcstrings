@@ -17495,6 +17495,16 @@
         }
       }
     },
+    "Updated your current history.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se actualizó tu historial actual."
+          }
+        }
+      }
+    },
     "Merged %lld clips.": {
       "localizations": {
         "en": {
