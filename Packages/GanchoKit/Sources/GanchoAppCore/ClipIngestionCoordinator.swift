@@ -7,9 +7,9 @@ import GanchoKit
 /// composition roots: payload mapping, persistence/deduplication, initial sync
 /// enqueue, enrichment policy, enrichment IO, and the follow-up sync enqueue.
 ///
-/// Platform shells retain only their mechanical effects: telemetry, list/widget
+/// Platform shells retain only their mechanical effects: list/widget
 /// refresh, transient feedback, Live Activity presentation, and the macOS free
-/// title-taste counter. The coordinator imports no UI, telemetry, or transport.
+/// title-taste counter. The coordinator imports no UI or transport.
 public struct ClipIngestionCoordinator: Sendable {
     public struct Configuration: Sendable {
         public var sensitiveLifetime: TimeInterval
@@ -62,8 +62,6 @@ public struct ClipIngestionCoordinator: Sendable {
         public let item: ClipItem
         public let content: ClipContent?
         public let isNew: Bool
-        /// Content-free size used by telemetry bucket selection in the shell.
-        public let contentLength: Int
         public let enrichment: EnrichmentDecision
     }
 
@@ -183,7 +181,6 @@ public struct ClipIngestionCoordinator: Sendable {
             item: stored,
             content: content,
             isNew: isNew,
-            contentLength: Self.contentLength(content, fallback: stored.preview),
             enrichment: EnrichmentDecision(
                 plan: plan,
                 writesTitle: plan.runs(.title) || freeTitle,
@@ -218,15 +215,6 @@ public struct ClipIngestionCoordinator: Sendable {
             outcome.enrichment.writesTitle || outcome.enrichment.plan.runs(.ocr)
         if wroteSyncedField, let syncEngine {
             await syncEngine.enqueue([outcome.item])
-        }
-    }
-
-    private static func contentLength(_ content: ClipContent?, fallback: String) -> Int {
-        switch content {
-        case .text(let text): text.count
-        case .binary(let data, _): data.count
-        case .fileReferences(let paths): paths.joined(separator: "\n").count
-        case nil: fallback.count
         }
     }
 }

@@ -22,7 +22,6 @@ struct SearchFailureRegressionTests {
                 InjectedPanelStore.Request(
                     query: ClipSearchQuery(text: "[", mode: .regex), limit: 100)
             ])
-        #expect(source.milestones == 1)
     }
     @Test func successfulAppStoreEmptyReadRemainsCurrent() async {
         let source = AppModel(fullStore: InjectedPanelStore(shouldFail: false))
@@ -30,6 +29,5 @@ struct SearchFailureRegressionTests {
         panel.query = "synthetic"
         await panel.refresh()
         #expect(panel.hasCurrentResults && panel.results.isEmpty)
-        #expect(source.milestones == 1)
     }
 }

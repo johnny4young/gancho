@@ -2,14 +2,13 @@ import ClipboardCore
 import GanchoAI
 import GanchoDesign
 import GanchoKit
-import GanchoTelemetry
 import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 import WidgetKit
 
-/// The trust dashboard on iPhone: the clipboard-content telemetry boundary,
-/// local receipt from the on-device store, and an honest note on how capture
+/// The trust dashboard on iPhone: the analytics headline, local
+/// receipt from the on-device store, and an honest note on how capture
 /// works on iOS. Every number is computed locally.
 struct IOSPrivacyCenterView: View {
     @Environment(IOSAppModel.self) var model
@@ -37,7 +36,6 @@ struct IOSPrivacyCenterView: View {
             unreadableClipsSection
             archivedCopiesSection
             captureSection
-            diagnosticsSection
             recentIssuesSection
         }
         .navigationTitle("Privacy Center")
@@ -80,9 +78,9 @@ struct IOSPrivacyCenterView: View {
                         .font(.largeTitle.bold())
                         .monospacedDigit()
                 }
-                Text("Clipboard-content analytics requests")
+                Text("Analytics requests")
                     .font(.headline)
-                Text("Optional diagnostics contain anonymous counts and broad buckets only.")
+                Text("Gancho has no analytics or tracking code.")
                     .font(.footnote)
                     .opacity(0.9)
             }
@@ -233,35 +231,6 @@ struct IOSPrivacyCenterView: View {
             Text(
                 // swiftlint:disable:next line_length
                 "Gancho never reads your pasteboard in the background. Capture happens only when you act: the save button, the share sheet, or a Shortcut."
-            )
-            .font(.footnote)
-            .foregroundStyle(.secondary)
-        }
-    }
-
-    private var diagnosticsSection: some View {
-        Section("Optional diagnostics") {
-            Toggle(
-                "Share anonymous usage diagnostics",
-                isOn: Binding(
-                    get: { model.telemetryConsent == .enabled },
-                    set: { model.setTelemetryConsent($0 ? .enabled : .disabled) })
-            )
-            .accessibilityIdentifier("ios-telemetry-consent-toggle")
-            LabeledContent(
-                "Successful reuses this session",
-                value: "\(model.telemetry.counts()["successful_reuse", default: 0])"
-            )
-            .accessibilityIdentifier("ios-successful-reuse-count")
-            Text(
-                // swiftlint:disable:next line_length
-                "Anonymous feature counts and broad performance buckets are off until you allow them. Clipboard content, titles, searches, and source-app names are never sent."
-            )
-            .font(.footnote)
-            .foregroundStyle(.secondary)
-            Text(
-                // swiftlint:disable:next line_length
-                "Session counts reset when Gancho quits. Turning diagnostics off also deletes the local activation receipt and terminates the analytics transport."
             )
             .font(.footnote)
             .foregroundStyle(.secondary)

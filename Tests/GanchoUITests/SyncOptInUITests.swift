@@ -9,7 +9,7 @@ final class SyncOptInUITests: XCTestCase {
             "-open-panel-on-launch",
             "-force-capture-active", "-force-pasteboard-access-allowed",
             "-disable-screen-share-auto-pause", "-show-sync-opt-in",
-            "-telemetry-consent", "disabled", "-AppleLanguages", "(en)"
+            "-AppleLanguages", "(en)"
         ]
         app.launch()
         defer { app.terminate() }

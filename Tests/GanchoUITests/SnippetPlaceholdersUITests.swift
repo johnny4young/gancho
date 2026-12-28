@@ -16,7 +16,7 @@ final class SnippetPlaceholdersUITests: XCTestCase {
             "-start-capture-paused", "-isolate-ui-test-system-clipboard",
             "-suppress-storage-notice-for-ui-test", "-ui-test-paste-sink", "copy-only",
             "-opaque-panel-for-ui-test", "-place-panel-for-ui-test", "-place-library-for-ui-test",
-            "-AppleLanguages", "(en)", "-appearance", appearance, "-telemetry-consent", "disabled",
+            "-AppleLanguages", "(en)", "-appearance", appearance,
             "-command-nonce", token, "-ui-test-defaults-suite",
             "com.johnny4young.gancho.uitests.placeholders.\(UUID().uuidString)"
         ]

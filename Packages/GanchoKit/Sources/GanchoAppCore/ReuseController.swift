@@ -16,7 +16,7 @@ extension GRDBClipboardStore: ReuseUsageStoring {}
 
 /// Owns a macOS reuse session without owning platform presentation: the recent
 /// page, successful-search signals, cyclic selection, paste-stack ordering, and
-/// the reversible-delete window. AppKit paste-back, toasts, telemetry, and the
+/// the reversible-delete window. AppKit paste-back, toasts, and the
 /// concrete sync action remain injected shell effects.
 ///
 /// Keeping this boundary on store capabilities and closures makes the ordering

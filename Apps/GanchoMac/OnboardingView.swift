@@ -94,11 +94,11 @@ struct OnboardingView: View {
         case .advance:
             if let next = step.next { step = next }
         case .close:
-            model.finishOnboarding(completed: false, openPanel: false)
+            model.finishOnboarding(openPanel: false)
         case .openAccessibilitySettings:
             model.requestAccessibilityPrompt()
         case .openPanel:
-            model.finishOnboarding(completed: true, openPanel: true)
+            model.finishOnboarding(openPanel: true)
         }
     }
 
@@ -215,6 +215,6 @@ final class WelcomeWindowController: NSObject, NSWindowDelegate {
         let model = self.model
         self.model = nil
         window?.contentViewController = nil
-        model?.finishOnboarding(completed: false, openPanel: false)
+        model?.finishOnboarding(openPanel: false)
     }
 }

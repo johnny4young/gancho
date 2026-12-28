@@ -40,12 +40,6 @@ struct PaywallView: View {
         // Without a container, the identifier replaces every child's own.
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("paywall")
-        .onAppear {
-            // Funnel instrumentation, local counters (telemetry buckets
-            // pick these up): paywall_shown by trigger.
-            let key = "paywall-shown-\(trigger.rawValue)"
-            model.defaults.set(model.defaults.integer(forKey: key) + 1, forKey: key)
-        }
         #if !GANCHO_DIRECT_DOWNLOAD
             .onChange(of: model.tier) { _, newTier in
                 if newTier == .pro { didActivate = true }

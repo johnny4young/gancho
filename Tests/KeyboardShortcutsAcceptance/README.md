@@ -47,7 +47,7 @@ the test validates matching metadata and proves behavior on the keyboard
 layout actually exercised, without claiming other layouts were tested.
 
 The menu fixture compiles Gancho's stable shortcut-name catalog, but has no
-Gancho composition root, clipboard, database, cloud, telemetry, paste writer, or
+Gancho composition root, clipboard, database, cloud, paste writer, or
 installed-app identity. It registers only its synthetic four-modifier chord
 and resets only its fresh UUID preferences domain. XCUITest input is globally
 synthesized: naming a target application does not guarantee delivery. Before

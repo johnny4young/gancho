@@ -386,7 +386,7 @@ public protocol StoreStatsProviding: Sendable {
 // MARK: - Private activity receipt
 
 /// Local-only activity aggregates for the first-party Privacy Center. This is
-/// deliberately separate from analytics and from `StoreStatsProviding`: it can
+/// deliberately separate from `StoreStatsProviding`: it can
 /// mutate and clear a bounded receipt, while ordinary current-state counters
 /// remain read-only. No third-party client composition includes this facet.
 public protocol PrivateActivityReceiptStoring: Sendable {

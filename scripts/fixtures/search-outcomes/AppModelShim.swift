@@ -5,14 +5,11 @@ import GanchoKit
 /// Only the fields used by the real AppModel+PanelSearchSource.swift file.
 /// The production composition root is deliberately absent from this target.
 @MainActor final class AppModel {
-    enum Milestone { case firstSearch }
     struct ReuseController { func isDeletionPending(_ id: UUID) -> Bool { false } }
     let fullStore: InjectedPanelStore?
     let store: any ClipboardStore = InMemoryClipboardStore()
     let reuseController = ReuseController()
-    private(set) var milestones = 0
     init(fullStore: InjectedPanelStore?) { self.fullStore = fullStore }
-    func recordActivationMilestone(_ milestone: Milestone) { milestones += 1 }
     func snippet(matchingKeyword keyword: String) async -> ClipItem? { nil }
 }
 

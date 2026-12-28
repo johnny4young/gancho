@@ -12,8 +12,7 @@ struct SyncOptInPrompt: View {
     private var alreadySyncing: Bool { model.syncOptIn == .alreadySyncing }
 
     var body: some View {
-        // One question at a time.
-        if model.isSyncOptInPromptPresented, !model.isTelemetryConsentPromptPresented {
+        if model.isSyncOptInPromptPresented {
             card
                 .task { pendingClips = try? await model.grdbForEngines?.pendingUploadCount() }
                 .transition(

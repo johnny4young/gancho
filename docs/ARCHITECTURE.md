@@ -49,7 +49,6 @@ Shared engine-room targets (nonisolated + Sendable)
   ├─ GanchoAI: deterministic classifiers, annotation, embeddings, QA, model seams
   ├─ GanchoDesign: tokens and shared component primitives
   ├─ GanchoSync: the CKSyncEngine adapter (only module importing CloudKit)
-  ├─ GanchoTelemetry: metadata-only analytics transport (network-isolated)
   └─ GanchoMCP: local MCP tools over the store boundary (driven by the `gancho` CLI)
 
 App-layer models and coordinators (actor-isolated when mutable; NO AppKit/UIKit/SwiftUI/CloudKit)
@@ -96,8 +95,8 @@ cannot construct or import the CloudKit implementation.
 `ClipIngestionCoordinator` is the shared capture workflow: it maps payloads,
 persists and deduplicates them, enqueues the durable row, computes and runs the
 enrichment plan, and enqueues enriched metadata. Platform shells own only
-capture mechanics and presentation effects such as telemetry buckets, list or
-widget refresh, feedback, and Live Activity state.
+capture mechanics and presentation effects such as list or widget
+refresh, feedback, and Live Activity state.
 
 On macOS, `CaptureLifecycleController` owns the monitor lifecycle rather than
 pasteboard content: start/stop/ignore commands, observable status mirroring,
@@ -157,7 +156,7 @@ stored clip, a transform, a filled snippet, or a Smart Paste result. It hides
 the panel, gives focus a beat to return to the target app, posts the paste, and
 credits that app in the reuse ledger only when the paste was really posted; a
 copy-only outcome credits none. The shell keeps what differs per entry point:
-toasts, activation counters, reuse suggestions, and snippet usage.
+toasts, reuse suggestions, and snippet usage.
 
 `RetentionPass` is the one retention sequence both shells run: purge, record the
 secrets that expired on the on-device receipt, enqueue every deletion still
@@ -181,7 +180,7 @@ successful use and excludes sensitive, archived, and existing-snippet rows;
 exact equality makes dismissal one-shot without another persistence flag. The
 platform shells keep presentation and give a confident board suggestion
 priority so curation prompts never compete. The macOS `AppModel` also keeps
-AppKit paste-back, toasts, telemetry, the menu-bar item, and the concrete
+AppKit paste-back, toasts, the menu-bar item, and the concrete
 sync-aware deletion mutation, while exposing facade properties so views do not
 couple themselves to controller composition.
 
@@ -373,8 +372,9 @@ Database internals are split by stable responsibility rather than hidden behind 
 2. **Metadata is not content.** Polling `changeCount` and type lists is the only
    always-on macOS loop. Full content reads are isolated, cancelable, and never
    run on the main actor.
-3. **No clipboard content in observability.** Logs, telemetry, crash reports,
-   analytics, and support bundles may contain metadata buckets only.
+3. **No analytics, and no clipboard content in observability.** No analytics SDK
+   is linked. Logs, crash reports, and support bundles may contain metadata
+   buckets only.
 4. **No silent iOS capture.** iOS, iPadOS, and visionOS capture is user-initiated
    by design and by App Review reality.
 5. **Sync through encrypted envelopes.** The local store may index safe metadata,

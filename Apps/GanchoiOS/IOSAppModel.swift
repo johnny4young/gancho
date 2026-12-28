@@ -4,7 +4,6 @@ import GanchoAppCore
 import GanchoDesign
 import GanchoKit
 import GanchoSync
-import GanchoTelemetry
 import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
@@ -174,31 +173,8 @@ final class IOSAppModel {
         }
     }
     private let defaults = UserDefaults.standard
-    let telemetry: TelemetryPipeline
-    private let activationTracker: ActivationTracker
-    private(set) var telemetryConsent: TelemetryConsent {
-        didSet {
-            telemetryConsent.save(to: defaults)
-            telemetry.setConsent(telemetryConsent)
-            if telemetryConsent != .notAsked {
-                isTelemetryConsentPromptPresented = false
-            }
-        }
-    }
-    var isTelemetryConsentPromptPresented = false
     @ObservationIgnored var uiTestPrivateActivityReceiptSeedTask: Task<Void, Never>?
     @ObservationIgnored private let keyboardUpNextWrites = OrderedWrites()
-
-    #if DEBUG
-        /// UI-test-only consent pin (see init). Nil when the launch argument
-        /// is absent or malformed, so a normal launch reads real defaults.
-        private static var uiTestTelemetryConsentOverride: TelemetryConsent? {
-            guard let index = CommandLine.arguments.firstIndex(of: "-telemetry-consent"),
-                CommandLine.arguments.indices.contains(index + 1)
-            else { return nil }
-            return TelemetryConsent(rawValue: CommandLine.arguments[index + 1])
-        }
-    #endif
 
     /// CloudKit stays at the platform composition root; GanchoAppCore receives
     /// only this transport-neutral factory closure.
@@ -222,20 +198,14 @@ final class IOSAppModel {
         storeDirectory = opened.durable == nil ? nil : opened.directory
         let forceFreeTier = CommandLine.arguments.contains("-force-free-tier")
         SharedCapture.adoptLegacyPreferences(from: defaults)
+        LegacyAnalyticsCleanup.run(defaults: defaults)
         var loadedIntelligence = IntelligencePreferences.load(from: SharedCapture.preferences)
         secretExceptionKeyLoad = Self.loadSecretExceptionKey()
         loadedIntelligence.secretDetection.exceptionKey = secretExceptionKeyLoad.key
         intelligence = loadedIntelligence
         spotlightIndexing =
             UserDefaults.standard.object(forKey: "spotlightIndexing") as? Bool ?? true
-        var telemetryConsent = TelemetryConsent.load(from: defaults)
         #if DEBUG
-            // UI-test hook: `-telemetry-consent <notAsked|enabled|disabled>`
-            // pins the state so consent-flow tests don't depend on whatever a
-            // previous run left in the runner's real defaults.
-            if let override = Self.uiTestTelemetryConsentOverride {
-                telemetryConsent = override
-            }
             // `-share-saves-instantly YES|NO` pins the share sheet's switch,
             // which outlives a run in the App Group.
             if let index = CommandLine.arguments.firstIndex(of: "-share-saves-instantly"),
@@ -244,12 +214,6 @@ final class IOSAppModel {
                 ShareSheetPreference.setSavesInstantly(CommandLine.arguments[index + 1] == "YES")
             }
         #endif
-        self.telemetryConsent = telemetryConsent
-        activationTracker = ActivationTracker(defaults: defaults)
-        telemetry = TelemetryPipeline(
-            consent: telemetryConsent,
-            senderFactory: { TelemetryDeckSender(appID: GanchoTelemetryConfig.appID) })
-        if telemetryConsent != .disabled { activationTracker.start() }
         // Resolve the capability handles once: feature code holds the facet
         // surface, only engine construction sees the concrete class.
         full = store as? any FullClipStore
@@ -319,12 +283,6 @@ final class IOSAppModel {
             pinLongSaveNoteIfRequested()
         #endif
         uiTestPrivateActivityReceiptSeedTask = seedDurableUITestFixturesIfRequested()
-        telemetry.record(.appLaunched)
-        #if DEBUG
-            if CommandLine.arguments.contains("-show-telemetry-consent") {
-                requestTelemetryConsentAfterFirstValue()
-            }
-        #endif
     }
 
     /// UI-test hook: seed a few KNOWN synthetic clips through the normal capture
@@ -403,38 +361,6 @@ final class IOSAppModel {
             syncController.reset(tier: tier, optIn: syncOptIn)
         }
     #endif
-
-    func setTelemetryConsent(_ consent: TelemetryConsent) {
-        guard consent != .notAsked, consent != telemetryConsent else { return }
-        if consent == .enabled { activationTracker.start() }
-        telemetryConsent = consent
-        if consent == .enabled {
-            telemetry.record(.activationSnapshot(activationTracker.snapshot()))
-        } else {
-            activationTracker.reset()
-        }
-    }
-
-    func recordActivationMilestone(_ milestone: ActivationMilestone) {
-        guard telemetryConsent != .disabled,
-            let receipt = activationTracker.record(milestone)
-        else { return }
-        guard telemetryConsent == .enabled else { return }
-        telemetry.record(
-            .activationMilestone(
-                milestone: receipt.milestone, elapsedBucket: receipt.elapsedBucket))
-    }
-
-    private func recordSuccessfulReuse(_ item: ClipItem) async {
-        try? await full?.recordPrivateReuse(
-            targetAppBundleID: nil, itemCount: 1, at: .now)
-        recordActivationMilestone(.firstSuccessfulReuse)
-        telemetry.record(
-            .successfulReuse(
-                method: .copy, batchSize: .one,
-                ageBucket: .init(age: Date().timeIntervalSince(item.createdAt))))
-        requestTelemetryConsentAfterFirstValue()
-    }
 
     /// Foreground maintenance: purge expired history (the "auto-expires after
     /// 10 minutes" promise for secrets) and apply free-tier ceilings, then
@@ -583,7 +509,6 @@ final class IOSAppModel {
         guard let full else { return false }
         switch await curationController.promoteToSnippet(item, tier: tier, store: full) {
         case .promoted:
-            recordActivationMilestone(.firstSnippetCreated)
             await search()
             refreshSpotlight()
             // Refresh first so the two-second confirmation remains visible
@@ -788,7 +713,6 @@ final class IOSAppModel {
                 recordBoardFailure("Couldn’t create the board.")
             }
             guard outcome != .blocked else { return }
-            if case .created = outcome { recordActivationMilestone(.firstBoardCreated) }
             await refreshBoards()
         }
     }
@@ -813,7 +737,6 @@ final class IOSAppModel {
         } else if case .created(_, filedClip: false) = outcome {
             recordBoardFailure("The board was created, but the clip couldn’t be added.")
         }
-        if case .created = outcome { recordActivationMilestone(.firstBoardCreated) }
         await refreshBoards()
         await search()
         guard case .created(let boardID, filedClip: true) = outcome else { return nil }
@@ -907,9 +830,6 @@ final class IOSAppModel {
 
     func search() async {
         let interval = Signpost.queryToResults.begin()
-        if !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            recordActivationMilestone(.firstSearch)
-        }
         await history.search()
         Signpost.queryToResults.end(interval)
         await refreshActiveScopeCount()
@@ -983,7 +903,7 @@ final class IOSAppModel {
         // Copying a clip is the truest "ready to paste" moment — it's on the
         // pasteboard now — so surface it on the Live Activity too.
         clipActivity.show(item, sync: ClipSyncBadge(syncStatus, for: item))
-        await recordSuccessfulReuse(item)
+        try? await full?.recordPrivateReuse(targetAppBundleID: nil, itemCount: 1, at: .now)
         if let suggestion { await presentReuseSuggestion(suggestion) }
     }
 
@@ -1719,7 +1639,6 @@ final class IOSAppModel {
         _ outcome: ClipIngestionCoordinator.Outcome, capture: PasteboardCapture,
         scheduleEnrichment: Bool = true
     ) async {
-        if outcome.isNew { recordActivationMilestone(.firstCapture) }
         try? await full?.recordPrivateCapture(
             sourceAppBundleID: capture.sourceAppBundleID,
             count: 1,

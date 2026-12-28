@@ -470,13 +470,12 @@ struct PanelView: View {
             }
             statusFooter
         }
-        // Every modal layer (shortcut card, board picker, consent prompt) is
+        // Every modal layer (shortcut card, board picker, sync prompt) is
         // drawn INSIDE the glass and clipped to it. Applied outside, their dim
         // would paint the window's transparent shell — title-bar band and all
         // — and reveal an outline the panel never shows otherwise.
         .overlay { PanelShortcutsOverlay(isPresented: $showShortcuts) }
         .overlay { boardPickerOverlay }
-        .overlay { telemetryConsentPrompt }
         .overlay { SyncOptInPrompt() }
         .overlay(alignment: .top) { uiTestMultiFileDropTarget }
         .clipShape(RoundedRectangle(cornerRadius: GanchoTokens.Radius.lg, style: .continuous))
@@ -793,41 +792,6 @@ struct PanelView: View {
                 .accessibilityIdentifier("multi-file-drop-target")
             }
         #endif
-    }
-
-    @ViewBuilder private var telemetryConsentPrompt: some View {
-        if model.isTelemetryConsentPromptPresented {
-            VStack(alignment: .leading, spacing: GanchoTokens.Spacing.md) {
-                Label("Help improve Gancho?", systemImage: "chart.bar.xaxis")
-                    .panelFont(.headline)
-                Text(
-                    // swiftlint:disable:next line_length
-                    "Gancho can share anonymous feature counts and broad performance buckets. It never sends clipboard content, titles, searches, or source-app names."
-                )
-                .panelFont(.callout)
-                .foregroundStyle(.secondary)
-                HStack {
-                    Button("Keep disabled") {
-                        model.setTelemetryConsent(.disabled)
-                    }
-                    Button("Allow anonymous diagnostics") {
-                        model.setTelemetryConsent(.enabled)
-                    }
-                }
-                .buttonStyle(GanchoButtonStyle(.secondary))
-            }
-            .padding(GanchoTokens.Spacing.lg)
-            // Both Spanish choices fit side by side at this width.
-            .frame(width: 480)
-            .ganchoSurface(radius: GanchoTokens.Radius.lg)
-            .ganchoElevation(.overlay, cornerRadius: GanchoTokens.Radius.lg)
-            .accessibilityElement(children: .contain)
-            .accessibilityAddTraits(.isModal)
-            .accessibilityIdentifier("telemetry-consent-prompt")
-            .transition(
-                GanchoMotion.travel(
-                    .opacity.combined(with: .scale(scale: 0.96)), reduceMotion: reduceMotion))
-        }
     }
 
     /// Search, then one rail (boards · types · apps · save filter), across the

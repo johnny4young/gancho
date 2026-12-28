@@ -5,8 +5,7 @@ import GanchoKit
 import SwiftUI
 
 /// Privacy made verifiable, not promised: local counters, the last content
-/// read, and the telemetry boundary. Every number is computed on this Mac;
-/// optional diagnostics never carry clipboard content.
+/// read, and who asked for it. Every number is computed on this Mac.
 struct PrivacyCenterView: View {
     @Environment(AppModel.self) var model
     @Environment(\.colorSchemeContrast) private var contrast
@@ -140,14 +139,7 @@ struct PrivacyCenterView: View {
                     }
                 }
 
-                Section("Optional diagnostics · Recent issues") {
-                    Toggle(
-                        "Share anonymous usage diagnostics",
-                        isOn: Binding(
-                            get: { model.telemetryConsent == .enabled },
-                            set: { model.setTelemetryConsent($0 ? .enabled : .disabled) })
-                    )
-                    .accessibilityIdentifier("privacy-telemetry-consent-toggle")
+                Section("Recent issues") {
                     let issues = Array(model.diagnostics.entries.reversed())
                     if issues.isEmpty {
                         Text(
@@ -177,23 +169,6 @@ struct PrivacyCenterView: View {
                         }
                         .accessibilityIdentifier("copy-diagnostics")
                     }
-                    LabeledContent(
-                        "Successful reuses this session",
-                        value: "\(model.telemetry.counts()["successful_reuse", default: 0])"
-                    )
-                    .accessibilityIdentifier("privacy-successful-reuse-count")
-                    Text(
-                        // swiftlint:disable:next line_length
-                        "Anonymous feature counts and broad performance buckets are off until you allow them. Clipboard content, titles, searches, and source-app names are never sent."
-                    )
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    Text(
-                        // swiftlint:disable:next line_length
-                        "Session counts reset when Gancho quits. Turning diagnostics off also deletes the local activation receipt and terminates the analytics transport."
-                    )
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
                 }
 
                 if unrecoverable + unrecoverableSynced > 0 {
@@ -290,15 +265,6 @@ struct PrivacyCenterView: View {
                         }
                     }
                 }
-
-                #if DEBUG
-                    Section("Developer") {
-                        // Internal usage counter, kept out of release builds.
-                        LabeledContent(
-                            "Developer actions run",
-                            value: "\(model.defaults.integer(forKey: "dev-actions-run"))")
-                    }
-                #endif
             }
             .formStyle(.grouped)
         }
@@ -352,8 +318,7 @@ struct PrivacyCenterView: View {
         await model.refreshRecoverableArchives()
     }
 
-    /// The trust headline: clipboard content never enters analytics, regardless
-    /// of the optional diagnostics consent state.
+    /// The trust headline: no analytics code ships, so the count is constant.
     private var heroClaim: some View {
         HStack(spacing: GanchoTokens.Spacing.md) {
             Image(systemName: "lock.shield.fill")
@@ -361,8 +326,8 @@ struct PrivacyCenterView: View {
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(verbatim: "0").font(.system(size: 30, weight: .bold))
-                Text("clipboard-content analytics requests").font(.headline)
-                Text("Optional diagnostics contain anonymous counts and broad buckets only.")
+                Text("analytics requests").font(.headline)
+                Text("Gancho has no analytics or tracking code.")
                     .font(.caption)
                     .opacity(0.9)
             }

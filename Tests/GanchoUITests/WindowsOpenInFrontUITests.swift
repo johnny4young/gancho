@@ -40,7 +40,6 @@ final class WindowsOpenInFrontUITests: XCTestCase {
         app.launchArguments = [
             "-use-temp-durable-store", "-start-capture-paused",
             "-force-free-tier", "-screen-ocr-purpose-for-ui-test", "-has-seen-welcome", "YES",
-            "-telemetry-consent", "disabled",
             "-ui-test-defaults-suite", "com.johnny4young.gancho.uitests.front.\(UUID())",
             "-command-nonce", Self.nonce, "-AppleLanguages", "(en)"
         ]
