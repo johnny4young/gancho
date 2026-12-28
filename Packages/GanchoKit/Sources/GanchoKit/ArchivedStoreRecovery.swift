@@ -99,10 +99,11 @@ public enum ArchivedStoreRecovery {
             entries.contains { $0.lastPathComponent.hasPrefix(replacedPrefix) }
             ? lastLostHistoryDate(
                 among: entries, keys: keys, expectedCipherMajor: expectedCipherMajor) : nil
+        let wait = ArchivedCopyExpiryWait(in: directory)
         let found = entries.compactMap { entry in
             discoverEntry(
                 entry, keys: keys, expectedCipherMajor: expectedCipherMajor,
-                expiryFloor: expiryFloor, lostHistory: lostHistory)
+                expiryFloor: expiryFloor, lostHistory: lostHistory, wait: wait)
         }
         return found.sorted { $0.archivedAt > $1.archivedAt }
     }
@@ -112,7 +113,8 @@ public enum ArchivedStoreRecovery {
         keys: [(RecoverableStoreArchive.KeySource, String)],
         expectedCipherMajor: Int,
         expiryFloor: Date?,
-        lostHistory: Date?
+        lostHistory: Date?,
+        wait: ArchivedCopyExpiryWait
     ) -> RecoverableStoreArchive? {
         let name = entry.lastPathComponent
         let kind: RecoverableStoreArchive.Kind
@@ -141,7 +143,8 @@ public enum ArchivedStoreRecovery {
         let expiresAt =
             kind == .replacedByRestore
             ? archivedCopyExpiryDate(
-                forName: name, expiryFloor: expiryFloor, lostHistory: lostHistory)
+                forName: name, expiryFloor: expiryFloor, lostHistory: lostHistory
+            ).map { wait.removalDate(of: name, expiry: $0) }
             : nil
         return RecoverableStoreArchive(
             id: name,

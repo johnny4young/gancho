@@ -39,14 +39,14 @@ extension StoreSnapshotMerge {
             && (archived.title.isEmpty || archived.title == local.title)
             && (!archived.isSnippet
                 || local.isSnippet
-                    && (archived.keyword == nil || archived.keyword == local.keyword))
+                    && (archived.keyword?.isEmpty ?? true || archived.keyword == local.keyword))
     }
 
     /// Keywords of the snippets in the store, folded.
     static func usedKeywords(in db: Database) throws -> Set<String> {
         Set(
             try String.fetchAll(
-                db, sql: "SELECT keyword FROM clip WHERE isSnippet = 1 AND keyword IS NOT NULL"
+                db, sql: "SELECT keyword FROM clip WHERE isSnippet = 1 AND keyword != ''"
             ).map { $0.lowercased() })
     }
 
@@ -59,7 +59,7 @@ extension StoreSnapshotMerge {
 
     /// Editing a clip keeps its content hash, so the text decides. An image's text
     /// was only recognized in it.
-    private static func hasText(of archived: ClipRow, in local: ClipRow) -> Bool {
+    static func hasText(of archived: ClipRow, in local: ClipRow) -> Bool {
         archived.kind == ClipContentKind.image.rawValue
             || archived.contentText == nil || archived.contentText == local.contentText
     }

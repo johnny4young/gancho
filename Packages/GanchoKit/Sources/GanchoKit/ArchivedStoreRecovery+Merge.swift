@@ -15,11 +15,33 @@ extension ArchivedStoreRecovery {
         /// Blobs that no reachable key opened, or that could not be read. They keep
         /// the archive from being retired.
         public var damagedBlobs: Int
-        /// Clips with a text, title, keyword or snippet status that stayed only in the
-        /// archive. They keep it from being retired too.
+        /// Clips with a text, title, keyword, snippet status, pin or board that stayed
+        /// only in the archive. They keep it from being retired too.
         public var clipsLeft: Int
         public var savedFiltersAdded: Int
         public var recipesAdded: Int
+        /// False when the current history already had all it could take.
+        public var addedAnything: Bool
+
+        public var outcome: MergeOutcome {
+            if !addedAnything { return .nothingNew }
+            if boardsCreated > 0, isComplete {
+                return .addedClipsAndBoards(clips: insertedClips, boards: boardsCreated)
+            }
+            return insertedClips == 0 ? .updatedHistory : .addedClips(insertedClips)
+        }
+
+        /// False when the archive had something that did not come across.
+        public var isComplete: Bool { missingBlobs + damagedBlobs + clipsLeft == 0 }
+    }
+
+    /// What to tell the person the merge did.
+    public enum MergeOutcome: Sendable, Equatable {
+        case nothingNew
+        /// No new clip: only pins, boards, titles, images, filters or recipes.
+        case updatedHistory
+        case addedClips(Int)
+        case addedClipsAndBoards(clips: Int, boards: Int)
     }
 
     private struct ExtractedArchive {
@@ -40,6 +62,8 @@ extension ArchivedStoreRecovery {
     private struct PreparedClips {
         let clips: [ClipRow]
         var blobs: [BlobTransferStatus] = []
+        /// Hashes whose file came from the archive, because none here opened.
+        var copiedBlobs: [String] = []
 
         func count(_ status: BlobTransferStatus) -> Int { blobs.count { $0 == status } }
     }
@@ -80,7 +104,8 @@ extension ArchivedStoreRecovery {
             tryingRawForm: tryingRawForm)
         let inspected = try await StoreSnapshotMerge.inspect(
             clips: extracted.clips, boards: extracted.boards, memberships: extracted.memberships,
-            archiveVersion: GanchoArchive.currentVersion, into: store, policy: policy, now: now)
+            archiveVersion: GanchoArchive.currentVersion, into: store, policy: policy, now: now,
+            carryingAllCuration: true)
         return inspected.inspection
     }
 
@@ -142,7 +167,8 @@ extension ArchivedStoreRecovery {
 
         let mergeOptions = try await StoreSnapshotMerge.options(
             for: protection, clips: prepared.clips, boards: extracted.boards,
-            memberships: extracted.memberships, into: store, policy: policy, now: now)
+            memberships: extracted.memberships, into: store, policy: policy, now: now,
+            carryingAllCuration: true)
 
         try Task.checkCancellation()
         try beforeCommit()
@@ -156,6 +182,7 @@ extension ArchivedStoreRecovery {
         if prepared.count(.unrecovered) == 0, merged.clipsLeft == 0 {
             await retire(archiveURL, in: directory, mergedInto: store)
         }
+        let repairedFile = await isAnyInUse(prepared.copiedBlobs, in: store)
         return MergeSummary(
             insertedClips: merged.inserted,
             skippedDuplicates: merged.skippedDuplicates,
@@ -166,10 +193,23 @@ extension ArchivedStoreRecovery {
             damagedBlobs: prepared.count(.unrecovered),
             clipsLeft: merged.clipsLeft,
             savedFiltersAdded: merged.savedFiltersAdded,
-            recipesAdded: merged.recipesAdded)
+            recipesAdded: merged.recipesAdded,
+            addedAnything: merged.changedStore || repairedFile)
     }
 
     // MARK: - Helpers
+
+    /// Putting back a file for a clip already here changes no row. The merge is
+    /// committed by now, so a failed read must not report it as failed.
+    private static func isAnyInUse(_ hashes: [String], in store: GRDBClipboardStore) async -> Bool {
+        guard !hashes.isEmpty else { return false }
+        let isInUse = try? await store.writer.read { db in
+            try hashes.contains {
+                try ClipRow.filter(Column("contentBlobHash") == $0).fetchCount(db) > 0
+            }
+        }
+        return isInUse ?? true
+    }
 
     /// Starts the archive's 30 days, once the merge would survive a power loss:
     /// a WAL commit alone may not. If any step fails the archive keeps its name,
@@ -350,9 +390,15 @@ extension ArchivedStoreRecovery {
         let target = store.blobsForMaintenance
 
         var statuses: [String: BlobTransferStatus] = [:]
+        var copied: [String] = []
         for hash in hashes.sorted() {
             try Task.checkCancellation()
-            let (status, plaintext) = readBlob(hash, in: folder, from: [target] + sources)
+            // The store comes first: a picture it already has needs no archive.
+            var (status, plaintext) = readBlob(hash, in: folder, from: [target])
+            if plaintext == nil {
+                (status, plaintext) = readBlob(hash, in: folder, from: sources)
+                if plaintext != nil { copied.append(hash) }
+            }
             statuses[hash] = status
             guard let plaintext else { continue }
             try target.write(plaintext)
@@ -367,7 +413,7 @@ extension ArchivedStoreRecovery {
 
         return PreparedClips(
             clips: clips.filter { $0.contentBlobHash.map { statuses[$0] == .ok } ?? true },
-            blobs: Array(statuses.values))
+            blobs: Array(statuses.values), copiedBlobs: copied)
     }
 
     /// The verified plaintext, only when the status is `.ok`.
@@ -376,7 +422,6 @@ extension ArchivedStoreRecovery {
     ) -> (BlobTransferStatus, Data?) {
         // Not a hash, so it names no file.
         guard GanchoArchive.isLowercaseSHA256(hash) else { return (.missing, nil) }
-        // The store comes first: a picture it already has needs no archive.
         for source in sources {
             if let plaintext = try? source.read(hash: hash),
                 GanchoArchive.sha256(plaintext) == hash

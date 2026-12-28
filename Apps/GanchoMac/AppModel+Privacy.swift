@@ -50,7 +50,9 @@ extension AppModel {
         /// `-ui-test-archive-restore scheduled|interrupted|copies|recoverable|replaced|older|many|unopened`
         /// pins the Privacy Center archive cards on a throwaway store. The ones from
         /// `recoverable` on combine with commas; `older` and `many` add one and four
-        /// archives to it, and `unopened` is a history that can't be read.
+        /// archives to it, and `unopened` is a history that can't be read. `nothing`,
+        /// `updated` or `added` fixes what a merge did, and `partial` that it left
+        /// something out.
         private static var uiTestArchiveRestoreState: String? {
             guard let index = CommandLine.arguments.firstIndex(of: "-ui-test-archive-restore"),
                 CommandLine.arguments.indices.contains(index + 1)
@@ -290,6 +292,16 @@ extension AppModel {
     /// `archiveMerge.pending`. The model owns that question, so it still arrives
     /// after the Privacy Center closes.
     func mergeRecoverableArchive(_ archive: RecoverableStoreArchive) async {
+        #if DEBUG
+            let state = Self.uiTestArchiveRestoreState?.split(separator: ",") ?? []
+            let outcomes: [Substring: ArchivedStoreRecovery.MergeOutcome] = [
+                "nothing": .nothingNew, "updated": .updatedHistory, "added": .addedClips(3)
+            ]
+            if let outcome = state.compactMap({ outcomes[$0] }).first {
+                announceArchiveMerge(outcome, isComplete: !state.contains("partial"))
+                return
+            }
+        #endif
         guard !archiveActionInFlight, !archiveMerge.isBusy else { return }
         archiveActionInFlight = true
         defer { archiveActionInFlight = false }
@@ -364,22 +376,25 @@ extension AppModel {
                         "Merged archived history with \(skippedBlobs) unreadable media items skipped."
                 ))
         }
-        if skippedBlobs + summary.clipsLeft > 0 {
-            toasts.show(
-                GanchoToast(
-                    message: "Merged \(summary.insertedClips) clips.",
-                    detail: "Some archived content wasn’t added.",
-                    style: .warning))
-        } else if summary.boardsCreated > 0 {
-            toasts.show(
-                GanchoToast(
-                    message:
-                        "Merged \(summary.insertedClips) clips and \(summary.boardsCreated) boards.",
-                    style: .success))
-        } else {
-            toasts.show(
-                GanchoToast(message: "Merged \(summary.insertedClips) clips.", style: .success))
-        }
+        announceArchiveMerge(summary.outcome, isComplete: summary.isComplete)
+    }
+
+    private func announceArchiveMerge(
+        _ outcome: ArchivedStoreRecovery.MergeOutcome, isComplete: Bool
+    ) {
+        let message: LocalizedStringResource =
+            switch outcome {
+            case .nothingNew: "Nothing new to merge."
+            case .updatedHistory: "Updated your current history."
+            case .addedClips(let clips): "Merged \(clips) clips."
+            case .addedClipsAndBoards(let clips, let boards):
+                "Merged \(clips) clips and \(boards) boards."
+            }
+        toasts.show(
+            GanchoToast(
+                message: message,
+                detail: isComplete ? nil : "Some archived content wasn’t added.",
+                style: isComplete ? .success : .warning))
     }
 
     /// Schedules an archived history restore off the main actor for the next

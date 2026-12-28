@@ -489,7 +489,13 @@ inside the decrypted database.
   expired sensitive clips, applying the pre-restore retention guard, and
   retiring the source to `.merged-archive-*`) or explicit atomic replace on
   next launch. The merge shares `StoreSnapshotMerge` and its newer-wins and
-  sync rules with backup restore (`docs/ARCHIVE-PUBLICATION.md`). Saved
+  sync rules with backup restore (`docs/ARCHIVE-PUBLICATION.md`), with one
+  addition because the archive expires: its pins and boards also go to a newer
+  clip here when that clip is another record with the same text, one copied again.
+  They are only added, and marked (`UploadMark`) so a newer iCloud copy can't drop
+  them. The store does not record a removal, so a pin taken off that clip here comes
+  back too. On the same record a missing pin or board stays off, and with another
+  text neither is added; the archive is kept in both cases. Saved
   filters and recipes come across too: one that differs from the store's is
   added beside it. Sync state, pending deletions, search history, usage counts
   and MCP logs are not imported. Each blob is tried with every reachable key,
@@ -499,12 +505,15 @@ inside the decrypted database.
   the WAL is checkpointed into the database file. It keeps its name, ready to
   merge again without duplicates, when a reader blocks that checkpoint, while
   it holds a blob that could not be read or opened, or while it holds a text,
-  title, keyword or snippet status that did not come across; only a blob that is
+  title, keyword, snippet status, pin or board that did not come across; only a blob that is
   not there counts as missing. A clip already here gains the archived title,
   snippet status, keyword and literal flag it lacks, unless it is newer, has
   another text or either one is a secret, and a keyword in use by another snippet
-  here is never taken over; backup restore follows the same rule. A blob that cannot be written stops the merge
-  before any row changes. Completed restores keep the displaced store in
+  here is never taken over; backup restore follows the same rule. A keyword cleared
+  here is stored as an empty string, not `NULL`, so neither fills it in again;
+  the column never syncs. A blob that cannot be written stops the merge
+  before any row changes. **Merge clips** is always offered: only a merge can tell
+  that nothing is left, and then it says so and retires the archive. Completed restores keep the displaced store in
   `.replaced-by-restore-*` and surface **Undo last restore** independently in
   Privacy Center; undoing swaps it back via the same two-phase journal and
   returns the displaced generation to `.unreadable-*` so it remains mergeable
@@ -515,7 +524,13 @@ inside the decrypted database.
   first-run activation timestamp after updating). Expiry deletes a copy only
   when a reachable key opens it and it is newer than every `.unreadable-*`
   store no key opens, since its clips may have been lost with that store, and
-  nothing at all unless the live store of that folder is open and has clips; `.unreadable-*` and `.set-aside-by-undo-*`
+  nothing at all unless the live store of that folder is open and has clips. A
+  copy goes once passes have seen it expired for a day, summed in
+  `.archived-copy-expiry.json`: the time between two passes counts for an hour at
+  most, so no clock jump is enough. The wait starts again when the copy no longer
+  looks expired, when the clock is behind the last pass, or when the file is lost
+  or damaged.
+  `.unreadable-*` and `.set-aside-by-undo-*`
   never auto-expire. Each archive has its own card and **Delete…**. **Delete
   archived copies** permanently removes the `.unreadable-*`, `.replaced-by-restore-*`,
   `.merged-archive-*`, and `.set-aside-by-undo-*` folders under a shared

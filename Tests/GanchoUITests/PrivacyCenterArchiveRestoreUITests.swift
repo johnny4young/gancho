@@ -13,7 +13,7 @@ final class PrivacyCenterArchiveRestoreUITests: XCTestCase {
             "-has-seen-welcome", "YES",
             "-ui-test-defaults-suite", "com.johnny4young.gancho.uitests.\(UUID().uuidString)",
             "-AppleLanguages", "(\(language))", "-appearance", appearance,
-            "-ui-test-archive-restore", state
+            "-ui-test-archive-restore", state, "-hold-toasts-for-ui-test"
         ]
         app.launch()
         app.activate()
@@ -107,6 +107,47 @@ final class PrivacyCenterArchiveRestoreUITests: XCTestCase {
         XCTAssertTrue(alert.buttons["Replace and Relaunch"].exists)
         alert.buttons["Cancel"].click()
         XCTAssertTrue(alert.waitForNonexistence(timeout: 3))
+    }
+
+    /// The toast says what the merge did, and when the archive still holds more.
+    @MainActor
+    func testMergeSaysWhatItDid() throws {
+        let messages = [
+            "en": [
+                "nothing": "Nothing new to merge.", "updated": "Updated your current history.",
+                "added": "Merged 3 clips."
+            ],
+            "es": [
+                "nothing": "No hay nada nuevo que combinar.",
+                "updated": "Se actualizó tu historial actual.",
+                "added": "Se combinaron 3 clips."
+            ]
+        ]
+        let details = [
+            "en": "Some archived content wasn’t added.",
+            "es": "Parte del contenido archivado no se agregó."
+        ]
+        for (language, outcomes) in messages {
+            let detail = try XCTUnwrap(details[language])
+            for (outcome, message) in outcomes {
+                for isPartial in [false, true] {
+                    let app = launch(
+                        state: "recoverable,\(outcome)" + (isPartial ? ",partial" : ""),
+                        language: language, appearance: isPartial ? "dark" : "light")
+                    defer { app.terminate() }
+                    let merge = app.buttons["privacy-merge-archive-button"].firstMatch
+                    XCTAssertTrue(merge.appears(within: 10))
+                    try SynthesizedInput.requireForeground(app)
+                    merge.click()
+                    XCTAssertTrue(app.staticTexts[message].firstMatch.appears(within: 5), message)
+                    XCTAssertEqual(app.staticTexts[detail].firstMatch.exists, isPartial)
+                    XCTAssertTrue(merge.exists)
+                    try keepRender(
+                        of: "gancho-toast-panel", in: app,
+                        named: "\(outcome)-\(isPartial ? "partial" : "complete")-\(language)")
+                }
+            }
+        }
     }
 
     @MainActor
