@@ -17,15 +17,14 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
   **Replace history…** now shows how many clips each history has, and **Undo
   last restore** brings the replaced one back. A replaced or merged copy is
   removed after 30 days, counted from this update at the earliest, and the
-  Privacy Center shows the date. A copy must look expired for a full day, so a
-  clock that jumps ahead removes nothing at once. A merge also brings back the
+  Privacy Center shows the date. Gancho has to see it expired
+  for a day of use, so a clock that jumps ahead removes nothing at once. A merge also brings back the
   snippets iCloud returned as plain clips, and never replaces a text, title or
   keyword you already have. A clip you copied again since gets its archived pin and
-  boards, on top of its own; a pin or board you took off that same clip later stays
-  off. A history that was never merged or restored, that Gancho can’t open, or
+  boards, on top of its own, unless its text was edited in the archive. A history that was never merged or restored, that Gancho can’t open, or
   that still holds images, text, titles, keywords, pins or boards the merge
-  couldn’t add is not removed, and **Merge clips** goes away once it has nothing
-  more to add. Nothing is removed while the current history can’t be read, nor a
+  couldn’t add is not removed, and a merge that finds nothing new says so. Nothing
+  is removed while the current history can’t be read, nor a
   copy made before a history Gancho can’t open was set aside.
 
 ### Changed

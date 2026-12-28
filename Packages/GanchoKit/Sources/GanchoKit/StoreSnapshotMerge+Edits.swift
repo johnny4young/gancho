@@ -59,7 +59,7 @@ extension StoreSnapshotMerge {
 
     /// Editing a clip keeps its content hash, so the text decides. An image's text
     /// was only recognized in it.
-    private static func hasText(of archived: ClipRow, in local: ClipRow) -> Bool {
+    static func hasText(of archived: ClipRow, in local: ClipRow) -> Bool {
         archived.kind == ClipContentKind.image.rawValue
             || archived.contentText == nil || archived.contentText == local.contentText
     }

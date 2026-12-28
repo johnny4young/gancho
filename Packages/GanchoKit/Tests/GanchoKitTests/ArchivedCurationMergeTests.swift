@@ -39,9 +39,9 @@ struct ArchivedCurationMergeTests {
 
     /// Inserts the clip as an uploaded one, in `boards`, without changing its date.
     private func seed(
-        _ item: ClipItem, boards: [String], in store: GRDBClipboardStore
+        _ item: ClipItem, text: String = "address", boards: [String], in store: GRDBClipboardStore
     ) async throws {
-        _ = try await store.insert(item, content: .text("address"))
+        _ = try await store.insert(item, content: .text(text))
         var ids = boards.contains("Favorites") ? [Pinboard.favoritesID] : []
         for name in boards where name != "Favorites" {
             ids.append(try await store.createPinboard(name: name).id)
@@ -60,7 +60,7 @@ struct ArchivedCurationMergeTests {
     }
 
     private func makeFixture(
-        archived: ClipItem, archivedBoards: [String] = [],
+        archived: ClipItem, archivedBoards: [String] = [], archivedText: String = "address",
         live: ClipItem, liveBoards: [String] = [], emptyBoards: [String] = []
     ) async throws -> Fixture {
         let directory = FileManager.default.temporaryDirectory
@@ -69,7 +69,7 @@ struct ArchivedCurationMergeTests {
             ".unreadable-\(Int(now.timeIntervalSince1970))-pins", isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         try await seed(
-            archived, boards: archivedBoards,
+            archived, text: archivedText, boards: archivedBoards,
             in: GRDBClipboardStore(directory: folder, passphrase: archiveKey))
         let store = try GRDBClipboardStore(directory: directory, passphrase: liveKey)
         try await seed(live, boards: liveBoards, in: store)
@@ -136,6 +136,99 @@ struct ArchivedCurationMergeTests {
         #expect(try await fixture.live.item(id: live.id)?.isPinned == true)
         #expect(try await boards(of: live.id, in: fixture.live) == ["Work"])
         #expect(try await fixture.live.pendingUploadIDs() == [live.id])
+    }
+
+    @Test("Only what the merge added survives: a board removed on another device stays off")
+    func otherBoardsFollowTheNewerCopy() async throws {
+        for archivedBoards in [[], ["Work"]] {
+            let live = clip(changed: 60)
+            let fixture = try await makeFixture(
+                archived: clip(changed: 0, isPinned: true), archivedBoards: archivedBoards,
+                live: live, liveBoards: ["Mine"], emptyBoards: ["Work"])
+            defer { try? FileManager.default.removeItem(at: fixture.directory) }
+            _ = try await merge(fixture)
+            #expect(
+                try await boards(of: live.id, in: fixture.live) == Set(["Mine"] + archivedBoards))
+
+            // Two pulls: the board has to outlive every copy that arrives before the upload.
+            for changed in [600.0, 700] {
+                _ = try await fixture.live.applyRemoteChanges(
+                    clips: [
+                        RemoteClipChange(
+                            item: clip(id: live.id, changed: changed), content: .text("address"),
+                            systemFields: Data([2]), boardIDs: [])
+                    ],
+                    boards: [], clipDeletions: [], boardDeletions: [])
+                #expect(
+                    try await boards(of: live.id, in: fixture.live) == Set(archivedBoards))
+                #expect(try await fixture.live.item(id: live.id)?.isPinned == true)
+            }
+        }
+    }
+
+    @Test("A board from an earlier, uploaded merge is not protected by the next one")
+    func uploadedBoardIsNoLongerProtected() async throws {
+        let live = clip(changed: 60)
+        let fixture = try await makeFixture(
+            archived: clip(changed: 0, isPinned: true), archivedBoards: ["Work"],
+            live: live, emptyBoards: ["Work"])
+        defer { try? FileManager.default.removeItem(at: fixture.directory) }
+        _ = try await merge(fixture)
+        let uploaded = try #require(try await fixture.live.item(id: live.id)?.updatedAt)
+        try await fixture.live.markUploaded(
+            id: live.id, systemFields: Data([2]), uploadedAt: uploaded)
+        try await fixture.live.writer.write { db in
+            try db.execute(sql: "UPDATE clip SET isPinned = 0")
+        }
+        let retired = try #require(
+            try FileManager.default.contentsOfDirectory(atPath: fixture.directory.path)
+                .first { $0.hasPrefix(".merged-archive-") })
+        try FileManager.default.moveItem(
+            at: fixture.directory.appendingPathComponent(retired), to: fixture.archive.url)
+        _ = try await merge(fixture)
+
+        _ = try await fixture.live.applyRemoteChanges(
+            clips: [
+                RemoteClipChange(
+                    item: clip(id: live.id, changed: 600), content: .text("address"),
+                    systemFields: Data([3]), boardIDs: [])
+            ],
+            boards: [], clipDeletions: [], boardDeletions: [])
+        #expect(try await boards(of: live.id, in: fixture.live).isEmpty)
+        #expect(try await fixture.live.item(id: live.id)?.isPinned == true)
+    }
+
+    @Test("A pin or board on an edited text never lands on the original", arguments: [-60.0, 60])
+    func editedTextKeepsItsCuration(liveChanged: Double) async throws {
+        let live = clip(changed: liveChanged)
+        let archived = clip(changed: 0, isPinned: true)
+        let fixture = try await makeFixture(
+            archived: archived, archivedBoards: ["Work", "Only there"],
+            archivedText: "my edited text", live: live, emptyBoards: ["Work"])
+        defer { try? FileManager.default.removeItem(at: fixture.directory) }
+        let summary = try await merge(fixture)
+        #expect(try await fixture.live.item(id: live.id)?.isPinned == false)
+        #expect(try await boards(of: live.id, in: fixture.live).isEmpty)
+        #expect(summary.clipsLeft == 1)
+        #expect(!fixture.isRetired)
+    }
+
+    @Test("A merge that adds nothing says so, and still retires an archive that is all here")
+    func nothingNew() async throws {
+        for (title, isRetired) in [("", true), ("Mine", false)] {
+            var archived = clip(changed: 0)
+            archived.title = title
+            let fixture = try await makeFixture(archived: archived, live: clip(changed: 60))
+            defer { try? FileManager.default.removeItem(at: fixture.directory) }
+            let summary = try await merge(fixture)
+            #expect(!summary.addedAnything)
+            #expect(summary.clipsLeft == (isRetired ? 0 : 1))
+            #expect(fixture.isRetired == isRetired)
+        }
+        let fixture = try await makeFixture(
+            archived: clip(changed: 0, isPinned: true), live: clip(changed: 60))
+        defer { try? FileManager.default.removeItem(at: fixture.directory) }
+        #expect(try await merge(fixture).addedAnything)
     }
 
     @Test("A pin or board here is never taken away by an archive without it")

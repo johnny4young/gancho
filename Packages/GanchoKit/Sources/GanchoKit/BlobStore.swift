@@ -97,13 +97,6 @@ public struct BlobStore: Sendable {
         return try decodeFromDisk(Data(contentsOf: file))
     }
 
-    /// The blob, only when it opens and still has the content its name promises.
-    func verifiedPlaintext(for hash: String) -> Data? {
-        guard let plaintext = try? read(hash: hash), GanchoArchive.sha256(plaintext) == hash
-        else { return nil }
-        return plaintext
-    }
-
     /// Metadata-only existence check used by transactional import cleanup.
     /// It deliberately does not read or decrypt the payload.
     func contains(hash: String) -> Bool {

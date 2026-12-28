@@ -110,6 +110,7 @@ enum StoreSnapshotMerge {
         var membershipsAdded: Int
         var savedFiltersAdded: Int
         var recipesAdded: Int
+        var changedStore: Bool
     }
 
     struct InspectionResult: Sendable, Equatable {
@@ -169,6 +170,13 @@ enum StoreSnapshotMerge {
     ) async throws -> Summary {
         let blobs = store.blobsForMaintenance
         return try await store.writer.write { db in
+            // Left by an earlier restore iCloud already has.
+            try db.execute(
+                sql: """
+                    UPDATE clip_board SET isRestored = 0 WHERE isRestored = 1 AND clipID IN
+                        (SELECT id FROM clip WHERE needsUpload < \(UploadMark.restoredBoards))
+                    """)
+            let changesBefore = db.totalChangesCount
             let preexisting = try PreexistingBoards(in: db)
             var clipState = try mergeClips(clips, options: options, blobs: blobs, in: db)
             clipState.createdBoardIDs = createdBoardIDs(from: boards, in: preexisting)
@@ -191,15 +199,17 @@ enum StoreSnapshotMerge {
                         clips, memberships: memberships, keptClipIDMap: clipState.keptClipIDMap,
                         boardIDMap: boardIDMap, in: db))
             }
+            let savedFiltersAdded = try add(
+                definitions.filters(movingBoards: boardIDMap), to: "saved_filter", in: db)
+            let recipesAdded = try add(definitions.recipes, to: "text_recipe", in: db)
             return Summary(
                 inserted: clipState.inserted,
                 skippedDuplicates: clipState.skippedDuplicates,
                 clipsLeft: clipState.leftClipIDs.count,
                 boardsCreated: boardsCreated,
                 membershipsAdded: membershipsAdded,
-                savedFiltersAdded: try add(
-                    definitions.filters(movingBoards: boardIDMap), to: "saved_filter", in: db),
-                recipesAdded: try add(definitions.recipes, to: "text_recipe", in: db))
+                savedFiltersAdded: savedFiltersAdded, recipesAdded: recipesAdded,
+                changedStore: db.totalChangesCount > changesBefore)
         }
     }
 }
@@ -233,20 +243,6 @@ extension StoreSnapshotMerge {
     /// made in the library stays.
     static func isNewer(_ archived: ClipRow, than local: ClipRow) -> Bool {
         archived.updatedAt > local.updatedAt
-    }
-
-    /// Whether the archived pin and boards go to this clip already here. A clip
-    /// copied again is another record, so its lack of them was nobody's choice; on
-    /// the same record they may have been taken off, so the newer side wins.
-    static func takesCuration(
-        of archived: ClipRow, local: ClipRow, carryingAll: Bool
-    ) -> Bool {
-        isNewer(archived, than: local) || (carryingAll && !isSameRecord(archived, local))
-    }
-
-    static func isSameRecord(_ archived: ClipRow, _ local: ClipRow) -> Bool {
-        canonicalID(archived.id) == canonicalID(local.id)
-            || restoredIDs(for: archived.id).contains(local.id)
     }
 
     /// The archived ID, then the ones a restore uses while an earlier one is
@@ -302,20 +298,16 @@ extension StoreSnapshotMerge {
             arguments: [updatedAt.addingTimeInterval(0.0015), clipID])
     }
 
-    /// The image or file a clip already here lacks. A clip with text of its own is
-    /// left alone; for an image that text was only recognized in it.
-    static func missingBlob(of existing: ClipRow, from row: ClipRow) -> String? {
-        guard existing.contentBlobHash == nil, existing.kind == row.kind,
-            existing.contentText == nil || row.kind == ClipContentKind.image.rawValue
-        else { return nil }
-        return row.contentBlobHash
-    }
-
+    /// Gives a clip already here the image or file it lacks. A clip with text of
+    /// its own is left alone; for an image that text was only recognized in it.
     private static func fillMissingBlob(
         of existing: ClipRow, from row: ClipRow, blobs: BlobStore, isInserted: Bool,
         in db: Database
     ) throws {
-        guard let hash = missingBlob(of: existing, from: row), blobs.contains(hash: hash)
+        guard existing.contentBlobHash == nil, let hash = row.contentBlobHash,
+            existing.kind == row.kind,
+            existing.contentText == nil || row.kind == ClipContentKind.image.rawValue,
+            blobs.contains(hash: hash)
         else { return }
         try db.execute(
             sql: """
@@ -394,15 +386,17 @@ extension StoreSnapshotMerge {
                     isInserted
                     || takesCuration(
                         of: row, local: existing, carryingAll: options.carriesAllCuration)
+                // On another text they would mark something the person never chose.
+                let isSameText = !options.carriesAllCuration || hasText(of: row, in: existing)
                 if appliesCuration {
                     state.clipIDMap[row.id] = existing.id
                     state.clipIDMap[canonical] = existing.id
-                } else {
+                } else if isSameText {
                     state.keptClipIDMap[row.id] = existing.id
                     state.keptClipIDMap[canonical] = existing.id
                 }
                 if !existing.isPinned, pinsAtRisk || (appliesCuration && row.isPinned) {
-                    // An iCloud copy of another record says nothing about this pin.
+                    // The archive expires, so the pin has to survive until it uploads.
                     let holdsPin =
                         pinsAtRisk
                         || (options.carriesAllCuration && !isSameRecord(row, existing))
@@ -446,29 +440,17 @@ extension StoreSnapshotMerge {
         }.filter { archivedNames[$0.key] == 1 }
     }
 
-    /// The board here for each archived one that has a counterpart, by canonical ID.
-    static func matchedBoardIDs(
-        for boards: [BoardArchiveRow], in preexisting: PreexistingBoards
-    ) -> [String: String] {
-        let favoritesID = Pinboard.favoritesID.uuidString
-        let nameMatches = nameMatches(for: boards, in: preexisting)
-        var matched: [String: String] = [:]
-        for board in boards {
-            let canonical = canonicalID(board.id)
-            matched[canonical] =
-                board.isSystem || canonical == favoritesID
-                ? favoritesID
-                : preexisting.match(for: board.id) ?? nameMatches[foldedName(board.name)]
-        }
-        return matched
-    }
-
     /// Archived boards, by canonical ID, that have no counterpart here.
     static func createdBoardIDs(
         from boards: [BoardArchiveRow], in preexisting: PreexistingBoards
     ) -> Set<String> {
-        Set(boards.map { canonicalID($0.id) })
-            .subtracting(matchedBoardIDs(for: boards, in: preexisting).keys)
+        let nameMatches = nameMatches(for: boards, in: preexisting)
+        return Set(
+            boards.filter {
+                !$0.isSystem && canonicalID($0.id) != Pinboard.favoritesID.uuidString
+                    && preexisting.match(for: $0.id) == nil
+                    && nameMatches[foldedName($0.name)] == nil
+            }.map { canonicalID($0.id) })
     }
 
     private static func foldedName(_ name: String) -> String {
@@ -483,12 +465,19 @@ extension StoreSnapshotMerge {
         in db: Database
     ) throws -> [String: String] {
         var boardIDMap: [String: String] = [:]
-        let matched = matchedBoardIDs(for: boards, in: preexisting)
+        let favoritesID = Pinboard.favoritesID.uuidString
+        let nameMatches = nameMatches(for: boards, in: preexisting)
 
         for board in boards {
             try Task.checkCancellation()
-            let canonical = canonicalID(board.id)
-            if let match = matched[canonical] {
+            let canonical = UUID(uuidString: board.id)?.uuidString
+            if canonical == favoritesID || board.isSystem {
+                boardIDMap[board.id] = favoritesID
+                if let canonical { boardIDMap[canonical] = favoritesID }
+                continue
+            }
+
+            if let canonical, let match = preexisting.match(for: canonical) {
                 // A sync stub takes the archived look; its upload flag stays
                 // off, so the board's own record still wins when it arrives.
                 try db.execute(
@@ -503,14 +492,20 @@ extension StoreSnapshotMerge {
                 boardIDMap[canonical] = match
                 continue
             }
-            if let inserted = boardIDMap[canonical] {
+            if let canonical, let inserted = boardIDMap[canonical] {
                 boardIDMap[board.id] = inserted
+                continue
+            }
+
+            if let match = nameMatches[foldedName(board.name)] {
+                boardIDMap[board.id] = match
+                if let canonical { boardIDMap[canonical] = match }
                 continue
             }
 
             var targetID = try insertionID(
                 for: board.id, tombstones: "board_tombstone", in: db)
-            if try PinboardRow.filter(key: targetID).fetchCount(db) > 0 {
+            if try targetID == favoritesID || PinboardRow.filter(key: targetID).fetchCount(db) > 0 {
                 targetID = UUID().uuidString
             }
             try db.execute(
@@ -526,7 +521,7 @@ extension StoreSnapshotMerge {
                 ])
             nextSortIndex += 1
             boardIDMap[board.id] = targetID
-            boardIDMap[canonical] = targetID
+            if let canonical { boardIDMap[canonical] = targetID }
             boardsCreated += 1
         }
         return boardIDMap
@@ -580,7 +575,8 @@ extension StoreSnapshotMerge {
         var added = 0
         func assign(_ clipID: String, to boardID: String) throws {
             try db.execute(
-                sql: "INSERT OR IGNORE INTO clip_board (clipID, boardID) VALUES (?, ?)",
+                sql:
+                    "INSERT OR IGNORE INTO clip_board (clipID, boardID, isRestored) VALUES (?, ?, 1)",
                 arguments: [clipID, boardID])
             guard db.changesCount > 0 else { return }
             added += 1

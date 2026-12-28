@@ -134,7 +134,7 @@ struct ArchivedStoreRecoveryMergeTests {
                     insertedClips: 40, skippedDuplicates: 10, boardsCreated: 1,
                     membershipsAdded: 3, skippedSensitive: 0, missingBlobs: 0, damagedBlobs: 0,
                     clipsLeft: 0,
-                    savedFiltersAdded: 0, recipesAdded: 0))
+                    savedFiltersAdded: 0, recipesAdded: 0, addedAnything: true))
         #expect(try await live.totalRowCount() == 140)
 
         let pinned = try await live.writer.read { db in

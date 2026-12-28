@@ -44,8 +44,9 @@ A restore is a merge. It never deletes a clip or a board.
 - **iCloud copies:** a restored clip keeps its archived `updatedAt`, so a newer
   iCloud copy still brings its text, title and pin. The boards the restore gave the
   clip, and the pin when the person chose it as protection, are added to that copy
-  and uploaded. `clip.needsUpload` holds this as a mark above 1 (`UploadMark`) that
-  survives edits and an iCloud account reset, and is cleared once iCloud has the
+  and uploaded; the clip's other boards follow iCloud. The local column
+  `clip_board.isRestored` tells them apart, and `clip.needsUpload` holds a mark
+  above 1 (`UploadMark`) that survives edits and an iCloud account reset, and is cleared once iCloud has the
   result. After that, later changes from other devices win as usual. Changing the
   pin, taking the clip off a board, or a clip too large to sync also clears it.
 - **Keep history forever:** offered only on the Mac, when sync is off and the plan

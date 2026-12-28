@@ -47,11 +47,11 @@ extension AppModel {
     #endif
 
     #if DEBUG
-        /// `-ui-test-archive-restore scheduled|interrupted|copies|recoverable|replaced|older|many|unopened|merged`
+        /// `-ui-test-archive-restore scheduled|interrupted|copies|recoverable|replaced|older|many|unopened`
         /// pins the Privacy Center archive cards on a throwaway store. The ones from
         /// `recoverable` on combine with commas; `older` and `many` add one and four
-        /// archives to it, `unopened` is a history that can't be read, and `merged`
-        /// leaves the newest archive nothing to merge.
+        /// archives to it, and `unopened` is a history that can't be read. A merge in
+        /// `merged` adds nothing, and in `partial` it also leaves something out.
         private static var uiTestArchiveRestoreState: String? {
             guard let index = CommandLine.arguments.firstIndex(of: "-ui-test-archive-restore"),
                 CommandLine.arguments.indices.contains(index + 1)
@@ -134,8 +134,6 @@ extension AppModel {
                 ? uiTestRecoverableArchives(
                     olderCount: tokens.contains("many") ? 4 : tokens.contains("older") ? 1 : 0,
                     in: directory) : []
-            exhaustedArchiveIDs =
-                tokens.contains("merged") ? Set(recoverableArchives.prefix(1).map(\.id)) : []
             replacedArchives =
                 tokens.contains("replaced")
                 ? [
@@ -244,16 +242,11 @@ extension AppModel {
             }
             return
         }
-        let store = grdbForEngines
-        let policy = retentionPolicy
-        let (archives, copies, exhausted) = await Task.detached(priority: .utility) {
-            let archives = ArchivedStoreRecovery.discover(in: directory, expiryFloor: expiryFloor)
-            return (
-                archives,
+        let (archives, copies) = await Task.detached(priority: .utility) {
+            (
+                ArchivedStoreRecovery.discover(in: directory, expiryFloor: expiryFloor),
                 ArchivedStoreRecovery.deletableArchivedCopies(
-                    in: directory, expiryFloor: expiryFloor),
-                await Self.exhaustedArchiveIDs(
-                    among: archives, in: directory, beside: store, policy: policy)
+                    in: directory, expiryFloor: expiryFloor)
             )
         }.value
         guard generation == archiveRefreshGeneration else { return }
@@ -262,7 +255,6 @@ extension AppModel {
         let wasInterrupted = lastReportedInterruptedArchiveRestore
         let wasPending = lastReportedPendingArchiveRestore
         recoverableArchives = archives.filter { $0.kind == .unreadable }
-        exhaustedArchiveIDs = exhausted
         replacedArchives = archives.filter { $0.kind == .replacedByRestore }
         archivedCopies = copies
         currentClipCountForPrivacy = totalCount
@@ -284,21 +276,6 @@ extension AppModel {
         }
     }
 
-    /// An archive that can't be examined keeps its Merge clips.
-    nonisolated private static func exhaustedArchiveIDs(
-        among archives: [RecoverableStoreArchive], in directory: URL,
-        beside store: GRDBClipboardStore?, policy: RetentionPolicy
-    ) async -> Set<String> {
-        guard let store else { return [] }
-        var exhausted: Set<String> = []
-        for archive in archives where archive.kind == .unreadable {
-            let addsAnything = try? await ArchivedStoreRecovery.hasAnythingToMerge(
-                archive: archive, in: directory, into: store, policy: policy)
-            if addsAnything == false { exhausted.insert(archive.id) }
-        }
-        return exhausted
-    }
-
     /// Reads the count again, for a question about to show it.
     func refreshCurrentClipCount() async {
         #if DEBUG
@@ -314,6 +291,15 @@ extension AppModel {
     /// `archiveMerge.pending`. The model owns that question, so it still arrives
     /// after the Privacy Center closes.
     func mergeRecoverableArchive(_ archive: RecoverableStoreArchive) async {
+        #if DEBUG
+            if let state = Self.uiTestArchiveRestoreState?.split(separator: ","),
+                state.contains("merged") || state.contains("partial")
+            {
+                announceArchiveMerge(
+                    clips: 0, boards: 0, isComplete: state.contains("merged"), addedAnything: false)
+                return
+            }
+        #endif
         guard !archiveActionInFlight, !archiveMerge.isBusy else { return }
         archiveActionInFlight = true
         defer { archiveActionInFlight = false }
@@ -388,21 +374,36 @@ extension AppModel {
                         "Merged archived history with \(skippedBlobs) unreadable media items skipped."
                 ))
         }
-        if skippedBlobs + summary.clipsLeft > 0 {
+        announceArchiveMerge(
+            clips: summary.insertedClips, boards: summary.boardsCreated,
+            isComplete: skippedBlobs + summary.clipsLeft == 0,
+            addedAnything: summary.addedAnything)
+    }
+
+    private func announceArchiveMerge(
+        clips: Int, boards: Int, isComplete: Bool, addedAnything: Bool
+    ) {
+        if !addedAnything {
             toasts.show(
                 GanchoToast(
-                    message: "Merged \(summary.insertedClips) clips.",
+                    message: "Nothing new to merge.",
+                    detail: isComplete ? nil : "Some archived content wasn’t added.",
+                    style: isComplete ? .success : .warning))
+        } else if !isComplete {
+            toasts.show(
+                GanchoToast(
+                    message: "Merged \(clips) clips.",
                     detail: "Some archived content wasn’t added.",
                     style: .warning))
-        } else if summary.boardsCreated > 0 {
+        } else if boards > 0 {
             toasts.show(
                 GanchoToast(
                     message:
-                        "Merged \(summary.insertedClips) clips and \(summary.boardsCreated) boards.",
+                        "Merged \(clips) clips and \(boards) boards.",
                     style: .success))
         } else {
             toasts.show(
-                GanchoToast(message: "Merged \(summary.insertedClips) clips.", style: .success))
+                GanchoToast(message: "Merged \(clips) clips.", style: .success))
         }
     }
 

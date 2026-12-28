@@ -275,9 +275,7 @@ extension PrivacyCenterView {
                         }
                         .disabled(model.archiveActionInFlight)
                         .accessibilityIdentifier("privacy-restore-archive-button")
-                        if model.currentClipCountForPrivacy != nil,
-                            !model.exhaustedArchiveIDs.contains(archive.id)
-                        {
+                        if model.currentClipCountForPrivacy != nil {
                             Button("Merge clips") {
                                 runArchiveRestoreAction {
                                     await model.mergeRecoverableArchive(archive)

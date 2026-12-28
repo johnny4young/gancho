@@ -20,6 +20,8 @@ extension ArchivedStoreRecovery {
         public var clipsLeft: Int
         public var savedFiltersAdded: Int
         public var recipesAdded: Int
+        /// False when the current history already had all it could take.
+        public var addedAnything: Bool
     }
 
     private struct ExtractedArchive {
@@ -83,30 +85,6 @@ extension ArchivedStoreRecovery {
             archiveVersion: GanchoArchive.currentVersion, into: store, policy: policy, now: now,
             carryingAllCuration: true)
         return inspected.inspection
-    }
-
-    /// Whether merging `archive` would add anything to `store`. Throws when the
-    /// archive can't be examined, and an image that can't be read counts as
-    /// something, so a no is only ever about an archive read in full.
-    public static func hasAnythingToMerge(
-        archive: RecoverableStoreArchive,
-        in directory: URL,
-        into store: GRDBClipboardStore,
-        policy: RetentionPolicy,
-        now: Date = .now,
-        keychain: KeychainPassphraseStore = KeychainPassphraseStore(),
-        expectedCipherMajor: Int = SQLCipherKeying.expectedMajorVersion
-    ) async throws -> Bool {
-        let lease = try acquireSharedMergeLease(in: directory)
-        defer { lease.release() }
-        let extracted = try extractArchive(
-            at: validateMergeTarget(archive, in: directory), keychain: keychain,
-            expectedCipherMajor: expectedCipherMajor,
-            tryingRawForm: GRDBClipboardStore.rawKeyAdoptionEnabled())
-        return try await StoreSnapshotMerge.addsAnything(
-            clips: filterExpiredSensitive(extracted.clips, policy: policy, now: now).surviving,
-            boards: extracted.boards, memberships: extracted.memberships,
-            definitions: extracted.definitions, to: store)
     }
 
     /// Transactionally merges clips, boards, memberships, and re-sealed blobs
@@ -192,7 +170,8 @@ extension ArchivedStoreRecovery {
             damagedBlobs: prepared.count(.unrecovered),
             clipsLeft: merged.clipsLeft,
             savedFiltersAdded: merged.savedFiltersAdded,
-            recipesAdded: merged.recipesAdded)
+            recipesAdded: merged.recipesAdded,
+            addedAnything: merged.changedStore)
     }
 
     // MARK: - Helpers
@@ -404,7 +383,11 @@ extension ArchivedStoreRecovery {
         guard GanchoArchive.isLowercaseSHA256(hash) else { return (.missing, nil) }
         // The store comes first: a picture it already has needs no archive.
         for source in sources {
-            if let plaintext = source.verifiedPlaintext(for: hash) { return (.ok, plaintext) }
+            if let plaintext = try? source.read(hash: hash),
+                GanchoArchive.sha256(plaintext) == hash
+            {
+                return (.ok, plaintext)
+            }
         }
         var info = stat()
         let isAbsent =

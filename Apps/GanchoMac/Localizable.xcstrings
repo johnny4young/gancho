@@ -17485,6 +17485,16 @@
         }
       }
     },
+    "Nothing new to merge.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No hay nada nuevo que combinar."
+          }
+        }
+      }
+    },
     "Merged %lld clips.": {
       "localizations": {
         "en": {

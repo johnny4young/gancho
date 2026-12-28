@@ -111,6 +111,7 @@ extension StoreSnapshotMerge {
             let id = canonicalID(row.id)
             let index: Int
             var appliesCuration = true
+            var isSameText = true
             if let matched = newDuplicate(of: row, id: id) {
                 duplicateCount += 1
                 index = matched
@@ -119,6 +120,7 @@ extension StoreSnapshotMerge {
                 index = try existing[local.id] ?? addExisting(local, in: db)
                 appliesCuration = takesCuration(
                     of: row, local: local, carryingAll: carryingAllCuration)
+                isSameText = !carryingAllCuration || hasText(of: row, in: local)
             } else {
                 index = addNew(row, id: id)
             }
@@ -128,7 +130,7 @@ extension StoreSnapshotMerge {
             if appliesCuration {
                 if row.isPinned { clips[index].isPinned = true }
                 curated[id] = index
-            } else {
+            } else if isSameText {
                 kept[id] = index
             }
         }

@@ -222,8 +222,9 @@ extension SyncLocalStore {
 enum UploadMark {
     static let none = 0
     static let pending = 1
+    /// The boards in `clip_board.isRestored`, not the clip's other ones.
     static let restoredBoards = 2
-    /// The boards and the pin.
+    /// Those boards, if any, and the pin.
     static let restoredPin = 3
     /// SQL that queues a clip without lowering its mark. A flat 1 is only for a
     /// person changing the pin or taking the clip off a board.
@@ -661,8 +662,18 @@ extension GRDBClipboardStore: SyncLocalStore {
             guard applied else { continue }
             do {
                 try db.inSavepoint {
-                    let boardIDs = try mergeRestoredBoards(into: change, in: db)
-                    try setBoardMembership(clipID: change.item.id, boardIDs: boardIDs, in: db)
+                    let restored = try restoredBoards(missingFrom: change, in: db)
+                    try setBoardMembership(
+                        clipID: change.item.id, boardIDs: change.boardIDs.union(restored), in: db)
+                    // The rebuild dropped the flags; the copy may arrive again.
+                    for boardID in restored {
+                        try db.execute(
+                            sql: """
+                                UPDATE clip_board SET isRestored = 1
+                                WHERE clipID = ? AND boardID = ?
+                                """,
+                            arguments: [change.item.id.uuidString, boardID.uuidString])
+                    }
                     return .commit
                 }
             } catch {
@@ -671,19 +682,20 @@ extension GRDBClipboardStore: SyncLocalStore {
         }
     }
 
-    /// The remote boards plus the ones a restore put this clip in. Clears the
-    /// mark when the remote already has everything the restore wanted to keep.
-    private func mergeRestoredBoards(
-        into change: RemoteClipChange, in db: Database
+    /// The boards a restore put this clip in. Clears the mark when the remote
+    /// already has everything the restore wanted to keep.
+    private func restoredBoards(
+        missingFrom change: RemoteClipChange, in db: Database
     ) throws -> Set<UUID> {
         let id = change.item.id.uuidString
         let mark =
             try Int.fetchOne(db, sql: "SELECT needsUpload FROM clip WHERE id = ?", arguments: [id])
             ?? UploadMark.none
-        guard mark >= UploadMark.restoredBoards else { return change.boardIDs }
+        guard mark >= UploadMark.restoredBoards else { return [] }
         let restored = Set(
             try String.fetchAll(
-                db, sql: "SELECT boardID FROM clip_board WHERE clipID = ?", arguments: [id]
+                db, sql: "SELECT boardID FROM clip_board WHERE clipID = ? AND isRestored = 1",
+                arguments: [id]
             ).compactMap(UUID.init(uuidString:)))
         let hasPin = mark != UploadMark.restoredPin || change.item.isPinned
         if hasPin, restored.isSubset(of: change.boardIDs) {
@@ -691,7 +703,7 @@ extension GRDBClipboardStore: SyncLocalStore {
                 sql: "UPDATE clip SET needsUpload = ? WHERE id = ?",
                 arguments: [UploadMark.none, id])
         }
-        return change.boardIDs.union(restored)
+        return restored
     }
 
     private func applyRemoteBoards(

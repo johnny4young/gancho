@@ -40,6 +40,7 @@ enum GanchoDatabaseMigrator {
         case lastPasted = "v33-last-pasted"
         case quickPasteIndexes = "v34-quick-paste-indexes"
         case snippetLiteral = "v35-snippet-literal"
+        case restoredMembership = "v36-restored-membership"
     }
 
     static var identifiers: [String] {
@@ -137,6 +138,7 @@ enum GanchoDatabaseMigrator {
                     + "WHERE isArchived = 0")
         }
         registerSnippetLiteralMigration(in: &migrator)
+        registerRestoredMembershipMigration(in: &migrator)
     }
 
     /// Registered after v27 in `make()`; GRDB applies migrations in registration order.
@@ -550,6 +552,18 @@ extension GanchoDatabaseMigrator {
     /// text, with nothing to fill, so it must stay literal to paste unchanged.
     static func predatesBraceEscapes(_ text: String) -> Bool {
         (text.contains(#"\{"#) || text.contains(#"\}"#)) && !hasPreEscapePlaceholder(in: text)
+    }
+
+    /// Which boards a restore gave a clip, for `UploadMark.restoredBoards`. Local:
+    /// it never syncs.
+    fileprivate static func registerRestoredMembershipMigration(
+        in migrator: inout DatabaseMigrator
+    ) {
+        migrator.registerMigration(Identifier.restoredMembership.rawValue) { db in
+            try db.alter(table: "clip_board") { table in
+                table.add(column: "isRestored", .boolean).notNull().defaults(to: false)
+            }
+        }
     }
 
     /// Frozen pre-escape placeholder matcher for `v35-snippet-literal` only.

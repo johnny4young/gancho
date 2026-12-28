@@ -13,7 +13,7 @@ final class PrivacyCenterArchiveRestoreUITests: XCTestCase {
             "-has-seen-welcome", "YES",
             "-ui-test-defaults-suite", "com.johnny4young.gancho.uitests.\(UUID().uuidString)",
             "-AppleLanguages", "(\(language))", "-appearance", appearance,
-            "-ui-test-archive-restore", state
+            "-ui-test-archive-restore", state, "-hold-toasts-for-ui-test"
         ]
         app.launch()
         app.activate()
@@ -109,6 +109,34 @@ final class PrivacyCenterArchiveRestoreUITests: XCTestCase {
         XCTAssertTrue(alert.waitForNonexistence(timeout: 3))
     }
 
+    /// The toast says when a merge added nothing, and when the archive still holds more.
+    @MainActor
+    func testMergeThatAddsNothingSaysSo() throws {
+        let expected = [
+            ("en", "Nothing new to merge.", "Some archived content wasn’t added."),
+            (
+                "es", "No hay nada nuevo que combinar.",
+                "Parte del contenido archivado no se agregó."
+            )
+        ]
+        for (language, message, detail) in expected {
+            for (state, isPartial) in [("merged", false), ("partial", true)] {
+                let app = launch(
+                    state: "recoverable,\(state)", language: language,
+                    appearance: isPartial ? "dark" : "light")
+                defer { app.terminate() }
+                let merge = app.buttons["privacy-merge-archive-button"].firstMatch
+                XCTAssertTrue(merge.appears(within: 10))
+                try SynthesizedInput.requireForeground(app)
+                merge.click()
+                XCTAssertTrue(app.staticTexts[message].firstMatch.appears(within: 5))
+                XCTAssertEqual(app.staticTexts[detail].firstMatch.exists, isPartial)
+                XCTAssertTrue(merge.exists)
+                try keepRender(of: "gancho-toast-panel", in: app, named: "\(state)-\(language)")
+            }
+        }
+    }
+
     @MainActor
     func testEveryArchiveHasACardAndIsDeletedAlone() throws {
         let app = launch(state: "recoverable,older")
@@ -197,26 +225,6 @@ final class PrivacyCenterArchiveRestoreUITests: XCTestCase {
             ), texts(in: alert))
         alert.buttons["Cancel"].click()
         XCTAssertTrue(alert.waitForNonexistence(timeout: 3))
-    }
-
-    @MainActor
-    func testArchiveWithNothingToMergeOffersNoMerge() throws {
-        for appearance in ["light", "dark"] {
-            let app = launch(state: "recoverable,older,merged", appearance: appearance)
-            defer { app.terminate() }
-            let cards = app.descendants(matching: .any).matching(
-                identifier: "privacy-archive-recovery-card")
-            XCTAssertTrue(cards.element(boundBy: 1).appears(within: 10))
-            let merged = cards.element(boundBy: 0)
-            XCTAssertTrue(texts(in: merged).contains("18 clips set aside on"))
-            XCTAssertFalse(merged.buttons["privacy-merge-archive-button"].exists)
-            XCTAssertTrue(merged.buttons["privacy-delete-archive-button"].exists)
-            XCTAssertTrue(merged.buttons["privacy-restore-archive-button"].exists)
-            XCTAssertTrue(
-                cards.element(boundBy: 1).buttons["privacy-merge-archive-button"].exists)
-            try keepRender(
-                of: "Privacy Center", in: app, named: "nothing-to-merge-\(appearance)")
-        }
     }
 
     @MainActor
