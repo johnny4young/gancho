@@ -26,10 +26,12 @@ extension AppModel {
 
     func confirmBackupRestore(from url: URL, choice: RestoreProtectionChoice) {
         Task {
-            await confirmRestore(backupRestore, choice: choice) { store, protection, policy in
+            let ran = await confirmRestore(backupRestore, choice: choice) {
+                store, protection, policy in
                 try await GanchoArchive.restore(
                     from: url, into: store, protection: protection, policy: policy)
             }
+            guard ran else { return }
             await finishBackupRestore(from: url)
         }
     }
@@ -40,25 +42,27 @@ extension AppModel {
         _ session: BackupRestoreSession, choice: RestoreProtectionChoice,
         restore: (GRDBClipboardStore, GanchoArchive.RestoreProtection, RetentionPolicy)
             async throws -> GanchoArchive.RestoreSummary
-    ) async {
+    ) async -> Bool {
         let previousPolicy = retentionPolicy
-        if choice == .keepForever {
-            retentionPolicy = previousPolicy.keepingHistoryForever()
-        }
-        let policy = retentionPolicy
+        let policy =
+            choice == .keepForever ? previousPolicy.keepingHistoryForever() : previousPolicy
         let protection: GanchoArchive.RestoreProtection =
             switch choice {
             case .restoredBoard: .putAtRiskInBoard(name: AppLanguage.localizedString("Restored"))
             case .pin: .pinAtRisk
             case .keepForever, .restoreAnyway: .none
             }
-        await session.confirm(in: grdbForEngines) { store in
-            try await restore(store, protection, policy)
+        let ran = await session.confirm(in: grdbForEngines) { store in
+            // Only a restore that starts changes the history limit.
+            if choice == .keepForever { retentionPolicy = policy }
+            return try await restore(store, protection, policy)
         }
+        guard ran else { return false }
         // A limit chosen while the restore ran stays.
         if session.outcome == .failed, choice == .keepForever, retentionPolicy == policy {
             retentionPolicy = previousPolicy
         }
+        return true
     }
 
     func cancelBackupRestore(from url: URL) {

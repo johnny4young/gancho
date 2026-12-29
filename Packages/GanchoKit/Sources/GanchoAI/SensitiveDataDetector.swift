@@ -573,8 +573,13 @@ extension SensitiveDataDetector {
     private static func embeddedPassword(in url: String, isService: Bool) -> String? {
         let minimum = isService ? 4 : 8
         if let components = URLComponents(string: url) {
-            guard let password = components.password else { return nil }
-            if password.count >= minimum { return password }
+            if let password = components.password {
+                if password.count >= minimum { return password }
+            } else if !hidesLoginInFragment(
+                url, parsedAs: components, isService: isService)
+            {
+                return nil
+            }
         }
         // An unencoded `@`, `#` or `/` in the password breaks the parser or cuts
         // the password short: read the login up to the last `@` before the host.
@@ -587,6 +592,21 @@ extension SensitiveDataDetector {
         let raw = String(login[login.index(after: colon)...])
         let password = raw.removingPercentEncoding ?? raw
         return password.count >= minimum ? password : nil
+    }
+
+    /// `user:#pass@host` parses as host `user` and a fragment. No site is written
+    /// with an empty port, but `localhost:3000#me@example.com` is a real anchor, so
+    /// after a port number a web login also needs a path behind its host.
+    private static func hidesLoginInFragment(
+        _ url: String, parsedAs components: URLComponents, isService: Bool
+    ) -> Bool {
+        guard components.path.isEmpty, components.query == nil,
+            let hash = url.firstIndex(of: "#")
+        else { return false }
+        let fragment = url[url.index(after: hash)...]
+        let login = fragment.prefix { isService || $0 != "/" }
+        guard login.contains("@"), login.last != "@" else { return false }
+        return isService || url[..<hash].hasSuffix(":") || login.endIndex < fragment.endIndex
     }
 
     private static func isPublicStructuredToken(_ token: String) -> Bool {

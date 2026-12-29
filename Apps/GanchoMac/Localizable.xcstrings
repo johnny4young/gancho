@@ -4262,7 +4262,7 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Secreto — se queda en esta Mac y se borra en un minuto"
+            "value": "Secreto — se queda en este Mac y se borra en un minuto"
           }
         }
       }
@@ -5906,7 +5906,7 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tu clave es válida, pero la licencia no se pudo guardar en esta Mac. Revisa el acceso al Llavero e inténtalo de nuevo."
+            "value": "Tu clave es válida, pero la licencia no se pudo guardar en este Mac. Revisa el acceso al Llavero e inténtalo de nuevo."
           }
         }
       }
@@ -10300,7 +10300,7 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "La clave de cifrado de esta Mac no puede abrir su contenido guardado, que quizá se selló con una clave anterior o se dañó. No se pueden pegar ni sincronizar."
+            "value": "La clave de cifrado de este Mac no puede abrir su contenido guardado, que quizá se selló con una clave anterior o se dañó. No se pueden pegar ni sincronizar."
           }
         }
       }
@@ -11581,13 +11581,13 @@
               "one": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "%lld clip · %@ en esta Mac"
+                  "value": "%lld clip · %@ en este Mac"
                 }
               },
               "other": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "%lld clips · %@ en esta Mac"
+                  "value": "%lld clips · %@ en este Mac"
                 }
               }
             }
@@ -11830,7 +11830,7 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "El historial está cifrado en esta Mac"
+            "value": "El historial está cifrado en este Mac"
           }
         }
       }
@@ -12280,7 +12280,7 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Cambia un selector abajo y su marcador se mueve. Los clips más antiguos se borran en esta Mac y, con la sincronización activa, en tus otros dispositivos."
+            "value": "Cambia un selector abajo y su marcador se mueve. Los clips más antiguos se borran en este Mac y, con la sincronización activa, en tus otros dispositivos."
           }
         }
       }
@@ -12450,7 +12450,7 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "No hay un archivo de base de datos en esta Mac para comprobar."
+            "value": "No hay un archivo de base de datos en este Mac para comprobar."
           }
         }
       }
@@ -12480,7 +12480,7 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "**Se queda en esta Mac.** Cifrado en disco. Nada sale a menos que actives la sincronización con iCloud."
+            "value": "**Se queda en este Mac.** Cifrado en disco. Nada sale a menos que actives la sincronización con iCloud."
           }
         }
       }
@@ -13416,7 +13416,7 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Secreto no pegado: se queda en esta Mac"
+            "value": "Secreto no pegado: se queda en este Mac"
           }
         }
       }
@@ -17415,20 +17415,140 @@
     },
     "Merged %lld clips and %lld boards.": {
       "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Merged %#@clips@ and %#@boards@."
+          },
+          "substitutions": {
+            "clips": {
+              "argNum": 1,
+              "formatSpecifier": "lld",
+              "variations": {
+                "plural": {
+                  "one": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg clip"
+                    }
+                  },
+                  "other": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg clips"
+                    }
+                  }
+                }
+              }
+            },
+            "boards": {
+              "argNum": 2,
+              "formatSpecifier": "lld",
+              "variations": {
+                "plural": {
+                  "one": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg board"
+                    }
+                  },
+                  "other": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg boards"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Se combinaron %lld clips y %lld tableros."
+            "value": "Se combinaron %#@clips@ y %#@boards@."
+          },
+          "substitutions": {
+            "clips": {
+              "argNum": 1,
+              "formatSpecifier": "lld",
+              "variations": {
+                "plural": {
+                  "one": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg clip"
+                    }
+                  },
+                  "other": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg clips"
+                    }
+                  }
+                }
+              }
+            },
+            "boards": {
+              "argNum": 2,
+              "formatSpecifier": "lld",
+              "variations": {
+                "plural": {
+                  "one": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg tablero"
+                    }
+                  },
+                  "other": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg tableros"
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       }
     },
     "Merged archived history with %lld unreadable media items skipped.": {
       "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Merged archived history with %lld unreadable media item skipped."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Merged archived history with %lld unreadable media items skipped."
+                }
+              }
+            }
+          }
+        },
         "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Se combinó el historial archivado y se omitieron %lld elementos multimedia ilegibles."
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Se combinó el historial archivado y se omitió %lld elemento multimedia ilegible."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Se combinó el historial archivado y se omitieron %lld elementos multimedia ilegibles."
+                }
+              }
+            }
           }
         }
       }
@@ -17465,40 +17585,360 @@
     },
     "Restore %lld replaced clips over your current %lld.": {
       "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restore %#@replaced@ over your current %2$lld."
+          },
+          "substitutions": {
+            "replaced": {
+              "argNum": 1,
+              "formatSpecifier": "lld",
+              "variations": {
+                "plural": {
+                  "one": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg replaced clip"
+                    }
+                  },
+                  "other": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg replaced clips"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Restaura %lld clips reemplazados sobre tus %lld actuales."
+            "value": "Restaura %#@replaced@ sobre %#@current@."
+          },
+          "substitutions": {
+            "replaced": {
+              "argNum": 1,
+              "formatSpecifier": "lld",
+              "variations": {
+                "plural": {
+                  "one": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg clip reemplazado"
+                    }
+                  },
+                  "other": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg clips reemplazados"
+                    }
+                  }
+                }
+              }
+            },
+            "current": {
+              "argNum": 2,
+              "formatSpecifier": "lld",
+              "variations": {
+                "plural": {
+                  "one": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "tu %arg actual"
+                    }
+                  },
+                  "other": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "tus %arg actuales"
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       }
     },
     "Restore %lld replaced clips over your current %lld. Kept until %@.": {
       "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restore %#@replaced@ over your current %2$lld. Kept until %3$@."
+          },
+          "substitutions": {
+            "replaced": {
+              "argNum": 1,
+              "formatSpecifier": "lld",
+              "variations": {
+                "plural": {
+                  "one": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg replaced clip"
+                    }
+                  },
+                  "other": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg replaced clips"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Restaura %lld clips reemplazados sobre tus %lld actuales. Conservado hasta el %@."
+            "value": "Restaura %#@replaced@ sobre %#@current@. Conservado hasta el %3$@."
+          },
+          "substitutions": {
+            "replaced": {
+              "argNum": 1,
+              "formatSpecifier": "lld",
+              "variations": {
+                "plural": {
+                  "one": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg clip reemplazado"
+                    }
+                  },
+                  "other": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg clips reemplazados"
+                    }
+                  }
+                }
+              }
+            },
+            "current": {
+              "argNum": 2,
+              "formatSpecifier": "lld",
+              "variations": {
+                "plural": {
+                  "one": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "tu %arg actual"
+                    }
+                  },
+                  "other": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "tus %arg actuales"
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       }
     },
     "This replaces your current %lld clips with %lld archived clips. Your current history will be kept for 30 days so you can undo this restore.": {
       "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This replaces your current %#@current@ with %#@archived@. Your current history will be kept for 30 days so you can undo this restore."
+          },
+          "substitutions": {
+            "current": {
+              "argNum": 1,
+              "formatSpecifier": "lld",
+              "variations": {
+                "plural": {
+                  "one": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg clip"
+                    }
+                  },
+                  "other": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg clips"
+                    }
+                  }
+                }
+              }
+            },
+            "archived": {
+              "argNum": 2,
+              "formatSpecifier": "lld",
+              "variations": {
+                "plural": {
+                  "one": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg archived clip"
+                    }
+                  },
+                  "other": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg archived clips"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Esto reemplaza tus %lld clips actuales por %lld clips archivados. Tu historial actual se conservará durante 30 días para que puedas deshacer esta restauración."
+            "value": "Esto reemplaza %#@current@ por %#@archived@. Tu historial actual se conservará durante 30 días para que puedas deshacer esta restauración."
+          },
+          "substitutions": {
+            "current": {
+              "argNum": 1,
+              "formatSpecifier": "lld",
+              "variations": {
+                "plural": {
+                  "one": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "tu %arg clip actual"
+                    }
+                  },
+                  "other": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "tus %arg clips actuales"
+                    }
+                  }
+                }
+              }
+            },
+            "archived": {
+              "argNum": 2,
+              "formatSpecifier": "lld",
+              "variations": {
+                "plural": {
+                  "one": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg clip archivado"
+                    }
+                  },
+                  "other": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg clips archivados"
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       }
     },
     "This restores your previous %lld clips and sets aside your current %lld clips as an archived history you can merge later.": {
       "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This restores your previous %#@previous@ and sets aside your current %#@current@ as an archived history you can merge later."
+          },
+          "substitutions": {
+            "previous": {
+              "argNum": 1,
+              "formatSpecifier": "lld",
+              "variations": {
+                "plural": {
+                  "one": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg clip"
+                    }
+                  },
+                  "other": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg clips"
+                    }
+                  }
+                }
+              }
+            },
+            "current": {
+              "argNum": 2,
+              "formatSpecifier": "lld",
+              "variations": {
+                "plural": {
+                  "one": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg clip"
+                    }
+                  },
+                  "other": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg clips"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Esto restaura tus %lld clips anteriores y aparta tus %lld clips actuales como un historial archivado que puedes combinar más tarde."
+            "value": "Esto restaura %#@previous@ y aparta %#@current@ como un historial archivado que puedes combinar más tarde."
+          },
+          "substitutions": {
+            "previous": {
+              "argNum": 1,
+              "formatSpecifier": "lld",
+              "variations": {
+                "plural": {
+                  "one": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "tu %arg clip anterior"
+                    }
+                  },
+                  "other": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "tus %arg clips anteriores"
+                    }
+                  }
+                }
+              }
+            },
+            "current": {
+              "argNum": 2,
+              "formatSpecifier": "lld",
+              "variations": {
+                "plural": {
+                  "one": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "tu %arg clip actual"
+                    }
+                  },
+                  "other": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "tus %arg clips actuales"
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -17598,7 +18038,7 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "¿Sincronizar esta Mac con iCloud?"
+            "value": "¿Sincronizar este Mac con iCloud?"
           }
         }
       }
@@ -17618,7 +18058,7 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Esta Mac ya sincroniza sus clips y tableros con tu base privada de iCloud. Puedes cambiarlo después en Ajustes › Privacidad."
+            "value": "Este Mac ya sincroniza sus clips y tableros con tu base privada de iCloud. Puedes cambiarlo después en Ajustes › Privacidad."
           }
         }
       }
@@ -17628,7 +18068,7 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Pro incluye la sincronización, y sigue apagada hasta que la actives. Tus clips y tableros se subirían a tu base privada de iCloud. Los clips marcados como secretos se quedan en esta Mac. Puedes cambiarlo después en Ajustes › Privacidad."
+            "value": "Pro incluye la sincronización, y sigue apagada hasta que la actives. Tus clips y tableros se subirían a tu base privada de iCloud. Los clips marcados como secretos se quedan en este Mac. Puedes cambiarlo después en Ajustes › Privacidad."
           }
         }
       }
@@ -17638,7 +18078,7 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sincronizar esta Mac con iCloud"
+            "value": "Sincronizar este Mac con iCloud"
           }
         }
       }
@@ -17648,7 +18088,7 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sube clips y tableros a tu base privada de iCloud, con Pro. Los clips marcados como secretos se quedan en esta Mac. Al apagarla se conserva lo que hay aquí y lo que ya está en iCloud."
+            "value": "Sube clips y tableros a tu base privada de iCloud, con Pro. Los clips marcados como secretos se quedan en este Mac. Al apagarla se conserva lo que hay aquí y lo que ya está en iCloud."
           }
         }
       }

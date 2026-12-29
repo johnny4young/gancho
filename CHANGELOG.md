@@ -55,6 +55,20 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
   the background could wait for the main thread while the main thread waited for
   it, so the app hung before its menu bar icon appeared. A settings change made in
   the background no longer waits for the main thread.
+- **Restored boards and pins stay protected** (macOS, iOS): unpinning a restored
+  clip, or changing another of its boards, no longer lets a newer iCloud copy take
+  it off the board the restore put it in.
+- **Merging an archived history respects expiry and keywords** (macOS): a secret
+  past its own expiry date stays out unless it is pinned or on a board, and two
+  snippets in the archive can no longer end up with the same keyword.
+- **Web logins whose password starts with `#` are caught** (macOS, iOS): a URL such
+  as `https://user:#passphrase@example.com` now counts as a secret.
+- **Pro activation keeps its slots** (macOS): an activation Gancho cannot read
+  releases the slot it took, and an unrelated "not found" answer no longer reads as
+  a wrong key or as a freed slot.
+- **Action panel and peek result box no longer drift on open** (macOS): opening
+  the `⌘K` action panel or a transform result box without a scale transition
+  keeps its AppKit controls and scroll position aligned.
 - **iCloud sync waits for your yes** (macOS, iOS): activating Pro no longer starts
   uploading the history already on the device. Gancho asks once, and a new switch
   in `Settings` → `Privacy` (Privacy Center on iOS) turns sync on or off at any

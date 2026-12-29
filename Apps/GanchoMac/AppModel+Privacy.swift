@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import GanchoAppCore
+import GanchoDesign
 import GanchoKit
 
 /// What the Settings › Privacy tiles say, read once per appearance. Counts,
@@ -265,14 +266,13 @@ extension AppModel {
         lastReportedPendingArchiveRestore = stillPending
         if interrupted, !wasInterrupted {
             diagnostics.record(
-                String(localized: "Storage"),
-                String(localized: "Couldn’t finish restoring archived history."))
+                AppLanguage.localizedString("Storage"),
+                AppLanguage.localizedString("Couldn’t finish restoring archived history."))
         } else if stillPending, !interrupted, !wasPending {
             diagnostics.record(
-                String(localized: "Storage"),
-                String(
-                    localized:
-                        "Archived history restore is waiting for active CLI or MCP sessions to close before restarting."
+                AppLanguage.localizedString("Storage"),
+                AppLanguage.localizedString(
+                    "Archived history restore is waiting for active CLI or MCP sessions to close before restarting."
                 ))
         }
     }
@@ -331,9 +331,10 @@ extension AppModel {
         }
         archiveActionInFlight = true
         defer { archiveActionInFlight = false }
-        await confirmRestore(archiveMerge, choice: choice) { store, protection, policy in
+        let ran = await confirmRestore(archiveMerge, choice: choice) { store, protection, policy in
             try await mergeArchive(archive, into: store, protection: protection, policy: policy)
         }
+        guard ran else { return }
         await finishArchiveMerge()
     }
 
@@ -361,20 +362,18 @@ extension AppModel {
 
     private func reportArchiveMergeFailure() {
         diagnostics.record(
-            String(localized: "Storage"),
-            String(localized: "Couldn’t merge archived history."))
+            AppLanguage.localizedString("Storage"),
+            AppLanguage.localizedString("Couldn’t merge archived history."))
         toasts.show(GanchoToast(message: "Couldn’t merge archived history.", style: .warning))
     }
 
     private func announceArchiveMergeSummary(_ summary: ArchivedStoreRecovery.MergeSummary) {
         let skippedBlobs = summary.missingBlobs + summary.damagedBlobs
         if skippedBlobs > 0 {
-            diagnostics.record(
-                String(localized: "Storage"),
-                String(
-                    localized:
-                        "Merged archived history with \(skippedBlobs) unreadable media items skipped."
-                ))
+            let message = LocalizedStringResource(
+                "Merged archived history with \(skippedBlobs) unreadable media items skipped."
+            ).string(in: AppLanguage.current.resolvedLocale)
+            diagnostics.record(AppLanguage.localizedString("Storage"), message)
         }
         announceArchiveMerge(summary.outcome, isComplete: summary.isComplete)
     }
@@ -418,8 +417,8 @@ extension AppModel {
             return true
         }
         diagnostics.record(
-            String(localized: "Storage"),
-            String(localized: "Couldn’t schedule the archived history restore."))
+            AppLanguage.localizedString("Storage"),
+            AppLanguage.localizedString("Couldn’t schedule the archived history restore."))
         await refreshRecoverableArchives()
         toasts.show(
             GanchoToast(
@@ -439,8 +438,8 @@ extension AppModel {
         }.value
         if !undone {
             diagnostics.record(
-                String(localized: "Storage"),
-                String(localized: "Couldn’t undo the archived history restore."))
+                AppLanguage.localizedString("Storage"),
+                AppLanguage.localizedString("Couldn’t undo the archived history restore."))
             await refreshRecoverableArchives()
             toasts.show(
                 GanchoToast(
@@ -462,8 +461,8 @@ extension AppModel {
         }.value
         if !cancelled {
             diagnostics.record(
-                String(localized: "Storage"),
-                String(localized: "Couldn’t cancel the archived history restore."))
+                AppLanguage.localizedString("Storage"),
+                AppLanguage.localizedString("Couldn’t cancel the archived history restore."))
             toasts.show(
                 GanchoToast(
                     message: "Couldn’t cancel the archived history restore.", style: .warning))
@@ -488,12 +487,16 @@ extension AppModel {
         }.value
         if result == nil {
             diagnostics.record(
-                String(localized: "Storage"),
-                String(localized: "Couldn’t delete the archived copies."))
+                AppLanguage.localizedString("Storage"),
+                AppLanguage.localizedString("Couldn’t delete the archived copies."))
+            toasts.show(
+                GanchoToast(message: "Couldn’t delete the archived copies.", style: .warning))
         } else if let result, result.failedFolders > 0 {
             diagnostics.record(
-                String(localized: "Storage"),
-                String(localized: "Couldn’t delete some archived copies."))
+                AppLanguage.localizedString("Storage"),
+                AppLanguage.localizedString("Couldn’t delete some archived copies."))
+            toasts.show(
+                GanchoToast(message: "Couldn’t delete some archived copies.", style: .warning))
         }
         await refreshRecoverableArchives()
     }

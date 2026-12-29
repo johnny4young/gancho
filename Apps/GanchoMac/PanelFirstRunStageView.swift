@@ -54,8 +54,10 @@ struct PanelFirstRunStageView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("panel-first-run-stage")
-        .onReceive(NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)) {
-            _ in
+        .onReceive(
+            NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)
+                .receive(on: DispatchQueue.main)
+        ) { _ in
             shortcut = KeyboardShortcuts.getShortcut(for: .togglePanel)
         }
     }

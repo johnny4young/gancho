@@ -155,6 +155,7 @@ public enum GanchoArchive {
         replacement: ReplacementPolicy,
         checkpoint: @Sendable (ExportCheckpoint) throws -> Void
     ) async throws -> Manifest {
+        try Task.checkCancellation()
         try AtomicArchivePublication.requirePublishable(directory, replacement: replacement)
         let stage = try AtomicArchivePublication.makeStage(beside: directory)
         defer { try? FileManager.default.removeItem(at: stage) }

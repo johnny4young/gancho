@@ -5,7 +5,7 @@ import XCTest
 final class CopiedSecretUITests: XCTestCase {
     private static let details = [
         "en": "Secret — stays on this Mac and clears in a minute",
-        "es": "Secreto — se queda en esta Mac y se borra en un minuto"
+        "es": "Secreto — se queda en este Mac y se borra en un minuto"
     ]
 
     @MainActor func testEnglishLight() throws { try verify("en", "light") }

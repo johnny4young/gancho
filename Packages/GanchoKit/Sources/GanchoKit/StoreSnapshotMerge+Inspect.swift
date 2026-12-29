@@ -204,6 +204,10 @@ extension StoreSnapshotMerge {
                 isSensitive: clip.row.isSensitive,
                 isInBoard: clip.isInBoard,
                 now: now)
+            if clip.row.isSensitive, reason != nil {
+                risk.bySensitive += 1
+                continue
+            }
             switch reason {
             case .window:
                 risk.byWindow += 1

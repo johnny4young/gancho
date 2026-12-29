@@ -41,8 +41,10 @@ struct OnboardingView: View {
         .sheet(isPresented: $showMigrationImporter) {
             MigrationImportView()
         }
-        .onReceive(NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)) {
-            _ in
+        .onReceive(
+            NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)
+                .receive(on: DispatchQueue.main)
+        ) { _ in
             panelShortcut = KeyboardShortcuts.getShortcut(for: .togglePanel)
         }
     }

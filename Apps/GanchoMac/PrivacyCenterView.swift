@@ -9,6 +9,7 @@ import SwiftUI
 struct PrivacyCenterView: View {
     @Environment(AppModel.self) var model
     @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.locale) var locale
     @State private var receipt = PrivateActivityReceipt.empty()
     @State private var masked = 0
     @State private var synced = 0
@@ -253,9 +254,11 @@ struct PrivacyCenterView: View {
                             } label: {
                                 Label {
                                     HStack(spacing: GanchoTokens.Spacing.xs) {
-                                        Text(
-                                            verbatim: event.clientName
-                                                ?? String(localized: "Unknown client"))
+                                        if let name = event.clientName {
+                                            Text(verbatim: name)
+                                        } else {
+                                            Text("Unknown client")
+                                        }
                                         Text(verbatim: event.tool.rawValue).monospaced()
                                     }
                                 } icon: {

@@ -72,7 +72,9 @@ struct IOSPrivacyCenterView: View {
         Section {
             VStack(alignment: .leading, spacing: GanchoTokens.Spacing.xs) {
                 HStack(alignment: .firstTextBaseline) {
-                    Image(systemName: "lock.shield.fill").font(.title2)
+                    Image(systemName: "lock.shield.fill")
+                        .font(.title2)
+                        .accessibilityHidden(true)
                     Spacer()
                     Text(verbatim: "0")
                         .font(.largeTitle.bold())
@@ -86,6 +88,7 @@ struct IOSPrivacyCenterView: View {
             }
             .foregroundStyle(GanchoTokens.Palette.inverseText)
             .padding(.vertical, GanchoTokens.Spacing.xs)
+            .accessibilityElement(children: .combine)
             .listRowBackground(Rectangle().fill(GanchoTokens.Palette.inverseFill))
         }
     }

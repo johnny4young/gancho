@@ -264,6 +264,7 @@ struct PanelView: View {
         // A field being edited owns ⌘V and friends; these would act on the list behind it.
         .disabled(
             peekIsEditingInline || showBoardPicker || showShortcuts
+                || model.isSyncOptInPromptPresented
                 || presentedSheet != nil || boardSheet != nil || boardPendingDeletion != nil
         )
         .overlay {
@@ -294,6 +295,13 @@ struct PanelView: View {
             .onChange(of: focus) { _, newFocus in
                 if newFocus != .search { search.endNewestFollow() }
             }
+            .onChange(of: model.isSyncOptInPromptPresented) { _, presented in
+                if presented {
+                    focus = nil
+                } else if model.panel.isVisible, !showBoardPicker, !peekIsEditingInline {
+                    focus = .search
+                }
+            }
             .onAppear {
                 // Lazily built panels (UI tests) reach their first frame here; a
                 // prewarmed panel closes the interval from the show notification.
@@ -304,13 +312,16 @@ struct PanelView: View {
                 // ready when onAppear fires, so an immediate focus is dropped
                 // (arrow keys beep). The notification below re-grabs it on every
                 // key transition, which covers first open and reopens alike.
-                DispatchQueue.main.async { focus = .search }
+                DispatchQueue.main.async {
+                    if !model.isSyncOptInPromptPresented { focus = .search }
+                }
             }
             .onReceive(
                 NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)
             ) { notification in
                 guard let window = notification.object as? NSWindow,
-                    model.panel.isPanelWindow(window), !showBoardPicker, !peekIsEditingInline
+                    model.panel.isPanelWindow(window), !showBoardPicker, !peekIsEditingInline,
+                    !model.isSyncOptInPromptPresented
                 else { return }
                 // A completion window returning key status must not redirect the
                 // remainder of an inline edit into the search field.
@@ -367,7 +378,7 @@ struct PanelView: View {
                 }
                 showsStack = model.pasteStack.isRunActive
                 railFocus = nil
-                focus = .search
+                focus = model.isSyncOptInPromptPresented ? nil : .search
                 search.followNewestClip()
                 Task {
                     if refreshesStore {
@@ -407,8 +418,8 @@ struct PanelView: View {
                 notification in
                 guard let window = notification.object as? NSWindow,
                     model.panel.isPanelWindow(window), model.panel.isVisible,
-                    !peekIsEditingInline, !showBoardPicker, presentedSheet == nil,
-                    boardSheet == nil, boardPendingDeletion == nil
+                    !peekIsEditingInline, !showBoardPicker, !model.isSyncOptInPromptPresented,
+                    presentedSheet == nil, boardSheet == nil, boardPendingDeletion == nil
                 else { return }
                 toggleKeyboardShortcuts()
                 (notification.userInfo?[KeyPanel.toggleRequestKey] as? ShortcutsToggleRequest)?
@@ -419,6 +430,7 @@ struct PanelView: View {
                 guard let window = notification.object as? NSWindow,
                     model.panel.isPanelWindow(window), model.panel.isVisible,
                     !peekIsEditingInline, !showBoardPicker, !showShortcuts,
+                    !model.isSyncOptInPromptPresented,
                     presentedSheet == nil, boardSheet == nil, boardPendingDeletion == nil,
                     let request = notification.userInfo?[KeyPanel.zoomRequestKey]
                         as? PanelZoomRequest
@@ -476,7 +488,7 @@ struct PanelView: View {
         // — and reveal an outline the panel never shows otherwise.
         .overlay { PanelShortcutsOverlay(isPresented: $showShortcuts) }
         .overlay { boardPickerOverlay }
-        .overlay { SyncOptInPrompt() }
+        .overlay { SyncOptInPrompt(openGeneration: panelOpenCount) }
         .overlay(alignment: .top) { uiTestMultiFileDropTarget }
         .clipShape(RoundedRectangle(cornerRadius: GanchoTokens.Radius.lg, style: .continuous))
         .ganchoSurface(radius: GanchoTokens.Radius.lg, level: .panel)
@@ -702,6 +714,9 @@ struct PanelView: View {
 
     private var isNarrowed: Bool { !ClipListShape.isBlank(search.query) || search.hasActiveFilter }
 
+    /// A card over the list owns the keyboard.
+    private var blocksListKeys: Bool { showShortcuts || model.isSyncOptInPromptPresented }
+
     /// The colour the ambient wash takes: an image's average, otherwise the
     /// kind's tint; nil when the wash is off, legibility settings veto it, or
     /// the clip is masked.
@@ -851,7 +866,7 @@ struct PanelView: View {
                 return handleNav(.toggle)
             }
             .onKeyPress(.return, phases: .down) { press in
-                if showShortcuts { return .handled }
+                if blocksListKeys { return .handled }
                 // In a rail, Enter toggles the focused chip. ⌥⌘Return enqueues
                 // the selection onto the paste stack. Otherwise an exact
                 // keyword match takes Enter (you typed the snippet shortcut on
@@ -894,7 +909,8 @@ struct PanelView: View {
                 return .handled
             }
             .onKeyPress(characters: .decimalDigits, phases: .down) { press in
-                guard !showShortcuts, press.modifiers.contains(.command),
+                guard !blocksListKeys,
+                    press.modifiers.contains(.command),
                     let digit = Int(press.characters), (1...9).contains(digit),
                     search.hasCurrentResults, search.filtered.indices.contains(digit - 1)
                 else { return .ignored }
@@ -902,13 +918,15 @@ struct PanelView: View {
                 return .handled
             }
             .onKeyPress(characters: CharacterSet(charactersIn: "j"), phases: .down) { press in
-                guard !showShortcuts, press.modifiers.contains(.command), search.selectedItem != nil
+                guard !blocksListKeys,
+                    press.modifiers.contains(.command), search.selectedItem != nil
                 else { return .ignored }
                 showContext()
                 return .handled
             }
             .onKeyPress(characters: CharacterSet(charactersIn: "p"), phases: .down) { press in
-                guard !showShortcuts, press.modifiers.contains(.command),
+                guard !blocksListKeys,
+                    press.modifiers.contains(.command),
                     let item = search.selectedItem
                 else { return .ignored }
                 search.endNewestFollow()
@@ -916,7 +934,9 @@ struct PanelView: View {
                 return .handled
             }
             .onKeyPress(characters: CharacterSet(charactersIn: "sS"), phases: .down) { press in
-                guard !showShortcuts, press.modifiers.contains(.command) else {
+                guard !blocksListKeys,
+                    press.modifiers.contains(.command)
+                else {
                     return .ignored
                 }
                 // ⇧⌘S saves the field's mode and filters; ⌘S keeps making a snippet.
@@ -933,7 +953,8 @@ struct PanelView: View {
             .onKeyPress(characters: CharacterSet(charactersIn: "bB"), phases: .down) { press in
                 // ⌘B opens the board picker for the selection; ⇧⌘B repeats
                 // the last board (curate many clips into one board fast).
-                guard !showShortcuts, press.modifiers.contains(.command),
+                guard !blocksListKeys,
+                    press.modifiers.contains(.command),
                     !search.selectedItems.isEmpty
                 else { return .ignored }
                 search.endNewestFollow()
@@ -1100,6 +1121,7 @@ struct PanelView: View {
         )
         .onReceive(
             NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)
+                .receive(on: DispatchQueue.main)
         ) { _ in
             privateModeShortcut =
                 KeyboardShortcuts.getShortcut(for: .togglePrivateMode)?.description
@@ -1840,6 +1862,11 @@ struct PanelView: View {
 
     /// Progressive Escape: clears one layer per press before hiding the panel.
     private func handleEscape() {
+        // The sync question stays unanswered and comes back with the panel.
+        if model.isSyncOptInPromptPresented {
+            model.panel.hide()
+            return
+        }
         switch search.nextEscapeAction(showShortcuts: showShortcuts, stackIsShown: stackIsShown) {
         case .dismissShortcuts:
             showShortcuts = false

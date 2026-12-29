@@ -67,8 +67,11 @@ extension GRDBClipboardStore {
     /// wins against a stale remote copy on the other devices.
     public func setPinned(id: UUID, _ pinned: Bool) async throws {
         try await writer.write { db in
+            let queued =
+                pinned ? UploadMark.queued : UploadMark.queuedKeepingRest(keepsPin: false)
             try db.execute(
-                sql: "UPDATE clip SET isPinned = ?, updatedAt = ?, needsUpload = 1 WHERE id = ?",
+                sql: "UPDATE clip SET isPinned = ?, updatedAt = ?, needsUpload = \(queued) "
+                    + "WHERE id = ?",
                 arguments: [pinned, Date(), id.uuidString])
         }
     }
@@ -175,7 +178,8 @@ extension GRDBClipboardStore {
         guard !uniqueIDs.isEmpty else { return }
         let now = Date()
         try await writer.write { db in
-            let queued = member ? UploadMark.queued : "\(UploadMark.pending)"
+            let queued =
+                member ? UploadMark.queued : UploadMark.queuedKeepingRest(keepsPin: true)
             for clipID in uniqueIDs {
                 if member {
                     try db.execute(
@@ -198,7 +202,8 @@ extension GRDBClipboardStore {
             try db.execute(
                 sql: "DELETE FROM clip_board WHERE clipID = ?", arguments: [clipID.uuidString])
             try db.execute(
-                sql: "UPDATE clip SET needsUpload = 1, updatedAt = ? WHERE id = ?",
+                sql: "UPDATE clip SET needsUpload = "
+                    + UploadMark.queuedKeepingRest(keepsPin: true) + ", updatedAt = ? WHERE id = ?",
                 arguments: [Date(), clipID.uuidString])
         }
     }
@@ -346,8 +351,13 @@ extension GRDBClipboardStore {
             latestMemberRevision.map {
                 max(now, $0.addingTimeInterval(0.001))
             } ?? now
+        // The members are still listed for the update, but this board no longer protects them.
         try db.execute(
-            sql: "UPDATE clip SET needsUpload = 1, updatedAt = ? "
+            sql: "UPDATE clip_board SET isRestored = 0 WHERE boardID = ?",
+            arguments: [id.uuidString])
+        try db.execute(
+            sql: "UPDATE clip SET needsUpload = "
+                + UploadMark.queuedKeepingRest(keepsPin: true) + ", updatedAt = ? "
                 + "WHERE id IN (SELECT clipID FROM clip_board WHERE boardID = ?)",
             arguments: [revision, id.uuidString])
         try db.execute(

@@ -92,8 +92,10 @@ private struct OnboardingShortcutRow: View {
         .accessibilityIdentifier("onboarding-shortcut-\(id)")
         .onAppear { shortcut = KeyboardShortcuts.getShortcut(for: name) }
         // A change made in Settings or the menu while the welcome is open.
-        .onReceive(NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)) {
-            _ in
+        .onReceive(
+            NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)
+                .receive(on: DispatchQueue.main)
+        ) { _ in
             shortcut = KeyboardShortcuts.getShortcut(for: name)
         }
     }

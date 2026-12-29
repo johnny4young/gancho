@@ -317,7 +317,8 @@ extension PrivacyCenterView {
     }
 
     private func recoverableDetail(for archive: RecoverableStoreArchive) -> Text {
-        let dateText = archive.archivedAt.formatted(date: .abbreviated, time: .omitted)
+        let dateText = archive.archivedAt.formatted(
+            Date.FormatStyle(date: .abbreviated, time: .omitted, locale: locale))
         return Text("\(archive.clipCount) clips set aside on \(dateText).")
     }
 
@@ -326,7 +327,8 @@ extension PrivacyCenterView {
             return Text("Restore \(archive.clipCount) replaced clips.")
         }
         if let expiresAt = archive.expiresAt {
-            let dateText = expiresAt.formatted(date: .abbreviated, time: .omitted)
+            let dateText = expiresAt.formatted(
+                Date.FormatStyle(date: .abbreviated, time: .omitted, locale: locale))
             return Text(
                 "Restore \(archive.clipCount) replaced clips over your current \(current). Kept until \(dateText)."
             )
@@ -337,9 +339,11 @@ extension PrivacyCenterView {
     }
 
     private var archivedCopiesDetail: Text {
-        let sizeText = model.archivedCopies.bytes.formatted(.byteCount(style: .file))
+        let sizeText = model.archivedCopies.bytes.formatted(
+            ByteCountFormatStyle(style: .file).locale(locale))
         if let expiry = model.archivedCopies.earliestExpiry {
-            let dateText = expiry.formatted(date: .abbreviated, time: .omitted)
+            let dateText = expiry.formatted(
+                Date.FormatStyle(date: .abbreviated, time: .omitted, locale: locale))
             return Text("\(sizeText) · Next automatic removal on \(dateText)")
         }
         return Text(verbatim: sizeText)

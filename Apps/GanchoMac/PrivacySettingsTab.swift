@@ -22,7 +22,7 @@ struct PrivacySettingsTab: View {
     @Environment(AppModel.self) private var model
     /// Outcome of the last support-bundle save. Content-free by construction:
     /// it says whether a file was written, never what went into it.
-    @State private var supportNote: String?
+    @State private var supportNote: LocalizedStringResource?
     @State private var overview = PrivacyOverview()
 
     var body: some View {
@@ -107,7 +107,7 @@ struct PrivacySettingsTab: View {
                     footnote("Versions, settings and counters — never clipboard content.")
                 }
                 if let supportNote {
-                    Text(verbatim: supportNote)
+                    Text(supportNote)
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                         .accessibilityIdentifier("support-bundle-note")
@@ -161,6 +161,7 @@ private struct PrivateModeRowStatus: View {
         }
         .onReceive(
             NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)
+                .receive(on: DispatchQueue.main)
         ) { _ in
             shortcut = KeyboardShortcuts.getShortcut(for: .togglePrivateMode)
         }
@@ -188,12 +189,12 @@ extension PrivacySettingsTab {
             // no idea why.
             do {
                 try bundle.encoded().write(to: url, options: .atomic)
-                supportNote = String(localized: "Support bundle saved.")
+                supportNote = "Support bundle saved."
             } catch {
-                supportNote = String(localized: "That support bundle couldn’t be saved.")
+                supportNote = "That support bundle couldn’t be saved."
                 model.diagnostics.record(
-                    String(localized: "Support"),
-                    String(localized: "A support bundle couldn’t be saved."))
+                    AppLanguage.localizedString("Support"),
+                    AppLanguage.localizedString("A support bundle couldn’t be saved."))
             }
         }
     }

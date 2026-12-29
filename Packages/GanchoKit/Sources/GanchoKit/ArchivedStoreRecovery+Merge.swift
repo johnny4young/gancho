@@ -154,7 +154,7 @@ extension ArchivedStoreRecovery {
             tryingRawForm: tryingRawForm)
 
         let (filteredClips, skippedSensitive) = filterExpiredSensitive(
-            extracted.clips, policy: policy, now: now)
+            extracted, policy: policy, now: now)
 
         let referencedHashes = Set(filteredClips.compactMap(\.contentBlobHash))
         let ownership =
@@ -342,12 +342,17 @@ extension ArchivedStoreRecovery {
     }
 
     private static func filterExpiredSensitive(
-        _ clips: [ClipRow], policy: RetentionPolicy, now: Date
+        _ archive: ExtractedArchive, policy: RetentionPolicy, now: Date
     ) -> (surviving: [ClipRow], skippedSensitive: Int) {
+        let canonicalID = StoreSnapshotMerge.canonicalID
+        let boardIDs = Set(archive.boards.map { canonicalID($0.id) })
+        let inBoard = Set(
+            archive.memberships.filter { boardIDs.contains(canonicalID($0.boardID)) }
+                .map { canonicalID($0.clipID) })
         var surviving: [ClipRow] = []
-        surviving.reserveCapacity(clips.count)
+        surviving.reserveCapacity(archive.clips.count)
         var skipped = 0
-        for row in clips {
+        for row in archive.clips {
             let reason = policy.purgeReason(
                 kind: ClipContentKind(rawValue: row.kind),
                 createdAt: row.createdAt,
@@ -355,9 +360,9 @@ extension ArchivedStoreRecovery {
                 isPinned: row.isPinned,
                 isSnippet: row.isSnippet,
                 isSensitive: row.isSensitive,
-                isInBoard: false,
+                isInBoard: inBoard.contains(canonicalID(row.id)),
                 now: now)
-            if reason == .sensitive {
+            if row.isSensitive && reason != nil {
                 skipped += 1
             } else {
                 surviving.append(row)
@@ -393,19 +398,21 @@ extension ArchivedStoreRecovery {
         var copied: [String] = []
         for hash in hashes.sorted() {
             try Task.checkCancellation()
-            // The store comes first: a picture it already has needs no archive.
-            var (status, plaintext) = readBlob(hash, in: folder, from: [target])
-            if plaintext == nil {
-                (status, plaintext) = readBlob(hash, in: folder, from: sources)
-                if plaintext != nil { copied.append(hash) }
+            try autoreleasepool {
+                // The store comes first: a picture it already has needs no archive.
+                var (status, plaintext) = readBlob(hash, in: folder, from: [target])
+                if plaintext == nil {
+                    (status, plaintext) = readBlob(hash, in: folder, from: sources)
+                    if plaintext != nil { copied.append(hash) }
+                }
+                statuses[hash] = status
+                guard let plaintext else { return }
+                try target.write(plaintext)
+                let written = try FileHandle(
+                    forWritingTo: target.directory.appendingPathComponent(hash))
+                defer { try? written.close() }
+                try written.synchronize()
             }
-            statuses[hash] = status
-            guard let plaintext else { continue }
-            try target.write(plaintext)
-            let written = try FileHandle(
-                forWritingTo: target.directory.appendingPathComponent(hash))
-            defer { try? written.close() }
-            try written.synchronize()
         }
         if statuses.values.contains(.ok) {
             try StoreGenerationRecovery.synchronizeDirectory(target.directory)
