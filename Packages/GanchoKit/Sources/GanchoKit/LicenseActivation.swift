@@ -197,18 +197,21 @@ public struct PolarValidator: LicenseAuthority, Sendable {
         expectedOrgID: String, expectedBenefitID: String, now: Date
     ) -> Verdict {
         if let status, !(200...299).contains(status) {
-            guard [400, 403, 422].contains(status) || (status == 404 && isPolarError(data))
+            // A proxy or an unknown route answers 404 without Polar's error code.
+            guard [400, 403, 422].contains(status) || (status == 404 && errorCode(in: data) != nil)
             else { return .unrecognized() }
             return parseClientError(data: data)
         }
         guard let payload = try? Self.makeDecoder().decode(ActivateResponse.self, from: data) else {
             return .unrecognized()
         }
-        guard let id = payload.id?.trimmingCharacters(in: .whitespacesAndNewlines),
-            !id.isEmpty,
-            let keyObj = payload.licenseKey
+        guard let id = payload.id?.trimmingCharacters(in: .whitespacesAndNewlines), !id.isEmpty
         else {
             return payload.errorMessage.map { .denied($0) } ?? .unrecognized()
+        }
+        guard let keyObj = payload.licenseKey else {
+            return payload.errorMessage.map { .denied($0, releaseInstanceID: id) }
+                ?? .unrecognized(releaseInstanceID: id)
         }
         if let outerKeyID = payload.licenseKeyId, let innerKeyID = keyObj.id,
             !uuidEquals(outerKeyID, innerKeyID)
@@ -277,17 +280,11 @@ public struct PolarValidator: LicenseAuthority, Sendable {
 
     /// Polar's own answer for a missing, revoked, or expired key.
     private static func isResourceNotFound(_ data: Data) -> Bool {
-        (try? makeDecoder().decode(ErrorEnvelope.self, from: data))?.error == "ResourceNotFound"
+        errorCode(in: data) == "ResourceNotFound"
     }
 
-    /// Polar error envelopes include a typed `error` discriminator alongside `detail`;
-    /// generic proxy/framework 404s like `{"detail":"Not Found"}` omit it.
-    private static func isPolarError(_ data: Data) -> Bool {
-        guard
-            let code = (try? makeDecoder().decode(ErrorEnvelope.self, from: data))?.error?
-                .trimmingCharacters(in: .whitespacesAndNewlines)
-        else { return false }
-        return !code.isEmpty
+    private static func errorCode(in data: Data) -> String? {
+        (try? makeDecoder().decode(ErrorEnvelope.self, from: data))?.error
     }
 
     private static func parseClientError(data: Data) -> Verdict {

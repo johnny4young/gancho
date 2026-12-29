@@ -227,28 +227,57 @@ struct RestoreSyncTests {
         #expect(try await store.pendingUploadIDs() == [id])
     }
 
+    enum CurationChange: CaseIterable {
+        case unpin, leaveAnotherBoard, deleteAnotherBoard
+    }
+
     @Test(
-        "Pinning or leaving another board preserves restore protection against a newer iCloud pull")
-    func pinOrUnrelatedBoardChangePreservesRestoreMark() async throws {
+        "Unpinning, or leaving another board, keeps the restored board",
+        arguments: CurationChange.allCases)
+    func otherCurationKeepsRestoredBoard(_ change: CurationChange) async throws {
         let backup = try await makeBackup(clips: 1)
         let id = backup.clipIDs[0]
         let store = try makeStore()
         try await GanchoArchive.restore(from: backup.url, into: store)
+        let other = try await store.createPinboard(name: "Other")
+        try await store.assign(clipID: id, toBoard: other.id)
+        switch change {
+        case .unpin: try await store.setPinned(id: id, false)
+        case .leaveAnotherBoard: try await store.unassign(clipID: id, fromBoard: other.id)
+        case .deleteAnotherBoard: try await store.deletePinboardForSync(id: other.id)
+        }
 
-        let extraBoard = try await store.createPinboard(name: "Extra")
-        try await store.assign(clipID: id, toBoard: extraBoard.id)
-        try await store.setPinned(id: id, true)
-        try await store.unassign(clipID: id, fromBoard: extraBoard.id)
-        try await store.setPinned(id: id, false)
-
-        // Removing an unrelated synced board must also keep the restored board mark intact.
-        let anotherBoard = try await store.createPinboard(name: "Another")
-        try await store.assign(clipID: id, toBoard: anotherBoard.id)
-        try await store.deletePinboardForSync(id: anotherBoard.id)
-
-        let march = now.addingTimeInterval(600)
-        try await pull(id, updatedAt: march, boardIDs: [], into: store)
-        #expect(try await store.boardIDs(forClip: id) == [backup.work])
+        try await pull(id, updatedAt: Date().addingTimeInterval(60), into: store)
+        #expect(try await store.boardIDs(forClip: id).contains(backup.work))
         #expect(try await store.pendingUploadIDs() == [id])
+    }
+
+    enum RestoredBoardChange: CaseIterable {
+        case leave, leaveAll, delete
+    }
+
+    @Test(
+        "Giving up the restored board drops its protection, not the restored pin's",
+        arguments: RestoredBoardChange.allCases, [UploadMark.restoredBoards, UploadMark.restoredPin]
+    )
+    func givingUpRestoredBoardKeepsOnlyThePin(
+        _ change: RestoredBoardChange, mark: Int
+    ) async throws {
+        let backup = try await makeBackup(clips: 1)
+        let id = backup.clipIDs[0]
+        let store = try makeStore()
+        try await GanchoArchive.restore(from: backup.url, into: store)
+        try await store.writer.write { db in
+            try db.execute(sql: "UPDATE clip SET needsUpload = ?", arguments: [mark])
+        }
+        switch change {
+        case .leave: try await store.unassign(clipID: id, fromBoard: backup.work)
+        case .leaveAll: try await store.removeFromAllBoards(clipID: id)
+        case .delete: try await store.deletePinboardForSync(id: backup.work)
+        }
+        let queued = try await store.writer.read { db in
+            try Int.fetchOne(db, sql: "SELECT needsUpload FROM clip")
+        }
+        #expect(queued == (mark == UploadMark.restoredPin ? mark : UploadMark.pending))
     }
 }

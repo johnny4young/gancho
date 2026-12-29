@@ -580,6 +580,7 @@ struct SensitiveMaskingTests {
         "Credential URLs whose password starts with # or digits+# are detected without fragment false positives",
         arguments: [
             "postgres://admin:#Sup3rSecret@db/app",
+            "redis://admin:#orange@cache",
             "postgres://admin:2026#Sup3rSecret@db/app",
             "https://admin:8080#MySecretPass@api.example.com/v1"
         ])
@@ -593,6 +594,7 @@ struct SensitiveMaskingTests {
         "Fragment anchors containing @ stay clean",
         arguments: [
             "https://example.com:8080#section@2",
+            "https://example.com:8080#user@example.com",
             "https://example.com/page#user@example.com"
         ])
     func fragmentAnchorWithAtStaysClean(url: String) {

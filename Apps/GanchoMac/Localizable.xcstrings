@@ -4262,7 +4262,7 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Secreto — se queda en esta Mac y se borra en un minuto"
+            "value": "Secreto — se queda en este Mac y se borra en un minuto"
           }
         }
       }
@@ -5906,7 +5906,7 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tu clave es válida, pero la licencia no se pudo guardar en esta Mac. Revisa el acceso al Llavero e inténtalo de nuevo."
+            "value": "Tu clave es válida, pero la licencia no se pudo guardar en este Mac. Revisa el acceso al Llavero e inténtalo de nuevo."
           }
         }
       }
@@ -10300,7 +10300,7 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "La clave de cifrado de esta Mac no puede abrir su contenido guardado, que quizá se selló con una clave anterior o se dañó. No se pueden pegar ni sincronizar."
+            "value": "La clave de cifrado de este Mac no puede abrir su contenido guardado, que quizá se selló con una clave anterior o se dañó. No se pueden pegar ni sincronizar."
           }
         }
       }
@@ -11581,13 +11581,13 @@
               "one": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "%lld clip · %@ en esta Mac"
+                  "value": "%lld clip · %@ en este Mac"
                 }
               },
               "other": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "%lld clips · %@ en esta Mac"
+                  "value": "%lld clips · %@ en este Mac"
                 }
               }
             }
@@ -11830,7 +11830,7 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "El historial está cifrado en esta Mac"
+            "value": "El historial está cifrado en este Mac"
           }
         }
       }
@@ -12280,7 +12280,7 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Cambia un selector abajo y su marcador se mueve. Los clips más antiguos se borran en esta Mac y, con la sincronización activa, en tus otros dispositivos."
+            "value": "Cambia un selector abajo y su marcador se mueve. Los clips más antiguos se borran en este Mac y, con la sincronización activa, en tus otros dispositivos."
           }
         }
       }
@@ -12450,7 +12450,7 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "No hay un archivo de base de datos en esta Mac para comprobar."
+            "value": "No hay un archivo de base de datos en este Mac para comprobar."
           }
         }
       }
@@ -12480,7 +12480,7 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "**Se queda en esta Mac.** Cifrado en disco. Nada sale a menos que actives la sincronización con iCloud."
+            "value": "**Se queda en este Mac.** Cifrado en disco. Nada sale a menos que actives la sincronización con iCloud."
           }
         }
       }
@@ -13416,7 +13416,7 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Secreto no pegado: se queda en esta Mac"
+            "value": "Secreto no pegado: se queda en este Mac"
           }
         }
       }

@@ -715,6 +715,9 @@ struct PanelView: View {
 
     private var isNarrowed: Bool { !ClipListShape.isBlank(search.query) || search.hasActiveFilter }
 
+    /// A card over the list owns the keyboard.
+    private var blocksListKeys: Bool { showShortcuts || model.isSyncOptInPromptPresented }
+
     /// The colour the ambient wash takes: an image's average, otherwise the
     /// kind's tint; nil when the wash is off, legibility settings veto it, or
     /// the clip is masked.
@@ -864,7 +867,7 @@ struct PanelView: View {
                 return handleNav(.toggle)
             }
             .onKeyPress(.return, phases: .down) { press in
-                if showShortcuts || model.isSyncOptInPromptPresented { return .handled }
+                if blocksListKeys { return .handled }
                 // In a rail, Enter toggles the focused chip. ⌥⌘Return enqueues
                 // the selection onto the paste stack. Otherwise an exact
                 // keyword match takes Enter (you typed the snippet shortcut on
@@ -908,7 +911,7 @@ struct PanelView: View {
                 return .handled
             }
             .onKeyPress(characters: .decimalDigits, phases: .down) { press in
-                guard !showShortcuts, !model.isSyncOptInPromptPresented,
+                guard !blocksListKeys,
                     press.modifiers.contains(.command),
                     let digit = Int(press.characters), (1...9).contains(digit),
                     search.hasCurrentResults, search.filtered.indices.contains(digit - 1)
@@ -917,14 +920,14 @@ struct PanelView: View {
                 return .handled
             }
             .onKeyPress(characters: CharacterSet(charactersIn: "j"), phases: .down) { press in
-                guard !showShortcuts, !model.isSyncOptInPromptPresented,
+                guard !blocksListKeys,
                     press.modifiers.contains(.command), search.selectedItem != nil
                 else { return .ignored }
                 showContext()
                 return .handled
             }
             .onKeyPress(characters: CharacterSet(charactersIn: "p"), phases: .down) { press in
-                guard !showShortcuts, !model.isSyncOptInPromptPresented,
+                guard !blocksListKeys,
                     press.modifiers.contains(.command),
                     let item = search.selectedItem
                 else { return .ignored }
@@ -933,7 +936,7 @@ struct PanelView: View {
                 return .handled
             }
             .onKeyPress(characters: CharacterSet(charactersIn: "sS"), phases: .down) { press in
-                guard !showShortcuts, !model.isSyncOptInPromptPresented,
+                guard !blocksListKeys,
                     press.modifiers.contains(.command)
                 else {
                     return .ignored
@@ -952,7 +955,7 @@ struct PanelView: View {
             .onKeyPress(characters: CharacterSet(charactersIn: "bB"), phases: .down) { press in
                 // ⌘B opens the board picker for the selection; ⇧⌘B repeats
                 // the last board (curate many clips into one board fast).
-                guard !showShortcuts, !model.isSyncOptInPromptPresented,
+                guard !blocksListKeys,
                     press.modifiers.contains(.command),
                     !search.selectedItems.isEmpty
                 else { return .ignored }

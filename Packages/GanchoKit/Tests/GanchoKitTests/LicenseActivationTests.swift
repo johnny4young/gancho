@@ -555,15 +555,18 @@ struct PolarValidatorHardeningTests {
         #expect(box.paths == ["activate", "deactivate"])
     }
 
-    @Test("Unparseable expires_at on activation returns unreachable instead of expired")
-    func unparseableExpiryOnActivationIsUnreachable() async {
+    @Test(
+        "An activation Gancho cannot read is unreachable and releases its slot",
+        arguments: [
+            #""license_key_id":"lk-42""#,
+            """
+            "license_key":{"organization_id":"\(testOrgID)","benefit_id":"\(testBenefitID)",
+             "status":"granted","expires_at":"corrupted-date"}
+            """
+        ])
+    func unreadableActivationReleasesItsSlot(fields: String) async {
         final class Box: @unchecked Sendable { var paths: [String] = [] }
         let box = Box()
-        let badDateJSON = """
-            {"id":"inst-42","license_key_id":"lk-42",
-             "license_key":{"id":"lk-42","organization_id":"\(Self.testOrgID)",
-             "benefit_id":"\(Self.testBenefitID)","status":"granted","expires_at":"not-a-date"}}
-            """
         let validator = PolarValidator(
             organizationID: Self.testOrgID,
             expectedBenefitID: Self.testBenefitID,
@@ -571,7 +574,7 @@ struct PolarValidatorHardeningTests {
                 let path = request.url?.lastPathComponent ?? ""
                 box.paths.append(path)
                 let status = path == "deactivate" ? 204 : 200
-                let body = path == "deactivate" ? "" : badDateJSON
+                let body = path == "deactivate" ? "" : #"{"id":"inst-42",\#(fields)}"#
                 return (
                     Data(body.utf8),
                     HTTPURLResponse(
@@ -580,7 +583,7 @@ struct PolarValidatorHardeningTests {
             })
         guard case .unreachable = await validator.activate(licenseKey: "K", instanceName: "Mac")
         else {
-            Issue.record("unparseable expires_at must be unreachable, not misreported as expired")
+            Issue.record("an unreadable activation must be unreachable")
             return
         }
         #expect(box.paths == ["activate", "deactivate"])

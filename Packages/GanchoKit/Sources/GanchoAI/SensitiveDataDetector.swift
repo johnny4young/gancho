@@ -575,17 +575,8 @@ extension SensitiveDataDetector {
         if let components = URLComponents(string: url) {
             if let password = components.password {
                 if password.count >= minimum { return password }
-            } else {
-                let mayHideCredentialInFragment =
-                    components.path.isEmpty
-                    && components.query == nil
-                    && components.fragment.map { fragment in
-                        guard let at = fragment.lastIndex(of: "@") else { return false }
-                        let hostTail = fragment[fragment.index(after: at)...]
-                        guard !hostTail.isEmpty else { return false }
-                        return isService || hostTail.contains(".") || hostTail.contains("/")
-                    } == true
-                guard mayHideCredentialInFragment else { return nil }
+            } else if !hidesLoginInFragment(components, isService: isService) {
+                return nil
             }
         }
         // An unencoded `@`, `#` or `/` in the password breaks the parser or cuts
@@ -599,6 +590,17 @@ extension SensitiveDataDetector {
         let raw = String(login[login.index(after: colon)...])
         let password = raw.removingPercentEncoding ?? raw
         return password.count >= minimum ? password : nil
+    }
+
+    /// `user:12#pass@host` parses as host `user`, port 12 and a fragment. On the
+    /// web a dotted host is a real site, so its `#me@example.com` is an anchor.
+    private static func hidesLoginInFragment(_ url: URLComponents, isService: Bool) -> Bool {
+        guard url.path.isEmpty, url.query == nil,
+            let host = url.fragment?.split(separator: "@", omittingEmptySubsequences: false)
+                .dropFirst().last, !host.isEmpty
+        else { return false }
+        return isService
+            || (url.host?.contains(".") != true && (host.contains(".") || host.contains("/")))
     }
 
     private static func isPublicStructuredToken(_ token: String) -> Bool {

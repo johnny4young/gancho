@@ -38,17 +38,14 @@ extension AppModel {
 
     /// Runs what `session` was asking about with the chosen protection. A failure
     /// brings the previous history limit back.
-    @discardableResult
     func confirmRestore(
         _ session: BackupRestoreSession, choice: RestoreProtectionChoice,
         restore: (GRDBClipboardStore, GanchoArchive.RestoreProtection, RetentionPolicy)
             async throws -> GanchoArchive.RestoreSummary
     ) async -> Bool {
         let previousPolicy = retentionPolicy
-        if choice == .keepForever {
-            retentionPolicy = previousPolicy.keepingHistoryForever()
-        }
-        let policy = retentionPolicy
+        let policy =
+            choice == .keepForever ? previousPolicy.keepingHistoryForever() : previousPolicy
         let protection: GanchoArchive.RestoreProtection =
             switch choice {
             case .restoredBoard: .putAtRiskInBoard(name: AppLanguage.localizedString("Restored"))
@@ -56,14 +53,11 @@ extension AppModel {
             case .keepForever, .restoreAnyway: .none
             }
         let ran = await session.confirm(in: grdbForEngines) { store in
-            try await restore(store, protection, policy)
+            // Only a restore that starts changes the history limit.
+            if choice == .keepForever { retentionPolicy = policy }
+            return try await restore(store, protection, policy)
         }
-        guard ran else {
-            if choice == .keepForever, retentionPolicy == policy {
-                retentionPolicy = previousPolicy
-            }
-            return false
-        }
+        guard ran else { return false }
         // A limit chosen while the restore ran stays.
         if session.outcome == .failed, choice == .keepForever, retentionPolicy == policy {
             retentionPolicy = previousPolicy

@@ -479,4 +479,24 @@ extension ArchivedStoreMergeSafetyTests {
         #expect(summary.skippedSensitive == 1)
         #expect(try await fixture.live.item(id: secretID) == nil)
     }
+
+    @Test("A secret on a board outlives its own expiresAt in a merge, as it does in the history")
+    func secretOnABoardIgnoresItsOwnExpiry() async throws {
+        let secretID = UUID()
+        let fixture = try await makeFixture { archived in
+            _ = try await archived.insert(
+                ClipItem(
+                    id: secretID, createdAt: now.addingTimeInterval(-400), kind: .secret,
+                    preview: "masked", contentHash: "board-secret", isSensitive: true,
+                    expiresAt: now.addingTimeInterval(-100)),
+                content: .text("masked"))
+            let board = try await archived.createPinboard(name: "Keys")
+            try await archived.assign(clipID: secretID, toBoard: board.id)
+        }
+        defer { try? FileManager.default.removeItem(at: fixture.directory) }
+
+        let summary = try await merge(fixture)
+        #expect(summary.skippedSensitive == 0)
+        #expect(try await fixture.live.item(id: secretID) != nil)
+    }
 }
