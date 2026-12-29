@@ -322,18 +322,20 @@ extension GanchoArchive {
     ) throws {
         for blob in archive.blobs {
             try Task.checkCancellation()
-            // Hash the exact bytes being written, immediately before writing
-            // them: the in-memory Data can't change between this guard and
-            // the store write, so this one hash is the whole guarantee — a
-            // file swapped after validation never enters the live store.
-            let current = try regularFile(
-                blob.path, in: archive.root, maximumBytes: archive.limits.blobBytes,
-                unreadableMessage: "a declared blob is missing or unreadable")
-            let data = try read(current)
-            guard sha256(data) == blob.hash else {
-                throw ArchiveError.checksumMismatch(blob.path)
+            try autoreleasepool {
+                // Hash the exact bytes being written, immediately before writing
+                // them: the in-memory Data can't change between this guard and
+                // the store write, so this one hash is the whole guarantee — a
+                // file swapped after validation never enters the live store.
+                let current = try regularFile(
+                    blob.path, in: archive.root, maximumBytes: archive.limits.blobBytes,
+                    unreadableMessage: "a declared blob is missing or unreadable")
+                let data = try read(current)
+                guard sha256(data) == blob.hash else {
+                    throw ArchiveError.checksumMismatch(blob.path)
+                }
+                _ = try store.blobsForMaintenance.write(data)
             }
-            _ = try store.blobsForMaintenance.write(data)
         }
     }
 
@@ -457,14 +459,24 @@ extension GanchoArchive {
             defer { try? handle.close() }
             var result = Data()
             result.reserveCapacity(Int(file.size))
-            while let chunk = try handle.read(upToCount: 64 << 10), !chunk.isEmpty {
-                guard result.count <= file.maximumBytes - chunk.count else {
-                    throw ArchiveError.corruptArchive(
-                        "\(file.relativePath) exceeds its size limit")
+            while true {
+                try Task.checkCancellation()
+                let done = try autoreleasepool { () -> Bool in
+                    guard let chunk = try handle.read(upToCount: 64 << 10), !chunk.isEmpty else {
+                        return true
+                    }
+                    guard result.count <= file.maximumBytes - chunk.count else {
+                        throw ArchiveError.corruptArchive(
+                            "\(file.relativePath) exceeds its size limit")
+                    }
+                    result.append(chunk)
+                    return false
                 }
-                result.append(chunk)
+                if done { break }
             }
             return result
+        } catch let error as CancellationError {
+            throw error
         } catch let error as ArchiveError {
             throw error
         } catch {

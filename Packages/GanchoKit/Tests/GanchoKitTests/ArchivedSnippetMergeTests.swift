@@ -290,4 +290,35 @@ struct ArchivedSnippetMergeTests {
         #expect(clearedThere.summary.clipsLeft == 0)
         #expect(clearedThere.isRetired)
     }
+
+    @Test("Two archived snippets sharing a keyword never produce duplicate keywords in one merge")
+    func duplicateKeywordsWithinSingleMerge() async throws {
+        let folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent("gancho-dup-kw-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = try GRDBClipboardStore(directory: folder)
+        let first = snippet {
+            $0.id = UUID().uuidString
+            $0.contentHash = "kw-1"
+            $0.preview = "First"
+            $0.contentText = "First {name}"
+            $0.keyword = ";dup"
+        }
+        let second = snippet {
+            $0.id = UUID().uuidString
+            $0.contentHash = "kw-2"
+            $0.preview = "Second"
+            $0.contentText = "Second {name}"
+            $0.keyword = ";DUP"
+        }
+        let summary = try await StoreSnapshotMerge.merge(
+            clips: [first, second], boards: [], memberships: [], into: store, now: now)
+        #expect(summary.inserted == 2)
+        #expect(summary.clipsLeft == 1)
+        let keywords = try await store.writer.read { db in
+            try String.fetchAll(
+                db, sql: "SELECT keyword FROM clip WHERE isSnippet = 1 AND keyword IS NOT NULL")
+        }
+        #expect(keywords.count == 1)
+    }
 }

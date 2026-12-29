@@ -573,8 +573,20 @@ extension SensitiveDataDetector {
     private static func embeddedPassword(in url: String, isService: Bool) -> String? {
         let minimum = isService ? 4 : 8
         if let components = URLComponents(string: url) {
-            guard let password = components.password else { return nil }
-            if password.count >= minimum { return password }
+            if let password = components.password {
+                if password.count >= minimum { return password }
+            } else {
+                let mayHideCredentialInFragment =
+                    components.path.isEmpty
+                    && components.query == nil
+                    && components.fragment.map { fragment in
+                        guard let at = fragment.lastIndex(of: "@") else { return false }
+                        let hostTail = fragment[fragment.index(after: at)...]
+                        guard !hostTail.isEmpty else { return false }
+                        return isService || hostTail.contains(".") || hostTail.contains("/")
+                    } == true
+                guard mayHideCredentialInFragment else { return nil }
+            }
         }
         // An unencoded `@`, `#` or `/` in the password breaks the parser or cuts
         // the password short: read the login up to the last `@` before the host.

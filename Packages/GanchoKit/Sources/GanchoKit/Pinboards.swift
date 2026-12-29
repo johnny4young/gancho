@@ -67,8 +67,20 @@ extension GRDBClipboardStore {
     /// wins against a stale remote copy on the other devices.
     public func setPinned(id: UUID, _ pinned: Bool) async throws {
         try await writer.write { db in
+            let needsUpload =
+                pinned
+                ? UploadMark.queued
+                : """
+                CASE
+                    WHEN needsUpload >= \(UploadMark.restoredBoards)
+                      AND EXISTS (SELECT 1 FROM clip_board WHERE clipID = clip.id AND isRestored = 1)
+                    THEN \(UploadMark.restoredBoards)
+                    ELSE \(UploadMark.pending)
+                END
+                """
             try db.execute(
-                sql: "UPDATE clip SET isPinned = ?, updatedAt = ?, needsUpload = 1 WHERE id = ?",
+                sql: "UPDATE clip SET isPinned = ?, updatedAt = ?, needsUpload = \(needsUpload) "
+                    + "WHERE id = ?",
                 arguments: [pinned, Date(), id.uuidString])
         }
     }
@@ -175,7 +187,18 @@ extension GRDBClipboardStore {
         guard !uniqueIDs.isEmpty else { return }
         let now = Date()
         try await writer.write { db in
-            let queued = member ? UploadMark.queued : "\(UploadMark.pending)"
+            let queued =
+                member
+                ? UploadMark.queued
+                : """
+                CASE
+                    WHEN needsUpload >= \(UploadMark.restoredPin) THEN needsUpload
+                    WHEN needsUpload = \(UploadMark.restoredBoards)
+                      AND EXISTS (SELECT 1 FROM clip_board WHERE clipID = clip.id AND isRestored = 1)
+                    THEN \(UploadMark.restoredBoards)
+                    ELSE \(UploadMark.pending)
+                END
+                """
             for clipID in uniqueIDs {
                 if member {
                     try db.execute(
@@ -198,7 +221,15 @@ extension GRDBClipboardStore {
             try db.execute(
                 sql: "DELETE FROM clip_board WHERE clipID = ?", arguments: [clipID.uuidString])
             try db.execute(
-                sql: "UPDATE clip SET needsUpload = 1, updatedAt = ? WHERE id = ?",
+                sql: """
+                    UPDATE clip
+                    SET needsUpload = CASE
+                            WHEN needsUpload >= \(UploadMark.restoredPin) THEN needsUpload
+                            ELSE \(UploadMark.pending)
+                        END,
+                        updatedAt = ?
+                    WHERE id = ?
+                    """,
                 arguments: [Date(), clipID.uuidString])
         }
     }
@@ -347,9 +378,22 @@ extension GRDBClipboardStore {
                 max(now, $0.addingTimeInterval(0.001))
             } ?? now
         try db.execute(
-            sql: "UPDATE clip SET needsUpload = 1, updatedAt = ? "
-                + "WHERE id IN (SELECT clipID FROM clip_board WHERE boardID = ?)",
-            arguments: [revision, id.uuidString])
+            sql: """
+                UPDATE clip
+                SET needsUpload = CASE
+                        WHEN needsUpload >= \(UploadMark.restoredPin) THEN needsUpload
+                        WHEN needsUpload = \(UploadMark.restoredBoards)
+                          AND EXISTS (
+                              SELECT 1 FROM clip_board
+                              WHERE clipID = clip.id AND boardID != ? AND isRestored = 1
+                          )
+                        THEN \(UploadMark.restoredBoards)
+                        ELSE \(UploadMark.pending)
+                    END,
+                    updatedAt = ?
+                WHERE id IN (SELECT clipID FROM clip_board WHERE boardID = ?)
+                """,
+            arguments: [id.uuidString, revision, id.uuidString])
         try db.execute(
             sql: "DELETE FROM clip_board WHERE boardID = ?", arguments: [id.uuidString])
         try db.execute(sql: "DELETE FROM pinboard WHERE id = ?", arguments: [id.uuidString])

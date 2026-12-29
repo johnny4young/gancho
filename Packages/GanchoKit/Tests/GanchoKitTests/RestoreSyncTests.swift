@@ -226,4 +226,29 @@ struct RestoreSyncTests {
         try await store.markUploaded(id: id, systemFields: Data([2]), uploadedAt: inFlight)
         #expect(try await store.pendingUploadIDs() == [id])
     }
+
+    @Test(
+        "Pinning or leaving another board preserves restore protection against a newer iCloud pull")
+    func pinOrUnrelatedBoardChangePreservesRestoreMark() async throws {
+        let backup = try await makeBackup(clips: 1)
+        let id = backup.clipIDs[0]
+        let store = try makeStore()
+        try await GanchoArchive.restore(from: backup.url, into: store)
+
+        let extraBoard = try await store.createPinboard(name: "Extra")
+        try await store.assign(clipID: id, toBoard: extraBoard.id)
+        try await store.setPinned(id: id, true)
+        try await store.unassign(clipID: id, fromBoard: extraBoard.id)
+        try await store.setPinned(id: id, false)
+
+        // Removing an unrelated synced board must also keep the restored board mark intact.
+        let anotherBoard = try await store.createPinboard(name: "Another")
+        try await store.assign(clipID: id, toBoard: anotherBoard.id)
+        try await store.deletePinboardForSync(id: anotherBoard.id)
+
+        let march = now.addingTimeInterval(600)
+        try await pull(id, updatedAt: march, boardIDs: [], into: store)
+        #expect(try await store.boardIDs(forClip: id) == [backup.work])
+        #expect(try await store.pendingUploadIDs() == [id])
+    }
 }

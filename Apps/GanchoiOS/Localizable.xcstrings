@@ -5196,10 +5196,40 @@
     },
     "0 analytics requests · %lld masked now": {
       "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "0 analytics requests · %lld masked now"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "0 analytics requests · %lld masked now"
+                }
+              }
+            }
+          }
+        },
         "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "0 solicitudes de analítica · %lld ocultos ahora"
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "0 solicitudes de analítica · %lld oculto ahora"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "0 solicitudes de analítica · %lld ocultos ahora"
+                }
+              }
+            }
           }
         }
       }

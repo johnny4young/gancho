@@ -245,11 +245,12 @@ struct SnippetPlaceholderTests {
     @discardableResult
     private func insert(
         _ store: GRDBClipboardStore, _ text: String, minutesAgo: Double,
+        relativeTo now: Date = .now,
         kind: ClipContentKind = .text, isSensitive: Bool = false, isPinned: Bool = false,
         expiresAt: Date? = nil
     ) async throws -> ClipItem {
         let item = ClipItem(
-            createdAt: Date.now.addingTimeInterval(-minutesAgo * 60), kind: kind, preview: text,
+            createdAt: now.addingTimeInterval(-minutesAgo * 60), kind: kind, preview: text,
             contentHash: "hash-\(text)", isPinned: isPinned, isSensitive: isSensitive,
             expiresAt: expiresAt)
         try await store.insert(item, content: .text(text))
@@ -259,11 +260,12 @@ struct SnippetPlaceholderTests {
     @Test("History offsets count back by recency, pins at their own time, past snippets")
     func historyOrder() async throws {
         let store = try makeStore()
-        try await insert(store, "newest", minutesAgo: 1)
-        try await insert(store, "pinned old", minutesAgo: 5, isPinned: true)
-        let snippet = try await insert(store, "a snippet", minutesAgo: 2)
+        let now = Date.now
+        try await insert(store, "newest", minutesAgo: 1, relativeTo: now)
+        try await insert(store, "pinned old", minutesAgo: 5, relativeTo: now, isPinned: true)
+        let snippet = try await insert(store, "a snippet", minutesAgo: 2, relativeTo: now)
         try await store.promoteToSnippet(id: snippet.id)
-        try await insert(store, "middle", minutesAgo: 3)
+        try await insert(store, "middle", minutesAgo: 3, relativeTo: now)
 
         #expect(try await store.historyTextForSnippet(offset: 0)?.text == "newest")
         #expect(try await store.historyTextForSnippet(offset: 1)?.text == "middle")

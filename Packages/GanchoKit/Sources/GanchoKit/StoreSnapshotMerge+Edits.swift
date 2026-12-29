@@ -68,7 +68,7 @@ extension StoreSnapshotMerge {
     /// stays only in the archive.
     static func addEdits(
         of archived: ClipRow, to local: ClipRow, isInserted: Bool,
-        usedKeywords: Set<String>, in db: Database
+        usedKeywords: inout Set<String>, in db: Database
     ) throws -> Bool {
         let merged = addingEdits(
             of: archived, to: local, isInserted: isInserted, usedKeywords: usedKeywords)
@@ -82,6 +82,9 @@ extension StoreSnapshotMerge {
                 arguments: [
                     merged.isSnippet, merged.isLiteralText, merged.keyword, merged.title, local.id
                 ])
+            if merged.isSnippet, let keyword = merged.keyword, !keyword.isEmpty {
+                usedKeywords.insert(keyword.lowercased())
+            }
             // Only the title syncs.
             if merged.title != local.title {
                 try queueUpload(

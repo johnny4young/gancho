@@ -324,16 +324,18 @@ extension StoreSnapshotMerge {
 
     /// The archived clip as this store inserts it.
     private static func freshRow(
-        for row: ClipRow, usedKeywords: Set<String>, in db: Database
+        for row: ClipRow, usedKeywords: inout Set<String>, in db: Database
     ) throws -> ClipRow {
         var fresh = row
         // Paste times belong to the device that pasted.
         fresh.lastPastedAt = nil
         fresh.isLiteralText = literalText(of: row)
-        if row.isSnippet, let keyword = row.keyword,
-            usedKeywords.contains(keyword.lowercased())
-        {
-            fresh.keyword = nil
+        if row.isSnippet, let keyword = row.keyword {
+            if usedKeywords.contains(keyword.lowercased()) {
+                fresh.keyword = nil
+            } else if !keyword.isEmpty {
+                usedKeywords.insert(keyword.lowercased())
+            }
         }
         // Reset Free-tier archival so restored clips stay visible on the
         // target device until its own TierEnforcement runs.
@@ -360,7 +362,7 @@ extension StoreSnapshotMerge {
         _ clips: [ClipRow], options: Options, blobs: BlobStore, in db: Database
     ) throws -> ClipMergeState {
         var state = ClipMergeState()
-        let usedKeywords = try usedKeywords(in: db)
+        var usedKeywords = try usedKeywords(in: db)
         for row in clips {
             try Task.checkCancellation()
             let canonical = canonicalID(row.id)
@@ -376,7 +378,7 @@ extension StoreSnapshotMerge {
                 try fillMissingBlob(
                     of: existing, from: row, blobs: blobs, isInserted: isInserted, in: db)
                 if try !addEdits(
-                    of: row, to: existing, isInserted: isInserted, usedKeywords: usedKeywords,
+                    of: row, to: existing, isInserted: isInserted, usedKeywords: &usedKeywords,
                     in: db)
                 {
                     state.leftClipIDs.insert(canonical)
@@ -407,7 +409,7 @@ extension StoreSnapshotMerge {
                 continue
             }
 
-            var fresh = try freshRow(for: row, usedKeywords: usedKeywords, in: db)
+            var fresh = try freshRow(for: row, usedKeywords: &usedKeywords, in: db)
             if !holdsEdits(of: row, in: fresh) { state.leftClipIDs.insert(canonical) }
             if pinsAtRisk { fresh.isPinned = true }
             try fresh.insert(db)

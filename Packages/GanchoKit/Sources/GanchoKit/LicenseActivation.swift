@@ -129,7 +129,7 @@ public struct PolarValidator: LicenseAuthority, Sendable {
     private enum Verdict {
         case confirmed(String)
         case denied(String?, releaseInstanceID: String? = nil)
-        case unrecognized
+        case unrecognized(releaseInstanceID: String? = nil)
     }
 
     private enum Operation: String {
@@ -177,16 +177,18 @@ public struct PolarValidator: LicenseAuthority, Sendable {
     private static func checkKeyStatus(
         _ status: String?, expiresAt: String?, now: Date, releaseInstanceID: String? = nil
     ) -> Verdict? {
-        guard let status else { return .unrecognized }
+        guard let status else { return .unrecognized(releaseInstanceID: releaseInstanceID) }
         if status == "revoked" || status == "disabled" {
             return .denied("License key is not active", releaseInstanceID: releaseInstanceID)
         }
-        guard status == "granted" else { return .unrecognized }
+        guard status == "granted" else {
+            return .unrecognized(releaseInstanceID: releaseInstanceID)
+        }
         switch checkExpiry(expiresAt, now: now) {
         case .valid: return nil
         case .expired:
             return .denied("License key has expired", releaseInstanceID: releaseInstanceID)
-        case .unparseable: return .unrecognized
+        case .unparseable: return .unrecognized(releaseInstanceID: releaseInstanceID)
         }
     }
 
@@ -195,17 +197,18 @@ public struct PolarValidator: LicenseAuthority, Sendable {
         expectedOrgID: String, expectedBenefitID: String, now: Date
     ) -> Verdict {
         if let status, !(200...299).contains(status) {
-            guard [400, 403, 404, 422].contains(status) else { return .unrecognized }
+            guard [400, 403, 422].contains(status) || (status == 404 && isPolarError(data))
+            else { return .unrecognized() }
             return parseClientError(data: data)
         }
         guard let payload = try? Self.makeDecoder().decode(ActivateResponse.self, from: data) else {
-            return .unrecognized
+            return .unrecognized()
         }
         guard let id = payload.id?.trimmingCharacters(in: .whitespacesAndNewlines),
             !id.isEmpty,
             let keyObj = payload.licenseKey
         else {
-            return payload.errorMessage.map { .denied($0) } ?? .unrecognized
+            return payload.errorMessage.map { .denied($0) } ?? .unrecognized()
         }
         if let outerKeyID = payload.licenseKeyId, let innerKeyID = keyObj.id,
             !uuidEquals(outerKeyID, innerKeyID)
@@ -234,12 +237,12 @@ public struct PolarValidator: LicenseAuthority, Sendable {
             // Only a 403 or Polar's own ResourceNotFound is a revocation. An unknown route, a proxy
             // or a retired API version can also answer 404, and must preserve grace.
             guard status == 403 || (status == 404 && isResourceNotFound(data)) else {
-                return .unrecognized
+                return .unrecognized()
             }
             return parseClientError(data: data)
         }
         guard let payload = try? Self.makeDecoder().decode(ValidateResponse.self, from: data) else {
-            return .unrecognized
+            return .unrecognized()
         }
         if let errorMessage = payload.errorMessage, payload.status == nil {
             return .denied(errorMessage)
@@ -255,7 +258,7 @@ public struct PolarValidator: LicenseAuthority, Sendable {
         {
         case .trusted: return .confirmed(instanceID)
         case .foreign: return .denied(Self.foreignKeyReason)
-        case .absent: return .unrecognized
+        case .absent: return .unrecognized()
         }
     }
 
@@ -266,10 +269,10 @@ public struct PolarValidator: LicenseAuthority, Sendable {
             return .confirmed(instanceID)
         }
         if let status, !(200...299).contains(status) {
-            guard [400, 403, 404, 422].contains(status) else { return .unrecognized }
+            guard status == 404 && isResourceNotFound(data) else { return .unrecognized() }
             return parseClientError(data: data)
         }
-        return data.isEmpty ? .confirmed(instanceID) : .unrecognized
+        return data.isEmpty ? .confirmed(instanceID) : .unrecognized()
     }
 
     /// Polar's own answer for a missing, revoked, or expired key.
@@ -277,11 +280,21 @@ public struct PolarValidator: LicenseAuthority, Sendable {
         (try? makeDecoder().decode(ErrorEnvelope.self, from: data))?.error == "ResourceNotFound"
     }
 
+    /// Polar error envelopes include a typed `error` discriminator alongside `detail`;
+    /// generic proxy/framework 404s like `{"detail":"Not Found"}` omit it.
+    private static func isPolarError(_ data: Data) -> Bool {
+        guard
+            let code = (try? makeDecoder().decode(ErrorEnvelope.self, from: data))?.error?
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+        else { return false }
+        return !code.isEmpty
+    }
+
     private static func parseClientError(data: Data) -> Verdict {
         if let message = extractErrorMessage(from: data) {
             return .denied(message)
         }
-        return .unrecognized
+        return .unrecognized()
     }
 
     private func postJSON<Body: Encodable>(
@@ -325,7 +338,10 @@ public struct PolarValidator: LicenseAuthority, Sendable {
                 _ = await deactivate(licenseKey: key, instanceID: leakedInstanceID)
             }
             return .rejected(reason: reason ?? "License key is not active")
-        case .unrecognized:
+        case .unrecognized(let leakedInstanceID):
+            if let key = licenseKeyForCleanup, let leakedInstanceID {
+                _ = await deactivate(licenseKey: key, instanceID: leakedInstanceID)
+            }
             return .unreachable(reason: "Unexpected Polar response")
         }
     }

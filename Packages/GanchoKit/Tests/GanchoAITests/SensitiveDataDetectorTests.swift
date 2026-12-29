@@ -575,6 +575,29 @@ struct SensitiveMaskingTests {
             + ".SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c"
         #expect(detector.shouldConceal(jwt, policy: .default))
     }
+
+    @Test(
+        "Credential URLs whose password starts with # or digits+# are detected without fragment false positives",
+        arguments: [
+            "postgres://admin:#Sup3rSecret@db/app",
+            "postgres://admin:2026#Sup3rSecret@db/app",
+            "https://admin:8080#MySecretPass@api.example.com/v1"
+        ])
+    func hashPrefixedPasswordInCredentialURL(url: String) {
+        let detector = SensitiveDataDetector()
+        #expect(detector.detect(url) == .probablePassword)
+        #expect(detector.shouldConceal(url, policy: .default))
+    }
+
+    @Test(
+        "Fragment anchors containing @ stay clean",
+        arguments: [
+            "https://example.com:8080#section@2",
+            "https://example.com/page#user@example.com"
+        ])
+    func fragmentAnchorWithAtStaysClean(url: String) {
+        #expect(SensitiveDataDetector().allFindings(url).isEmpty)
+    }
 }
 
 extension SecretExceptionKey {

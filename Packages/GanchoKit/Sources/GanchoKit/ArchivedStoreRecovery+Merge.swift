@@ -357,7 +357,7 @@ extension ArchivedStoreRecovery {
                 isSensitive: row.isSensitive,
                 isInBoard: false,
                 now: now)
-            if reason == .sensitive {
+            if row.isSensitive && reason != nil {
                 skipped += 1
             } else {
                 surviving.append(row)
@@ -393,19 +393,21 @@ extension ArchivedStoreRecovery {
         var copied: [String] = []
         for hash in hashes.sorted() {
             try Task.checkCancellation()
-            // The store comes first: a picture it already has needs no archive.
-            var (status, plaintext) = readBlob(hash, in: folder, from: [target])
-            if plaintext == nil {
-                (status, plaintext) = readBlob(hash, in: folder, from: sources)
-                if plaintext != nil { copied.append(hash) }
+            try autoreleasepool {
+                // The store comes first: a picture it already has needs no archive.
+                var (status, plaintext) = readBlob(hash, in: folder, from: [target])
+                if plaintext == nil {
+                    (status, plaintext) = readBlob(hash, in: folder, from: sources)
+                    if plaintext != nil { copied.append(hash) }
+                }
+                statuses[hash] = status
+                guard let plaintext else { return }
+                try target.write(plaintext)
+                let written = try FileHandle(
+                    forWritingTo: target.directory.appendingPathComponent(hash))
+                defer { try? written.close() }
+                try written.synchronize()
             }
-            statuses[hash] = status
-            guard let plaintext else { continue }
-            try target.write(plaintext)
-            let written = try FileHandle(
-                forWritingTo: target.directory.appendingPathComponent(hash))
-            defer { try? written.close() }
-            try written.synchronize()
         }
         if statuses.values.contains(.ok) {
             try StoreGenerationRecovery.synchronizeDirectory(target.directory)

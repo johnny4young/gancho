@@ -55,6 +55,9 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
   the background could wait for the main thread while the main thread waited for
   it, so the app hung before its menu bar icon appeared. A settings change made in
   the background no longer waits for the main thread.
+- **Action panel and peek result box no longer drift on open** (macOS): opening
+  the `⌘K` action panel or a transform result box without a scale transition
+  keeps its AppKit controls and scroll position aligned.
 - **iCloud sync waits for your yes** (macOS, iOS): activating Pro no longer starts
   uploading the history already on the device. Gancho asks once, and a new switch
   in `Settings` → `Privacy` (Privacy Center on iOS) turns sync on or off at any

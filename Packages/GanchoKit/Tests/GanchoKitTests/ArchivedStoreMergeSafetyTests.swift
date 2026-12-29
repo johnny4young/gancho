@@ -449,3 +449,34 @@ struct ArchivedStoreMergeSafetyTests {
         }
     }
 }
+
+extension ArchivedStoreMergeSafetyTests {
+    @Test("A secret expired by its own expiresAt is dropped and never offered for protection")
+    func secretExpiredByExplicitExpiryIsDroppedAndNeverProtectable() async throws {
+        let secretID = UUID()
+        let created = now.addingTimeInterval(-400)
+        let expiredAt = now.addingTimeInterval(-100)
+        let fixture = try await makeFixture { archived in
+            _ = try await archived.insert(
+                ClipItem(
+                    id: secretID, createdAt: created, kind: .secret, preview: "masked",
+                    contentHash: "expired-secret", isSensitive: true, expiresAt: expiredAt),
+                content: .text("masked"))
+        }
+        defer { try? FileManager.default.removeItem(at: fixture.directory) }
+
+        let longerPolicy = RetentionPolicy(global: .month, sensitiveLifetime: 600)
+        let inspection = try await ArchivedStoreRecovery.inspectMerge(
+            archive: fixture.archive, in: fixture.directory, into: fixture.live,
+            policy: longerPolicy, now: now, keychain: keychain)
+        #expect(inspection.atRiskProtectable == 0)
+        #expect(inspection.atRiskByExplicitExpiry == 0)
+        #expect(inspection.atRiskBySensitive == 1)
+
+        let summary = try await ArchivedStoreRecovery.merge(
+            archive: fixture.archive, in: fixture.directory, into: fixture.live,
+            policy: longerPolicy, now: now, keychain: keychain)
+        #expect(summary.skippedSensitive == 1)
+        #expect(try await fixture.live.item(id: secretID) == nil)
+    }
+}
