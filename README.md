@@ -17,15 +17,16 @@
 ![Swift 6.2](https://img.shields.io/badge/Swift-6.2-orange)
 
 **Status: public v0.15.0; in active development toward 1.0.**
-**Source version: v0.15.0.** The published direct download (build 27) supports
-Apple Silicon Macs on macOS 15.0 (Sequoia) and later (including macOS 15.0–15.3,
-which had no installable release prior to v0.14.0), with model-backed AI and
-Liquid Glass gated on macOS 26+. Intel Macs stay on v0.10.2. Local history and
-manual OCR are Free; Pro activation through Polar is included.
+**Source version: v0.16.0 (unreleased).** The published v0.15.0 direct download
+(build 27) supports Apple Silicon Macs on macOS 15.0 (Sequoia) and later
+(including macOS 15.0–15.3, which had no installable release prior to v0.14.0),
+with model-backed AI and Liquid Glass gated on macOS 26+. Intel Macs stay on
+v0.10.2. Local history and manual OCR are Free; Pro activation through Polar is
+included.
 
-![The Gancho panel in graphite showing a link row with its offline domain monogram, the link preview, and the Information block](site/assets/v0.15.0-release.png)
+![The Gancho panel in graphite showing the explicit iCloud sync opt-in prompt over synthetic clipboard history](site/assets/v0.16.0-release.png)
 
-*v0.15.0 with synthetic fixtures.*
+*v0.16.0 (unreleased) with synthetic fixtures.*
 
 [Download v0.15.0](https://github.com/johnny4young/gancho/releases/tag/v0.15.0)
 for the cursor-anchored Quick Paste mini-list, Open in browser (`⇧⌘O`) and

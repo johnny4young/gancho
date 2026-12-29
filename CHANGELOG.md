@@ -7,6 +7,8 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-12-29
+
 ### Added
 
 - **Merge an archived history, or undo a restore** (macOS Privacy Center): when
