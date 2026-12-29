@@ -72,6 +72,35 @@ struct CIJobTriggerTests {
         }
     }
 
+    @Test("Tart spillover routing preserves fork isolation and skips remote SwiftPM cache")
+    func tartSpilloverRoutingIsPreserved() throws {
+        let forkSafeExpr =
+            "runs-on: ${{ vars.USE_LOCAL_MACOS_RUNNER == 'true' && "
+            + "(github.event_name != 'pull_request' || "
+            + "github.event.pull_request.head.repo.full_name == github.repository) "
+            + "&& 'tart-macos-26' || 'macos-26' }}"
+        let dispatchOnlyExpr =
+            "runs-on: ${{ vars.USE_LOCAL_MACOS_RUNNER == 'true' && 'tart-macos-26' || 'macos-26' }}"
+
+        let testJob = try jobBlock("test")
+        #expect(testJob.contains(forkSafeExpr))
+        #expect(testJob.contains("if: runner.environment == 'github-hosted'"))
+        #expect(try jobBlock("build-apps").contains(forkSafeExpr))
+        #expect(try jobBlock("ios-ui").contains(dispatchOnlyExpr))
+
+        let focusWorkflow = try String(
+            contentsOf: LocalizationTests.repoRoot.appendingPathComponent(
+                ".github/workflows/ui-test-focus.yml"),
+            encoding: .utf8)
+        #expect(focusWorkflow.contains(forkSafeExpr))
+
+        let uiTestsWorkflow = try String(
+            contentsOf: LocalizationTests.repoRoot.appendingPathComponent(
+                ".github/workflows/ui-tests.yml"),
+            encoding: .utf8)
+        #expect(uiTestsWorkflow.contains(dispatchOnlyExpr))
+    }
+
     private func jobBlock(_ job: String) throws -> String {
         let source = try Self.workflowSource()
         let block = try #require(source.components(separatedBy: "\n  \(job):\n").dropFirst().first)
