@@ -7,6 +7,13 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Align post-release documentation, the bilingual website (including the
+  zero-analytics public copy), the Sparkle feed mirror, and Homebrew cask
+  metadata with the published v0.16.0 DMG. Physical-device and macOS 15 VM
+  acceptance remain pending; the published app, tag, and checksum are unchanged.
+
 ## [0.16.0] - 2026-12-29
 
 ### Added
