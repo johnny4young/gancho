@@ -12,6 +12,61 @@ Mac (iPhone and iPad apps in the repository, not distributed yet). Free and
 FSL-1.1-MIT source-available; Pro is a perpetual direct purchase via Polar with
 1 year of included updates. Site: https://gancho.app.
 
+## v0.16.0 — 2026-12-29
+
+Zero analytics (TelemetryDeck removed completely), opt-in iCloud sync, board-preserving v2 backups with restore protection, in-place archived-history merge & undo, and credential URL detection across logs and commands.
+
+![The Gancho panel in graphite showing the explicit iCloud sync opt-in prompt over synthetic clipboard history](https://gancho.app/assets/v0.16.0-release.png) (local asset — attach when publishing)
+
+### X / Bluesky — 249 characters
+
+Gancho 0.16.0 (macOS 15+, Apple Silicon): zero analytics (TelemetryDeck removed), opt-in iCloud sync, board-preserving v2 backups with expiry protection, archived-history merge & undo, and credential URL detection everywhere. https://gancho.app
+
+### Hacker News
+
+**Title:** `Show HN: Gancho 0.16 – local-first Mac clipboard manager, now zero-analytics with opt-in iCloud sync and archived-history merge`
+
+**Text:**
+
+Gancho is a local-first, SQLCipher-encrypted clipboard history and snippet library for macOS (Apple Silicon, macOS 15.0+): no intermediary sync server, optional sync through your own private iCloud database, source-available under FSL-1.1-MIT.
+
+0.16 tightens every boundary where clipboard data lives, restores, or leaves the device:
+
+- **Zero analytics:** Removed the TelemetryDeck SDK and optional diagnostics completely. First launch cleans up the old preference, first-use dates, unused purchase counters, and any identifier or unsent events left on disk by earlier versions. The local private activity receipt, content-free recent issues, and manual support bundles stay local.
+- **iCloud sync waits for your yes:** Activating Pro no longer starts uploading local history automatically. Gancho asks once in a modal prompt, and a switch in Settings › Privacy (Privacy Center on iOS) turns sync on or off at any time while keeping existing local and iCloud history intact.
+- **Merge an archived history or undo a restore (macOS Privacy Center):** If Gancho ever had to set aside an older encrypted store, **Merge clips** brings its clips, boards, pins, snippets, saved filters, and recipes into the live store without relaunching—asking first if older clips would expire—and **Undo last restore** switches back cleanly. Superseded copies wait 30 days of observed use before cleanup and stay intact if anything couldn't be merged.
+- **Board-preserving v2 backups & restore protection:** `.ganchoarchive` backups now include boards and board membership, ask before restoring clips past the retention window or their own expiry date, and preserve newer iCloud edits, pins, boards, cleared snippet keywords, and pending deletions.
+- **Credential URLs caught anywhere + launch & licensing hardening:** Password-bearing URLs (including `#`-prefixed passwords and 4+ char database URIs) are now caught inside YAML, JSON, assignments, and shell commands (`docker run -e`, `git clone`). Also fixed a macOS launch font deadlock, tightened Polar 404 handling so non-Polar responses never revoke Pro or leak seats, and updated Sparkle to 2.11.1.
+
+Limits, honestly: Apple Silicon only (Intel Macs stay on 0.10.2). Model-backed AI and Liquid Glass require macOS 26. Backups include clips and boards, not text recipes yet. Physical-device acceptance (two-Mac sync matrix, VoiceOver walkthrough, macOS 15 physical/VM checks) stays tracked against the published bytes; iOS/iPadOS apps are in the repo and not yet on the App Store.
+
+### Reddit (r/macapps)
+
+**Title:** `Gancho 0.16.0 — local-first, encrypted Mac clipboard manager (zero analytics, opt-in iCloud sync, board-preserving backups, archived-history merge & undo)`
+
+**Text:**
+
+Gancho 0.16.0 is out for Apple Silicon Macs on **macOS 15.0 (Sequoia) and later**:
+
+- **Zero analytics:** TelemetryDeck and optional diagnostics are completely removed, and first launch cleans up any leftover preference or SDK files from earlier versions.
+- **Opt-in iCloud sync:** Activating Pro no longer starts uploading automatically—Gancho asks once, and you can toggle sync any time in Settings › Privacy (Privacy Center on iOS).
+- **Merge archived history & undo restore (macOS Privacy Center):** Merge set-aside histories (clips, boards, pins, snippets, filters, recipes) into your live history without relaunching, or undo a restore cleanly.
+- **Board-preserving v2 backups & restore protection:** Backups now carry boards and ask before restoring clips older than your history limit so you can file them in a **Restored** board, pin them, or keep history forever.
+- **Credential URLs caught everywhere + stability fixes:** Detects logins inside URLs in YAML, JSON, env assignments, and CLI commands; fixes a macOS launch freeze, hardens Polar license 404 handling, unifies dialog buttons, and updates Sparkle to `2.11.1`.
+
+Local history and manual OCR stay free forever. Direct Pro via Polar is a perpetual license + 1 year of included updates ($19.99 Early Adopter through March 15, 2027, $25 regular; renewing after 12 months is optional). Signed, notarized DMG and Homebrew cask (`brew tap johnny4young/tap && brew install --cask gancho`). Source-available under FSL-1.1-MIT.
+
+### Platform notes
+
+> Do not publish before tagging and publishing `v0.16.0` on GitHub Releases.
+
+### Links
+
+- Release: https://github.com/johnny4young/gancho/releases/tag/v0.16.0
+- Site: https://gancho.app
+- `brew tap johnny4young/tap && brew install --cask gancho`
+- Direct download: signed, notarized DMG on the release page (macOS 15+, Apple Silicon)
+
 ## v0.15.0 — 2026-12-24
 
 Cursor-anchored Quick Paste mini-list, Open in browser (⇧⌘O) and Reveal in Finder (⇧⌘R), offline domain markers, lossless JSON formatting with Sort JSON keys, Literal text snippets, fuller Maccy imports, and Universal Clipboard secret hardening.
