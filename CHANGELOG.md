@@ -61,8 +61,8 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Merging an archived history respects expiry and keywords** (macOS): a secret
   past its own expiry date stays out unless it is pinned or on a board, and two
   snippets in the archive can no longer end up with the same keyword.
-- **Passwords with `#` in web logins are caught** (macOS, iOS): a URL such as
-  `https://user:12#pass@example.com` now counts as a secret.
+- **Web logins whose password starts with `#` are caught** (macOS, iOS): a URL such
+  as `https://user:#passphrase@example.com` now counts as a secret.
 - **Pro activation keeps its slots** (macOS): an activation Gancho cannot read
   releases the slot it took, and an unrelated "not found" answer no longer reads as
   a wrong key or as a freed slot.

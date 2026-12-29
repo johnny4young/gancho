@@ -562,7 +562,8 @@ struct PolarValidatorHardeningTests {
             """
             "license_key":{"organization_id":"\(testOrgID)","benefit_id":"\(testBenefitID)",
              "status":"granted","expires_at":"corrupted-date"}
-            """
+            """,
+            #""license_key":{"status":"granted","expires_at":1767000000}"#
         ])
     func unreadableActivationReleasesItsSlot(fields: String) async {
         final class Box: @unchecked Sendable { var paths: [String] = [] }

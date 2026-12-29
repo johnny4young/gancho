@@ -202,11 +202,14 @@ public struct PolarValidator: LicenseAuthority, Sendable {
             else { return .unrecognized() }
             return parseClientError(data: data)
         }
+        // Read alone, so an answer with an unexpected field still releases its slot.
+        let id = (try? makeDecoder().decode(ActivationID.self, from: data))
+            .map { $0.id.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .flatMap { $0.isEmpty ? nil : $0 }
         guard let payload = try? Self.makeDecoder().decode(ActivateResponse.self, from: data) else {
-            return .unrecognized()
+            return .unrecognized(releaseInstanceID: id)
         }
-        guard let id = payload.id?.trimmingCharacters(in: .whitespacesAndNewlines), !id.isEmpty
-        else {
+        guard let id else {
             return payload.errorMessage.map { .denied($0) } ?? .unrecognized()
         }
         guard let keyObj = payload.licenseKey else {
@@ -377,8 +380,11 @@ public struct PolarValidator: LicenseAuthority, Sendable {
         let activationId: String
     }
 
+    private struct ActivationID: Decodable {
+        let id: String
+    }
+
     private struct ActivateResponse: Decodable {
-        let id: String?
         let licenseKeyId: String?
         let licenseKey: LicenseKeyObject?
         let error: String?

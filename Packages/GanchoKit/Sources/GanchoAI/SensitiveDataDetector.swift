@@ -575,7 +575,9 @@ extension SensitiveDataDetector {
         if let components = URLComponents(string: url) {
             if let password = components.password {
                 if password.count >= minimum { return password }
-            } else if !hidesLoginInFragment(components, isService: isService) {
+            } else if !hidesLoginInFragment(
+                url, parsedAs: components, isService: isService)
+            {
                 return nil
             }
         }
@@ -592,15 +594,19 @@ extension SensitiveDataDetector {
         return password.count >= minimum ? password : nil
     }
 
-    /// `user:12#pass@host` parses as host `user`, port 12 and a fragment. On the
-    /// web a dotted host is a real site, so its `#me@example.com` is an anchor.
-    private static func hidesLoginInFragment(_ url: URLComponents, isService: Bool) -> Bool {
-        guard url.path.isEmpty, url.query == nil,
-            let host = url.fragment?.split(separator: "@", omittingEmptySubsequences: false)
-                .dropFirst().last, !host.isEmpty
+    /// `user:#pass@host` parses as host `user` and a fragment. No site is written
+    /// with an empty port, but `localhost:3000#me@example.com` is a real anchor, so
+    /// after a port number a web login also needs a path behind its host.
+    private static func hidesLoginInFragment(
+        _ url: String, parsedAs components: URLComponents, isService: Bool
+    ) -> Bool {
+        guard components.path.isEmpty, components.query == nil,
+            let hash = url.firstIndex(of: "#")
         else { return false }
-        return isService
-            || (url.host?.contains(".") != true && (host.contains(".") || host.contains("/")))
+        let fragment = url[url.index(after: hash)...]
+        let login = fragment.prefix { isService || $0 != "/" }
+        guard login.contains("@"), login.last != "@" else { return false }
+        return isService || url[..<hash].hasSuffix(":") || login.endIndex < fragment.endIndex
     }
 
     private static func isPublicStructuredToken(_ token: String) -> Bool {

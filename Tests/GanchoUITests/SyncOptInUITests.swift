@@ -35,6 +35,30 @@ final class SyncOptInUITests: XCTestCase {
     }
 
     @MainActor
+    func testEscapeHidesThePanelAndLeavesTheQuestionUnanswered() throws {
+        let commandToken = UUID().uuidString
+        let app = GanchoUITestApplication()
+        app.launchArguments = [
+            "-open-panel-on-launch", "-command-nonce", commandToken,
+            "-force-capture-active", "-force-pasteboard-access-allowed",
+            "-disable-screen-share-auto-pause", "-show-sync-opt-in",
+            "-AppleLanguages", "(en)"
+        ]
+        app.launch()
+        defer { app.terminate() }
+
+        let prompt = app.descendants(matching: .any)["sync-opt-in-prompt"].firstMatch
+        XCTAssertTrue(prompt.appears(within: 5))
+        app.activate()
+        try SynthesizedInput.requireForeground(app)
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(prompt.waitForNonexistence(timeout: 5))
+
+        GanchoUITestCommands.post("openPanel", token: commandToken)
+        XCTAssertTrue(prompt.appears(within: 10), "Escape must not answer the question")
+    }
+
+    @MainActor
     func testSettingsShowsSyncOffAndLockedWithoutPro() throws {
         let app = try launchSettingsWindow(extraArguments: [
             "-use-temp-durable-store", "-start-capture-paused",

@@ -582,7 +582,11 @@ struct SensitiveMaskingTests {
             "postgres://admin:#Sup3rSecret@db/app",
             "redis://admin:#orange@cache",
             "postgres://admin:2026#Sup3rSecret@db/app",
-            "https://admin:8080#MySecretPass@api.example.com/v1"
+            "https://admin:8080#MySecretPass@api.example.com/v1",
+            "https://john.doe:12#Sup3rSecret@git.example.com/repo.git",
+            "https://john.doe:#Sup3rSecret@git.example.com/repo.git",
+            "https://deploy.bot:#MySecretPass@git.example.com",
+            "https://admin:#Sup3rSecret@gitlab:8443"
         ])
     func hashPrefixedPasswordInCredentialURL(url: String) {
         let detector = SensitiveDataDetector()
@@ -595,6 +599,9 @@ struct SensitiveMaskingTests {
         arguments: [
             "https://example.com:8080#section@2",
             "https://example.com:8080#user@example.com",
+            "http://localhost:3000#user@example.com",
+            "http://localhost:8080#section@v2.1",
+            "http://localhost:3000#/users/user@example.com/edit",
             "https://example.com/page#user@example.com"
         ])
     func fragmentAnchorWithAtStaysClean(url: String) {

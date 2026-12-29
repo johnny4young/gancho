@@ -155,7 +155,7 @@ forbid_regex docs/INTEGRATIONS.md 'publisher.*placeholder|confirming/registering
 forbid_regex site/index.html 'macOS 14\+|iOS 17\+'
 forbid_regex site/index.html 'Content never leaves your devices|El contenido nunca sale de tus dispositivos'
 forbid_regex site/index.html 'floating HUD|HUD flotante|each ⌘V|cada ⌘V'
-forbid_regex site/index.html 'Optional diagnostics|diagnósticos opcionales|optional anonymous app diagnostics|diagnósticos anónimos de la app'
+forbid_regex site/index.html 'No servers · no telemetry|Sin servidores · sin telemetría'
 
 # Internal planning labels are private and become stale quickly. Scan every
 # tracked file; git grep skips binary payloads and the regex itself contains no

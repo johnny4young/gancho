@@ -274,7 +274,6 @@ struct PanelView: View {
                 .keyboardShortcut(.cancelAction)
                 .disabled(
                     focus == .peek || peekIsEditingInline || showBoardPicker
-                        || model.isSyncOptInPromptPresented
                         || presentedSheet != nil || boardSheet != nil
                         || boardPendingDeletion != nil
                 )
@@ -899,7 +898,6 @@ struct PanelView: View {
                 return .handled
             }
             .onKeyPress(.escape) {
-                if model.isSyncOptInPromptPresented { return .handled }
                 handleEscape()
                 return .handled
             }
@@ -1864,6 +1862,11 @@ struct PanelView: View {
 
     /// Progressive Escape: clears one layer per press before hiding the panel.
     private func handleEscape() {
+        // The sync question stays unanswered and comes back with the panel.
+        if model.isSyncOptInPromptPresented {
+            model.panel.hide()
+            return
+        }
         switch search.nextEscapeAction(showShortcuts: showShortcuts, stackIsShown: stackIsShown) {
         case .dismissShortcuts:
             showShortcuts = false
