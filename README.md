@@ -16,44 +16,47 @@
 ![Platforms](https://img.shields.io/badge/platforms-macOS%20·%20iOS%20·%20iPadOS-blue)
 ![Swift 6.2](https://img.shields.io/badge/Swift-6.2-orange)
 
-**Status: public v0.15.0; in active development toward 1.0.**
-**Source version: v0.16.0 (unreleased).** The published v0.15.0 direct download
-(build 27) supports Apple Silicon Macs on macOS 15.0 (Sequoia) and later
-(including macOS 15.0–15.3, which had no installable release prior to v0.14.0),
-with model-backed AI and Liquid Glass gated on macOS 26+. Intel Macs stay on
-v0.10.2. Local history and manual OCR are Free; Pro activation through Polar is
-included.
+**Status: public v0.16.0; in active development toward 1.0.**
+**Source version: v0.16.0.** The published direct download (build 28) supports
+Apple Silicon Macs on macOS 15.0 (Sequoia) and later (including macOS 15.0–15.3,
+which had no installable release prior to v0.14.0), with model-backed AI and
+Liquid Glass gated on macOS 26+. Intel Macs stay on v0.10.2. Local history and
+manual OCR are Free; Pro activation through Polar is included.
 
 ![The Gancho panel in graphite showing the explicit iCloud sync opt-in prompt over synthetic clipboard history](site/assets/v0.16.0-release.png)
 
-*v0.16.0 (unreleased) with synthetic fixtures.*
+*v0.16.0 with synthetic fixtures.*
 
-[Download v0.15.0](https://github.com/johnny4young/gancho/releases/tag/v0.15.0)
-for the cursor-anchored Quick Paste mini-list, Open in browser (`⇧⌘O`) and
+[Download v0.16.0](https://github.com/johnny4young/gancho/releases/tag/v0.16.0)
+for zero analytics (TelemetryDeck removed completely), opt-in iCloud sync with a
+dedicated Privacy switch, board-preserving v2 backups with expiry protection,
+in-place archived-history merge and restore undo in the Privacy Center, broader
+credential URL detection across YAML/JSON/commands, a macOS launch-deadlock fix,
+unified dialog buttons, hardened Polar 404 handling, and Sparkle `2.11.1` — on
+top of the cursor-anchored Quick Paste mini-list, Open in browser (`⇧⌘O`) and
 Reveal in Finder (`⇧⌘R`), offline local domain monograms for URL rows, Move
 pasted item to top, configurable panel fonts and `⌘+`/`⌘-`/`⌘0` zoom, lossless
 JSON formatting with **Sort JSON keys**, **Literal text** mode and brace
-escapes for code snippets, fuller Maccy history imports, Sparkle `2.11.0`, and
-hardened Universal Clipboard / iPhone Mirroring secret privacy — on top of
-macOS 15.0 (Sequoia) support on Apple Silicon, compact high-density list mode
-(`⌘D`), detachable floating peek windows (`⌘O`), chained developer actions in
-`⌘K`, GitHub-flavored Markdown table previews on Mac and iOS, refined secret
-detection with local keyed-hash "Not a secret" / "Mark as secret" overrides,
-direct-download Pro via Polar (perpetual license + 1 year of included updates),
-archived history recovery and cleanup, signature-verified local CLI and
-one-step MCP client setup, encrypted iCloud sync metadata, encrypted history,
-text recipes, meaning suggestions, selected context for AI tools, translation
-with installed languages, free OCR from images or screen regions, saved filters,
-and combined text copying. The signed, notarized DMG, checksum, and signed
-Sparkle feed are published; Homebrew distributes the same artifact and bundled
-CLI. iOS/iPadOS targets require iOS 26, but App Store and TestFlight
+escapes for code snippets, fuller Maccy history imports, hardened Universal
+Clipboard / iPhone Mirroring secret privacy, macOS 15.0 (Sequoia) support on
+Apple Silicon, compact high-density list mode (`⌘D`), detachable floating peek
+windows (`⌘O`), chained developer actions in `⌘K`, GitHub-flavored Markdown
+table previews on Mac and iOS, refined secret detection with local keyed-hash
+"Not a secret" / "Mark as secret" overrides, direct-download Pro via Polar
+(perpetual license + 1 year of included updates), signature-verified local CLI
+and one-step MCP client setup, encrypted iCloud sync metadata, encrypted
+history, text recipes, meaning suggestions, selected context for AI tools,
+translation with installed languages, free OCR from images or screen regions,
+saved filters, and combined text copying. The signed, notarized DMG, checksum,
+and signed Sparkle feed are published; Homebrew distributes the same artifact
+and bundled CLI. iOS/iPadOS targets require iOS 26, but App Store and TestFlight
 distribution remain in preparation.
 
 **Validation boundary:** the signed two-Mac matrix, macOS 15 physical/VM
 acceptance, VoiceOver, screen-capture permission/display acceptance, and real
 pastes into iPhone Mirroring remain pending after publication. Use disposable
 data and backups for those checks; green CI and artifact QA do not certify them.
-See the [release notes](docs/releases/v0.15.0.md), [changelog](CHANGELOG.md),
+See the [release notes](docs/releases/v0.16.0.md), [changelog](CHANGELOG.md),
 and [release requirements](docs/RELEASING.md).
 
 ## The redesigned panel

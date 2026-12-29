@@ -56,10 +56,6 @@ Gancho 0.16.0 is out for Apple Silicon Macs on **macOS 15.0 (Sequoia) and later*
 
 Local history and manual OCR stay free forever. Direct Pro via Polar is a perpetual license + 1 year of included updates ($19.99 Early Adopter through March 15, 2027, $25 regular; renewing after 12 months is optional). Signed, notarized DMG and Homebrew cask (`brew tap johnny4young/tap && brew install --cask gancho`). Source-available under FSL-1.1-MIT.
 
-### Platform notes
-
-> Do not publish before tagging and publishing `v0.16.0` on GitHub Releases.
-
 ### Links
 
 - Release: https://github.com/johnny4young/gancho/releases/tag/v0.16.0
