@@ -7,6 +7,21 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Update Gancho on every device before you keep using sync** (macOS, iOS): JWTs,
+  card numbers and secrets no longer sync, and updating one device removes the
+  copies already in iCloud. A device still on 0.16.0 or older then deletes its
+  synced copies of those clips, including pinned ones, ones on boards and
+  snippets, and updating it later does not bring them back. A device you have
+  updated keeps its own copies, so deleting one there no longer deletes it on the
+  others.
+- **JWTs leave your history after 30 minutes** (macOS, iOS): a token you copy
+  expires on its own, and copying it again renews it. Pin it, put it on a board or
+  save it as a snippet to keep it; the 30 minutes start over when you undo that.
+  Tokens already in your history that you have not kept expire 30 minutes after
+  the update.
+
 ### Fixed
 
 - Align post-release documentation, the bilingual website (including the

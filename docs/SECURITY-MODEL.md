@@ -43,6 +43,12 @@ the keyboard, and iOS sharing all exclude that content; previously uploaded
 masked-kind records are retracted via tombstone on migration or inbound apply.
 Freshly captured bare JWTs receive a 30-minute default local expiry while
 keeping `isSensitive = false` so local Decode JWT stays usable until expiry.
+Copying one again renews it. A pin, a board or a snippet keeps it past that date,
+and the 30 minutes restart when the last of those is removed. The upgrade gives
+the same lifetime to bare JWTs already in history that nothing keeps.
+Protected clips have no iCloud record, so deleting one is per device: a copy that
+synced to another device before this rule stays there until it is deleted or
+expires on that device.
 The kind is set at capture or import: a token typed into an existing text clip,
 or saved directly as a snippet, is not reclassified and syncs like other text.
 Lazy payload reads recheck metadata, revision, expiry and cancellation before

@@ -93,7 +93,7 @@ struct ClipItemFactoryTests {
 
         #expect(item.kind == .jwt)
         #expect(!item.isSensitive)
-        #expect(item.expiresAt == fixedNow.addingTimeInterval(ClipItemFactory.defaultJWTLifetime))
+        #expect(item.expiresAt == fixedNow.addingTimeInterval(BareJWTLifetime.duration))
         #expect(item.preview.hasPrefix("●●●●"))
         #expect(!item.preview.contains("eyJ"), "the token never appears in the stored preview")
         #expect(content == .text(jwt))
@@ -112,7 +112,7 @@ struct ClipItemFactoryTests {
 
         #expect(item.kind == .jwt)
         #expect(!item.isSensitive)
-        #expect(item.expiresAt == fixedNow.addingTimeInterval(ClipItemFactory.defaultJWTLifetime))
+        #expect(item.expiresAt == fixedNow.addingTimeInterval(BareJWTLifetime.duration))
         #expect(item.preview.hasPrefix("●●●●"))
         #expect(!item.preview.contains("eyJ"))
     }

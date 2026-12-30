@@ -16,11 +16,6 @@ import GanchoKit
 /// inputs, the same content mapping, and the same sensitive branch that stores
 /// a flagged rich clip's plain `.text` instead of its `.rtf` binary.
 public enum ClipItemFactory {
-    /// Default lifetime for freshly captured bare JWTs (30 minutes). Keeps
-    /// Decode JWT usable locally without leaving bearer tokens in history for
-    /// a full global retention window.
-    public static let defaultJWTLifetime: TimeInterval = 1_800
-
     /// Capture payload → classified, normalized, sensitivity-decorated clip
     /// plus its full content for the store.
     ///
@@ -35,7 +30,7 @@ public enum ClipItemFactory {
         detectSecrets: Bool = true,
         secretPolicy: SecretDetectionPolicy = .default,
         precomputedKind: ClipContentKind? = nil,
-        jwtLifetime: TimeInterval? = ClipItemFactory.defaultJWTLifetime,
+        jwtLifetime: TimeInterval? = BareJWTLifetime.duration,
         now: Date = .now,
         sourceDeviceName: String?
     ) -> (ClipItem, ClipContent?) {
@@ -86,7 +81,7 @@ public enum ClipItemFactory {
         detector: SensitiveDataDetector, sensitiveLifetime: TimeInterval,
         detectSecrets: Bool = true, secretPolicy: SecretDetectionPolicy = .default,
         precomputedKind: ClipContentKind? = nil,
-        jwtLifetime: TimeInterval? = ClipItemFactory.defaultJWTLifetime,
+        jwtLifetime: TimeInterval? = BareJWTLifetime.duration,
         now: Date = .now,
         sourceDeviceName: String?
     ) -> ClipItem {

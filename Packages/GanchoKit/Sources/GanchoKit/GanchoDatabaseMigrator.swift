@@ -167,16 +167,25 @@ enum GanchoDatabaseMigrator {
 
     private static func registerLocalMaskedKindsMigration(in migrator: inout DatabaseMigrator) {
         migrator.registerMigration(Identifier.localMaskedKinds.rawValue) { db in
-            // Frozen literal list keeps historical migration semantics stable.
+            // Frozen literals keep historical migration semantics stable.
+            let now = Date()
             try db.execute(
                 sql: "INSERT OR REPLACE INTO sync_tombstone (recordID, deletedAt) "
                     + "SELECT id, ? FROM clip "
                     + "WHERE kind IN ('secret', 'creditCard', 'jwt') "
                     + "AND (syncSystemFields IS NOT NULL OR needsUpload > 0)",
-                arguments: [Date()])
+                arguments: [now])
             try db.execute(
                 sql: "UPDATE clip SET syncSystemFields = NULL, needsUpload = 0 "
                     + "WHERE kind IN ('secret', 'creditCard', 'jwt')")
+            // JWTs captured before they had a lifetime get one now, unless kept.
+            let expiry = now.addingTimeInterval(1_800)
+            try db.execute(
+                sql: "UPDATE clip SET expiresAt = ? WHERE kind = 'jwt' AND isSensitive = 0 "
+                    + "AND isPinned = 0 AND isSnippet = 0 "
+                    + "AND id NOT IN (SELECT clipID FROM clip_board) "
+                    + "AND (expiresAt IS NULL OR expiresAt > ?)",
+                arguments: [expiry, expiry])
         }
     }
 

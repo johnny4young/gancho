@@ -127,9 +127,7 @@ public actor InMemoryClipboardStore: ClipboardStore, ClipImporting {
             existing.lastUsedAt = now
             existing.updatedAt = now
             let dates = RecopyPolicy.resolve(
-                existingCreatedAt: existing.createdAt, existingExpiresAt: existing.expiresAt,
-                isProtected: ClipSafePresentation.requiresMasking(existing),
-                incomingCreatedAt: item.createdAt,
+                existing: existing, incomingCreatedAt: item.createdAt,
                 incomingExpiresAt: item.expiresAt, now: now)
             existing.createdAt = dates.createdAt
             existing.expiresAt = dates.expiresAt

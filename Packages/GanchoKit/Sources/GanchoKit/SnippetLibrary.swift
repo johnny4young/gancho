@@ -51,9 +51,14 @@ extension GRDBClipboardStore {
     /// Back to plain history (retention applies again).
     public func demoteFromSnippet(id: UUID) async throws {
         try await writer.write { db in
-            try db.execute(
-                sql: "UPDATE clip SET isSnippet = 0, updatedAt = ? WHERE id = ?",
-                arguments: [Date(), id.uuidString])
+            let now = Date()
+            try BareJWTLifetime.restartingWhenLetGo(
+                where: "id = ?", arguments: [id.uuidString], now: now, in: db
+            ) {
+                try db.execute(
+                    sql: "UPDATE clip SET isSnippet = 0, updatedAt = ? WHERE id = ?",
+                    arguments: [now, id.uuidString])
+            }
         }
     }
 

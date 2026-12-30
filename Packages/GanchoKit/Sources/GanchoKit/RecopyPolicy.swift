@@ -7,20 +7,24 @@ struct RecopyPolicy: Equatable {
 
     /// A recopy is a new capture: `createdAt` advances (never past `now`, so a
     /// skewed clock cannot pin a clip on top) and an expired row takes the new
-    /// copy's expiry. A live expiry is never extended, an expired protected row
-    /// without a new expiry stays expired, and an un-expiring protected row
-    /// adopts an incoming expiry when recopied.
+    /// copy's expiry. A protected row without an expiry adopts the new one, and
+    /// an expired one stays expired when the copy brings none. A live expiry is
+    /// extended only for a JWT not flagged sensitive, which keeps the later date.
     static func resolve(
-        existingCreatedAt: Date, existingExpiresAt: Date?, isProtected: Bool,
-        incomingCreatedAt: Date, incomingExpiresAt: Date?, now: Date
+        existing: ClipItem, incomingCreatedAt: Date, incomingExpiresAt: Date?, now: Date
     ) -> RecopyPolicy {
-        let isExpired = existingExpiresAt.map { $0 <= now } ?? false
+        let isExpired = existing.expiresAt.map { $0 <= now } ?? false
+        let isProtected = ClipSafePresentation.requiresMasking(existing)
         if isExpired, isProtected, incomingExpiresAt == nil {
-            return RecopyPolicy(createdAt: existingCreatedAt, expiresAt: existingExpiresAt)
+            return RecopyPolicy(createdAt: existing.createdAt, expiresAt: existing.expiresAt)
         }
-        let takesNewExpiry = isExpired || (isProtected && existingExpiresAt == nil)
+        var expiresAt = existing.expiresAt
+        if isExpired || (isProtected && expiresAt == nil) {
+            expiresAt = incomingExpiresAt
+        } else if BareJWTLifetime.applies(to: existing), let current = expiresAt {
+            expiresAt = max(current, incomingExpiresAt ?? current)
+        }
         return RecopyPolicy(
-            createdAt: max(existingCreatedAt, min(incomingCreatedAt, now)),
-            expiresAt: takesNewExpiry ? incomingExpiresAt : existingExpiresAt)
+            createdAt: max(existing.createdAt, min(incomingCreatedAt, now)), expiresAt: expiresAt)
     }
 }
