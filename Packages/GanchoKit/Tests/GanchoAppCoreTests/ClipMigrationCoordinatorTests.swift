@@ -115,10 +115,17 @@ struct ClipMigrationCoordinatorTests {
 
     @Test("An imported bare JWT stays masked without receiving the 30-minute capture expiry")
     func importedBareJWTHasNoCaptureExpiry() async throws {
-        let jwt =
-            "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9"
-            + ".eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IkpvaG4gRG9lIn0"
-            + ".SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c"
+        func base64URL(_ text: String) -> String {
+            Data(text.utf8).base64EncodedString()
+                .replacingOccurrences(of: "+", with: "-")
+                .replacingOccurrences(of: "/", with: "_")
+                .replacingOccurrences(of: "=", with: "")
+        }
+        let jwt = [
+            base64URL(#"{"alg":"HS256","typ":"JWT"}"#),
+            base64URL(#"{"sub":"1234567890","name":"Test User"}"#),
+            base64URL("synthetic-test-signature")
+        ].joined(separator: ".")
         let store = InMemoryClipboardStore()
         let coordinator = ClipMigrationCoordinator()
         let document = ClipImporter.Document(candidates: [.init(text: jwt)])

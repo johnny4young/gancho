@@ -66,6 +66,14 @@ struct RecopyPolicyTests {
             incomingCreatedAt: now, incomingExpiresAt: now.addingTimeInterval(1_800), now: now)
         #expect(expiredJWT.expiresAt == now.addingTimeInterval(1_800))
 
+        let expiredJWTWithoutNewExpiry = RecopyPolicy.resolve(
+            existingCreatedAt: now.addingTimeInterval(-3_600),
+            existingExpiresAt: now.addingTimeInterval(-60),
+            isSensitive: false, requiresMasking: true,
+            incomingCreatedAt: now, incomingExpiresAt: nil, now: now)
+        #expect(expiredJWTWithoutNewExpiry.expiresAt == now.addingTimeInterval(-60))
+        #expect(expiredJWTWithoutNewExpiry.createdAt == now.addingTimeInterval(-3_600))
+
         let plain = RecopyPolicy.resolve(
             existingCreatedAt: now.addingTimeInterval(-3_600), existingExpiresAt: nil,
             isSensitive: false, requiresMasking: false,

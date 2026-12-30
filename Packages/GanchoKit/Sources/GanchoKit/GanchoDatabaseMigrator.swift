@@ -172,7 +172,7 @@ enum GanchoDatabaseMigrator {
                 sql: "INSERT OR REPLACE INTO sync_tombstone (recordID, deletedAt) "
                     + "SELECT id, ? FROM clip "
                     + "WHERE kind IN ('secret', 'creditCard', 'jwt') "
-                    + "AND (syncSystemFields IS NOT NULL OR needsUpload != 0)",
+                    + "AND (syncSystemFields IS NOT NULL OR needsUpload > 0)",
                 arguments: [Date()])
             try db.execute(
                 sql: "UPDATE clip SET syncSystemFields = NULL, needsUpload = 0 "

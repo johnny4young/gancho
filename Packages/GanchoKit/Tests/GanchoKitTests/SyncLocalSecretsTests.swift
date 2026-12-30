@@ -186,7 +186,19 @@ struct SyncLocalSecretsTests {
         try await store.insert(jwt, content: .text("synthetic-jwt"))
         try await store.insert(card, content: .text("synthetic-card"))
 
-        for item in [jwt, card] {
+        for (item, body) in [(jwt, "synthetic-jwt"), (card, "synthetic-card")] {
+            func currentNeedsUpload() async throws -> Int? {
+                try await store.writer.read { db in
+                    try Int.fetchOne(
+                        db, sql: "SELECT needsUpload FROM clip WHERE id = ?",
+                        arguments: [item.id.uuidString])
+                }
+            }
+
+            #expect(
+                try await store.updateTitleIfEmptyAndCurrent(
+                    id: item.id, title: "Auto", expectedText: body))
+            #expect(try await currentNeedsUpload() == 0)
             try await store.markNeedsUpload(id: item.id)
             try await store.setPinned(id: item.id, true)
             try await store.assign(clipID: item.id, toBoard: board.id)
@@ -198,14 +210,17 @@ struct SyncLocalSecretsTests {
                 try StoreSnapshotMerge.queueUpload(
                     item.id.uuidString, mark: UploadMark.restoredPin, isInserted: false, in: db)
             }
+            if let editedAt = try await store.writer.read({ db in
+                try Date.fetchOne(
+                    db, sql: "SELECT updatedAt FROM clip WHERE id = ?",
+                    arguments: [item.id.uuidString])
+            }) {
+                try await store.markSyncSkipped(id: item.id, editedAt: editedAt)
+            }
+            #expect(try await currentNeedsUpload() == 0)
             try await store.forgetAllSyncFields()
 
-            let needsUpload = try await store.writer.read { db in
-                try Int.fetchOne(
-                    db, sql: "SELECT needsUpload FROM clip WHERE id = ?",
-                    arguments: [item.id.uuidString])
-            }
-            #expect(needsUpload == 0)
+            #expect(try await currentNeedsUpload() == 0)
             #expect(try await store.pendingUpload(id: item.id) == nil)
             #expect(try await store.uploadState(id: item.id) == nil)
             #expect(ClipSyncBadgePolicy.forcesLocal(for: item))
@@ -224,6 +239,30 @@ struct SyncLocalSecretsTests {
 
         let plain = ClipItem(kind: .text, preview: "ordinary", contentHash: "plain-hash")
         #expect(!ClipSyncBadgePolicy.forcesLocal(for: plain))
+    }
+
+    @Test("Protected inbox deliveries never set needsUpload")
+    func protectedInboxDeliveriesNeverSetNeedsUpload() async throws {
+        let store = try makeStore()
+        let inboxJWT = ClipItem(
+            kind: .jwt, preview: "●●●● i1", contentHash: "inbox-jwt", isSensitive: false)
+        let inboxCard = ClipItem(
+            kind: .creditCard, preview: "●●●● i2", contentHash: "inbox-card", isSensitive: false)
+        let inboxSensitive = ClipItem(
+            kind: .text, preview: "●●●● i3", contentHash: "inbox-sec", isSensitive: true)
+        for (deliveryID, inboxItem) in [
+            ("d-jwt", inboxJWT), ("d-card", inboxCard), ("d-sec", inboxSensitive)
+        ] {
+            _ = try await store.insertInboxDelivery(
+                id: deliveryID, item: inboxItem, content: .text("synthetic-inbox"))
+            let inboxNeedsUpload = try await store.writer.read { db in
+                try Int.fetchOne(
+                    db, sql: "SELECT needsUpload FROM clip WHERE id = ?",
+                    arguments: [inboxItem.id.uuidString])
+            }
+            #expect(inboxNeedsUpload == 0)
+        }
+        #expect(try await store.pendingUploads().isEmpty)
     }
 
     @Test("Remote masked-kind records are rejected and retracted; remote delete spares local JWT")
@@ -278,6 +317,9 @@ struct SyncLocalSecretsTests {
 
         let jwtID = UUID()
         let cardID = UUID()
+        let secretRestoredID = UUID()
+        let skippedJWTID = UUID()
+        let cleanJWTID = UUID()
         let plainID = UUID()
         let now = Date(timeIntervalSince1970: 1_750_000_000)
 
@@ -297,18 +339,31 @@ struct SyncLocalSecretsTests {
             }
             try seed(id: jwtID, kind: "jwt", systemFields: Data([1, 2]), needsUpload: 0)
             try seed(id: cardID, kind: "creditCard", systemFields: nil, needsUpload: 1)
+            try seed(id: secretRestoredID, kind: "secret", systemFields: nil, needsUpload: 2)
+            try seed(id: skippedJWTID, kind: "jwt", systemFields: nil, needsUpload: -1)
+            try seed(id: cleanJWTID, kind: "jwt", systemFields: nil, needsUpload: 0)
             try seed(id: plainID, kind: "text", systemFields: Data([3, 4]), needsUpload: 0)
         }
 
         try store.migrate()
 
         let tombstones = Set(try await store.pendingDeletionRecordIDs())
-        #expect(tombstones == [jwtID.uuidString, cardID.uuidString])
+        #expect(tombstones == [jwtID.uuidString, cardID.uuidString, secretRestoredID.uuidString])
         #expect(try await store.systemFields(for: jwtID) == nil)
         #expect(try await store.systemFields(for: cardID) == nil)
+        #expect(try await store.systemFields(for: secretRestoredID) == nil)
         #expect(try await store.systemFields(for: plainID) == Data([3, 4]))
+        let skippedNeedsUpload = try await store.writer.read { db in
+            try Int.fetchOne(
+                db, sql: "SELECT needsUpload FROM clip WHERE id = ?",
+                arguments: [skippedJWTID.uuidString])
+        }
+        #expect(skippedNeedsUpload == 0)
         #expect(try await store.content(for: jwtID) == .text("body"))
         #expect(try await store.content(for: cardID) == .text("body"))
+        #expect(try await store.content(for: secretRestoredID) == .text("body"))
+        #expect(try await store.content(for: skippedJWTID) == .text("body"))
+        #expect(try await store.content(for: cleanJWTID) == .text("body"))
         #expect(try await store.pendingUploads().isEmpty)
     }
 

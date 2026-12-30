@@ -732,8 +732,7 @@ extension SyncOutboundWorkTests {
         #expect(pending.clipUploadIDs.isEmpty && pending.clipDeletionRecordNames.isEmpty)
         #expect(prepared.records.isEmpty && prepared.unreadable.isEmpty)
 
-        // Defense in depth: even if a custom store returned a masked kind from
-        // pendingUpload(id:), SyncOutboundWork must still refuse to build a CKRecord.
+        // Inbound masked-kind records from older clients are rejected and retracted.
         let remoteJWT = ClipItem(
             kind: .jwt, preview: "●●●● z9y8", contentHash: "jwt-remote", isSensitive: false)
         let remoteRecord = try fixture.record(remoteJWT)

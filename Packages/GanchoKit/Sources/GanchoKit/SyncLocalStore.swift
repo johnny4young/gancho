@@ -374,7 +374,8 @@ extension GRDBClipboardStore: SyncLocalStore {
                 Self.isSameRevision(current, editedAt)
             else { return }
             try db.execute(
-                sql: "UPDATE clip SET needsUpload = -1 WHERE id = ?",
+                sql:
+                    "UPDATE clip SET needsUpload = -1 WHERE id = ? AND \(ClipSafePresentation.isUnprotectedSQL())",
                 arguments: [id.uuidString])
         }
     }

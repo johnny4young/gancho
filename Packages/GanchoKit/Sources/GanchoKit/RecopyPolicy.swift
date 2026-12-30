@@ -7,7 +7,7 @@ struct RecopyPolicy: Equatable {
 
     /// A recopy is a new capture: `createdAt` advances (never past `now`, so a
     /// skewed clock cannot pin a clip on top) and an expired row takes the new
-    /// copy's expiry. A live expiry is never extended, an expired secret
+    /// copy's expiry. A live expiry is never extended, an expired protected row
     /// without a new expiry stays expired, and an un-expiring protected row
     /// adopts an incoming expiry when recopied.
     static func resolve(
@@ -16,7 +16,7 @@ struct RecopyPolicy: Equatable {
         incomingCreatedAt: Date, incomingExpiresAt: Date?, now: Date
     ) -> RecopyPolicy {
         let isExpired = existingExpiresAt.map { $0 <= now } ?? false
-        if isExpired, isSensitive, incomingExpiresAt == nil {
+        if isExpired, isSensitive || requiresMasking, incomingExpiresAt == nil {
             return RecopyPolicy(createdAt: existingCreatedAt, expiresAt: existingExpiresAt)
         }
         let resolvedExpiry: Date?
