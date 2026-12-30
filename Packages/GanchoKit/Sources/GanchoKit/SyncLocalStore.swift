@@ -226,14 +226,19 @@ enum UploadMark {
     static let restoredBoards = 2
     /// Those boards, if any, and the pin.
     static let restoredPin = 3
-    /// SQL that queues a clip without lowering its mark.
-    static let queued = "MAX(needsUpload, \(pending))"
+    /// SQL that queues a clip without lowering its mark. A protected clip
+    /// never syncs, so it takes no mark.
+    static let queued = """
+        CASE WHEN \(ClipSafePresentation.isUnprotectedSQL())
+            THEN MAX(needsUpload, \(pending)) ELSE \(none) END
+        """
 
     /// SQL that queues a clip a person unpinned or took off a board: the mark
     /// drops only what they gave up. Runs after the `clip_board` change.
     static func queuedKeepingRest(keepsPin: Bool) -> String {
         """
         CASE
+            WHEN \(ClipSafePresentation.isProtectedSQL()) THEN \(none)
             WHEN \(keepsPin) AND needsUpload = \(restoredPin) THEN \(restoredPin)
             WHEN needsUpload >= \(restoredBoards) AND EXISTS (
                 SELECT 1 FROM clip_board WHERE clipID = clip.id AND isRestored = 1)
@@ -360,8 +365,7 @@ extension GRDBClipboardStore: SyncLocalStore {
     public func markNeedsUpload(id: UUID) async throws {
         try await writer.write { db in
             try db.execute(
-                sql:
-                    "UPDATE clip SET needsUpload = \(UploadMark.queued) WHERE id = ? AND \(ClipSafePresentation.isUnprotectedSQL())",
+                sql: "UPDATE clip SET needsUpload = \(UploadMark.queued) WHERE id = ?",
                 arguments: [id.uuidString])
         }
     }
@@ -374,8 +378,7 @@ extension GRDBClipboardStore: SyncLocalStore {
                 Self.isSameRevision(current, editedAt)
             else { return }
             try db.execute(
-                sql:
-                    "UPDATE clip SET needsUpload = -1 WHERE id = ? AND \(ClipSafePresentation.isUnprotectedSQL())",
+                sql: "UPDATE clip SET needsUpload = -1 WHERE id = ?",
                 arguments: [id.uuidString])
         }
     }
@@ -816,9 +819,7 @@ extension GRDBClipboardStore: SyncLocalStore {
             try db.execute(
                 sql: """
                     UPDATE clip
-                    SET syncSystemFields = NULL,
-                        needsUpload = CASE WHEN \(ClipSafePresentation.isUnprotectedSQL())
-                            THEN \(UploadMark.queued) ELSE 0 END
+                    SET syncSystemFields = NULL, needsUpload = \(UploadMark.queued)
                     """)
         }
     }

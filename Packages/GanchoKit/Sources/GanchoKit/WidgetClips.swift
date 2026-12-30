@@ -27,7 +27,7 @@ public enum ClipSafePresentation {
     /// counterpart of `!requiresMasking(_:)`.
     static func isUnprotectedSQL(alias: String? = nil) -> String {
         let prefix = alias.map { "\($0)." } ?? ""
-        return "\(prefix)isSensitive = 0 AND \(prefix)kind NOT IN (\(maskedKindsSQL))"
+        return "(\(prefix)isSensitive = 0 AND \(prefix)kind NOT IN (\(maskedKindsSQL)))"
     }
 
     /// SQL predicate matching rows that require masking — the SQL

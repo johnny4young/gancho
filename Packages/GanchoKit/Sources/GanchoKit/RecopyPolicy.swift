@@ -11,24 +11,16 @@ struct RecopyPolicy: Equatable {
     /// without a new expiry stays expired, and an un-expiring protected row
     /// adopts an incoming expiry when recopied.
     static func resolve(
-        existingCreatedAt: Date, existingExpiresAt: Date?, isSensitive: Bool,
-        requiresMasking: Bool = false,
+        existingCreatedAt: Date, existingExpiresAt: Date?, isProtected: Bool,
         incomingCreatedAt: Date, incomingExpiresAt: Date?, now: Date
     ) -> RecopyPolicy {
         let isExpired = existingExpiresAt.map { $0 <= now } ?? false
-        if isExpired, isSensitive || requiresMasking, incomingExpiresAt == nil {
+        if isExpired, isProtected, incomingExpiresAt == nil {
             return RecopyPolicy(createdAt: existingCreatedAt, expiresAt: existingExpiresAt)
         }
-        let resolvedExpiry: Date?
-        if isExpired {
-            resolvedExpiry = incomingExpiresAt
-        } else if existingExpiresAt == nil, requiresMasking || isSensitive {
-            resolvedExpiry = incomingExpiresAt
-        } else {
-            resolvedExpiry = existingExpiresAt
-        }
+        let takesNewExpiry = isExpired || (isProtected && existingExpiresAt == nil)
         return RecopyPolicy(
             createdAt: max(existingCreatedAt, min(incomingCreatedAt, now)),
-            expiresAt: resolvedExpiry)
+            expiresAt: takesNewExpiry ? incomingExpiresAt : existingExpiresAt)
     }
 }

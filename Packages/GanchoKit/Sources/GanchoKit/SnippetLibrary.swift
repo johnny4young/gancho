@@ -79,7 +79,7 @@ extension GRDBClipboardStore {
         try await writer.write { db in
             try db.execute(
                 sql:
-                    "UPDATE clip SET title = ?, updatedAt = ?, needsUpload = CASE WHEN \(ClipSafePresentation.isUnprotectedSQL()) THEN \(UploadMark.queued) ELSE 0 END WHERE id = ?",
+                    "UPDATE clip SET title = ?, updatedAt = ?, needsUpload = \(UploadMark.queued) WHERE id = ?",
                 arguments: [title, Date(), id.uuidString])
         }
     }
@@ -92,8 +92,7 @@ extension GRDBClipboardStore {
         try await writer.write { db in
             try db.execute(
                 sql: """
-                    UPDATE clip SET title = ?, updatedAt = ?,
-                        needsUpload = CASE WHEN \(ClipSafePresentation.isUnprotectedSQL()) THEN \(UploadMark.queued) ELSE 0 END
+                    UPDATE clip SET title = ?, updatedAt = ?, needsUpload = \(UploadMark.queued)
                     WHERE id = ? AND title = ''
                     """,
                 arguments: [title, Date(), id.uuidString])
@@ -220,7 +219,7 @@ extension GRDBClipboardStore {
                     keyword = \(keywordOrCleared),
                     isLiteralText = ?,
                     updatedAt = CASE WHEN ? THEN ? ELSE updatedAt END,
-                    needsUpload = CASE WHEN \(ClipSafePresentation.isUnprotectedSQL()) THEN (CASE WHEN ? THEN \(UploadMark.queued) ELSE needsUpload END) ELSE 0 END
+                    needsUpload = CASE WHEN ? THEN \(UploadMark.queued) ELSE needsUpload END
                 WHERE id = ? AND isSnippet = 1
                 """,
             arguments: [

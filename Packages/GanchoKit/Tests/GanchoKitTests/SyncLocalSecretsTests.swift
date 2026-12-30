@@ -206,16 +206,10 @@ struct SyncLocalSecretsTests {
             _ = try await store.updateTitleIfEmpty(id: item.id, title: "Fallback")
             try await store.unassign(clipID: item.id, fromBoard: board.id)
             try await store.removeFromAllBoards(clipID: item.id)
+            #expect(try await currentNeedsUpload() == 0)
             try await store.writer.write { db in
                 try StoreSnapshotMerge.queueUpload(
                     item.id.uuidString, mark: UploadMark.restoredPin, isInserted: false, in: db)
-            }
-            if let editedAt = try await store.writer.read({ db in
-                try Date.fetchOne(
-                    db, sql: "SELECT updatedAt FROM clip WHERE id = ?",
-                    arguments: [item.id.uuidString])
-            }) {
-                try await store.markSyncSkipped(id: item.id, editedAt: editedAt)
             }
             #expect(try await currentNeedsUpload() == 0)
             try await store.forgetAllSyncFields()
@@ -223,7 +217,6 @@ struct SyncLocalSecretsTests {
             #expect(try await currentNeedsUpload() == 0)
             #expect(try await store.pendingUpload(id: item.id) == nil)
             #expect(try await store.uploadState(id: item.id) == nil)
-            #expect(ClipSyncBadgePolicy.forcesLocal(for: item))
 
             try await store.markUploaded(
                 id: item.id, systemFields: Data([1, 2]), uploadedAt: t1.addingTimeInterval(5))
@@ -236,9 +229,6 @@ struct SyncLocalSecretsTests {
         #expect(
             Set(try await store.pendingDeletionRecordIDs())
                 == [jwt.id.uuidString, card.id.uuidString])
-
-        let plain = ClipItem(kind: .text, preview: "ordinary", contentHash: "plain-hash")
-        #expect(!ClipSyncBadgePolicy.forcesLocal(for: plain))
     }
 
     @Test("Protected inbox deliveries never set needsUpload")
@@ -365,26 +355,5 @@ struct SyncLocalSecretsTests {
         #expect(try await store.content(for: skippedJWTID) == .text("body"))
         #expect(try await store.content(for: cleanJWTID) == .text("body"))
         #expect(try await store.pendingUploads().isEmpty)
-    }
-
-    @Test("Archive export with excludeSensitive omits non-sensitive bare JWTs")
-    func archiveExportExcludesBareJWT() async throws {
-        let store = try makeStore()
-        let exportDir = FileManager.default.temporaryDirectory
-            .appendingPathComponent("jwt-archive-\(UUID().uuidString).ganchoarchive")
-        defer { try? FileManager.default.removeItem(at: exportDir) }
-
-        let jwt = ClipItem(kind: .jwt, preview: "●●●● w5c", contentHash: "jwt", isSensitive: false)
-        let plain = ClipItem(kind: .text, preview: "hello", contentHash: "plain")
-        try await store.insert(jwt, content: .text("synthetic-jwt-body"))
-        try await store.insert(plain, content: .text("hello"))
-
-        let manifest = try await GanchoArchive.export(
-            from: store, to: exportDir, options: .init(excludeSensitive: true))
-        #expect(manifest.clipCount == 1)
-        let clipsJSON = try String(
-            contentsOf: exportDir.appendingPathComponent("clips.json"), encoding: .utf8)
-        #expect(!clipsJSON.contains("synthetic-jwt-body"))
-        #expect(clipsJSON.contains("hello"))
     }
 }

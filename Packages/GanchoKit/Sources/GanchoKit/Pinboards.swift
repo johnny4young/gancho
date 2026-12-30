@@ -70,8 +70,7 @@ extension GRDBClipboardStore {
             let queued =
                 pinned ? UploadMark.queued : UploadMark.queuedKeepingRest(keepsPin: false)
             try db.execute(
-                sql: "UPDATE clip SET isPinned = ?, updatedAt = ?, "
-                    + "needsUpload = CASE WHEN \(ClipSafePresentation.isUnprotectedSQL()) THEN \(queued) ELSE 0 END "
+                sql: "UPDATE clip SET isPinned = ?, updatedAt = ?, needsUpload = \(queued) "
                     + "WHERE id = ?",
                 arguments: [pinned, Date(), id.uuidString])
         }
@@ -192,8 +191,7 @@ extension GRDBClipboardStore {
                         arguments: [clipID.uuidString, boardID.uuidString])
                 }
                 try db.execute(
-                    sql:
-                        "UPDATE clip SET needsUpload = CASE WHEN \(ClipSafePresentation.isUnprotectedSQL()) THEN \(queued) ELSE 0 END, updatedAt = ? WHERE id = ?",
+                    sql: "UPDATE clip SET needsUpload = \(queued), updatedAt = ? WHERE id = ?",
                     arguments: [now, clipID.uuidString])
             }
         }
@@ -204,10 +202,8 @@ extension GRDBClipboardStore {
             try db.execute(
                 sql: "DELETE FROM clip_board WHERE clipID = ?", arguments: [clipID.uuidString])
             try db.execute(
-                sql:
-                    "UPDATE clip SET needsUpload = CASE WHEN \(ClipSafePresentation.isUnprotectedSQL()) THEN "
-                    + UploadMark.queuedKeepingRest(keepsPin: true)
-                    + " ELSE 0 END, updatedAt = ? WHERE id = ?",
+                sql: "UPDATE clip SET needsUpload = "
+                    + UploadMark.queuedKeepingRest(keepsPin: true) + ", updatedAt = ? WHERE id = ?",
                 arguments: [Date(), clipID.uuidString])
         }
     }
@@ -301,8 +297,7 @@ extension GRDBClipboardStore {
         // other devices take an equal-timestamp remote, so the upload wins.
         if eligibleBoardIDs.count != boardIDs.count {
             try db.execute(
-                sql:
-                    "UPDATE clip SET needsUpload = CASE WHEN \(ClipSafePresentation.isUnprotectedSQL()) THEN \(UploadMark.queued) ELSE 0 END WHERE id = ?",
+                sql: "UPDATE clip SET needsUpload = \(UploadMark.queued) WHERE id = ?",
                 arguments: [clipID.uuidString])
         }
     }
@@ -361,9 +356,8 @@ extension GRDBClipboardStore {
             sql: "UPDATE clip_board SET isRestored = 0 WHERE boardID = ?",
             arguments: [id.uuidString])
         try db.execute(
-            sql:
-                "UPDATE clip SET needsUpload = CASE WHEN \(ClipSafePresentation.isUnprotectedSQL()) THEN "
-                + UploadMark.queuedKeepingRest(keepsPin: true) + " ELSE 0 END, updatedAt = ? "
+            sql: "UPDATE clip SET needsUpload = "
+                + UploadMark.queuedKeepingRest(keepsPin: true) + ", updatedAt = ? "
                 + "WHERE id IN (SELECT clipID FROM clip_board WHERE boardID = ?)",
             arguments: [revision, id.uuidString])
         try db.execute(

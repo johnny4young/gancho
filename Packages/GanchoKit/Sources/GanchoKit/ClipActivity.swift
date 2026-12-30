@@ -1,15 +1,6 @@
-import Foundation
-
-/// Platform-neutral badge decision so macOS unit tests cover the same rule
-/// that iOS Live Activities use.
-enum ClipSyncBadgePolicy {
-    static func forcesLocal(for item: ClipItem) -> Bool {
-        ClipSafePresentation.requiresMasking(item)
-    }
-}
-
 #if os(iOS)
     import ActivityKit
+    import Foundation
 
     /// The Live Activity that surfaces the last captured clip — "ready to paste"
     /// — on the Dynamic Island and lock screen, with its sync state. iOS only
@@ -65,7 +56,7 @@ enum ClipSyncBadgePolicy {
 
         /// Protected clips never sync, so they always read as living on this device.
         public init(_ status: SyncStatus, for item: ClipItem) {
-            self = ClipSyncBadgePolicy.forcesLocal(for: item) ? .local : ClipSyncBadge(status)
+            self = ClipSafePresentation.requiresMasking(item) ? .local : ClipSyncBadge(status)
         }
 
         public var symbolName: String {

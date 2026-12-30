@@ -384,8 +384,7 @@ public final class GRDBClipboardStore: ClipboardStore, ClipImporting {
             // A genuine recopy is a new capture (see RecopyPolicy).
             let dates = RecopyPolicy.resolve(
                 existingCreatedAt: existing.createdAt, existingExpiresAt: existing.expiresAt,
-                isSensitive: existing.isSensitive,
-                requiresMasking: ClipSafePresentation.requiresMasking(existing.item),
+                isProtected: ClipSafePresentation.requiresMasking(existing.item),
                 incomingCreatedAt: row.createdAt,
                 incomingExpiresAt: row.expiresAt, now: now)
             existing.createdAt = dates.createdAt

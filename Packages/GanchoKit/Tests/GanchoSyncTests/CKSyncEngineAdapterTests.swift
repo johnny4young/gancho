@@ -110,6 +110,24 @@ struct CKSyncEngineAdapterTests {
         #expect(await store.markedNeedsUploadIDs == [plain.id])
     }
 
+    @Test(
+        "A masked kind the store hands over still never becomes a record",
+        arguments: [ClipContentKind.jwt, .creditCard, .secret])
+    func leakedMaskedKindIsNeverPrepared(kind: ClipContentKind) async throws {
+        let store = RecordingStore()
+        let item = ClipItem(kind: kind, preview: "●●●●", contentHash: "masked")
+        await store.setPendingUpload(item)
+        let work = SyncOutboundWork(
+            store: store, clipZone: CKRecordZone.ID(zoneName: ClipRecordMapper.zoneName),
+            boardZone: CKRecordZone.ID(zoneName: BoardRecordMapper.zoneName),
+            maxAssetBytes: ClipRecordMapper.defaultMaxAssetBytes)
+
+        let prepared = try await work.prepare([
+            CKRecord.ID(recordName: item.id.uuidString, zoneID: work.clipZone)
+        ])
+        #expect(prepared.records.isEmpty && prepared.unreadable.isEmpty)
+    }
+
     @Test("A titled clip record applies — the enrichment fruit reaches the store")
     func titledRecordApplies() async throws {
         let store = RecordingStore()
@@ -299,12 +317,14 @@ private actor RecordingStore: SyncLocalStore {
     private var needsUploadError: Error?
     private var pendingIDsError: Error?
     private var pendingUploadError: Error?
+    private var pendingUploadItem: ClipItem?
 
     func setApplyResult(_ value: Bool) { applyResult = value }
     func setApplyError(_ error: Error?) { applyError = error }
     func setNeedsUploadError(_ error: Error?) { needsUploadError = error }
     func setPendingIDsError(_ error: Error?) { pendingIDsError = error }
     func setPendingUploadError(_ error: Error?) { pendingUploadError = error }
+    func setPendingUpload(_ item: ClipItem) { pendingUploadItem = item }
 
     func applyRemoteUpsert(
         _ item: ClipItem, content: ClipContent?, systemFields: Data
@@ -330,7 +350,7 @@ private actor RecordingStore: SyncLocalStore {
     }
     func pendingUpload(id: UUID) async throws -> (item: ClipItem, content: ClipContent?)? {
         if let pendingUploadError { throw pendingUploadError }
-        return nil
+        return pendingUploadItem.map { ($0, .text("synthetic")) }
     }
     func pendingDeletionRecordIDs() async throws -> [String] { [] }
     func markUploaded(id: UUID, systemFields: Data, uploadedAt: Date?) async throws {}

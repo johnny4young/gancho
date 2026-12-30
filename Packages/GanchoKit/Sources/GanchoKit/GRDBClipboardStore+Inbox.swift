@@ -21,8 +21,7 @@ extension GRDBClipboardStore: InboxClipIngesting {
             // A crash before the in-memory enqueue must still leave durable
             // outbound work, including when insertion deduplicated a synced row.
             try db.execute(
-                sql:
-                    "UPDATE clip SET needsUpload = CASE WHEN \(ClipSafePresentation.isUnprotectedSQL()) THEN \(UploadMark.queued) ELSE 0 END WHERE id = ?",
+                sql: "UPDATE clip SET needsUpload = \(UploadMark.queued) WHERE id = ?",
                 arguments: [stored.id])
             try db.execute(
                 sql: "INSERT INTO inbox_receipt (id, committedAt, clipID) VALUES (?, ?, ?)",
