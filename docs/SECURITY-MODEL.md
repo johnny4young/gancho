@@ -38,8 +38,21 @@ menu-bar dot and a HUD with Revoke, which stops the client's next call.
 
 Protected outbound surfaces use the same intrinsic-kind rule as passive
 presentation: flagged clips and JWT, credit-card and secret kinds remain
-protected even when their `isSensitive` flag is false. Drag-out, the keyboard,
-and iOS sharing do not provide a reveal step, so they exclude that content.
+protected even when their `isSensitive` flag is false. iCloud sync, drag-out,
+the keyboard, and iOS sharing all exclude that content; previously uploaded
+masked-kind records are retracted via tombstone on migration or inbound apply.
+Freshly captured bare JWTs receive a 30-minute default local expiry while
+keeping `isSensitive = false` so local Decode JWT stays usable until expiry.
+Copying one again renews it. A pin, a board or a snippet keeps it past that date,
+and the 30 minutes restart when the last of those is removed. Until they pass, no
+history limit removes or hides the token, so one let go after its history limit
+stays up to 30 minutes longer than that limit allows. The upgrade gives the same
+lifetime to bare JWTs already in history that nothing keeps.
+Protected clips have no iCloud record, so deleting one is per device: a copy that
+synced to another device before this rule stays there until it is deleted or
+expires on that device.
+The kind is set at capture or import: a token typed into an existing text clip,
+or saved directly as a snippet, is not reclassified and syncs like other text.
 Lazy payload reads recheck metadata, revision, expiry and cancellation before
 delivery; the keyboard also filters before its result limit. iOS sharing loads
 the full permitted content, not a cached text preview. Private Mode hides the
@@ -106,7 +119,7 @@ would mean introducing a NEW field and migrating writers, never converting.
 | `createdAt` / `updatedAt` / `lastUsedAt` / `expiresAt` | plain | Ordering and last-writer-wins conflict resolution. |
 | `sourceAppBundleID` | plain | Provenance: which app the copy came from. A bounded identifier, not content. |
 | `isPinned` | plain | Structural flag. |
-| `isSensitive` | plain | Structural flag gating masking/expiry on the receiving device. Reveals *that* something sensitive was copied at a timestamp, never what — accepted so receivers can enforce masking before decryption. |
+| `isSensitive` | plain | Structural flag gating masking/expiry on the receiving device. Neither flagged sensitive clips nor masked-preview kinds (`.secret`, `.creditCard`, `.jwt`) upload; any legacy record arriving from an older client is rejected and retracted via tombstone. |
 | `tags` | plain | Today carries only `lang:<id>` snippet-language tokens — a bounded vocabulary, not content. Free-form user tags WOULD be content; placement must be revisited before any user-facing tagging ships. |
 | `boardIDs` | plain | Structural membership (UUIDs). Board *names* and emoji sync encrypted on the `Board` record. |
 | `contentTypeIdentifier` | plain | UTI from a bounded vocabulary; needed to decode the asset. |
@@ -129,7 +142,8 @@ already delivered to the provider cannot be recalled by the app.
 | Threat | Mitigation | Verified by |
 | --- | --- | --- |
 | Password-manager copies entering history | `org.nspasteboard` veto BEFORE any read + preloaded bundle denylist | unit tests (manager type shapes), opt-in real-pasteboard test |
-| Secrets copied by accident | on-device detector → masked stored preview + 10-min expiry | 28-pattern suite |
+| Secrets copied by accident | on-device detector → masked stored preview + 10-min expiry (never syncs) | 28-pattern suite, `SyncLocalSecretsTests` |
+| Bare JWTs copied for inspection | classifier masks preview + 30-min default expiry while keeping Decode JWT usable; a clip classified as a JWT never syncs to iCloud, and exports leave it out by default | `ClipItemFactoryTests`, `SyncLocalSecretsTests`, `RecopyPolicyTests`, `OutboundPrivacyTests` |
 | Screen sharing exposing the panel | private mode + share auto-pause (no `NSWindow.sharingType` — breaks DisplayPort, Maccy #1136) | unit tests on the pause path |
 | The copy-time action HUD showing a copy on screen | off by default; never in Private Mode, while the screen is shared, or for a sensitive or masked clip; a one-time code is always shown masked; it shows only a color's value or a link's host | `CopyActionPolicyTests`, `CopyActionsUITests` |
 | The notch shelf reading a drag the user didn't drop | hover decides from the drag's type list only; content is read once, at the drop, and re-checked against the capture veto; no global event monitor; refused in Private Mode, while the screen is shared or with a denylisted app in front, re-checked before every save or copy; secrets never filed on a board, recognized secrets never copied | `NotchShelfTests`, `NotchShelfUITests` |

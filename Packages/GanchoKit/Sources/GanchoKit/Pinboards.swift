@@ -69,10 +69,15 @@ extension GRDBClipboardStore {
         try await writer.write { db in
             let queued =
                 pinned ? UploadMark.queued : UploadMark.queuedKeepingRest(keepsPin: false)
-            try db.execute(
-                sql: "UPDATE clip SET isPinned = ?, updatedAt = ?, needsUpload = \(queued) "
-                    + "WHERE id = ?",
-                arguments: [pinned, Date(), id.uuidString])
+            let now = Date()
+            try BareJWTLifetime.restartingWhenLetGo(
+                where: "id = ?", arguments: [id.uuidString], now: now, in: db
+            ) {
+                try db.execute(
+                    sql: "UPDATE clip SET isPinned = ?, updatedAt = ?, needsUpload = \(queued) "
+                        + "WHERE id = ?",
+                    arguments: [pinned, now, id.uuidString])
+            }
         }
     }
 
@@ -147,9 +152,11 @@ extension GRDBClipboardStore {
                     sql: "SELECT syncSystemFields IS NOT NULL FROM pinboard WHERE id = ?",
                     arguments: [id.uuidString]) ?? false
             if wasSynced { return try deletePinboardForSync(id: id, now: .now, in: db) }
-            try db.execute(
-                sql: "DELETE FROM pinboard WHERE id = ? AND isSystem = 0",
-                arguments: [id.uuidString])
+            try Self.lettingGoOfBoard(id.uuidString, now: .now, in: db) {
+                try db.execute(
+                    sql: "DELETE FROM pinboard WHERE id = ? AND isSystem = 0",
+                    arguments: [id.uuidString])
+            }
         }
     }
 
@@ -186,9 +193,13 @@ extension GRDBClipboardStore {
                         sql: "INSERT OR IGNORE INTO clip_board (clipID, boardID) VALUES (?, ?)",
                         arguments: [clipID.uuidString, boardID.uuidString])
                 } else {
-                    try db.execute(
-                        sql: "DELETE FROM clip_board WHERE clipID = ? AND boardID = ?",
-                        arguments: [clipID.uuidString, boardID.uuidString])
+                    try BareJWTLifetime.restartingWhenLetGo(
+                        where: "id = ?", arguments: [clipID.uuidString], now: now, in: db
+                    ) {
+                        try db.execute(
+                            sql: "DELETE FROM clip_board WHERE clipID = ? AND boardID = ?",
+                            arguments: [clipID.uuidString, boardID.uuidString])
+                    }
                 }
                 try db.execute(
                     sql: "UPDATE clip SET needsUpload = \(queued), updatedAt = ? WHERE id = ?",
@@ -199,8 +210,12 @@ extension GRDBClipboardStore {
 
     public func removeFromAllBoards(clipID: UUID) async throws {
         try await writer.write { db in
-            try db.execute(
-                sql: "DELETE FROM clip_board WHERE clipID = ?", arguments: [clipID.uuidString])
+            try BareJWTLifetime.restartingWhenLetGo(
+                where: "id = ?", arguments: [clipID.uuidString], now: .now, in: db
+            ) {
+                try db.execute(
+                    sql: "DELETE FROM clip_board WHERE clipID = ?", arguments: [clipID.uuidString])
+            }
             try db.execute(
                 sql: "UPDATE clip SET needsUpload = "
                     + UploadMark.queuedKeepingRest(keepsPin: true) + ", updatedAt = ? WHERE id = ?",
@@ -283,12 +298,16 @@ extension GRDBClipboardStore {
                     + "VALUES (?, '', 'square.stack', 0, ?, 0, 0)",
                 arguments: [boardID.uuidString, Date()])
         }
-        try db.execute(
-            sql: "DELETE FROM clip_board WHERE clipID = ?", arguments: [clipID.uuidString])
-        for boardID in eligibleBoardIDs {
+        try BareJWTLifetime.restartingWhenLetGo(
+            where: "id = ?", arguments: [clipID.uuidString], now: .now, in: db
+        ) {
             try db.execute(
-                sql: "INSERT OR IGNORE INTO clip_board (clipID, boardID) VALUES (?, ?)",
-                arguments: [clipID.uuidString, boardID.uuidString])
+                sql: "DELETE FROM clip_board WHERE clipID = ?", arguments: [clipID.uuidString])
+            for boardID in eligibleBoardIDs {
+                try db.execute(
+                    sql: "INSERT OR IGNORE INTO clip_board (clipID, boardID) VALUES (?, ?)",
+                    arguments: [clipID.uuidString, boardID.uuidString])
+            }
         }
         // The applied record still names the deleted board on the server.
         // Re-queue the clip so its next upload drops that id; otherwise the
@@ -360,9 +379,11 @@ extension GRDBClipboardStore {
                 + UploadMark.queuedKeepingRest(keepsPin: true) + ", updatedAt = ? "
                 + "WHERE id IN (SELECT clipID FROM clip_board WHERE boardID = ?)",
             arguments: [revision, id.uuidString])
-        try db.execute(
-            sql: "DELETE FROM clip_board WHERE boardID = ?", arguments: [id.uuidString])
-        try db.execute(sql: "DELETE FROM pinboard WHERE id = ?", arguments: [id.uuidString])
+        try Self.lettingGoOfBoard(id.uuidString, now: now, in: db) {
+            try db.execute(
+                sql: "DELETE FROM clip_board WHERE boardID = ?", arguments: [id.uuidString])
+            try db.execute(sql: "DELETE FROM pinboard WHERE id = ?", arguments: [id.uuidString])
+        }
     }
 
     /// Applies a board deletion that arrived from another device: removes the
@@ -382,9 +403,19 @@ extension GRDBClipboardStore {
                 db, sql: "SELECT isSystem FROM pinboard WHERE id = ?", arguments: [recordID])
             ?? false
         guard !isSystem else { return }
-        try db.execute(
-            sql: "DELETE FROM clip_board WHERE boardID = ?", arguments: [recordID])
-        try db.execute(sql: "DELETE FROM pinboard WHERE id = ?", arguments: [recordID])
+        try Self.lettingGoOfBoard(recordID, now: .now, in: db) {
+            try db.execute(
+                sql: "DELETE FROM clip_board WHERE boardID = ?", arguments: [recordID])
+            try db.execute(sql: "DELETE FROM pinboard WHERE id = ?", arguments: [recordID])
+        }
+    }
+
+    private static func lettingGoOfBoard(
+        _ boardID: String, now: Date, in db: Database, _ change: () throws -> Void
+    ) throws {
+        try BareJWTLifetime.restartingWhenLetGo(
+            where: "id IN (SELECT clipID FROM clip_board WHERE boardID = ?)",
+            arguments: [boardID], now: now, in: db, change)
     }
 
     /// Forgets a board tombstone once its deletion has propagated.

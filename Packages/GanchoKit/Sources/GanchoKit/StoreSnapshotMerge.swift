@@ -283,7 +283,7 @@ extension StoreSnapshotMerge {
             sql: """
                 UPDATE clip
                 SET isArchived = 0,
-                    needsUpload = CASE WHEN isSensitive = 0 THEN MAX(needsUpload, ?) ELSE 0 END
+                    needsUpload = CASE WHEN \(ClipSafePresentation.isUnprotectedSQL()) THEN MAX(needsUpload, ?) ELSE 0 END
                 WHERE id = ?
                 """,
             arguments: [mark, clipID])

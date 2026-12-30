@@ -241,9 +241,14 @@ extension StoreSnapshotMerge {
                     SELECT COUNT(*) FROM clip
                     WHERE isArchived = 0 AND isPinned = 0 AND isSnippet = 0 AND isSensitive = 0
                       AND id NOT IN (SELECT clipID FROM clip_board)
-                    """) ?? 0
+                      AND \(BareJWTLifetime.isNotRunningSQL)
+                    """,
+                arguments: [now]) ?? 0
         let added = clips.count {
             $0.isNew && !$0.isPinned && !$0.isInBoard && !$0.row.isSnippet && !$0.row.isSensitive
+                && !BareJWTLifetime.isRunning(
+                    kind: ClipContentKind(rawValue: $0.row.kind), isSensitive: $0.row.isSensitive,
+                    expiresAt: $0.row.expiresAt, now: now)
         }
         return local + added <= FreeTierLimits.historyItems
     }

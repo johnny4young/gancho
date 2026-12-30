@@ -50,9 +50,10 @@ struct DatabaseMigrationTests {
                 "v33-last-pasted",
                 "v34-quick-paste-indexes",
                 "v35-snippet-literal",
-                "v36-restored-membership"
+                "v36-restored-membership",
+                "v37-local-masked-kinds"
             ])
-        #expect(Set(GanchoDatabaseMigrator.identifiers).count == 36)
+        #expect(Set(GanchoDatabaseMigrator.identifiers).count == 37)
     }
 
     @Test(

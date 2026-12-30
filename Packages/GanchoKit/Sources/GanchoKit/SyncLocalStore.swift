@@ -226,14 +226,19 @@ enum UploadMark {
     static let restoredBoards = 2
     /// Those boards, if any, and the pin.
     static let restoredPin = 3
-    /// SQL that queues a clip without lowering its mark.
-    static let queued = "MAX(needsUpload, \(pending))"
+    /// SQL that queues a clip without lowering its mark. A protected clip
+    /// never syncs, so it takes no mark.
+    static let queued = """
+        CASE WHEN \(ClipSafePresentation.isUnprotectedSQL())
+            THEN MAX(needsUpload, \(pending)) ELSE \(none) END
+        """
 
     /// SQL that queues a clip a person unpinned or took off a board: the mark
     /// drops only what they gave up. Runs after the `clip_board` change.
     static func queuedKeepingRest(keepsPin: Bool) -> String {
         """
         CASE
+            WHEN \(ClipSafePresentation.isProtectedSQL()) THEN \(none)
             WHEN \(keepsPin) AND needsUpload = \(restoredPin) THEN \(restoredPin)
             WHEN needsUpload >= \(restoredBoards) AND EXISTS (
                 SELECT 1 FROM clip_board WHERE clipID = clip.id AND isRestored = 1)
@@ -246,10 +251,11 @@ enum UploadMark {
 
 extension GRDBClipboardStore: SyncLocalStore {
     /// A clip the cloud has not seen, or has seen an older version of.
-    /// Sensitive clips never leave the device, and a clip too large to sync
-    /// (`needsUpload = -1`) waits for its next edit.
-    static let pendingUploadPredicate =
-        "isSensitive = 0 AND ((syncSystemFields IS NULL AND needsUpload != -1) OR needsUpload > 0)"
+    /// Sensitive and masked-kind clips never leave the device, and a clip too
+    /// large to sync (`needsUpload = -1`) waits for its next edit.
+    static var pendingUploadPredicate: String {
+        "\(ClipSafePresentation.isUnprotectedSQL()) AND ((syncSystemFields IS NULL AND needsUpload != -1) OR needsUpload > 0)"
+    }
 
     public func pendingUploads() async throws -> [(item: ClipItem, content: ClipContent?)] {
         let rows = try await writer.read { db in
@@ -328,15 +334,15 @@ extension GRDBClipboardStore: SyncLocalStore {
                     UPDATE clip
                     SET syncSystemFields = ?,
                         needsUpload = CASE WHEN ? THEN 0 ELSE \(UploadMark.queued) END
-                    WHERE id = ? AND isSensitive = 0
+                    WHERE id = ? AND \(ClipSafePresentation.isUnprotectedSQL())
                     """,
                 arguments: [systemFields, unchanged, id.uuidString])
             guard db.changesCount == 0 else { return }
-            // The upload landed after the clip became a secret: retract it.
+            // The upload landed after the clip became protected: retract it.
             try db.execute(
                 sql: """
                     INSERT OR REPLACE INTO sync_tombstone (recordID, deletedAt)
-                    SELECT id, ? FROM clip WHERE id = ? AND isSensitive = 1
+                    SELECT id, ? FROM clip WHERE id = ? AND \(ClipSafePresentation.isProtectedSQL())
                     """,
                 arguments: [Date.now, id.uuidString])
         }
@@ -359,8 +365,7 @@ extension GRDBClipboardStore: SyncLocalStore {
     public func markNeedsUpload(id: UUID) async throws {
         try await writer.write { db in
             try db.execute(
-                sql:
-                    "UPDATE clip SET needsUpload = \(UploadMark.queued) WHERE id = ? AND isSensitive = 0",
+                sql: "UPDATE clip SET needsUpload = \(UploadMark.queued) WHERE id = ?",
                 arguments: [id.uuidString])
         }
     }
@@ -386,7 +391,7 @@ extension GRDBClipboardStore: SyncLocalStore {
     public func applyRemoteUpsert(
         _ item: ClipItem, content: ClipContent?, systemFields: Data
     ) async throws -> Bool {
-        if item.isSensitive {
+        if ClipSafePresentation.requiresMasking(item) {
             try await writer.write { db in try Self.retractRemoteSecret(item.id, in: db) }
             return false
         }
@@ -462,9 +467,10 @@ extension GRDBClipboardStore: SyncLocalStore {
         in db: Database
     ) throws -> Bool {
         // swiftlint:enable function_body_length
-        // Secrets stay on the device that captured them: a sensitive record
-        // from an older client never lands, and a local secret never changes.
-        if item.isSensitive {
+        // Protected clips stay on the device that captured them: a sensitive
+        // or masked-kind record from an older client never lands, and a local
+        // protected row never changes.
+        if ClipSafePresentation.requiresMasking(item) {
             try Self.retractRemoteSecret(item.id, in: db)
             return false
         }
@@ -601,8 +607,8 @@ extension GRDBClipboardStore: SyncLocalStore {
         var prepared: [(change: RemoteClipChange, row: ClipRow)] = []
         prepared.reserveCapacity(clips.count)
         var summary = RemoteApplySummary()
-        let secrets = clips.filter(\.item.isSensitive).map(\.item.id)
-        for change in clips where !change.item.isSensitive {
+        let secrets = clips.filter { ClipSafePresentation.requiresMasking($0.item) }.map(\.item.id)
+        for change in clips where !ClipSafePresentation.requiresMasking(change.item) {
             do {
                 prepared.append(
                     (change, try preparedRow(for: change.item, content: change.content)))
@@ -775,25 +781,29 @@ extension GRDBClipboardStore: SyncLocalStore {
         await removeBlobsIfOrphanedAfterCommit(previous)
     }
 
-    /// A remote deletion never removes a local secret; retention owns it.
-    static let remoteClipDeletion = "DELETE FROM clip WHERE id = ? AND isSensitive = 0"
+    /// A remote deletion never removes a local protected clip; retention owns it.
+    static var remoteClipDeletion: String {
+        "DELETE FROM clip WHERE id = ? AND \(ClipSafePresentation.isUnprotectedSQL())"
+    }
 
-    /// A secret uploaded by an older client never lands here, and its record
-    /// is queued for deletion so it leaves iCloud. A local row that is not a
-    /// secret keeps its record.
+    /// A protected clip uploaded by an older client never lands here, and its
+    /// record is queued for deletion so it leaves iCloud. An unprotected local
+    /// row keeps its record.
     static func retractRemoteSecret(_ id: UUID, in db: Database) throws {
         try db.execute(
             sql: """
                 INSERT OR IGNORE INTO sync_tombstone (recordID, deletedAt)
                 SELECT ?, ? WHERE NOT EXISTS (
-                    SELECT 1 FROM clip WHERE id = ? AND isSensitive = 0)
+                    SELECT 1 FROM clip WHERE id = ? AND \(ClipSafePresentation.isUnprotectedSQL()))
                 """,
             arguments: [id.uuidString, Date(), id.uuidString])
     }
 
     static func isLocalSecret(_ id: String, in db: Database) throws -> Bool {
         try Bool.fetchOne(
-            db, sql: "SELECT EXISTS (SELECT 1 FROM clip WHERE id = ? AND isSensitive = 1)",
+            db,
+            sql:
+                "SELECT EXISTS (SELECT 1 FROM clip WHERE id = ? AND \(ClipSafePresentation.isProtectedSQL()))",
             arguments: [id]) ?? false
     }
 
@@ -809,9 +819,7 @@ extension GRDBClipboardStore: SyncLocalStore {
             try db.execute(
                 sql: """
                     UPDATE clip
-                    SET syncSystemFields = NULL,
-                        needsUpload = CASE WHEN isSensitive = 0
-                            THEN \(UploadMark.queued) ELSE 0 END
+                    SET syncSystemFields = NULL, needsUpload = \(UploadMark.queued)
                     """)
         }
     }
