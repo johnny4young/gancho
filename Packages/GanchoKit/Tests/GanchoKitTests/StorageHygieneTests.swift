@@ -68,6 +68,8 @@ struct StorageHygieneTests {
         try await store.delete(id: item.id)
         #expect(try await store.search(ClipSearchQuery(text: sentinel), limit: 10).isEmpty)
 
+        // PRAGMA secure_delete and FTS5 secure-delete scrub rewritten pages;
+        // existing WAL frames are only cleared once the WAL is truncated.
         _ = try await store.writer.writeWithoutTransaction { db in
             try db.checkpoint(.truncate)
         }
@@ -80,6 +82,28 @@ struct StorageHygieneTests {
             let walBytes = try Data(contentsOf: walURL)
             #expect(!walBytes.contains(needle), "deleted token must not remain in WAL")
         }
+
+        let updatedOld = "w3m8v2r6k9p4n1q7_before_update_sentinel"
+        let updatedNew = "b5c9f1j4t8y2h6x0_after_update_sentinel"
+        let updatable = ClipItem(kind: .text, preview: updatedOld, contentHash: "update-hash")
+        try await store.insert(updatable, content: .text(updatedOld))
+        try await store.writer.write { db in
+            try db.execute(
+                sql: "UPDATE clip SET preview = ?, contentText = ? WHERE id = ?",
+                arguments: [updatedNew, updatedNew, updatable.id.uuidString])
+        }
+        #expect(try await store.search(ClipSearchQuery(text: updatedOld), limit: 10).isEmpty)
+        #expect(
+            try await store.search(ClipSearchQuery(text: updatedNew), limit: 10).map(\.id) == [
+                updatable.id
+            ])
+        _ = try await store.writer.writeWithoutTransaction { db in
+            try db.checkpoint(.truncate)
+        }
+        let afterUpdateBytes = try Data(contentsOf: dir.appendingPathComponent("gancho.sqlite"))
+        #expect(
+            !afterUpdateBytes.contains(Data(updatedOld.utf8)),
+            "replaced clip/FTS5 token must not remain in DB after UPDATE")
     }
 
     #if SQLITE_HAS_CODEC
@@ -95,6 +119,11 @@ struct StorageHygieneTests {
                 try Int.fetchOne(db, sql: "PRAGMA secure_delete")
             }
             #expect(derivedFlag == 1)
+            let derivedFTS = try await derived.writer.read { db in
+                try Int.fetchOne(
+                    db, sql: "SELECT v FROM clip_fts_config WHERE k = 'secure-delete'")
+            }
+            #expect(derivedFTS == 1)
 
             // Read-only probe must not throw SQLITE_READONLY when SQLCipherKeying runs.
             let dbPath = dir.appendingPathComponent("gancho.sqlite").path
@@ -127,6 +156,46 @@ struct StorageHygieneTests {
                 try Int.fetchOne(db, sql: "PRAGMA secure_delete")
             }
             #expect(rawFlag == 1)
+            let rawFTS = try await raw.writer.read { db in
+                try Int.fetchOne(
+                    db, sql: "SELECT v FROM clip_fts_config WHERE k = 'secure-delete'")
+            }
+            #expect(rawFTS == 1)
+            #expect(try posixMode(of: rawDir) == 0o700)
+            let rawDB = rawDir.appendingPathComponent("gancho.sqlite")
+            #expect(try posixMode(of: rawDB) == 0o600)
+            for suffix in ["-wal", "-shm"] {
+                let sidecar = URL(fileURLWithPath: rawDB.path + suffix)
+                if FileManager.default.fileExists(atPath: sidecar.path) {
+                    #expect(try posixMode(of: sidecar) == 0o600)
+                }
+            }
+        }
+
+        @Test("encryptPlaintextStoreIfNeeded writes 0600 encrypted database")
+        func encryptPlaintextStorePermissions() async throws {
+            let dir = try makeTempDirectory()
+            defer { try? FileManager.default.removeItem(at: dir) }
+            let dbURL = dir.appendingPathComponent("gancho.sqlite")
+
+            do {
+                let plain = try GRDBClipboardStore(directory: dir, passphrase: nil)
+                let item = ClipItem(kind: .text, preview: "plain", contentHash: "plain-hash")
+                try await plain.insert(item, content: .text("plain"))
+            }
+            _ = chmod(dbURL.path, 0o644)
+
+            try GRDBClipboardStore.encryptPlaintextStoreIfNeeded(
+                at: dbURL.path, passphrase: Self.hexPassphrase)
+            #expect(try posixMode(of: dbURL) == 0o600)
+            for suffix in ["-wal", "-shm", "-journal"] {
+                let sidecar = URL(fileURLWithPath: dbURL.path + suffix)
+                if FileManager.default.fileExists(atPath: sidecar.path) {
+                    #expect(try posixMode(of: sidecar) == 0o600)
+                }
+            }
+            let reopened = try GRDBClipboardStore(directory: dir, passphrase: Self.hexPassphrase)
+            #expect(try await reopened.items().count == 1)
         }
     #endif
 
@@ -210,6 +279,7 @@ struct StorageHygieneTests {
         let blobsDir = storeDir.appendingPathComponent("blobs", isDirectory: true)
         let thumbsDir = blobsDir.appendingPathComponent("thumbnails", isDirectory: true)
         let reviewedDir = blobsDir.appendingPathComponent("reviewed-images", isDirectory: true)
+        let reviewedThumbsDir = reviewedDir.appendingPathComponent("thumbnails", isDirectory: true)
         let syncURL = storeDir.appendingPathComponent(SyncStateStore.filename)
         let pollURL = SyncStateStore.pollURL(for: syncURL)
         try Data("state".utf8).write(to: syncURL)
@@ -224,16 +294,19 @@ struct StorageHygieneTests {
             FileManager.default.createFile(atPath: encMarker.path, contents: Data())
         }
 
-        let dirs = [storeDir, blobsDir, thumbsDir, reviewedDir]
-        let files = [
-            storeDir.appendingPathComponent("gancho.sqlite"),
-            syncURL,
-            pollURL,
-            encMarker,
+        let dbURL = storeDir.appendingPathComponent("gancho.sqlite")
+        let dirs = [storeDir, blobsDir, thumbsDir, reviewedDir, reviewedThumbsDir]
+        let baseFiles = [
+            dbURL, syncURL, pollURL, encMarker,
             blobsDir.appendingPathComponent(blobHash),
             thumbsDir.appendingPathComponent("\(blobHash).png"),
-            reviewedDir.appendingPathComponent(reviewedHash)
+            reviewedDir.appendingPathComponent(reviewedHash),
+            reviewedThumbsDir.appendingPathComponent("\(reviewedHash).png")
         ]
+        let sidecars = ["-wal", "-shm"]
+            .map { URL(fileURLWithPath: dbURL.path + $0) }
+            .filter { FileManager.default.fileExists(atPath: $0.path) }
+        let files = baseFiles + sidecars
         for dir in dirs { _ = chmod(dir.path, 0o755) }
         for file in files { _ = chmod(file.path, 0o644) }
 
@@ -246,5 +319,60 @@ struct StorageHygieneTests {
             #expect(try posixMode(of: file) == 0o600, "file \(file.lastPathComponent) must be 0600")
         }
         #expect(try posixMode(of: permMarker) == 0o600)
+    }
+
+    @Test("hardenPermissionsIfNeeded retries when a directory sweep fails")
+    func hardenPermissionsRetriesAfterFailure() async throws {
+        let dir = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let store = try GRDBClipboardStore(directory: dir, passphrase: Self.hexPassphrase)
+        let blobsDir = dir.appendingPathComponent("blobs", isDirectory: true)
+        let permMarker = blobsDir.appendingPathComponent(BlobStore.permissionsMarker)
+        try FileManager.default.removeItem(at: permMarker)
+
+        try store.blobsForMaintenance.hardenPermissionsIfNeeded(tighten: { _ in false })
+        #expect(!FileManager.default.fileExists(atPath: permMarker.path))
+
+        try store.blobsForMaintenance.hardenPermissionsIfNeeded()
+        #expect(try posixMode(of: permMarker) == 0o600)
+        #expect(try posixMode(of: blobsDir) == 0o700)
+    }
+
+    @Test("Permission tightening skips symlinks without altering target modes")
+    func tighteningSkipsSymlinksWithoutModifyingTargets() throws {
+        let root = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let external = root.appendingPathComponent("external.txt")
+        try Data("outside".utf8).write(to: external)
+        #expect(chmod(external.path, 0o644) == 0)
+
+        let blobsDir = root.appendingPathComponent("blobs", isDirectory: true)
+        try PrivateFilePermissions.ensurePrivateDirectory(blobsDir)
+        let link = blobsDir.appendingPathComponent("escape-link")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: external)
+
+        #expect(PrivateFilePermissions.tightenPrivateFileIfPresent(link))
+        #expect(PrivateFilePermissions.tightenDirectoryContents(blobsDir))
+        #expect(try posixMode(of: external) == 0o644)
+    }
+
+    @Test("Plaintext thumbnailURL and .key-check files enforce 0600 permissions")
+    func plaintextThumbnailURLAndUnrecoverableKeyCheckEnforce0600() async throws {
+        let dir = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let store = try GRDBClipboardStore(directory: dir, passphrase: nil)
+        let hash = try store.blobsForMaintenance.write(Self.tinyPNG)
+        let thumbsDir = dir.appendingPathComponent("blobs/thumbnails", isDirectory: true)
+        try? FileManager.default.removeItem(at: thumbsDir.appendingPathComponent("\(hash).png"))
+
+        let thumbURL = try #require(try store.blobsForMaintenance.thumbnailURL(for: hash))
+        #expect(try posixMode(of: thumbURL) == 0o600)
+
+        _ = try await store.unrecoverableLocalClipIDs()
+        let keyCheck = dir.appendingPathComponent("blobs/\(GRDBClipboardStore.keyCheckFile)")
+        #expect(try posixMode(of: keyCheck) == 0o600)
     }
 }

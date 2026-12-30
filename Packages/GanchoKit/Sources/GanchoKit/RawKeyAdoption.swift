@@ -89,9 +89,19 @@ import GRDB
                     db, key: sqlcipherKey, expectedMajor: expectedCipherMajor)
             }
             generationLease.prepare(&configuration)
+            if FileManager.default.fileExists(atPath: dbPath) {
+                PrivateFilePermissions.tightenDatabaseFiles(at: dbPath)
+            } else {
+                do {
+                    try PrivateFilePermissions.createEmptyPrivateFile(
+                        at: URL(fileURLWithPath: dbPath))
+                } catch let error as POSIXError where error.code == .EEXIST {
+                    PrivateFilePermissions.tightenDatabaseFiles(at: dbPath)
+                }
+            }
+            defer { PrivateFilePermissions.tightenStoreFiles(in: directory, dbPath: dbPath) }
             let pool = try DatabasePool(path: dbPath, configuration: configuration)
             try GanchoDatabaseMigrator.make().migrate(pool)
-            PrivateFilePermissions.tightenStoreFiles(in: directory, dbPath: dbPath)
             let blobStore = BlobStore(
                 directory: directory.appendingPathComponent("blobs"),
                 // The blob key derives from the PLAIN hex string — never the

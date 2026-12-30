@@ -162,13 +162,14 @@ public struct BlobStore: Sendable {
         else { return nil }
 
         try PrivateFilePermissions.ensurePrivateDirectory(thumbnailDirectory)
+        let output = NSMutableData()
         guard
-            let destination = CGImageDestinationCreateWithURL(
-                cached as CFURL, "public.png" as CFString, 1, nil)
+            let destination = CGImageDestinationCreateWithData(
+                output, "public.png" as CFString, 1, nil)
         else { return nil }
         CGImageDestinationAddImage(destination, thumbnail, nil)
         guard CGImageDestinationFinalize(destination) else { return nil }
-        PrivateFilePermissions.tightenPrivateFileIfPresent(cached)
+        try PrivateFilePermissions.writePrivateAtomically(output as Data, to: cached)
         return cached
     }
 
@@ -184,18 +185,32 @@ public struct BlobStore: Sendable {
         try PrivateFilePermissions.writePrivateAtomically(Data(), to: marker)
     }
 
-    /// Tightens `blobs/`, `blobs/thumbnails/`, `blobs/reviewed-images/` and
-    /// existing regular files to `0700`/`0600` once per store generation.
-    func hardenPermissionsIfNeeded() throws {
+    /// Tightens `blobs/`, `blobs/thumbnails/`, `blobs/reviewed-images/`,
+    /// `blobs/reviewed-images/thumbnails/`, and existing regular files to
+    /// `0700`/`0600`. Writes the sentinel only when every sweep succeeds so
+    /// transient errors retry on the next open.
+    func hardenPermissionsIfNeeded(
+        tighten: (URL) -> Bool = PrivateFilePermissions.tightenDirectoryContents
+    ) throws {
         let marker = directory.appendingPathComponent(Self.permissionsMarker)
+        let targetDirectories = [
+            directory,
+            thumbnailDirectory,
+            reviewedImages.directory,
+            reviewedImages.thumbnailDirectory
+        ]
         if FileManager.default.fileExists(atPath: marker.path) {
-            PrivateFilePermissions.tightenPrivateDirectoryIfPresent(directory)
+            for target in targetDirectories {
+                PrivateFilePermissions.tightenPrivateDirectoryIfPresent(target)
+            }
             return
         }
         try PrivateFilePermissions.ensurePrivateDirectory(directory)
-        PrivateFilePermissions.tightenDirectoryContents(directory)
-        PrivateFilePermissions.tightenDirectoryContents(thumbnailDirectory)
-        PrivateFilePermissions.tightenDirectoryContents(reviewedImages.directory)
+        var allSucceeded = true
+        for target in targetDirectories where !tighten(target) {
+            allSucceeded = false
+        }
+        guard allSucceeded else { return }
         try PrivateFilePermissions.writePrivateAtomically(Data(), to: marker)
     }
 

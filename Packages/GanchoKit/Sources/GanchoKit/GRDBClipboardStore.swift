@@ -51,6 +51,8 @@ extension GRDBClipboardStore {
             {
                 try? fileManager.removeItem(atPath: path + "-wal")
                 try? fileManager.removeItem(atPath: path + "-shm")
+                PrivateFilePermissions.tightenPrivateFileIfPresent(
+                    URL(fileURLWithPath: encryptedPath))
                 try fileManager.moveItem(atPath: encryptedPath, toPath: path)
                 PrivateFilePermissions.tightenDatabaseFiles(at: path)
                 return
@@ -64,7 +66,13 @@ extension GRDBClipboardStore {
             try handle.close()
             guard header == Data("SQLite format 3\u{0}".utf8) else { return }  // already encrypted
 
-            try? fileManager.removeItem(atPath: encryptedPath)
+            for suffix in ["", "-wal", "-shm", "-journal"] {
+                try? fileManager.removeItem(atPath: encryptedPath + suffix)
+            }
+            // Pre-create owner-only with O_EXCL | O_NOFOLLOW so ATTACH never
+            // follows a pre-existing symlink or leaves a 0644 export file.
+            try PrivateFilePermissions.createEmptyPrivateFile(
+                at: URL(fileURLWithPath: encryptedPath))
             // Scope the plaintext connection so it closes before the file swap.
             do {
                 let plaintext = try DatabaseQueue(path: path)
@@ -79,6 +87,11 @@ extension GRDBClipboardStore {
                     try db.execute(sql: "SELECT sqlcipher_export('encrypted')")
                     try db.execute(sql: "DETACH DATABASE encrypted")
                 }
+            } catch {
+                for suffix in ["", "-wal", "-shm", "-journal"] {
+                    try? fileManager.removeItem(atPath: encryptedPath + suffix)
+                }
+                throw error
             }
 
             // Drop the old database's WAL/SHM first so they can never pair
@@ -200,9 +213,20 @@ public final class GRDBClipboardStore: ClipboardStore, ClipImporting {
         // Actual writer/reader/snapshot connections retain the generation.
         // Closed GRDB configuration/watchdog objects must not over-pin it.
         generationLease.prepare(&configuration)
+        // Ensure the main DB file is 0600 before SQLite opens it so newly
+        // created -wal/-shm sidecars inherit owner-only permissions.
+        if FileManager.default.fileExists(atPath: dbPath) {
+            PrivateFilePermissions.tightenDatabaseFiles(at: dbPath)
+        } else {
+            do {
+                try PrivateFilePermissions.createEmptyPrivateFile(at: URL(fileURLWithPath: dbPath))
+            } catch let error as POSIXError where error.code == .EEXIST {
+                PrivateFilePermissions.tightenDatabaseFiles(at: dbPath)
+            }
+        }
+        defer { PrivateFilePermissions.tightenStoreFiles(in: directory, dbPath: dbPath) }
         let pool = try DatabasePool(path: dbPath, configuration: configuration)
         try GanchoDatabaseMigrator.make().migrate(pool)
-        PrivateFilePermissions.tightenStoreFiles(in: directory, dbPath: dbPath)
         let blobStore = BlobStore(
             directory: directory.appendingPathComponent("blobs"),
             encryptionKeyData: blobEncryptionKeyData)
