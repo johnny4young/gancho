@@ -88,18 +88,9 @@ import GRDB
                 try SQLCipherKeying.configure(
                     db, key: sqlcipherKey, expectedMajor: expectedCipherMajor)
             }
+            configuration.prepareDatabase(SQLiteHygiene.configure)
             generationLease.prepare(&configuration)
-            if FileManager.default.fileExists(atPath: dbPath) {
-                PrivateFilePermissions.tightenDatabaseFiles(at: dbPath)
-            } else {
-                do {
-                    try PrivateFilePermissions.createEmptyPrivateFile(
-                        at: URL(fileURLWithPath: dbPath))
-                } catch let error as POSIXError where error.code == .EEXIST {
-                    PrivateFilePermissions.tightenDatabaseFiles(at: dbPath)
-                }
-            }
-            defer { PrivateFilePermissions.tightenStoreFiles(in: directory, dbPath: dbPath) }
+            try PrivateFilePermissions.prepareStoreFiles(in: directory, dbPath: dbPath)
             let pool = try DatabasePool(path: dbPath, configuration: configuration)
             try GanchoDatabaseMigrator.make().migrate(pool)
             let blobStore = BlobStore(

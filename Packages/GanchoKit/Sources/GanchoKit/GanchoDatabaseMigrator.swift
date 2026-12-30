@@ -193,19 +193,11 @@ enum GanchoDatabaseMigrator {
 
     private static func registerFTSSecureDeleteMigration(in migrator: inout DatabaseMigrator) {
         migrator.registerMigration(Identifier.ftsSecureDelete.rawValue) { db in
-            // FTS5 `secure-delete` clears deleted term entries from shadow
-            // tables (requires SQLite 3.42.0+).
-            let version = try String.fetchOne(db, sql: "SELECT sqlite_version()") ?? ""
-            guard Self.supportsFTSSecureDelete(sqliteVersion: version) else { return }
+            // Without this, deleted terms stay in the FTS5 shadow tables until
+            // a segment merge.
             try db.execute(
                 sql: "INSERT INTO clip_fts(clip_fts, rank) VALUES('secure-delete', 1)")
         }
-    }
-
-    static func supportsFTSSecureDelete(sqliteVersion: String) -> Bool {
-        let parts = sqliteVersion.split(separator: ".").prefix(2).compactMap { Int($0) }
-        guard parts.count == 2 else { return false }
-        return parts[0] > 3 || (parts[0] == 3 && parts[1] >= 42)
     }
 
     private static func registerInitialMigrations(in migrator: inout DatabaseMigrator) {

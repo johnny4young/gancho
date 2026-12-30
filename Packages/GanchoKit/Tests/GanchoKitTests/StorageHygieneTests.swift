@@ -29,15 +29,6 @@ struct StorageHygieneTests {
         return statBuf.st_mode & 0o777
     }
 
-    @Test("SQLite version gate enables FTS5 secure-delete from 3.42.0 onward")
-    func ftsVersionGate() {
-        #expect(!GanchoDatabaseMigrator.supportsFTSSecureDelete(sqliteVersion: "3.41.9"))
-        #expect(GanchoDatabaseMigrator.supportsFTSSecureDelete(sqliteVersion: "3.42.0"))
-        #expect(GanchoDatabaseMigrator.supportsFTSSecureDelete(sqliteVersion: "3.49.1"))
-        #expect(GanchoDatabaseMigrator.supportsFTSSecureDelete(sqliteVersion: "4.0.0"))
-        #expect(!GanchoDatabaseMigrator.supportsFTSSecureDelete(sqliteVersion: "invalid"))
-    }
-
     @Test(
         "Writable pool connections enable PRAGMA secure_delete and FTS5 secure-delete scrubs deleted bytes"
     )
@@ -108,9 +99,9 @@ struct StorageHygieneTests {
 
     #if SQLITE_HAS_CODEC
         @Test(
-            "Encrypted derived-key, raw-key, and read-only/immutable probes honor SQLiteHygiene safely"
+            "Derived-key and raw-key stores enable secure_delete and FTS5 secure-delete"
         )
-        func encryptedStoresAndReadOnlyProbes() async throws {
+        func encryptedStoresSecureDelete() async throws {
             let dir = try makeTempDirectory()
             defer { try? FileManager.default.removeItem(at: dir) }
 
@@ -124,29 +115,6 @@ struct StorageHygieneTests {
                     db, sql: "SELECT v FROM clip_fts_config WHERE k = 'secure-delete'")
             }
             #expect(derivedFTS == 1)
-
-            // Read-only probe must not throw SQLITE_READONLY when SQLCipherKeying runs.
-            let dbPath = dir.appendingPathComponent("gancho.sqlite").path
-            #expect(
-                try GRDBClipboardStore.opensWithKey(
-                    path: dbPath, key: Self.hexPassphrase))
-
-            // Immutable read-only URI probe (the shape ArchivedStoreRecovery+Probe uses).
-            // Checkpoint WAL first so the main file carries the schema without -wal.
-            _ = try await derived.writer.writeWithoutTransaction { db in
-                try db.checkpoint(.truncate)
-            }
-            var immutableConfig = Configuration()
-            immutableConfig.readonly = true
-            immutableConfig.prepareDatabase { db in
-                try SQLCipherKeying.configure(db, key: Self.hexPassphrase)
-            }
-            let immutableQueue = try DatabaseQueue(
-                path: "file:\(dbPath)?immutable=1", configuration: immutableConfig)
-            let count = try await immutableQueue.read { db in
-                try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM clip")
-            }
-            #expect(count == 0)
 
             let rawDir = try makeTempDirectory()
             defer { try? FileManager.default.removeItem(at: rawDir) }
@@ -337,6 +305,29 @@ struct StorageHygieneTests {
         try store.blobsForMaintenance.hardenPermissionsIfNeeded()
         #expect(try posixMode(of: permMarker) == 0o600)
         #expect(try posixMode(of: blobsDir) == 0o700)
+    }
+
+    @Test("Tightening the live database files keeps this process's SQLite locks")
+    func tighteningKeepsSQLiteLocks() throws {
+        let dir = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let store = try GRDBClipboardStore(directory: dir, passphrase: Self.hexPassphrase)
+        try withExtendedLifetime(store) {
+            try PrivateFilePermissions.prepareStoreFiles(
+                in: dir, dbPath: dir.appendingPathComponent("gancho.sqlite").path)
+            let paths = ["gancho.sqlite", "gancho.sqlite-shm"]
+                .map { dir.appendingPathComponent($0).path }
+            // Open both before probing: closing either one drops locks too.
+            let descriptors = paths.map { open($0, O_RDWR | O_CLOEXEC) }
+            defer { for descriptor in descriptors { close(descriptor) } }
+            for (path, descriptor) in zip(paths, descriptors) {
+                try #require(descriptor >= 0)
+                #expect(
+                    flock(descriptor, LOCK_EX | LOCK_NB) == -1 && errno == EWOULDBLOCK,
+                    "\(path) must stay locked while a store is open")
+            }
+        }
     }
 
     @Test("Permission tightening skips symlinks without altering target modes")

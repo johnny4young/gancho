@@ -19,74 +19,51 @@ enum PrivateFilePermissions {
 
     @discardableResult
     static func tightenPrivateDirectoryIfPresent(_ url: URL) -> Bool {
-        let descriptor = open(url.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
-        guard descriptor >= 0 else {
-            return errno == ENOENT || errno == ELOOP || errno == ENOTDIR
-        }
-        defer { close(descriptor) }
-        var statBuf = stat()
-        guard fstat(descriptor, &statBuf) == 0 else { return false }
-        guard (statBuf.st_mode & S_IFMT) == S_IFDIR else { return true }
-        if (statBuf.st_mode & 0o077) != 0 {
-            return fchmod(descriptor, directoryMode) == 0
-        }
-        return true
+        tighten(url, type: S_IFDIR, to: directoryMode)
     }
 
     /// Tightens an existing regular file (never following symlinks) to `0600`.
     @discardableResult
     static func tightenPrivateFileIfPresent(_ url: URL) -> Bool {
-        let descriptor = open(url.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
-        guard descriptor >= 0 else {
-            return errno == ENOENT || errno == ELOOP
-        }
-        defer { close(descriptor) }
-        var statBuf = stat()
-        guard fstat(descriptor, &statBuf) == 0 else { return false }
-        guard (statBuf.st_mode & S_IFMT) == S_IFREG else { return true }
-        if (statBuf.st_mode & 0o077) != 0 {
-            return fchmod(descriptor, fileMode) == 0
-        }
-        return true
+        tighten(url, type: S_IFREG, to: fileMode)
     }
 
-    /// Tightens a SQLite database file and its sibling WAL/SHM/journal files when present.
-    static func tightenDatabaseFiles(at dbPath: String) {
-        tightenPrivateFileIfPresent(URL(fileURLWithPath: dbPath))
-        tightenPrivateFileIfPresent(URL(fileURLWithPath: dbPath + "-wal"))
-        tightenPrivateFileIfPresent(URL(fileURLWithPath: dbPath + "-shm"))
-        tightenPrivateFileIfPresent(URL(fileURLWithPath: dbPath + "-journal"))
+    /// Works by path because closing any descriptor to an open SQLite file drops
+    /// this process's POSIX locks on it, letting another process discard the WAL.
+    private static func tighten(_ url: URL, type: mode_t, to mode: mode_t) -> Bool {
+        var info = stat()
+        guard lstat(url.path, &info) == 0 else { return errno == ENOENT }
+        guard (info.st_mode & S_IFMT) == type, (info.st_mode & 0o077) != 0 else { return true }
+        return fchmodat(AT_FDCWD, url.path, mode, AT_SYMLINK_NOFOLLOW) == 0 || errno == ENOENT
     }
 
-    /// Tightens the database, WAL/SHM/journal, and sync-state sidecar files in `directory`.
-    static func tightenStoreFiles(in directory: URL, dbPath: String) {
-        tightenDatabaseFiles(at: dbPath)
-        tightenPrivateFileIfPresent(directory.appendingPathComponent(SyncStateStore.filename))
-        tightenPrivateFileIfPresent(directory.appendingPathComponent(SyncStateStore.pollFilename))
+    /// Makes the database `0600` before SQLite opens it, creating it when missing:
+    /// SQLite gives new WAL/SHM files the database's mode. Also tightens existing
+    /// sidecars and sync-state files.
+    static func prepareStoreFiles(in directory: URL, dbPath: String) throws {
+        do {
+            try createEmptyPrivateFile(at: URL(fileURLWithPath: dbPath))
+        } catch let error as POSIXError where error.code == .EEXIST {
+            for suffix in ["", "-wal", "-shm", "-journal"] {
+                tightenPrivateFileIfPresent(URL(fileURLWithPath: dbPath + suffix))
+            }
+        }
+        for name in [SyncStateStore.filename, SyncStateStore.pollFilename] {
+            tightenPrivateFileIfPresent(directory.appendingPathComponent(name))
+        }
     }
 
     /// Tightens an existing directory (`0700`) and all regular files directly
     /// inside it (`0600`), including hidden sentinel files.
     @discardableResult
     static func tightenDirectoryContents(_ directory: URL) -> Bool {
-        let descriptor = open(directory.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
-        guard descriptor >= 0 else {
-            return errno == ENOENT || errno == ELOOP || errno == ENOTDIR
-        }
-        defer { close(descriptor) }
-        var dirStat = stat()
-        guard fstat(descriptor, &dirStat) == 0 else { return false }
-        guard (dirStat.st_mode & S_IFMT) == S_IFDIR else { return true }
+        var info = stat()
+        guard lstat(directory.path, &info) == 0 else { return errno == ENOENT }
+        guard (info.st_mode & S_IFMT) == S_IFDIR else { return true }
+        guard tightenPrivateDirectoryIfPresent(directory),
+            let names = try? FileManager.default.contentsOfDirectory(atPath: directory.path)
+        else { return false }
         var succeeded = true
-        if (dirStat.st_mode & 0o077) != 0 {
-            succeeded = (fchmod(descriptor, directoryMode) == 0) && succeeded
-        }
-        let names: [String]
-        do {
-            names = try FileManager.default.contentsOfDirectory(atPath: directory.path)
-        } catch {
-            return false
-        }
         for name in names
         where !tightenPrivateFileIfPresent(directory.appendingPathComponent(name)) {
             succeeded = false
@@ -118,19 +95,10 @@ enum PrivateFilePermissions {
         let parent = url.deletingLastPathComponent()
         let staged = parent.appendingPathComponent(
             ".\(url.lastPathComponent).\(UUID().uuidString).tmp")
-        let descriptor = open(
-            staged.path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, fileMode)
-        guard descriptor >= 0 else {
-            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
-        }
+        try createEmptyPrivateFile(at: staged)
         do {
-            let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
-            guard fchmod(descriptor, fileMode) == 0 else {
-                throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
-            }
-            if !data.isEmpty {
-                try handle.write(contentsOf: data)
-            }
+            let handle = try FileHandle(forWritingTo: staged)
+            try handle.write(contentsOf: data)
             try handle.close()
         } catch {
             try? FileManager.default.removeItem(at: staged)
