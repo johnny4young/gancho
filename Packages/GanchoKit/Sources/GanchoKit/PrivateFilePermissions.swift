@@ -7,6 +7,7 @@ import Foundation
 enum PrivateFilePermissions {
     static let directoryMode: mode_t = 0o700
     static let fileMode: mode_t = 0o600
+    private static let stagedSuffix = ".tmp"
 
     /// Creates `url` as `0700` and tightens an existing directory if its group
     /// or other permission bits are open.
@@ -54,13 +55,14 @@ enum PrivateFilePermissions {
     }
 
     /// Tightens an existing directory (`0700`) and all regular files directly
-    /// inside it (`0600`), including hidden sentinel files.
+    /// inside it (`0600`), including hidden sentinel files. False when `directory`
+    /// is a symlink: nothing behind it was tightened.
     @discardableResult
     static func tightenDirectoryContents(_ directory: URL) -> Bool {
         var info = stat()
         guard lstat(directory.path, &info) == 0 else { return errno == ENOENT }
-        guard (info.st_mode & S_IFMT) == S_IFDIR else { return true }
-        guard tightenPrivateDirectoryIfPresent(directory),
+        guard (info.st_mode & S_IFMT) == S_IFDIR,
+            tightenPrivateDirectoryIfPresent(directory),
             let names = try? FileManager.default.contentsOfDirectory(atPath: directory.path)
         else { return false }
         var succeeded = true
@@ -89,21 +91,42 @@ enum PrivateFilePermissions {
         }
     }
 
-    /// Atomically writes `data` to `url` with `0600` permissions from creation,
-    /// avoiding the default-umask window left by `Data.write(options: .atomic)`.
+    /// Atomically and durably writes `data` to `url` with `0600` permissions from
+    /// creation, avoiding the default-umask window left by `Data.write(options: .atomic)`.
     static func writePrivateAtomically(_ data: Data, to url: URL) throws {
         let parent = url.deletingLastPathComponent()
         let staged = parent.appendingPathComponent(
-            ".\(url.lastPathComponent).\(UUID().uuidString).tmp")
+            ".\(url.lastPathComponent).\(UUID().uuidString)\(stagedSuffix)")
         try createEmptyPrivateFile(at: staged)
         do {
             let handle = try FileHandle(forWritingTo: staged)
             try handle.write(contentsOf: data)
+            // Flush first, or a power loss can keep the rename and lose the bytes.
+            try handle.synchronize()
             try handle.close()
         } catch {
             try? FileManager.default.removeItem(at: staged)
             throw error
         }
         try AtomicFileReplace.publish(staged: staged, as: url)
+    }
+
+    /// Removes the staged files a killed process left in `directory`. Recent ones
+    /// may belong to a write still in progress.
+    static func removeAbandonedStagedFiles(
+        in directory: URL, olderThan cutoff: Date = Date(timeIntervalSinceNow: -3600)
+    ) {
+        let files =
+            (try? FileManager.default.contentsOfDirectory(
+                at: directory, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
+        for file in files
+        where file.lastPathComponent.hasPrefix(".")
+            && file.lastPathComponent.hasSuffix(stagedSuffix)
+        {
+            let modified = try? file.resourceValues(forKeys: [.contentModificationDateKey])
+                .contentModificationDate
+            guard let modified, modified < cutoff else { continue }
+            try? FileManager.default.removeItem(at: file)
+        }
     }
 }

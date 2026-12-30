@@ -138,7 +138,7 @@ public final class GRDBClipboardStore: ClipboardStore, ClipImporting {
             directory: directory.appendingPathComponent("blobs"),
             encryptionKeyData: blobEncryptionKeyData)
         try blobStore.encryptPlaintextFilesIfNeeded()
-        try blobStore.hardenPermissionsIfNeeded()
+        blobStore.hardenPermissionsIfNeeded()
         try generationLease.downgrade()
         self.init(
             writer: pool,

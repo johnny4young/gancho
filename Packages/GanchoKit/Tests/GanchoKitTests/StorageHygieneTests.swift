@@ -299,10 +299,10 @@ struct StorageHygieneTests {
         let permMarker = blobsDir.appendingPathComponent(BlobStore.permissionsMarker)
         try FileManager.default.removeItem(at: permMarker)
 
-        try store.blobsForMaintenance.hardenPermissionsIfNeeded(tighten: { _ in false })
+        store.blobsForMaintenance.hardenPermissionsIfNeeded(tighten: { _ in false })
         #expect(!FileManager.default.fileExists(atPath: permMarker.path))
 
-        try store.blobsForMaintenance.hardenPermissionsIfNeeded()
+        store.blobsForMaintenance.hardenPermissionsIfNeeded()
         #expect(try posixMode(of: permMarker) == 0o600)
         #expect(try posixMode(of: blobsDir) == 0o700)
     }
@@ -328,6 +328,59 @@ struct StorageHygieneTests {
                     "\(path) must stay locked while a store is open")
             }
         }
+    }
+
+    @Test("A symlinked blob directory never records a finished sweep")
+    func symlinkedBlobDirectoryLeavesNoMarker() throws {
+        let root = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let target = root.appendingPathComponent("target", isDirectory: true)
+        try FileManager.default.createDirectory(at: target, withIntermediateDirectories: true)
+        let link = root.appendingPathComponent("blobs", isDirectory: true)
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: target)
+
+        BlobStore(directory: link).hardenPermissionsIfNeeded()
+
+        #expect(
+            !FileManager.default.fileExists(
+                atPath: target.appendingPathComponent(BlobStore.permissionsMarker).path))
+    }
+
+    @Test("A blob directory that refuses the sentinels still opens the store")
+    func unwritableSentinelsDoNotFailTheOpen() async throws {
+        let dir = try makeTempDirectory()
+        let blobsDir = dir.appendingPathComponent("blobs", isDirectory: true)
+        defer {
+            _ = chmod(blobsDir.path, 0o700)
+            try? FileManager.default.removeItem(at: dir)
+        }
+        try FileManager.default.createDirectory(at: blobsDir, withIntermediateDirectories: true)
+        #expect(chmod(blobsDir.path, 0o500) == 0)
+
+        let store = try GRDBClipboardStore(directory: dir, passphrase: Self.hexPassphrase)
+        #expect(try await store.items().isEmpty)
+    }
+
+    @Test("The orphan sweep removes abandoned staged files and keeps fresh ones")
+    func orphanSweepRemovesAbandonedStagedFiles() throws {
+        let dir = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let blobs = BlobStore(directory: dir)
+        let hash = try blobs.write(Self.tinyPNG)
+        let thumbsDir = dir.appendingPathComponent("thumbnails", isDirectory: true)
+
+        let abandoned = [dir, thumbsDir].map { $0.appendingPathComponent(".old.\(UUID()).tmp") }
+        let fresh = dir.appendingPathComponent(".fresh.\(UUID()).tmp")
+        for file in abandoned + [fresh] { try Data("clip".utf8).write(to: file) }
+        for file in abandoned {
+            try FileManager.default.setAttributes(
+                [.modificationDate: Date(timeIntervalSinceNow: -7200)], ofItemAtPath: file.path)
+        }
+
+        #expect(blobs.removeAll(except: [hash]) == 0)
+        for file in abandoned { #expect(!FileManager.default.fileExists(atPath: file.path)) }
+        #expect(FileManager.default.fileExists(atPath: fresh.path))
+        #expect(try blobs.read(hash: hash) == Self.tinyPNG)
     }
 
     @Test("Permission tightening skips symlinks without altering target modes")

@@ -99,7 +99,7 @@ import GRDB
                 // x'…' literal — or every sealed blob/thumbnail is lost.
                 encryptionKeyData: BlobStore.encryptionKeyData(for: passphrase))
             try blobStore.encryptPlaintextFilesIfNeeded()
-            try blobStore.hardenPermissionsIfNeeded()
+            blobStore.hardenPermissionsIfNeeded()
             try generationLease.downgrade()
             let store = GRDBClipboardStore(
                 writer: pool, blobs: blobStore, generationLease: generationLease)

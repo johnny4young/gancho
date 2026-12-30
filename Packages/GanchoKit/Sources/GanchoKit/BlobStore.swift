@@ -182,16 +182,17 @@ public struct BlobStore: Sendable {
         try encryptPlaintextFiles(in: directory)
         try encryptPlaintextFiles(in: thumbnailDirectory)
         try PrivateFilePermissions.ensurePrivateDirectory(directory)
-        try PrivateFilePermissions.writePrivateAtomically(Data(), to: marker)
+        // Best effort: without the marker the next open just scans again.
+        try? PrivateFilePermissions.writePrivateAtomically(Data(), to: marker)
     }
 
     /// Tightens `blobs/`, `blobs/thumbnails/`, `blobs/reviewed-images/`,
     /// `blobs/reviewed-images/thumbnails/`, and existing regular files to
     /// `0700`/`0600`. Writes the sentinel only when every sweep succeeds so
-    /// transient errors retry on the next open.
+    /// transient errors retry on the next open instead of failing this one.
     func hardenPermissionsIfNeeded(
         tighten: (URL) -> Bool = PrivateFilePermissions.tightenDirectoryContents
-    ) throws {
+    ) {
         let marker = directory.appendingPathComponent(Self.permissionsMarker)
         let targetDirectories = [
             directory,
@@ -205,13 +206,13 @@ public struct BlobStore: Sendable {
             }
             return
         }
-        try PrivateFilePermissions.ensurePrivateDirectory(directory)
+        try? PrivateFilePermissions.ensurePrivateDirectory(directory)
         var allSucceeded = true
         for target in targetDirectories where !tighten(target) {
             allSucceeded = false
         }
         guard allSucceeded else { return }
-        try PrivateFilePermissions.writePrivateAtomically(Data(), to: marker)
+        try? PrivateFilePermissions.writePrivateAtomically(Data(), to: marker)
     }
 
     /// Sweeps every blob whose hash is NOT in `referenced` (and its cached
@@ -228,6 +229,9 @@ public struct BlobStore: Sendable {
         {
             delete(hash: name)
             removed += 1
+        }
+        for staged in [directory, thumbnailDirectory] {
+            PrivateFilePermissions.removeAbandonedStagedFiles(in: staged)
         }
         return removed
     }
