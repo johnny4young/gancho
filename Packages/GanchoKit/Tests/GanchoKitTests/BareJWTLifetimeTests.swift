@@ -25,9 +25,12 @@ struct BareJWTLifetimeTests {
         return store
     }
 
-    private func clip(sensitive: Bool = false, expiresIn: TimeInterval?) -> ClipItem {
+    private func clip(
+        createdAt: Date = .now, sensitive: Bool = false, expiresIn: TimeInterval?
+    ) -> ClipItem {
         ClipItem(
-            kind: .jwt, preview: "●●●●", contentHash: "jwt", isSensitive: sensitive,
+            createdAt: createdAt, kind: .jwt, preview: "●●●●", contentHash: "jwt",
+            isSensitive: sensitive,
             expiresAt: expiresIn.map { Date.now.addingTimeInterval($0) })
     }
 
@@ -44,7 +47,8 @@ struct BareJWTLifetimeTests {
         arguments: Curation.allCases, [false, true])
     func lettingGo(curation: Curation, sensitive: Bool) async throws {
         let store = try makeMigratedStore()
-        let item = clip(sensitive: sensitive, expiresIn: -7_200)
+        let createdAt = Date.now.addingTimeInterval(-400 * 86_400)
+        let item = clip(createdAt: createdAt, sensitive: sensitive, expiresIn: -7_200)
         try await store.insert(item, content: .text("synthetic"))
         let board = try await store.createPinboard(name: "Work").id
         switch curation {
@@ -72,7 +76,8 @@ struct BareJWTLifetimeTests {
         #expect(try await store.items().map(\.id) == (sensitive ? [] : [item.id]))
         if !sensitive {
             _ = try await RetentionEngine(store: store).runPurge(
-                policy: RetentionPolicy(global: .never))
+                policy: RetentionPolicy(global: .day))
+            _ = try await TierEnforcement(store: store).enforce(tier: .free)
             #expect(try await store.count() == 1)
         }
     }
@@ -119,6 +124,84 @@ struct BareJWTLifetimeTests {
         }
         try await store.setPinned(id: item.id, false)
         #expect(isFresh(try await remaining(item.id, in: store)))
+    }
+
+    enum Cleanup: CaseIterable {
+        case globalWindow, kindWindow, freeAge, freeCount
+
+        var policy: RetentionPolicy? {
+            // A long sensitive lifetime, so the window is what removes the flagged clip.
+            let lifetime: TimeInterval = 1_000 * 86_400
+            return switch self {
+            case .globalWindow: RetentionPolicy(global: .day, sensitiveLifetime: lifetime)
+            case .kindWindow:
+                RetentionPolicy(
+                    global: .never, perKind: [.jwt: .day, .text: .day], sensitiveLifetime: lifetime)
+            case .freeAge, .freeCount: nil
+            }
+        }
+    }
+
+    @Test(
+        "Only an unflagged JWT with time left outlasts a cleanup, until its date",
+        arguments: Cleanup.allCases)
+    func runningLifetimeOutlastsCleanups(cleanup: Cleanup) async throws {
+        let store = try makeMigratedStore()
+        let now = Date.now
+        // Old enough for the windows; for the count, only older than the rows that fill it.
+        let createdAt = now.addingTimeInterval(cleanup == .freeCount ? -60 : -400 * 86_400)
+        func item(
+            _ name: String, kind: ClipContentKind = .jwt, sensitive: Bool = false,
+            expiresIn: TimeInterval?
+        ) -> ClipItem {
+            ClipItem(
+                createdAt: createdAt, kind: kind, preview: name, contentHash: name,
+                isSensitive: sensitive, expiresAt: expiresIn.map { now.addingTimeInterval($0) })
+        }
+        let items = [
+            item("running", expiresIn: 600), item("expired", expiresIn: -60),
+            item("no expiry", expiresIn: nil), item("text", kind: .text, expiresIn: 600),
+            item("sensitive", sensitive: true, expiresIn: 600)
+        ]
+        for item in items { try await store.insert(item, content: .text("synthetic")) }
+
+        func remainingNames(at now: Date) async throws -> Set<String> {
+            if let policy = cleanup.policy {
+                _ = try await RetentionEngine(store: store).runPurge(policy: policy, now: now)
+            } else {
+                _ = try await TierEnforcement(store: store).enforce(tier: .free, now: now)
+            }
+            return try await store.writer.read {
+                try String.fetchSet(
+                    $0, sql: "SELECT preview FROM clip WHERE isArchived = 0 AND preview != ''")
+            }
+        }
+        if cleanup == .freeCount {
+            try await store.writer.write { db in
+                try db.execute(
+                    sql: """
+                        WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?)
+                        INSERT INTO clip (id, createdAt, updatedAt, kind, title, preview, contentHash,
+                            isPinned, isSensitive, isArchived, isSnippet, uses)
+                        SELECT 'fill-' || i, ?, ?, 'text', '', '', 'fill-' || i, 0, 0, 0, 0, 0 FROM n
+                        """,
+                    arguments: [FreeTierLimits.historyItems, now, now])
+            }
+        }
+
+        // Free never archives a flagged clip.
+        let flagged: Set<String> = cleanup.policy == nil ? ["sensitive"] : []
+        #expect(try await remainingNames(at: now) == flagged.union(["running"]))
+        #expect(try await remainingNames(at: now.addingTimeInterval(601)) == flagged)
+
+        guard let policy = cleanup.policy else { return }
+        for item in items {
+            let reason = policy.purgeReason(
+                kind: item.kind, createdAt: item.createdAt, expiresAt: item.expiresAt,
+                isPinned: false, isSnippet: false, isSensitive: item.isSensitive, isInBoard: false,
+                now: now)
+            #expect((reason == nil) == (item.preview == "running"), "\(item.preview)")
+        }
     }
 
     private struct Row {

@@ -44,8 +44,10 @@ masked-kind records are retracted via tombstone on migration or inbound apply.
 Freshly captured bare JWTs receive a 30-minute default local expiry while
 keeping `isSensitive = false` so local Decode JWT stays usable until expiry.
 Copying one again renews it. A pin, a board or a snippet keeps it past that date,
-and the 30 minutes restart when the last of those is removed. The upgrade gives
-the same lifetime to bare JWTs already in history that nothing keeps.
+and the 30 minutes restart when the last of those is removed. Until they pass, no
+history limit removes or hides the token, so one let go after its history limit
+stays up to 30 minutes longer than that limit allows. The upgrade gives the same
+lifetime to bare JWTs already in history that nothing keeps.
 Protected clips have no iCloud record, so deleting one is per device: a copy that
 synced to another device before this rule stays there until it is deleted or
 expires on that device.

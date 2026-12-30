@@ -18,9 +18,10 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
   others.
 - **JWTs leave your history after 30 minutes** (macOS, iOS): a token you copy
   expires on its own, and copying it again renews it. Pin it, put it on a board or
-  save it as a snippet to keep it; the 30 minutes start over when you undo that.
-  Tokens already in your history that you have not kept expire 30 minutes after
-  the update.
+  save it as a snippet to keep it; the 30 minutes start over when you undo that,
+  even if the token is older than your history limit, so it can outlast that limit
+  by up to 30 minutes. Tokens already in your history that you have not kept
+  expire 30 minutes after the update.
 
 ### Fixed
 

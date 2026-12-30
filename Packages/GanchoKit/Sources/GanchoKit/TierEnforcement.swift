@@ -3,8 +3,9 @@ import GRDB
 
 /// Applies free-plan ceilings WITHOUT deleting anything: overflow rows are
 /// archived (hidden from lists/search, still exported, still on disk) and
-/// released the moment the tier turns Pro. Pins, board members, and
-/// sensitive items are never archived (sensitive ones expire on their own).
+/// released the moment the tier turns Pro. Pins, board members, sensitive
+/// items and JWTs with time left are never archived (the last two expire on
+/// their own).
 public struct TierEnforcement: Sendable {
     public struct Summary: Sendable, Equatable {
         public var archived: Int
@@ -49,9 +50,9 @@ public struct TierEnforcement: Sendable {
                         UPDATE clip SET isArchived = 1
                         WHERE isArchived = 0 AND isPinned = 0 AND isSnippet = 0
                           AND isSensitive = 0 AND id NOT IN (SELECT clipID FROM clip_board)
-                          AND createdAt < ?
+                          AND createdAt < ? AND \(BareJWTLifetime.isNotRunningSQL)
                         """,
-                    arguments: [cutoff])
+                    arguments: [cutoff, now])
                 summary.archived = db.changesCount
 
                 try db.execute(
@@ -62,11 +63,12 @@ public struct TierEnforcement: Sendable {
                             WHERE isArchived = 0 AND isPinned = 0 AND isSnippet = 0
                               AND isSensitive = 0
                               AND id NOT IN (SELECT clipID FROM clip_board)
+                              AND \(BareJWTLifetime.isNotRunningSQL)
                             ORDER BY createdAt DESC
                             LIMIT -1 OFFSET ?
                         )
                         """,
-                    arguments: [FreeTierLimits.historyItems])
+                    arguments: [now, FreeTierLimits.historyItems])
                 summary.archived += db.changesCount
             }
             return summary

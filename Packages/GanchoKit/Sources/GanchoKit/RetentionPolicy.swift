@@ -83,6 +83,11 @@ public struct RetentionPolicy: Sendable, Equatable, Codable {
         }
         if isPinned || isInBoard { return nil }
         if let expiresAt, expiresAt <= now { return .explicitExpiry }
+        if BareJWTLifetime.isRunning(
+            kind: kind, isSensitive: isSensitive, expiresAt: expiresAt, now: now)
+        {
+            return nil
+        }
         if let cutoff = cutoff(for: kind, now: now), createdAt <= cutoff {
             return .window
         }
