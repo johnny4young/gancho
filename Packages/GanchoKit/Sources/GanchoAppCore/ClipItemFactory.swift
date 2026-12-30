@@ -16,6 +16,11 @@ import GanchoKit
 /// inputs, the same content mapping, and the same sensitive branch that stores
 /// a flagged rich clip's plain `.text` instead of its `.rtf` binary.
 public enum ClipItemFactory {
+    /// Default lifetime for freshly captured bare JWTs (30 minutes). Keeps
+    /// Decode JWT usable locally without leaving bearer tokens in history for
+    /// a full global retention window.
+    public static let defaultJWTLifetime: TimeInterval = 1_800
+
     /// Capture payload → classified, normalized, sensitivity-decorated clip
     /// plus its full content for the store.
     ///
@@ -30,6 +35,8 @@ public enum ClipItemFactory {
         detectSecrets: Bool = true,
         secretPolicy: SecretDetectionPolicy = .default,
         precomputedKind: ClipContentKind? = nil,
+        jwtLifetime: TimeInterval? = ClipItemFactory.defaultJWTLifetime,
+        now: Date = .now,
         sourceDeviceName: String?
     ) -> (ClipItem, ClipContent?) {
         switch capture.payload {
@@ -56,6 +63,7 @@ public enum ClipItemFactory {
                 text: text, capture: capture, classifier: classifier, detector: detector,
                 sensitiveLifetime: sensitiveLifetime, detectSecrets: detectSecrets,
                 secretPolicy: secretPolicy, precomputedKind: precomputedKind,
+                jwtLifetime: jwtLifetime, now: now,
                 sourceDeviceName: sourceDeviceName)
             return (
                 item,
@@ -67,6 +75,7 @@ public enum ClipItemFactory {
                 text: text, capture: capture, classifier: classifier, detector: detector,
                 sensitiveLifetime: sensitiveLifetime, detectSecrets: detectSecrets,
                 secretPolicy: secretPolicy, precomputedKind: precomputedKind,
+                jwtLifetime: jwtLifetime, now: now,
                 sourceDeviceName: sourceDeviceName)
             return (item, .text(ContentNormalizer.canonicalText(text, kind: item.kind)))
         }
@@ -77,6 +86,8 @@ public enum ClipItemFactory {
         detector: SensitiveDataDetector, sensitiveLifetime: TimeInterval,
         detectSecrets: Bool = true, secretPolicy: SecretDetectionPolicy = .default,
         precomputedKind: ClipContentKind? = nil,
+        jwtLifetime: TimeInterval? = ClipItemFactory.defaultJWTLifetime,
+        now: Date = .now,
         sourceDeviceName: String?
     ) -> ClipItem {
         var kind = precomputedKind ?? classifier.classify(text)
@@ -107,11 +118,14 @@ public enum ClipItemFactory {
         if kind.prefersMaskedPreview {
             item.preview = SensitiveMasking.maskedPreview(for: canonical)
         }
+        if kind == .jwt, let jwtLifetime {
+            item.expiresAt = now.addingTimeInterval(jwtLifetime)
+        }
         // Intelligence toggle off ⇒ skip secret detection. The password-manager
         // veto (ConcealedType, pre-read) is separate and stays.
         guard detectSecrets else { return item }
         return SensitiveIngestionPolicy.decorate(
             item, finding: detector.detect(canonical, policy: secretPolicy),
-            originalText: canonical, sensitiveLifetime: sensitiveLifetime)
+            originalText: canonical, sensitiveLifetime: sensitiveLifetime, now: now)
     }
 }

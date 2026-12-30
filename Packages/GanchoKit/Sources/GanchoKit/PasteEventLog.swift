@@ -53,12 +53,6 @@ public enum PasteEventLog {
                     """)
         }
     }
-
-    /// `kind NOT IN (…)` over the masked kinds, for the clip join.
-    static var maskedKindsSQL: String {
-        ClipContentKind.allCases.filter(\.prefersMaskedPreview)
-            .map { "'\($0.rawValue)'" }.joined(separator: ", ")
-    }
 }
 
 extension GRDBClipboardStore: PasteEventLogging {
@@ -74,8 +68,7 @@ extension GRDBClipboardStore: PasteEventLogging {
                     sql: """
                         INSERT INTO paste_event (clipID, targetBundleID, pastedAt)
                         SELECT id, ?, ? FROM clip
-                        WHERE id = ? AND isSensitive = 0
-                            AND kind NOT IN (\(PasteEventLog.maskedKindsSQL))
+                        WHERE id = ? AND \(ClipSafePresentation.isUnprotectedSQL())
                         """,
                     arguments: [targetBundleID, date, id.uuidString])
             }
@@ -92,7 +85,7 @@ extension GRDBClipboardStore: PasteEventLogging {
                     SELECT e.clipID, e.pastedAt FROM paste_event e
                     JOIN clip c ON c.id = e.clipID
                     WHERE e.targetBundleID = ? AND e.pastedAt >= ? AND c.isArchived = 0
-                        AND c.isSensitive = 0 AND c.kind NOT IN (\(PasteEventLog.maskedKindsSQL))
+                        AND \(ClipSafePresentation.isUnprotectedSQL(alias: "c"))
                     ORDER BY e.pastedAt DESC LIMIT ?
                     """,
                 arguments: [targetBundleID, cutoff, PasteEventLog.readLimit]

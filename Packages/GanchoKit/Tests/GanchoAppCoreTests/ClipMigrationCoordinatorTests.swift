@@ -113,6 +113,28 @@ struct ClipMigrationCoordinatorTests {
         #expect(!imported.isSensitive)
     }
 
+    @Test("An imported bare JWT stays masked without receiving the 30-minute capture expiry")
+    func importedBareJWTHasNoCaptureExpiry() async throws {
+        let jwt =
+            "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9"
+            + ".eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IkpvaG4gRG9lIn0"
+            + ".SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c"
+        let store = InMemoryClipboardStore()
+        let coordinator = ClipMigrationCoordinator()
+        let document = ClipImporter.Document(candidates: [.init(text: jwt)])
+
+        let plan = try await coordinator.preview(
+            document, sourceName: "migration.csv",
+            configuration: .init(retentionPolicy: .init(sensitiveLifetime: 90)), store: store)
+        _ = try await coordinator.execute(plan, store: store, syncEngine: ImportSyncSpy())
+
+        let imported = try #require(await store.items().first)
+        #expect(imported.kind == .jwt)
+        #expect(!imported.isSensitive)
+        #expect(imported.expiresAt == nil)
+        #expect(imported.preview.hasPrefix("●●●●"))
+    }
+
     @Test("A secret in source metadata does not shorten ordinary content retention")
     func sensitiveTitleProtectsMetadataOnly() async throws {
         let store = InMemoryClipboardStore()

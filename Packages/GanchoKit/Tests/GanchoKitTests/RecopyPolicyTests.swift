@@ -41,4 +41,35 @@ struct RecopyPolicyTests {
         #expect(secret.expiresAt == now.addingTimeInterval(-60))
         #expect(secret.createdAt == now.addingTimeInterval(-3_600))
     }
+
+    @Test(
+        "Recopying an un-expiring protected row adopts the incoming expiry without extending a live one"
+    )
+    func protectedRowAdoptsMissingExpiry() {
+        let legacyJWT = RecopyPolicy.resolve(
+            existingCreatedAt: now.addingTimeInterval(-3_600), existingExpiresAt: nil,
+            isSensitive: false, requiresMasking: true,
+            incomingCreatedAt: now, incomingExpiresAt: now.addingTimeInterval(1_800), now: now)
+        #expect(legacyJWT.expiresAt == now.addingTimeInterval(1_800))
+
+        let liveJWT = RecopyPolicy.resolve(
+            existingCreatedAt: now.addingTimeInterval(-60),
+            existingExpiresAt: now.addingTimeInterval(600),
+            isSensitive: false, requiresMasking: true,
+            incomingCreatedAt: now, incomingExpiresAt: now.addingTimeInterval(1_800), now: now)
+        #expect(liveJWT.expiresAt == now.addingTimeInterval(600))
+
+        let expiredJWT = RecopyPolicy.resolve(
+            existingCreatedAt: now.addingTimeInterval(-3_600),
+            existingExpiresAt: now.addingTimeInterval(-60),
+            isSensitive: false, requiresMasking: true,
+            incomingCreatedAt: now, incomingExpiresAt: now.addingTimeInterval(1_800), now: now)
+        #expect(expiredJWT.expiresAt == now.addingTimeInterval(1_800))
+
+        let plain = RecopyPolicy.resolve(
+            existingCreatedAt: now.addingTimeInterval(-3_600), existingExpiresAt: nil,
+            isSensitive: false, requiresMasking: false,
+            incomingCreatedAt: now, incomingExpiresAt: now.addingTimeInterval(1_800), now: now)
+        #expect(plain.expiresAt == nil)
+    }
 }

@@ -77,41 +77,52 @@ struct ClipItemFactoryTests {
         #expect(content == .fileReferences(["/tmp/report.pdf", "/tmp/notes.txt"]))
     }
 
-    @Test("A bare JWT masks its stored preview but stays a usable, kept clip")
-    func bareJWTMaskedButNotSensitive() {
-        // The classic HS256 example token: the classifier tags it `.jwt`, but
-        // the secret detector has no JWT category, so it is NOT flagged
-        // sensitive. Its stored preview must still be masked (the list row and
-        // large preview render `preview` in the clear), while the clip stays
-        // non-sensitive and un-expired so "Decode JWT" and paste keep working.
+    @Test("A bare JWT masks its stored preview and receives a 30-minute default expiry")
+    func bareJWTMaskedButNotSensitive() throws {
+        // The classifier tags a bare JWT as `.jwt` and masks its stored preview
+        // while keeping `isSensitive = false` so local Decode JWT keeps working
+        // until the short default expiry runs out.
         let jwt =
             "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9"
             + ".eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IkpvaG4gRG9lIn0"
             + ".SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c"
-        let (item, content) = make(PasteboardCapture(text: jwt))
+        let fixedNow = Date(timeIntervalSince1970: 1_750_000_000)
+        let (item, content) = ClipItemFactory.make(
+            from: PasteboardCapture(text: jwt), classifier: classifier, detector: detector,
+            sensitiveLifetime: 600, now: fixedNow, sourceDeviceName: nil)
 
         #expect(item.kind == .jwt)
         #expect(!item.isSensitive)
-        #expect(item.expiresAt == nil, "a deliberately copied JWT is kept, not auto-expired")
+        #expect(item.expiresAt == fixedNow.addingTimeInterval(ClipItemFactory.defaultJWTLifetime))
         #expect(item.preview.hasPrefix("●●●●"))
         #expect(!item.preview.contains("eyJ"), "the token never appears in the stored preview")
-        // The full token is still stored so Decode JWT / paste operate on it.
         #expect(content == .text(jwt))
     }
 
-    @Test("A bare JWT is masked even with secret detection off")
+    @Test("A bare JWT is masked and bounded even with secret detection off")
     func bareJWTMaskedWithDetectionOff() {
-        // The mask is classifier-driven (the kind is known deterministically),
-        // so it does not depend on the Intelligence secret-detection toggle.
         let jwt =
             "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9"
             + ".eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IkpvaG4gRG9lIn0"
             + ".SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c"
-        let (item, _) = make(PasteboardCapture(text: jwt), detectSecrets: false)
+        let fixedNow = Date(timeIntervalSince1970: 1_750_000_000)
+        let (item, _) = ClipItemFactory.make(
+            from: PasteboardCapture(text: jwt), classifier: classifier, detector: detector,
+            sensitiveLifetime: 600, detectSecrets: false, now: fixedNow, sourceDeviceName: nil)
 
         #expect(item.kind == .jwt)
+        #expect(!item.isSensitive)
+        #expect(item.expiresAt == fixedNow.addingTimeInterval(ClipItemFactory.defaultJWTLifetime))
         #expect(item.preview.hasPrefix("●●●●"))
         #expect(!item.preview.contains("eyJ"))
+    }
+
+    @Test("Dotted non-JWT text stays ordinary text with no JWT expiry")
+    func dottedNonJWTTextHasNoExpiry() {
+        let (item, _) = make(PasteboardCapture(text: "alpha.beta.gamma"))
+        #expect(item.kind == .text)
+        #expect(!item.isSensitive)
+        #expect(item.expiresAt == nil)
     }
 
     @Test("detectSecrets:false leaves a secret-looking clip un-flagged")

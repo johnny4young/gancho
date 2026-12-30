@@ -89,6 +89,27 @@ struct CKSyncEngineAdapterTests {
         #expect(await adapter.hasLiveEngine == false)
     }
 
+    @Test(
+        "enqueue skips bare JWTs, credit cards, and sensitive clips without marking upload intent")
+    func enqueueSkipsMaskedKinds() async {
+        let store = RecordingStore()
+        let adapter = makeAdapter(store: store)
+        await adapter.stop()
+
+        let jwt = ClipItem(kind: .jwt, preview: "●●●● w5c", contentHash: "jwt", isSensitive: false)
+        let card = ClipItem(
+            kind: .creditCard, preview: "●●●● 1111", contentHash: "card", isSensitive: false)
+        let secret = ClipItem(
+            kind: .secret, preview: "●●●● 4Q2v", contentHash: "sec", isSensitive: false)
+        let flagged = ClipItem(
+            kind: .text, preview: "●●●●", contentHash: "flag", isSensitive: true)
+        let plain = ClipItem(kind: .text, preview: "hello", contentHash: "plain")
+
+        await adapter.enqueue([jwt, card, secret, flagged, plain])
+
+        #expect(await store.markedNeedsUploadIDs == [plain.id])
+    }
+
     @Test("A titled clip record applies — the enrichment fruit reaches the store")
     func titledRecordApplies() async throws {
         let store = RecordingStore()
@@ -272,6 +293,7 @@ private actor RecordingStore: SyncLocalStore {
     private(set) var membershipSets: [Set<UUID>] = []
     private(set) var clipDeletions: [String] = []
     private(set) var boardDeletions: [String] = []
+    private(set) var markedNeedsUploadIDs: [UUID] = []
     private var applyResult = true
     private var applyError: Error?
     private var needsUploadError: Error?
@@ -315,6 +337,7 @@ private actor RecordingStore: SyncLocalStore {
     func systemFields(for id: UUID) async throws -> Data? { nil }
     func markNeedsUpload(id: UUID) async throws {
         if let needsUploadError { throw needsUploadError }
+        markedNeedsUploadIDs.append(id)
     }
     func clearTombstone(recordID: String) async throws {}
     func forgetAllSyncFields() async throws {}
