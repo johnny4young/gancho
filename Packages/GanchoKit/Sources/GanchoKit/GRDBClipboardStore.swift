@@ -27,6 +27,70 @@ extension GRDBClipboardStore {
             .deletingLastPathComponent()
     }
 
+    #if SQLITE_HAS_CODEC
+        /// Re-encrypts a pre-encryption plaintext database in place.
+        ///
+        /// Older installs wrote `gancho.sqlite` unencrypted. On the first launch
+        /// of an encrypting build we detect that file by its plaintext SQLite
+        /// magic header, export it into a sibling encrypted database with
+        /// `sqlcipher_export` (copying every table, index, and FTS row), and swap
+        /// it in. No clip is lost. A no-op on a fresh install (no file) or an
+        /// already-encrypted store (random header bytes).
+        static func encryptPlaintextStoreIfNeeded(
+            at path: String,
+            passphrase: String,
+            expectedCipherMajor: Int = SQLCipherKeying.expectedMajorVersion
+        ) throws {
+            try SQLCipherKeying.verifyLinkedCipherVersion(expectedMajor: expectedCipherMajor)
+            let fileManager = FileManager.default
+            let encryptedPath = path + ".encrypting"
+            // An earlier swap that stopped after dropping the plaintext file
+            // left the finished export behind: publish it instead of starting
+            // over with an empty store.
+            if !fileManager.fileExists(atPath: path), fileManager.fileExists(atPath: encryptedPath)
+            {
+                try? fileManager.removeItem(atPath: path + "-wal")
+                try? fileManager.removeItem(atPath: path + "-shm")
+                try fileManager.moveItem(atPath: encryptedPath, toPath: path)
+                PrivateFilePermissions.tightenDatabaseFiles(at: path)
+                return
+            }
+            guard fileManager.fileExists(atPath: path) else { return }  // fresh install
+
+            // A plaintext database starts with the 16-byte SQLite magic header;
+            // an encrypted one has random bytes there (we keep no plaintext header).
+            guard let handle = FileHandle(forReadingAtPath: path) else { return }
+            let header = try handle.read(upToCount: 16)
+            try handle.close()
+            guard header == Data("SQLite format 3\u{0}".utf8) else { return }  // already encrypted
+
+            try? fileManager.removeItem(atPath: encryptedPath)
+            // Scope the plaintext connection so it closes before the file swap.
+            do {
+                let plaintext = try DatabaseQueue(path: path)
+                try plaintext.inDatabase { db in
+                    // Hex key has no quotes; escape defensively all the same.
+                    let quotedPath = encryptedPath.replacingOccurrences(of: "'", with: "''")
+                    let quotedKey = passphrase.replacingOccurrences(of: "'", with: "''")
+                    try db.execute(
+                        sql: "ATTACH DATABASE '\(quotedPath)' AS encrypted KEY '\(quotedKey)'")
+                    try SQLCipherKeying.configureAttachedExport(
+                        db, alias: "encrypted", expectedMajor: expectedCipherMajor)
+                    try db.execute(sql: "SELECT sqlcipher_export('encrypted')")
+                    try db.execute(sql: "DETACH DATABASE encrypted")
+                }
+            }
+
+            // Drop the old database's WAL/SHM first so they can never pair
+            // with the encrypted file, then swap it in with one rename: the
+            // plaintext file stays in place until the export replaces it.
+            try? fileManager.removeItem(atPath: path + "-wal")
+            try? fileManager.removeItem(atPath: path + "-shm")
+            try AtomicFileReplace.publish(
+                staged: URL(fileURLWithPath: encryptedPath), as: URL(fileURLWithPath: path))
+            PrivateFilePermissions.tightenDatabaseFiles(at: path)
+        }
+    #endif
 }
 
 // This class owns the database handle and core query/write surface. Canonical
@@ -78,7 +142,7 @@ public final class GRDBClipboardStore: ClipboardStore, ClipImporting {
                 try SQLCipherKeying.verifyLinkedCipherVersion(expectedMajor: expectedCipherMajor)
             }
         #endif
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try PrivateFilePermissions.ensurePrivateDirectory(directory)
         let generationLease = try StoreGenerationRecovery.openLease(
             in: directory, checkingPlaintextConversion: passphrase != nil)
         let dbPath = directory.appendingPathComponent("gancho.sqlite").path
@@ -121,9 +185,15 @@ public final class GRDBClipboardStore: ClipboardStore, ClipImporting {
                 }
                 blobEncryptionKeyData = BlobStore.encryptionKeyData(for: passphrase)
             } else {
+                configuration.prepareDatabase { db in
+                    try SQLiteHygiene.configure(db)
+                }
                 blobEncryptionKeyData = nil
             }
         #else
+            configuration.prepareDatabase { db in
+                try SQLiteHygiene.configure(db)
+            }
             blobEncryptionKeyData = nil
         #endif
 
@@ -132,10 +202,12 @@ public final class GRDBClipboardStore: ClipboardStore, ClipImporting {
         generationLease.prepare(&configuration)
         let pool = try DatabasePool(path: dbPath, configuration: configuration)
         try GanchoDatabaseMigrator.make().migrate(pool)
+        PrivateFilePermissions.tightenStoreFiles(in: directory, dbPath: dbPath)
         let blobStore = BlobStore(
             directory: directory.appendingPathComponent("blobs"),
             encryptionKeyData: blobEncryptionKeyData)
         try blobStore.encryptPlaintextFilesIfNeeded()
+        try blobStore.hardenPermissionsIfNeeded()
         try generationLease.downgrade()
         self.init(
             writer: pool,
@@ -167,69 +239,6 @@ public final class GRDBClipboardStore: ClipboardStore, ClipImporting {
     ) -> Bool {
         environment["GANCHO_RAWKEY_ADOPT"] == "1"
     }
-
-    #if SQLITE_HAS_CODEC
-        /// Re-encrypts a pre-encryption plaintext database in place.
-        ///
-        /// Older installs wrote `gancho.sqlite` unencrypted. On the first launch
-        /// of an encrypting build we detect that file by its plaintext SQLite
-        /// magic header, export it into a sibling encrypted database with
-        /// `sqlcipher_export` (copying every table, index, and FTS row), and swap
-        /// it in. No clip is lost. A no-op on a fresh install (no file) or an
-        /// already-encrypted store (random header bytes).
-        static func encryptPlaintextStoreIfNeeded(
-            at path: String,
-            passphrase: String,
-            expectedCipherMajor: Int = SQLCipherKeying.expectedMajorVersion
-        ) throws {
-            try SQLCipherKeying.verifyLinkedCipherVersion(expectedMajor: expectedCipherMajor)
-            let fileManager = FileManager.default
-            let encryptedPath = path + ".encrypting"
-            // An earlier swap that stopped after dropping the plaintext file
-            // left the finished export behind: publish it instead of starting
-            // over with an empty store.
-            if !fileManager.fileExists(atPath: path), fileManager.fileExists(atPath: encryptedPath)
-            {
-                try? fileManager.removeItem(atPath: path + "-wal")
-                try? fileManager.removeItem(atPath: path + "-shm")
-                try fileManager.moveItem(atPath: encryptedPath, toPath: path)
-                return
-            }
-            guard fileManager.fileExists(atPath: path) else { return }  // fresh install
-
-            // A plaintext database starts with the 16-byte SQLite magic header;
-            // an encrypted one has random bytes there (we keep no plaintext header).
-            guard let handle = FileHandle(forReadingAtPath: path) else { return }
-            let header = try handle.read(upToCount: 16)
-            try handle.close()
-            guard header == Data("SQLite format 3\u{0}".utf8) else { return }  // already encrypted
-
-            try? fileManager.removeItem(atPath: encryptedPath)
-            // Scope the plaintext connection so it closes before the file swap.
-            do {
-                let plaintext = try DatabaseQueue(path: path)
-                try plaintext.inDatabase { db in
-                    // Hex key has no quotes; escape defensively all the same.
-                    let quotedPath = encryptedPath.replacingOccurrences(of: "'", with: "''")
-                    let quotedKey = passphrase.replacingOccurrences(of: "'", with: "''")
-                    try db.execute(
-                        sql: "ATTACH DATABASE '\(quotedPath)' AS encrypted KEY '\(quotedKey)'")
-                    try SQLCipherKeying.configureAttachedExport(
-                        db, alias: "encrypted", expectedMajor: expectedCipherMajor)
-                    try db.execute(sql: "SELECT sqlcipher_export('encrypted')")
-                    try db.execute(sql: "DETACH DATABASE encrypted")
-                }
-            }
-
-            // Drop the old database's WAL/SHM first so they can never pair
-            // with the encrypted file, then swap it in with one rename: the
-            // plaintext file stays in place until the export replaces it.
-            try? fileManager.removeItem(atPath: path + "-wal")
-            try? fileManager.removeItem(atPath: path + "-shm")
-            try AtomicFileReplace.publish(
-                staged: URL(fileURLWithPath: encryptedPath), as: URL(fileURLWithPath: path))
-        }
-    #endif
 
     init(writer: any DatabaseWriter, blobs: BlobStore, generationLease: StoreGenerationLease?) {
         self.writer = writer

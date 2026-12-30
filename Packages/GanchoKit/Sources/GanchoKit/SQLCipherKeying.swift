@@ -69,6 +69,7 @@ public enum SQLCipherKeying: Sendable {
             try validateCipherVersion(version, expectedMajor: expectedMajor)
             try db.usePassphrase(key)
             try db.execute(sql: "PRAGMA cipher_compatibility = \(expectedMajor)")
+            try SQLiteHygiene.configure(db)
         }
 
         /// Pins the attached destination database's SQLCipher format before
@@ -84,6 +85,18 @@ public enum SQLCipherKeying: Sendable {
             try db.execute(sql: "PRAGMA \(alias).cipher_compatibility = \(expectedMajor)")
         }
     #endif
+}
+
+/// Shared connection-level SQLite storage hygiene applied to every writable
+/// store connection, whether SQLCipher-encrypted or plaintext.
+enum SQLiteHygiene {
+    /// Overwrites freed pages with zeros on writable connections. Skipped on
+    /// read-only / `?immutable=1` probes where write PRAGMAs fail with
+    /// `SQLITE_READONLY`.
+    static func configure(_ db: Database) throws {
+        guard !db.configuration.readonly else { return }
+        try db.execute(sql: "PRAGMA secure_delete = ON")
+    }
 }
 
 extension GRDBClipboardStore {
