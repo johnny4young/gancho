@@ -128,77 +128,101 @@ public struct SensitiveDataDetector: Sendable {
         return detect(text, policy: policy) != nil
     }
 
+    struct MatchedSpan: Sendable {
+        let range: Range<String.Index>
+        let normalizedFragment: String?
+
+        init(range: Range<String.Index>, normalizedFragment: String? = nil) {
+            self.range = range
+            self.normalizedFragment = normalizedFragment
+        }
+    }
+
     // Detection order is the policy: strongest structured signals first, then
-    // loose password heuristics last.
+    // loose password heuristics last. Each rule runs raw first, then stripped,
+    // so a loose raw heuristic never preempts a structured obfuscated match.
     private func scan(
         _ text: String, policy: SecretDetectionPolicy, stopAfterFirst: Bool
     ) -> [Finding] {
         guard !policy.isAllowed(fullText: text) else { return [] }
+        let stripped = JoiningScalars.strip(from: text)
         var findings: [Finding] = []
 
-        func collect(_ category: Category, _ matches: [String]) -> Bool {
-            for fragment in matches
-            where !(category.allowsFragmentException && policy.isAllowed(fragment: fragment)) {
-                findings.append(Finding(category: category, matchedFragment: fragment))
-                if stopAfterFirst { return true }
+        func record(_ category: Category, fragment: String) -> Bool {
+            guard !(category.allowsFragmentException && policy.isAllowed(fragment: fragment)) else {
+                return false
             }
-            return false
+            findings.append(Finding(category: category, matchedFragment: fragment))
+            return stopAfterFirst
         }
 
-        let rules: [(SecretDetectionGroup, Category, () -> [String])] = [
+        for (group, category, matcher) in detectionRules() where policy.isEnabled(group) {
+            var seenRawRanges: [Range<String.Index>] = []
+            for span in matcher(text) {
+                seenRawRanges.append(span.range)
+                let fragment =
+                    span.normalizedFragment ?? JoiningScalars.slice(text, range: span.range)
+                if record(category, fragment: fragment) { return findings }
+            }
+            guard let stripped else { continue }
+            for span in matcher(stripped.text) {
+                guard
+                    let fragment = Self.strippedOnlyFragment(
+                        span: span, in: text, stripped: stripped, seenRawRanges: seenRawRanges)
+                else { continue }
+                if record(category, fragment: fragment) { return findings }
+            }
+        }
+        return findings
+    }
+
+    private func detectionRules() -> [(SecretDetectionGroup, Category, (String) -> [MatchedSpan])] {
+        [
             (
                 .privateKeys, .pemPrivateKey,
-                { Self.allMatches(of: Self.pemPrivateKeyPattern, in: text) }
+                { Self.allMatches(of: Self.pemPrivateKeyPattern, in: $0) }
             ),
             (
                 .privateKeys, .pgpPrivateKey,
-                { Self.allMatches(of: Self.pgpPrivateKeyPattern, in: text) }
+                { Self.allMatches(of: Self.pgpPrivateKeyPattern, in: $0) }
             ),
-            (.awsKeys, .awsAccessKey, { Self.allMatches(of: Self.awsAccessKeyPattern, in: text) }),
-            (.awsKeys, .awsSecretKey, { Self.allMatches(of: Self.awsSecretKeyPattern, in: text) }),
+            (.awsKeys, .awsAccessKey, { Self.allMatches(of: Self.awsAccessKeyPattern, in: $0) }),
+            (.awsKeys, .awsSecretKey, { Self.allMatches(of: Self.awsSecretKeyPattern, in: $0) }),
             (
                 .stripeKeys, .stripeSecretKey,
-                { Self.allMatches(of: Self.stripeSecretKeyPattern, in: text) }
+                { Self.allMatches(of: Self.stripeSecretKeyPattern, in: $0) }
             ),
-            (
-                .githubTokens, .githubToken,
-                { Self.allMatches(of: Self.githubTokenPattern, in: text) }
-            ),
-            (.slackTokens, .slackToken, { Self.allMatches(of: Self.slackTokenPattern, in: text) }),
+            (.githubTokens, .githubToken, { Self.allMatches(of: Self.githubTokenPattern, in: $0) }),
+            (.slackTokens, .slackToken, { Self.allMatches(of: Self.slackTokenPattern, in: $0) }),
             (
                 .slackTokens, .slackWebhookURL,
-                { Self.allMatches(of: Self.slackWebhookPattern, in: text) }
+                { Self.allMatches(of: Self.slackWebhookPattern, in: $0) }
             ),
             (
                 .otherAPIKeys, .googleAPIKey,
-                { Self.allMatches(of: Self.googleAPIKeyPattern, in: text) }
+                { Self.allMatches(of: Self.googleAPIKeyPattern, in: $0) }
             ),
             (
                 .otherAPIKeys, .gcpServiceAccount,
-                { Self.allMatches(of: Self.gcpServiceAccountPattern, in: text) }
+                { Self.allMatches(of: Self.gcpServiceAccountPattern, in: $0) }
             ),
-            (.otherAPIKeys, .openAIKey, { openAIKeyMatches(in: text) }),
-            (.otherAPIKeys, .npmToken, { Self.allMatches(of: Self.npmTokenPattern, in: text) }),
+            (.otherAPIKeys, .openAIKey, { openAIKeyMatches(in: $0) }),
+            (.otherAPIKeys, .npmToken, { Self.allMatches(of: Self.npmTokenPattern, in: $0) }),
             (
                 .otherAPIKeys, .azureConnectionString,
-                { Self.allMatches(of: Self.azureConnectionPattern, in: text) }
+                { Self.allMatches(of: Self.azureConnectionPattern, in: $0) }
             ),
-            (.otherAPIKeys, .authorizationHeader, { authorizationSecretMatches(in: text) }),
-            (.creditCards, .creditCard, { validCardMatches(in: text) }),
-            (.passwords, .probablePassword, { probablePasswordMatches(in: text) })
+            (.otherAPIKeys, .authorizationHeader, { authorizationSecretMatches(in: $0) }),
+            (.creditCards, .creditCard, { validCardMatches(in: $0) }),
+            (.passwords, .probablePassword, { probablePasswordMatches(in: $0) })
         ]
-
-        for (group, category, matcher) in rules where policy.isEnabled(group) {
-            if collect(category, matcher()) { return findings }
-        }
-        return findings
     }
 }
 
 // MARK: - Compiled patterns
 
 extension SensitiveDataDetector {
-    private static func compile(
+    static func compile(
         _ pattern: String, options: NSRegularExpression.Options = []
     ) -> NSRegularExpression {
         // swiftlint:disable:next force_try
@@ -249,7 +273,7 @@ extension SensitiveDataDetector {
     // `dbPassword`); `NOPASSWD:` and `OLDPWD=` never match.
     private static let passwordContextPattern = compile(
         #"(?:^|[^A-Za-z0-9])("# + SecretNamePattern.compoundPrefix
-            + #"(?:password|passwd|pwd|contraseña|passphrase))"#
+            + #"(?:password|passwd|pwd|contrase[ñn]a|passphrase))"#
             + #"\s*[:=]\s*("[^"\n]{8,}"|'[^'\n]{8,}'|\S{8,})"#,
         options: .caseInsensitive)
 
@@ -291,8 +315,10 @@ extension SensitiveDataDetector {
         "your_token", "your-token", "your_access_token", "your-access-token",
         "example_password", "example-password", "example_token", "example-token",
         "insert_password", "replace_me", "replace-me", "undefined", "required",
-        "optional", "nullable", "readonly", "password", "passphrase", "contraseña"
+        "optional", "nullable", "readonly", "password", "passphrase", "contraseña", "contrasena"
     ]
+
+    private static let trailingURLPunctuation = CharacterSet(charactersIn: ")]},;.'\\")
 
     /// Documentation and local-default passwords, only inside a URL: too short or
     /// too common to be anyone's secret there.
@@ -328,19 +354,19 @@ extension SensitiveDataDetector {
 // MARK: - Matchers & heuristics
 
 extension SensitiveDataDetector {
-    private static func allMatches(
+    static func allMatches(
         of regex: NSRegularExpression, in text: String
-    ) -> [String] {
+    ) -> [MatchedSpan] {
         let range = NSRange(text.startIndex..., in: text)
         return regex.matches(in: text, range: range).compactMap { match in
-            Range(match.range, in: text).map { String(text[$0]) }
+            Range(match.range, in: text).map { MatchedSpan(range: $0) }
         }
     }
 
     /// Rejects kebab/snake slugs like `sk-authentication-middleware-v2` while
     /// keeping real keys (`sk-`, `sk-proj-`, `sk-ant-`, `sk-or-`): a key body is
     /// mixed-case or holds one long alphanumeric run; a slug is short words.
-    private func openAIKeyMatches(in text: String) -> [String] {
+    private func openAIKeyMatches(in text: String) -> [MatchedSpan] {
         let full = NSRange(text.startIndex..., in: text)
         return Self.openAIKeyPattern.matches(in: text, range: full).compactMap { match in
             guard let wholeRange = Range(match.range, in: text),
@@ -356,7 +382,7 @@ extension SensitiveDataDetector {
                     }
                 : body.contains(where: { $0.isNumber || $0.isUppercase })
             guard looksRandom else { return nil }
-            return String(text[wholeRange])
+            return MatchedSpan(range: wholeRange)
         }
     }
 
@@ -364,9 +390,9 @@ extension SensitiveDataDetector {
     /// Bearer/Basic/Token credential, or a bare `Bearer <long opaque token>`
     /// (curl snippets). The 20-char floor on the bare form keeps prose that
     /// merely contains the word "bearer" out of the secret bucket.
-    private func authorizationSecretMatches(in text: String) -> [String] {
+    private func authorizationSecretMatches(in text: String) -> [MatchedSpan] {
         let full = NSRange(text.startIndex..., in: text)
-        var results: [String] = []
+        var results: [MatchedSpan] = []
         for regex in [Self.authHeaderPattern, Self.bareBearerPattern] {
             for match in regex.matches(in: text, range: full) {
                 guard let wholeRange = Range(match.range, in: text),
@@ -374,7 +400,7 @@ extension SensitiveDataDetector {
                 else { continue }
                 let value = String(text[valueRange])
                 if Self.isPlaceholderValue(value) { continue }
-                results.append(String(text[wholeRange]))
+                results.append(MatchedSpan(range: wholeRange))
             }
         }
         return results
@@ -383,8 +409,8 @@ extension SensitiveDataDetector {
     /// Checks every digit run. An order number that fails IIN+Luhn must not
     /// hide a later card, and a card glued to a CVV or a phone prefix must not
     /// hide inside one longer run.
-    private func validCardMatches(in text: String) -> [String] {
-        var found: [String] = []
+    private func validCardMatches(in text: String) -> [MatchedSpan] {
+        var found: [MatchedSpan] = []
         Self.digitRunPattern.enumerateMatches(
             in: text, range: NSRange(text.startIndex..., in: text)
         ) { match, _, _ in
@@ -399,14 +425,15 @@ extension SensitiveDataDetector {
     /// Tries the run's longest leading span of 13–19 digits whatever its
     /// grouping (so 8-8 or digit-by-digit layouts stay covered), then every
     /// contiguous span of separator-delimited groups whose digits total 13–19.
-    private static func cardSpan(in run: Substring) -> String? {
+    private static func cardSpan(in run: Substring) -> MatchedSpan? {
         let groups = run.split(whereSeparator: { $0 == " " || $0 == "-" })
         var leading = ""
         for group in groups {
             guard leading.count + group.count <= 19 else { break }
             leading += group
             if leading.count >= 13, CardNumberValidator.isValid(leading) {
-                return leading
+                return MatchedSpan(
+                    range: groups[0].startIndex..<group.endIndex, normalizedFragment: leading)
             }
         }
 
@@ -419,7 +446,11 @@ extension SensitiveDataDetector {
                 }
                 digits += groups[end]
                 if digits.count > 19 { break }
-                if digits.count >= 13, CardNumberValidator.isValid(digits) { return digits }
+                if digits.count >= 13, CardNumberValidator.isValid(digits) {
+                    return MatchedSpan(
+                        range: groups[start].startIndex..<groups[end].endIndex,
+                        normalizedFragment: digits)
+                }
             }
         }
         return nil
@@ -433,15 +464,25 @@ extension SensitiveDataDetector {
     ///    filenames, and UUIDs.
     /// 3. Shape: a single ≥24 char all-alphanumeric token with very high
     ///    entropy — base32 TOTP seeds, random generator output.
-    private func probablePasswordMatches(in text: String) -> [String] {
+    private func probablePasswordMatches(in text: String) -> [MatchedSpan] {
         let contextMatches = contextPasswordMatches(in: text)
         let urls = Self.credentialURLs(in: text)
         let combined =
             contextMatches
-            + urls.filter { url in !contextMatches.contains { $0.contains(url) } }
+            + urls.filter { url in
+                !contextMatches.contains {
+                    $0.range.lowerBound <= url.range.lowerBound
+                        && url.range.upperBound <= $0.range.upperBound
+                }
+            }
         if !combined.isEmpty { return combined }
 
-        let token = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard
+            let tokenRange = Self.trimmedScalarRange(
+                in: text, range: text.startIndex..<text.endIndex,
+                trimming: .whitespacesAndNewlines)
+        else { return [] }
+        let token = JoiningScalars.slice(text, range: tokenRange)
         guard !token.contains(where: \.isWhitespace) else { return [] }
         guard (12...64).contains(token.count) else {
             return []
@@ -461,17 +502,17 @@ extension SensitiveDataDetector {
             token.contains { !$0.isLetter && !$0.isNumber }
         ]
         if classes.allSatisfy({ $0 }), shannonEntropy(token) > 3.0 {
-            return [token]
+            return [MatchedSpan(range: tokenRange)]
         }
         guard token.count >= 24,
             token.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber) }),
             shannonEntropy(token) > 4.0
         else { return [] }
-        return [token]
+        return [MatchedSpan(range: tokenRange)]
     }
 
-    private func contextPasswordMatches(in text: String) -> [String] {
-        var results: [String] = []
+    private func contextPasswordMatches(in text: String) -> [MatchedSpan] {
+        var results: [MatchedSpan] = []
         let full = NSRange(text.startIndex..., in: text)
 
         for match in Self.passwordContextPattern.matches(in: text, range: full) {
@@ -485,7 +526,7 @@ extension SensitiveDataDetector {
             guard cleaned.count >= 8 else { continue }
             if Self.isNonSecretContextValue(cleaned, wasQuoted: wasQuoted) { continue }
 
-            results.append(String(text[keyRange.lowerBound..<valueRange.upperBound]))
+            results.append(MatchedSpan(range: keyRange.lowerBound..<valueRange.upperBound))
         }
         return results
     }
@@ -546,12 +587,17 @@ extension SensitiveDataDetector {
     /// Every credential URL, wherever it sits: YAML and JSON values, spaced
     /// assignments, command arguments. Returns the URL alone, so a "Not a secret"
     /// exception covers that URL and nothing around it.
-    private static func credentialURLs(in text: String) -> [String] {
+    private static func credentialURLs(in text: String) -> [MatchedSpan] {
         guard text.contains("://") else { return [] }
-        return allMatches(of: credentialURLPattern, in: text).compactMap { match in
-            let url = match.prefix(2_048)
-                .trimmingCharacters(in: CharacterSet(charactersIn: ")]},;.'\\"))
-            return isURLWithEmbeddedCredential(url) ? url : nil
+        return allMatches(of: credentialURLPattern, in: text).compactMap { span in
+            let prefix = text[span.range].prefix(2_048)
+            guard
+                let trimmed = trimmedScalarRange(
+                    in: text, range: prefix.startIndex..<prefix.endIndex,
+                    trimming: trailingURLPunctuation)
+            else { return nil }
+            let url = JoiningScalars.slice(text, range: trimmed)
+            return isURLWithEmbeddedCredential(url) ? MatchedSpan(range: trimmed) : nil
         }
     }
 

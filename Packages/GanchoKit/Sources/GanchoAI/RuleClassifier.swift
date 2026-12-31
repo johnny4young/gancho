@@ -39,6 +39,14 @@ public struct RuleClassifier: Sendable {
     /// Three base64url segments AND a decodable JSON header containing "alg".
     /// The header requirement keeps version strings like "1.2.3" out.
     private func isJWT(_ text: String) -> Bool {
+        if isJWTRaw(text) { return true }
+        let dotCount = text.utf8.count { $0 == 0x2E }
+        guard dotCount == 2, let stripped = JoiningScalars.strip(from: text) else { return false }
+        let trimmed = stripped.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return isJWTRaw(trimmed)
+    }
+
+    private func isJWTRaw(_ text: String) -> Bool {
         let segments = text.split(separator: ".", omittingEmptySubsequences: false)
         guard segments.count == 3, segments.allSatisfy(isBase64URL) else { return false }
         guard let headerData = base64URLDecode(String(segments[0])),

@@ -36,6 +36,9 @@ public enum PIIRedactor {
                 spans.append(Span(range: range, placeholder: "[card]"))
             }
         }
+        if let stripped = JoiningScalars.strip(from: text) {
+            appendStrippedStructuredSpans(from: stripped, into: text, spans: &spans)
+        }
 
         // Emails (mailto links), phone numbers, postal addresses.
         if let detector = try? NSDataDetector(
@@ -88,16 +91,46 @@ public enum PIIRedactor {
         }.map(\.element)
         var result = ""
         var cursor = 0
-        for span in ordered where span.range.location >= cursor {
+        for span in ordered {
+            let spanEnd = span.range.location + span.range.length
+            if span.range.location < cursor {
+                if spanEnd > cursor { cursor = spanEnd }
+                continue
+            }
             if span.range.location > cursor {
                 result += ns.substring(
                     with: NSRange(location: cursor, length: span.range.location - cursor))
             }
             result += span.placeholder
-            cursor = span.range.location + span.range.length
+            cursor = spanEnd
         }
         if cursor < ns.length { result += ns.substring(from: cursor) }
         return result
+    }
+
+    private static func appendStrippedStructuredSpans(
+        from stripped: JoiningScalars.StrippedText,
+        into raw: String,
+        spans: inout [Span]
+    ) {
+        let strippedNS = stripped.text as NSString
+        let strippedFull = NSRange(location: 0, length: strippedNS.length)
+        for nsRange in regexRanges(#"\b\d{3}-\d{2}-\d{4}\b"#, in: stripped.text, full: strippedFull)
+        {
+            if let rawRange = stripped.rawRange(for: nsRange) {
+                spans.append(Span(range: NSRange(rawRange, in: raw), placeholder: "[ssn]"))
+            }
+        }
+        for nsRange in regexRanges(
+            #"\b\d(?:[ -]?\d){12,18}\b"#, in: stripped.text, full: strippedFull)
+        {
+            let digits = strippedNS.substring(with: nsRange).filter(\.isNumber)
+            if (13...19).contains(digits.count), Luhn.validates(digits),
+                let rawRange = stripped.rawRange(for: nsRange)
+            {
+                spans.append(Span(range: NSRange(rawRange, in: raw), placeholder: "[card]"))
+            }
+        }
     }
 
     private static func regexRanges(_ pattern: String, in text: String, full: NSRange) -> [NSRange]

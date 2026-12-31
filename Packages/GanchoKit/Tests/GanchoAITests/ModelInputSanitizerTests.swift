@@ -97,5 +97,76 @@ struct ModelInputSanitizerTests {
         let once = ModelInputSanitizer.sanitized(
             "key: sk-test-gancho-4242424242424242 and card 4242 4242 4242 4242")
         #expect(ModelInputSanitizer.sanitized(once) == once)
+
+        let obfuscated = ModelInputSanitizer.sanitized(
+            "API\u{200B}_KEY=AKIA\u{200B}IOSFODNN7EXAMPLE password: secretvalue\u{0301}")
+        #expect(ModelInputSanitizer.sanitized(obfuscated) == obfuscated)
+    }
+
+    @Test(
+        "Redacts secrets split by joining, combining, and zero-width scalars without prefix leaks")
+    func joiningScalarRedaction() {
+        let scalars: [Unicode.Scalar] = [
+            "\u{00AD}", "\u{200B}", "\u{200C}", "\u{200D}", "\u{FE0F}",
+            "\u{0301}", "\u{0600}", "\u{FEFF}", "\u{3164}", "\u{20E3}"
+        ]
+        for scalar in scalars {
+            let s = String(scalar)
+            let cases: [(String, String)] = [
+                ("sk-proj-abc123\(s)def456ghi789jkl012", "def456ghi789jkl012"),
+                ("ghp_abcdef\(s)ghijklmnopqrstuv1234567890", "ghijklmnopqrstuv"),
+                ("xox" + "b-123456789012-\(s)abcdefghijkl", "abcdefghijkl"),
+                ("AKIA\(s)IOSFODNN7EXAMPLE", "IOSFODNN7EXAMPLE"),
+                ("eyJhbGciOiJIUzI1NiJ9.\(s)eyJzdWIiOiIxIn0.dQw4w9WgXcQ_sig", "dQw4w9WgXcQ_sig"),
+                ("4242\(s) 4242 4242 4242", "4242"),
+                ("API\(s)_KEY=super\(s)SecretValue99", "SecretValue99")
+            ]
+            for (input, leakedTail) in cases {
+                let out = ModelInputSanitizer.sanitized(input)
+                #expect(
+                    !out.contains(leakedTail),
+                    "U+\(String(scalar.value, radix: 16)) leaked in: \(out)")
+            }
+        }
+
+        let openAI = ModelInputSanitizer.sanitized(
+            "sk-svcacct-AbC\u{200B}defghijklmnopqrstuvwxyz1234")
+        #expect(!openAI.contains("defghijklmnopqrstuvwxyz"))
+        let slack = ModelInputSanitizer.sanitized("xox" + "b-1234567890-\u{200B}abcdefghijkl")
+        #expect(!slack.contains("abcdefghijkl"))
+        let bearer = ModelInputSanitizer.sanitized(
+            "Bearer abcdef0123456789\u{200B}tailSecret99")
+        #expect(!bearer.contains("tailSecret99"))
+    }
+
+    @Test("Handles cross-template overlaps, PEM inner assignments, and preserves adjacent emoji")
+    func overlapsAndEmojiPreservation() {
+        let overlap = ModelInputSanitizer.sanitized("API\u{200B}_KEY=AKIA\u{200B}IOSFODNN7EXAMPLE")
+        #expect(!overlap.contains("IOSFODNN7EXAMPLE"))
+        #expect(overlap.contains("API\u{200B}_KEY="))
+
+        let pem =
+            "-----BEGIN " + "RSA PRIVATE KEY-----\n"
+            + "secret=1234567890\u{200B}value\n"
+            + "-----END " + "RSA PRIVATE KEY-----"
+        let pemOut = ModelInputSanitizer.sanitized(pem)
+        #expect(!pemOut.contains("1234567890"))
+        #expect(!pemOut.contains("secret="))
+
+        let withEmoji = "👨‍👩‍👧‍👦 café AKIA\u{200B}IOSFODNN7EXAMPLE 😀"
+        let emojiOut = ModelInputSanitizer.sanitized(withEmoji)
+        #expect(emojiOut == "👨‍👩‍👧‍👦 café [redacted] 😀")
+
+        let benignUnicode = [
+            "cafe\u{0301}",
+            "👨‍👩‍👧‍👦",
+            "👍🏽",
+            "❤️",
+            "1⃣.2⃣",
+            "\u{200B}\u{200D}\u{FEFF}"
+        ]
+        for text in benignUnicode {
+            #expect(ModelInputSanitizer.sanitized(text) == text, "must survive: \(text)")
+        }
     }
 }

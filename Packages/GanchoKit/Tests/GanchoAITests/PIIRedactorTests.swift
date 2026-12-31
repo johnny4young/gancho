@@ -67,4 +67,21 @@ struct PIIRedactorTests {
         #expect(out.contains("[name]"))
         #expect(!out.contains("Obama"))
     }
+
+    @Test("Redacts SSNs and cards split by invisible or soft-hyphen scalars")
+    func obfuscatedSSNAndCard() {
+        for scalar in ["\u{200B}", "\u{200D}", "\u{00AD}"] {
+            let ssn = PIIRedactor.redact("SSN 123\(scalar)-45-6789 on file")
+            #expect(ssn == "SSN [ssn] on file")
+
+            let card = PIIRedactor.redact("Card 4111\(scalar) 1111 1111 1111 ok")
+            #expect(card == "Card [card] ok")
+        }
+    }
+
+    @Test("Overlapping phone match before an obfuscated card leaks no trailing digits")
+    func overlappingPhoneAndCard() {
+        let out = PIIRedactor.redact("415-555-0123 ext 4111\u{200B} 1111 1111 1111 done")
+        #expect(out == "[phone] done")
+    }
 }
