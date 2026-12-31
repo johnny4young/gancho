@@ -171,7 +171,7 @@ enum CLICompletions {
 
     private static func zshScript() -> String {
         let commandList = commands.map {
-            "        '\($0.name):\(singleQuoted($0.description))'"
+            "        '\($0.name):\(zshDescription($0.description))'"
         }.joined(separator: "\n")
 
         let cases = commands.compactMap(zshCaseBlock).joined(separator: "\n")
@@ -202,7 +202,7 @@ enum CLICompletions {
               esac
             }
 
-            if [[ "${funcstack[1]}" = _gancho ]]; then
+            if [[ "${funcstack[1]-}" = _gancho ]]; then
               _gancho "$@"
             elif (( $+functions[compdef] )); then
               compdef _gancho gancho
@@ -227,7 +227,7 @@ enum CLICompletions {
     }
 
     private static func zshOptionSpec(_ option: OptionSpec) -> String {
-        let desc = singleQuoted(option.description)
+        let desc = zshDescription(option.description)
         switch option.kind {
         case .flag:
             return "'\(option.cliFlag)[\(desc)]'"
@@ -287,8 +287,10 @@ enum CLICompletions {
                     "        \(option.cliFlag)) COMPREPLY=( $(compgen -W \"\(joined)\" -- \"$cur\") ); return 0 ;;"
             case .file:
                 return
-                    "        \(option.cliFlag)) COMPREPLY=( $(compgen -f -- \"$cur\") ); return 0 ;;"
-            case .flag, .value:
+                    "        \(option.cliFlag)) local IFS=$'\\n'; COMPREPLY=( $(compgen -f -- \"$cur\") ); return 0 ;;"
+            case .value:
+                return "        \(option.cliFlag)) return 0 ;;"
+            case .flag:
                 return nil
             }
         }
@@ -349,6 +351,16 @@ enum CLICompletions {
         case .file:
             return "\(prefix) -r -F \(desc)"
         }
+    }
+
+    private static func zshDescription(_ text: String) -> String {
+        let escaped =
+            text
+            .replacingOccurrences(of: "\\", with: "\\\\")
+            .replacingOccurrences(of: ":", with: "\\:")
+            .replacingOccurrences(of: "[", with: "\\[")
+            .replacingOccurrences(of: "]", with: "\\]")
+        return singleQuoted(escaped)
     }
 
     private static func singleQuoted(_ text: String) -> String {

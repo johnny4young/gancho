@@ -28,9 +28,10 @@ struct CLICompletionsTests {
         #expect(!dispatched.isEmpty)
         for shell in CLIShell.allCases {
             let script = CLICompletions.script(for: shell)
+            let tokens = commandTokens(in: script, for: shell)
             for command in dispatched {
                 #expect(
-                    script.contains(command),
+                    tokens.contains(command),
                     "\(shell.rawValue) completion script is missing subcommand '\(command)'")
             }
         }
@@ -65,9 +66,10 @@ struct CLICompletionsTests {
 
         for shell in CLIShell.allCases {
             let script = CLICompletions.script(for: shell)
+            let tokens = choiceTokens(in: script, for: shell)
             for value in values {
                 #expect(
-                    script.contains(value),
+                    tokens.contains(value),
                     "\(shell.rawValue) completion script is missing choice '\(value)'")
             }
         }
@@ -100,6 +102,72 @@ struct CLICompletionsTests {
             try assertShellSyntax(
                 shell: .fish, command: "/usr/bin/env", arguments: ["fish", "--no-execute"])
         }
+    }
+
+    @Test("zsh script evaluates cleanly under set -u")
+    func zshScriptEvaluatesUnderNoUnset() throws {
+        try assertShellSyntax(
+            shell: .zsh,
+            command: "/usr/bin/env",
+            arguments: ["zsh", "-fc", "set -u; eval \"$(cat)\""])
+    }
+
+    private func commandTokens(in script: String, for shell: CLIShell) -> Set<String> {
+        switch shell {
+        case .zsh:
+            return regexFirstCaptures(in: script, pattern: #"(?m)^\s*'([a-z][a-z0-9-]*):"#)
+        case .bash:
+            let matches = regexFirstCaptures(
+                in: script, pattern: #"COMP_CWORD"\s+-eq\s+1[\s\S]*?compgen -W "([^"]*)""#)
+            return splitWhitespace(matches)
+        case .fish:
+            return regexFirstCaptures(
+                in: script, pattern: #"__fish_use_subcommand'\s+-a\s+'([^']*)'"#)
+        }
+    }
+
+    private func choiceTokens(in script: String, for shell: CLIShell) -> Set<String> {
+        switch shell {
+        case .zsh:
+            return splitWhitespace(
+                regexFirstCaptures(in: script, pattern: #":(?:value|shell):\(([^)]*)\)"#))
+        case .bash:
+            let positional = regexFirstCaptures(
+                in: script,
+                pattern: #"COMP_CWORD"\s+-eq\s+2[\s\S]*?compgen -W "([^"]*)""#)
+            let optionChoices = regexFirstCaptures(
+                in: script,
+                pattern: #"\)\s+COMPREPLY=\( \$\(compgen -W "([^"]*)""#)
+            return splitWhitespace(positional.union(optionChoices))
+        case .fish:
+            let lines = script.split(separator: "\n", omittingEmptySubsequences: false)
+                .filter { !$0.contains("__fish_use_subcommand") }
+            return splitWhitespace(
+                regexFirstCaptures(
+                    in: lines.joined(separator: "\n"), pattern: #"-a '([^']*)'"#))
+        }
+    }
+
+    private func splitWhitespace(_ groups: Set<String>) -> Set<String> {
+        var result: Set<String> = []
+        for group in groups {
+            for token in group.split(whereSeparator: { $0 == " " || $0 == "\t" }) {
+                result.insert(String(token))
+            }
+        }
+        return result
+    }
+
+    private func regexFirstCaptures(in text: String, pattern: String) -> Set<String> {
+        guard let regex = try? NSRegularExpression(pattern: pattern) else { return [] }
+        let range = NSRange(text.startIndex..., in: text)
+        var results: Set<String> = []
+        for match in regex.matches(in: text, range: range) where match.numberOfRanges > 1 {
+            if let captureRange = Range(match.range(at: 1), in: text) {
+                results.insert(String(text[captureRange]))
+            }
+        }
+        return results
     }
 
     private func assertShellSyntax(
