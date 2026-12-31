@@ -33,7 +33,7 @@ final class MCPClientBackupAndSchemaTests {
     }
 
     private func backupNames(for url: URL? = nil) -> [String] {
-        MCPClientConfigFile.existingBackups(for: url ?? file).map(\.lastPathComponent).sorted()
+        MCPClientConfigFile.existingBackups(for: url ?? file).map(\.url.lastPathComponent).sorted()
     }
 
     @Test("Gemini CLI creates a valid config from an empty file and preserves extra keys")
@@ -69,7 +69,9 @@ final class MCPClientBackupAndSchemaTests {
             ])
 
         let third = try connect(client: .geminiCLI, scope: .metadata, after: 120, file: geminiFile)
-        #expect(third.config.resolveGrant(id: second.grant.id, at: now) != .active(second.grant))
+        let revoked = try #require(third.config.grants.first { $0.id == second.grant.id })
+        #expect(revoked.revokedAt != nil)
+        #expect(third.config.resolveGrant(id: second.grant.id, at: now) == .revoked(revoked))
     }
 
     @Test("VS Code writes stdio type and default tools only when absent")
@@ -100,7 +102,9 @@ final class MCPClientBackupAndSchemaTests {
         #expect(servers["gancho"]?["extra"] as? Bool == true)
 
         let third = try connect(client: .vscode, scope: .metadata, after: 120)
-        #expect(third.config.resolveGrant(id: second.grant.id, at: now) != .active(second.grant))
+        let revoked = try #require(third.config.grants.first { $0.id == second.grant.id })
+        #expect(revoked.revokedAt != nil)
+        #expect(third.config.resolveGrant(id: second.grant.id, at: now) == .revoked(revoked))
     }
 
     @Test(
@@ -156,6 +160,8 @@ final class MCPClientBackupAndSchemaTests {
         #expect(backupNames() == [latest.lastPathComponent])
         #expect(try Data(contentsOf: latest) == after2)
         #expect(try Data(contentsOf: latest) != after1)
+        let attrs = try FileManager.default.attributesOfItem(atPath: latest.path)
+        #expect(attrs[.posixPermissions] as? Int == 0o600)
     }
 
     @Test("Three connects in the same second keep only the pre-last-write backup")
@@ -190,14 +196,15 @@ final class MCPClientBackupAndSchemaTests {
         let matchingDir = directory.appendingPathComponent(
             "\(target).gancho-backup-20250101-000000", isDirectory: true)
         try FileManager.default.createDirectory(at: matchingDir, withIntermediateDirectories: true)
+        let symlinkTarget = directory.appendingPathComponent("target.txt")
+        try Data("target".utf8).write(to: symlinkTarget)
         let symlink = directory.appendingPathComponent("\(target).gancho-backup-20250102-000000")
-        try FileManager.default.createSymbolicLink(
-            at: symlink, withDestinationURL: directory.appendingPathComponent("target.txt"))
+        try FileManager.default.createSymbolicLink(at: symlink, withDestinationURL: symlinkTarget)
 
         let oldRegular = directory.appendingPathComponent("\(target).gancho-backup-20250103-000000")
         try Data("old".utf8).write(to: oldRegular)
         #expect(
-            MCPClientConfigFile.existingBackups(for: file).map(\.lastPathComponent)
+            MCPClientConfigFile.existingBackups(for: file).map(\.url.lastPathComponent)
                 == [oldRegular.lastPathComponent])
 
         let result = try connect(client: .vscode)
@@ -266,5 +273,63 @@ final class MCPClientBackupAndSchemaTests {
         #expect(backupNames(for: link) == [latest.lastPathComponent])
         #expect(try Data(contentsOf: latest) == after1)
         #expect(try FileManager.default.destinationOfSymbolicLink(atPath: link.path) == target.path)
+    }
+
+    @Test("pruneBackups skips paths whose inode changed or that were swapped for a directory")
+    func pruneBackupsSkipsInodeMismatchAndDirectorySwap() throws {
+        let manager = FileManager.default
+        let replaced = directory.appendingPathComponent(
+            "mcp-config.json.gancho-backup-20250101-000000")
+        let swapped = directory.appendingPathComponent(
+            "mcp-config.json.gancho-backup-20250101-000001")
+        try Data("old-1".utf8).write(to: replaced)
+        try Data("old-2".utf8).write(to: swapped)
+        let snapshot = MCPClientConfigFile.existingBackups(for: file)
+        #expect(snapshot.count == 2)
+
+        let replacement = directory.appendingPathComponent("replacement.tmp")
+        try Data("new-1".utf8).write(to: replacement)
+        try manager.removeItem(at: replaced)
+        try manager.moveItem(at: replacement, to: replaced)
+
+        try manager.removeItem(at: swapped)
+        try manager.createDirectory(at: swapped, withIntermediateDirectories: true)
+
+        MCPClientConfigFile.pruneBackups(snapshot)
+        #expect(try Data(contentsOf: replaced) == Data("new-1".utf8))
+        var isDir: ObjCBool = false
+        #expect(manager.fileExists(atPath: swapped.path, isDirectory: &isDir))
+        #expect(isDir.boolValue)
+    }
+
+    @Test("VS Code treats null tools as absent and rejects malformed tools values")
+    func vscodeToolsValidation() throws {
+        try Data("{\"mcpServers\":{\"gancho\":{\"tools\":null}}}".utf8).write(to: file)
+        _ = try connect(client: .vscode)
+        let root = try jsonObject(at: file)
+        let servers = try #require(root["mcpServers"] as? [String: [String: Any]])
+        #expect(servers["gancho"]?["tools"] as? [String] == ["*"])
+
+        let malformed = [
+            "{\"mcpServers\":{\"gancho\":{\"tools\":\"all\"}}}",
+            "{\"mcpServers\":{\"gancho\":{\"tools\":[123]}}}",
+            "{\"mcpServers\":{\"gancho\":{\"tools\":[true]}}}",
+            "{\"mcpServers\":{\"gancho\":{\"tools\":[\"search_clips\",1]}}}",
+            "{\"mcpServers\":{\"gancho\":{\"tools\":{}}}}"
+        ]
+        for payload in malformed {
+            try Data(payload.utf8).write(to: file)
+            #expect(throws: MCPClientConfigError.unexpectedFormat) {
+                try connect(client: .vscode, after: 10)
+            }
+            #expect(try String(contentsOf: file, encoding: .utf8) == payload)
+        }
+    }
+
+    @Test("shellQuoted quotes empty words and words with a leading equals sign")
+    func shellQuotedEdgeCases() {
+        #expect(MCPClientEntry.shellQuoted("") == "''")
+        #expect(MCPClientEntry.shellQuoted("=ls") == "'=ls'")
+        #expect(MCPClientEntry.shellQuoted("A=B") == "A=B")
     }
 }

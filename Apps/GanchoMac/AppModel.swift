@@ -2052,7 +2052,10 @@ final class AppModel {
                 let index = arguments.firstIndex(of: "-mcp-client-home"),
                 arguments.indices.contains(index + 1)
             {
-                return URL(fileURLWithPath: arguments[index + 1], isDirectory: true)
+                let value = arguments[index + 1]
+                if !value.isEmpty, !value.hasPrefix("-") {
+                    return URL(fileURLWithPath: value, isDirectory: true)
+                }
             }
         #endif
         return URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true)

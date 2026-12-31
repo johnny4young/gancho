@@ -1,5 +1,11 @@
 import Foundation
 
+#if canImport(Darwin)
+    import Darwin
+#elseif canImport(Glibc)
+    import Glibc
+#endif
+
 /// The MCP clients Gancho can set up by itself.
 public enum MCPClientKind: String, Sendable, CaseIterable, Identifiable {
     case claudeDesktop = "claude-desktop"
@@ -99,10 +105,12 @@ public struct MCPClientEntry: Sendable, Equatable {
         setupCommand(for: client) ?? json(for: client)
     }
 
-    private static func shellQuoted(_ word: String) -> String {
-        let isPlain = word.allSatisfy {
-            $0.isASCII && ($0.isLetter || $0.isNumber || "-_./=".contains($0))
-        }
+    static func shellQuoted(_ word: String) -> String {
+        let isPlain =
+            !word.isEmpty && !word.hasPrefix("=")
+            && word.allSatisfy {
+                $0.isASCII && ($0.isLetter || $0.isNumber || "-_./=".contains($0))
+            }
         return isPlain ? word : "'\(word.replacingOccurrences(of: "'", with: "'\\''"))'"
     }
 }
@@ -130,8 +138,21 @@ enum MCPClientConfigFile {
         if client.includesTransportType {
             server["type"] = "stdio"
         }
-        if let defaultTools = client.defaultTools, server["tools"] == nil {
-            server["tools"] = defaultTools
+        if let defaultTools = client.defaultTools {
+            if let existingTools = server["tools"], !(existingTools is NSNull) {
+                guard let array = existingTools as? [Any] else {
+                    throw MCPClientConfigError.unexpectedFormat
+                }
+                let validated = try array.map { item -> String in
+                    guard !(item is NSNumber), let tool = item as? String else {
+                        throw MCPClientConfigError.unexpectedFormat
+                    }
+                    return tool
+                }
+                server["tools"] = validated
+            } else {
+                server["tools"] = defaultTools
+            }
         }
         var environment = server["env"] as? [String: Any] ?? [:]
         environment[MCPClientEntry.storeDirectoryKey] = entry.storeDirectory
@@ -200,31 +221,48 @@ enum MCPClientConfigFile {
         return backup
     }
 
+    struct BackupSnapshot: Equatable, Sendable {
+        let url: URL
+        let device: UInt64
+        let inode: UInt64
+    }
+
     /// Regular files in the target directory that match Gancho's exact backup pattern.
-    static func existingBackups(for url: URL) -> [URL] {
+    static func existingBackups(for url: URL) -> [BackupSnapshot] {
         let target = url.resolvingSymlinksInPath()
         let targetName = target.lastPathComponent
         let directory = target.deletingLastPathComponent()
         guard
             let entries = try? FileManager.default.contentsOfDirectory(
-                at: directory,
-                includingPropertiesForKeys: [.isRegularFileKey, .isSymbolicLinkKey],
-                options: [])
+                at: directory, includingPropertiesForKeys: nil, options: [])
         else { return [] }
-        return entries.filter { entry in
-            guard isGanchoBackup(named: entry.lastPathComponent, for: targetName) else {
-                return false
-            }
-            let values = try? entry.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
-            return values?.isRegularFile == true && values?.isSymbolicLink != true
+        return entries.compactMap { entry in
+            guard isGanchoBackup(named: entry.lastPathComponent, for: targetName),
+                let identity = regularFileIdentity(at: entry)
+            else { return nil }
+            return BackupSnapshot(url: entry, device: identity.device, inode: identity.inode)
         }
     }
 
-    /// Best-effort deletion so a cleanup error never fails a committed connect.
-    static func pruneBackups(_ backups: [URL]) {
+    /// Best-effort deletion matching the snapshotted inode so swaps never delete another file.
+    static func pruneBackups(_ backups: [BackupSnapshot]) {
         for backup in backups {
-            try? FileManager.default.removeItem(at: backup)
+            guard let current = regularFileIdentity(at: backup.url),
+                current.device == backup.device, current.inode == backup.inode
+            else { continue }
+            _ = unlink(backup.url.path)
         }
+    }
+
+    private static func regularFileIdentity(at url: URL) -> (device: UInt64, inode: UInt64)? {
+        var info = stat()
+        guard lstat(url.path, &info) == 0, (info.st_mode & S_IFMT) == S_IFREG else { return nil }
+        #if canImport(Darwin)
+            let device = UInt64(bitPattern: Int64(info.st_dev))
+        #elseif canImport(Glibc)
+            let device = UInt64(info.st_dev)
+        #endif
+        return (device: device, inode: UInt64(info.st_ino))
     }
 
     static func isGanchoBackup(named fileName: String, for targetName: String) -> Bool {

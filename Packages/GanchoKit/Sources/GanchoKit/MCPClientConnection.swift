@@ -52,7 +52,7 @@ public struct MCPClientConnection: Sendable {
         var grant = newGrant(at: now)
         var turnedServerOn = false
         var backup: URL?
-        var priorBackups: [URL] = []
+        var priorBackups: [MCPClientConfigFile.BackupSnapshot] = []
         var wroteFile = false
         func entry() -> MCPClientEntry {
             MCPClientEntry(
