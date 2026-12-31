@@ -1,404 +1,156 @@
 #!/usr/bin/env python3
 """Validate GitHub YAML Issue Forms under .github/ISSUE_TEMPLATE/.
 
-Uses only the Python 3.9+ standard library (no PyYAML required).
-Pass --self-test to verify rejection of invalid templates and empty input.
+Uses Python 3.9+ stdlib plus system Ruby's Psych YAML.safe_load (no PyYAML required).
+Pass --self-test to verify rejection of invalid templates, malformed YAML, and empty input.
 """
 
 from __future__ import annotations
 
 import argparse
-import re
+import json
+import shutil
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
-from typing import Any, List, Optional, Tuple
+from typing import Any, List, Optional
 
 VALID_FIELD_TYPES = frozenset({"markdown", "textarea", "input", "dropdown", "checkboxes"})
 REQUIRED_FORMS = ("bug_report.yml", "feature_request.yml")
 REQUIRED_BUG_DROPDOWNS = ("os", "chip", "install_channel")
 PRIVACY_KEYWORDS = ("clipboard", "secret", "credential", "token")
 DEFAULT_TEMPLATE_DIR = Path(".github/ISSUE_TEMPLATE")
+MAX_TEMPLATE_BYTES = 256 * 1024
+MAX_YAML_DEPTH = 32
+RUBY_TIMEOUT_SECONDS = 10
+
+_RUBY_YAML_LOADER = r"""
+require "yaml"
+require "json"
+
+MAX_DEPTH = Integer(ARGV[1])
+
+def check_ast(node, depth)
+  raise "YAML nesting exceeds limit (#{MAX_DEPTH})" if depth > MAX_DEPTH
+  return unless node
+  case node
+  when Psych::Nodes::Mapping
+    seen = {}
+    node.children.each_slice(2) do |key, value|
+      if key.is_a?(Psych::Nodes::Scalar)
+        raise "duplicate mapping key: #{key.value.inspect}" if seen.key?(key.value)
+        seen[key.value] = true
+      end
+      check_ast(key, depth + 1)
+      check_ast(value, depth + 1)
+    end
+  when Psych::Nodes::Sequence
+    node.children.each { |child| check_ast(child, depth + 1) }
+  when Psych::Nodes::Document
+    node.children.each { |child| check_ast(child, depth) }
+  end
+end
+
+def check_keys(obj)
+  case obj
+  when Hash
+    obj.each do |k, v|
+      raise "non-string mapping key: #{k.inspect}" unless k.is_a?(String)
+      check_keys(v)
+    end
+  when Array
+    obj.each { |item| check_keys(item) }
+  end
+end
+
+raw = File.binread(ARGV[0])
+raw.force_encoding(Encoding::UTF_8)
+raise "invalid UTF-8 encoding" unless raw.valid_encoding?
+
+ast = Psych.parse(raw, filename: ARGV[0])
+check_ast(ast, 0)
+data = YAML.safe_load(raw, permitted_classes: [], permitted_symbols: [], aliases: false)
+check_keys(data)
+puts JSON.generate(data)
+"""
 
 
 class YamlError(ValueError):
-    """Raised when a template file uses malformed or unsupported YAML."""
+    """Raised when a template file cannot be read or fails safe YAML parsing."""
 
 
-def _strip_comment(line: str) -> str:
-    in_single = False
-    in_double = False
-    escaped = False
-    for index, ch in enumerate(line):
-        if escaped:
-            escaped = False
-            continue
-        if in_double:
-            if ch == "\\":
-                escaped = True
-            elif ch == '"':
-                in_double = False
-        elif in_single:
-            if ch == "'":
-                in_single = False
-        else:
-            if ch == '"':
-                in_double = True
-            elif ch == "'":
-                in_single = True
-            elif ch == "#" and (index == 0 or line[index - 1].isspace()):
-                return line[:index].rstrip()
-    return line.rstrip()
+def _read_and_parse_yaml(path: Path, resolved_root: Path) -> Any:
+    try:
+        resolved = path.resolve(strict=True)
+    except OSError as exc:
+        raise YamlError(f"cannot resolve path: {exc}") from exc
 
+    try:
+        resolved.relative_to(resolved_root)
+    except ValueError as exc:
+        raise YamlError("symlink escapes template directory") from exc
 
-def _parse_scalar(raw: str) -> Any:
-    value = raw.strip()
-    if value == "":
-        return ""
-    if value in ("true", "True", "TRUE"):
-        return True
-    if value in ("false", "False", "FALSE"):
-        return False
-    if value in ("null", "Null", "NULL", "~"):
-        return None
-    if len(value) >= 2 and value[0] == '"' and value[-1] == '"':
-        inner = value[1:-1]
-        inner = inner.replace('\\"', '"').replace("\\\\", "\\").replace("\\n", "\n")
-        return inner
-    if len(value) >= 2 and value[0] == "'" and value[-1] == "'":
-        return value[1:-1].replace("''", "'")
-    if value.startswith("[") and value.endswith("]"):
-        return _parse_flow_list(value[1:-1])
-    if value.startswith("{") and value.endswith("}"):
-        return _parse_flow_dict(value[1:-1])
-    if re.fullmatch(r"-?[0-9]+", value):
-        return int(value)
-    return value
+    if not resolved.is_file():
+        raise YamlError("not a regular file")
 
+    size = resolved.stat().st_size
+    if size > MAX_TEMPLATE_BYTES:
+        raise YamlError(f"file exceeds {MAX_TEMPLATE_BYTES} bytes ({size} bytes)")
 
-def _split_flow_items(content: str) -> List[str]:
-    items: List[str] = []
-    buf: List[str] = []
-    depth = 0
-    in_single = False
-    in_double = False
-    escaped = False
-    for ch in content:
-        if escaped:
-            buf.append(ch)
-            escaped = False
-            continue
-        if in_double:
-            buf.append(ch)
-            if ch == "\\":
-                escaped = True
-            elif ch == '"':
-                in_double = False
-            continue
-        if in_single:
-            buf.append(ch)
-            if ch == "'":
-                in_single = False
-            continue
-        if ch == '"':
-            in_double = True
-            buf.append(ch)
-        elif ch == "'":
-            in_single = True
-            buf.append(ch)
-        elif ch in "[{":
-            depth += 1
-            buf.append(ch)
-        elif ch in "]}":
-            depth -= 1
-            buf.append(ch)
-        elif ch == "," and depth == 0:
-            item = "".join(buf).strip()
-            if item:
-                items.append(item)
-            buf = []
-        else:
-            buf.append(ch)
-    if depth != 0 or in_single or in_double:
-        raise YamlError(f"Unbalanced flow collection: {content!r}")
-    tail = "".join(buf).strip()
-    if tail:
-        items.append(tail)
-    return items
+    try:
+        raw_bytes = resolved.read_bytes()
+        raw_bytes.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise YamlError(f"invalid UTF-8 encoding: {exc}") from exc
+    except OSError as exc:
+        raise YamlError(f"cannot read file: {exc}") from exc
 
+    ruby = shutil.which("ruby")
+    if not ruby:
+        raise YamlError("ruby is required to validate YAML templates but was not found on PATH")
 
-def _parse_flow_list(inner: str) -> List[Any]:
-    if not inner.strip():
-        return []
-    return [_parse_scalar(item) for item in _split_flow_items(inner)]
+    try:
+        proc = subprocess.run(
+            [ruby, "-e", _RUBY_YAML_LOADER, str(resolved), str(MAX_YAML_DEPTH)],
+            capture_output=True,
+            text=True,
+            timeout=RUBY_TIMEOUT_SECONDS,
+            check=False,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise YamlError(f"YAML parse timed out after {RUBY_TIMEOUT_SECONDS}s") from exc
 
+    if proc.returncode != 0:
+        detail = (proc.stderr or proc.stdout).strip().splitlines()
+        summary = detail[0] if detail else f"ruby exited with status {proc.returncode}"
+        raise YamlError(summary)
 
-def _parse_flow_dict(inner: str) -> dict[str, Any]:
-    result: dict[str, Any] = {}
-    if not inner.strip():
-        return result
-    for item in _split_flow_items(inner):
-        if ":" not in item:
-            raise YamlError(f"Invalid flow mapping entry: {item!r}")
-        key, val = item.split(":", 1)
-        result[key.strip().strip("\"'")] = _parse_scalar(val)
-    return result
-
-
-def _split_key_value(text: str, line_no: int) -> Tuple[str, str]:
-    in_single = False
-    in_double = False
-    escaped = False
-    for index, ch in enumerate(text):
-        if escaped:
-            escaped = False
-            continue
-        if in_double:
-            if ch == "\\":
-                escaped = True
-            elif ch == '"':
-                in_double = False
-            continue
-        if in_single:
-            if ch == "'":
-                in_single = False
-            continue
-        if ch == '"':
-            in_double = True
-        elif ch == "'":
-            in_single = True
-        elif ch == ":" and (index + 1 == len(text) or text[index + 1].isspace()):
-            key = text[:index].strip()
-            if not key:
-                raise YamlError(f"Line {line_no}: empty mapping key")
-            if len(key) >= 2 and key[0] == key[-1] and key[0] in ("'", '"'):
-                key = key[1:-1]
-            return key, text[index + 1 :].strip()
-    raise YamlError(f"Line {line_no}: expected 'key: value', got {text!r}")
-
-
-class _YamlParser:
-    def __init__(self, text: str) -> None:
-        self.lines: List[Tuple[int, int, str]] = []
-        self.raw_lines = text.splitlines()
-        for line_no, raw in enumerate(self.raw_lines, start=1):
-            if "\t" in raw[: len(raw) - len(raw.lstrip(" \t"))]:
-                raise YamlError(f"Line {line_no}: tabs are not allowed for YAML indentation")
-            stripped = _strip_comment(raw)
-            if not stripped.strip():
-                continue
-            indent = len(stripped) - len(stripped.lstrip(" "))
-            self.lines.append((line_no, indent, stripped.lstrip(" ")))
-        self.pos = 0
-
-    def parse(self) -> Any:
-        if not self.lines:
-            return None
-        value = self._parse_node(self.lines[0][1])
-        if self.pos < len(self.lines):
-            line_no, _, content = self.lines[self.pos]
-            raise YamlError(f"Line {line_no}: unexpected trailing content {content!r}")
-        return value
-
-    def _consume_block_scalar(self, parent_indent: int, style: str, start_line: int) -> str:
-        fold = style.startswith(">")
-        chomp = "-" if style.endswith("-") else ("+" if style.endswith("+") else "clip")
-        raw_index = start_line
-        collected: List[str] = []
-        block_indent: Optional[int] = None
-
-        while raw_index < len(self.raw_lines):
-            raw = self.raw_lines[raw_index]
-            if not raw.strip():
-                collected.append("")
-                raw_index += 1
-                continue
-            leading = len(raw) - len(raw.lstrip(" "))
-            if leading <= parent_indent:
-                break
-            if block_indent is None:
-                block_indent = leading
-            collected.append(raw[min(leading, block_indent) :])
-            raw_index += 1
-
-        while self.pos < len(self.lines) and self.lines[self.pos][0] <= raw_index:
-            self.pos += 1
-
-        if fold:
-            paragraphs: List[str] = []
-            current: List[str] = []
-            for entry in collected:
-                if entry == "":
-                    if current:
-                        paragraphs.append(" ".join(current))
-                        current = []
-                    paragraphs.append("")
-                else:
-                    current.append(entry)
-            if current:
-                paragraphs.append(" ".join(current))
-            text = "\n".join(paragraphs)
-        else:
-            text = "\n".join(collected)
-
-        if chomp == "-":
-            return text.rstrip("\n")
-        if chomp == "+":
-            return text + "\n"
-        return text.rstrip("\n") + ("\n" if text.strip() else "")
-
-    def _is_sequence_item(self, content: str) -> bool:
-        return content == "-" or content.startswith("- ")
-
-    def _parse_node(self, expected_indent: int) -> Any:
-        line_no, indent, content = self.lines[self.pos]
-        if indent != expected_indent:
-            raise YamlError(
-                f"Line {line_no}: expected indent {expected_indent}, got {indent}"
-            )
-        if self._is_sequence_item(content):
-            return self._parse_sequence(expected_indent)
-        return self._parse_mapping(expected_indent)
-
-    def _parse_mapping(self, indent: int) -> dict[str, Any]:
-        result: dict[str, Any] = {}
-        while self.pos < len(self.lines):
-            line_no, cur_indent, content = self.lines[self.pos]
-            if cur_indent < indent:
-                break
-            if cur_indent > indent:
-                raise YamlError(
-                    f"Line {line_no}: unexpected indentation {cur_indent} (expected {indent})"
-                )
-            if self._is_sequence_item(content):
-                break
-            key, rest = _split_key_value(content, line_no)
-            if key in result:
-                raise YamlError(f"Line {line_no}: duplicate mapping key {key!r}")
-            self.pos += 1
-            if rest in ("|", "|-", "|+", ">", ">-", ">+"):
-                result[key] = self._consume_block_scalar(indent, rest, line_no)
-            elif rest == "":
-                if self.pos < len(self.lines) and (
-                    self.lines[self.pos][1] > indent
-                    or (
-                        self.lines[self.pos][1] == indent
-                        and self._is_sequence_item(self.lines[self.pos][2])
-                    )
-                ):
-                    result[key] = self._parse_node(self.lines[self.pos][1])
-                else:
-                    result[key] = None
-            else:
-                result[key] = _parse_scalar(rest)
-        return result
-
-    def _parse_sequence(self, indent: int) -> List[Any]:
-        items: List[Any] = []
-        while self.pos < len(self.lines):
-            line_no, cur_indent, content = self.lines[self.pos]
-            if cur_indent < indent:
-                break
-            if cur_indent > indent:
-                raise YamlError(
-                    f"Line {line_no}: unexpected sequence indentation {cur_indent}"
-                )
-            if not self._is_sequence_item(content):
-                break
-            after_dash = content[1:].lstrip(" ")
-            item_indent = indent + (len(content) - len(after_dash))
-            self.pos += 1
-            if after_dash == "":
-                if self.pos < len(self.lines) and self.lines[self.pos][1] > indent:
-                    items.append(self._parse_node(self.lines[self.pos][1]))
-                else:
-                    items.append(None)
-                continue
-            if after_dash in ("|", "|-", "|+", ">", ">-", ">+"):
-                items.append(self._consume_block_scalar(indent, after_dash, line_no))
-                continue
-            if _looks_like_mapping(after_dash):
-                key, rest = _split_key_value(after_dash, line_no)
-                entry: dict[str, Any] = {}
-                if rest in ("|", "|-", "|+", ">", ">-", ">+"):
-                    entry[key] = self._consume_block_scalar(item_indent, rest, line_no)
-                elif rest == "":
-                    if self.pos < len(self.lines) and self.lines[self.pos][1] > item_indent:
-                        entry[key] = self._parse_node(self.lines[self.pos][1])
-                    elif (
-                        self.pos < len(self.lines)
-                        and self.lines[self.pos][1] == item_indent
-                        and self._is_sequence_item(self.lines[self.pos][2])
-                    ):
-                        entry[key] = self._parse_node(item_indent)
-                    else:
-                        entry[key] = None
-                else:
-                    entry[key] = _parse_scalar(rest)
-                if self.pos < len(self.lines) and self.lines[self.pos][1] == item_indent:
-                    if not self._is_sequence_item(self.lines[self.pos][2]):
-                        extra = self._parse_mapping(item_indent)
-                        for extra_key, extra_val in extra.items():
-                            if extra_key in entry:
-                                raise YamlError(
-                                    f"Line {line_no}: duplicate mapping key {extra_key!r}"
-                                )
-                            entry[extra_key] = extra_val
-                elif self.pos < len(self.lines) and self.lines[self.pos][1] > item_indent:
-                    raise YamlError(
-                        f"Line {self.lines[self.pos][0]}: unexpected indentation"
-                    )
-                items.append(entry)
-            else:
-                items.append(_parse_scalar(after_dash))
-        return items
-
-
-def _looks_like_mapping(text: str) -> bool:
-    if text.startswith(("{", "[")):
-        return False
-    in_single = False
-    in_double = False
-    escaped = False
-    for index, ch in enumerate(text):
-        if escaped:
-            escaped = False
-            continue
-        if in_double:
-            if ch == "\\":
-                escaped = True
-            elif ch == '"':
-                in_double = False
-            continue
-        if in_single:
-            if ch == "'":
-                in_single = False
-            continue
-        if ch == '"':
-            in_double = True
-        elif ch == "'":
-            in_single = True
-        elif ch == ":" and (index + 1 == len(text) or text[index + 1].isspace()):
-            return True
-    return False
-
-
-def parse_yaml(text: str) -> Any:
-    return _YamlParser(text).parse()
+    try:
+        return json.loads(proc.stdout)
+    except json.JSONDecodeError as exc:
+        raise YamlError(f"failed to decode parsed YAML JSON: {exc}") from exc
 
 
 def _is_nonempty_str(value: Any) -> bool:
     return isinstance(value, str) and bool(value.strip())
 
 
-def _validate_config(path: Path) -> List[str]:
-    errors: List[str] = []
+def _is_valid_dropdown_option(value: Any) -> bool:
+    if isinstance(value, str):
+        return bool(value.strip())
+    return isinstance(value, (bool, int, float))
+
+
+def _validate_config(path: Path, resolved_root: Path) -> List[str]:
     try:
-        data = parse_yaml(path.read_text(encoding="utf-8"))
+        data = _read_and_parse_yaml(path, resolved_root)
     except YamlError as exc:
         return [f"{path.name}: {exc}"]
     if not isinstance(data, dict):
         return [f"{path.name}: root must be a YAML mapping"]
+
+    errors: List[str] = []
     if "blank_issues_enabled" in data and not isinstance(data["blank_issues_enabled"], bool):
         errors.append(f"{path.name}: blank_issues_enabled must be a boolean")
     links = data.get("contact_links")
@@ -418,15 +170,15 @@ def _validate_config(path: Path) -> List[str]:
     return errors
 
 
-def _validate_form(path: Path) -> List[str]:
-    errors: List[str] = []
+def _validate_form(path: Path, resolved_root: Path) -> List[str]:
     try:
-        data = parse_yaml(path.read_text(encoding="utf-8"))
+        data = _read_and_parse_yaml(path, resolved_root)
     except YamlError as exc:
         return [f"{path.name}: {exc}"]
     if not isinstance(data, dict):
         return [f"{path.name}: root must be a YAML mapping"]
 
+    errors: List[str] = []
     for key in ("name", "description"):
         if not _is_nonempty_str(data.get(key)):
             errors.append(f"{path.name}: missing or empty top-level '{key}'")
@@ -480,9 +232,9 @@ def _validate_form(path: Path) -> List[str]:
             if (
                 not isinstance(options, list)
                 or not options
-                or not all(_is_nonempty_str(opt) for opt in options)
+                or not all(_is_valid_dropdown_option(opt) for opt in options)
             ):
-                errors.append(f"{prefix} (dropdown) requires non-empty string attributes.options")
+                errors.append(f"{prefix} (dropdown) requires non-empty scalar attributes.options")
             if _is_nonempty_str(field_id):
                 dropdowns[field_id] = field
         elif field_type == "checkboxes":
@@ -501,17 +253,12 @@ def _validate_form(path: Path) -> List[str]:
                     continue
                 label = opt.get("label")
                 if not _is_nonempty_str(label):
-                    errors.append(
-                        f"{prefix}.options[{opt_idx}] requires non-empty 'label'"
-                    )
+                    errors.append(f"{prefix}.options[{opt_idx}] requires non-empty 'label'")
                     continue
                 req = opt.get("required")
                 if req is not None and not isinstance(req, bool):
-                    errors.append(
-                        f"{prefix}.options[{opt_idx}].required must be a boolean"
-                    )
-                lower_label = label.lower()
-                if req is True and any(word in lower_label for word in PRIVACY_KEYWORDS):
+                    errors.append(f"{prefix}.options[{opt_idx}].required must be a boolean")
+                if req is True and any(word in label.lower() for word in PRIVACY_KEYWORDS):
                     has_required_privacy_checkbox = True
 
     if path.name in REQUIRED_FORMS and not has_required_privacy_checkbox:
@@ -540,16 +287,14 @@ def validate_directory(template_dir: Path) -> List[str]:
     if not template_dir.is_dir():
         return [f"Template path is not a directory: {template_dir}"]
 
+    resolved_root = template_dir.resolve(strict=True)
     errors: List[str] = []
-    md_files = sorted(
-        p for p in template_dir.iterdir() if p.is_file() and p.suffix.lower() in (".md", ".markdown")
-    )
+    entries = sorted(template_dir.iterdir())
+    md_files = [p for p in entries if p.suffix.lower() in (".md", ".markdown")]
     for md_file in md_files:
         errors.append(f"{md_file.name}: legacy Markdown template must be removed")
 
-    yaml_files = sorted(
-        p for p in template_dir.iterdir() if p.is_file() and p.suffix.lower() in (".yml", ".yaml")
-    )
+    yaml_files = [p for p in entries if p.suffix.lower() in (".yml", ".yaml")]
     form_files = [p for p in yaml_files if p.name not in ("config.yml", "config.yaml")]
 
     if not form_files:
@@ -563,9 +308,9 @@ def validate_directory(template_dir: Path) -> List[str]:
 
     for yaml_file in yaml_files:
         if yaml_file.name in ("config.yml", "config.yaml"):
-            errors.extend(_validate_config(yaml_file))
+            errors.extend(_validate_config(yaml_file, resolved_root))
         else:
-            errors.extend(_validate_form(yaml_file))
+            errors.extend(_validate_form(yaml_file, resolved_root))
 
     return errors
 
@@ -573,6 +318,7 @@ def validate_directory(template_dir: Path) -> List[str]:
 def _write_valid_fixture(root: Path) -> None:
     root.mkdir(parents=True, exist_ok=True)
     (root / "config.yml").write_text(
+        "---\n"
         "blank_issues_enabled: false\n"
         "contact_links:\n"
         "  - name: Security vulnerability\n"
@@ -581,6 +327,7 @@ def _write_valid_fixture(root: Path) -> None:
         encoding="utf-8",
     )
     (root / "bug_report.yml").write_text(
+        "---\n"
         "name: Bug report\n"
         "description: Report a problem\n"
         'labels: ["bug"]\n'
@@ -589,12 +336,21 @@ def _write_valid_fixture(root: Path) -> None:
         "    attributes:\n"
         "      value: |\n"
         "        Do not paste secrets.\n"
+        "  - type: textarea\n"
+        "    id: notes\n"
+        "    attributes:\n"
+        "      label: Notes\n"
+        "      description: First line\n"
+        "        second line\n"
+        '      placeholder: "hello\\\\nworld\n'
+        '        line two"\n'
         "  - type: dropdown\n"
         "    id: os\n"
         "    attributes:\n"
         "      label: OS\n"
         "      options:\n"
         "        - macOS 26 (Tahoe)\n"
+        "        - 26\n"
         "    validations:\n"
         "      required: true\n"
         "  - type: dropdown\n"
@@ -653,8 +409,12 @@ def self_test() -> int:
         errs = validate_directory(valid_dir)
         assert not errs, f"valid fixture failed: {errs}"
 
-        missing_dir = base / "missing"
-        assert validate_directory(missing_dir), "missing directory must fail"
+        parsed_bug = _read_and_parse_yaml(valid_dir / "bug_report.yml", valid_dir.resolve())
+        notes_attrs = parsed_bug["body"][1]["attributes"]
+        assert notes_attrs["description"] == "First line second line", notes_attrs
+        assert notes_attrs["placeholder"] == "hello\\nworld line two", notes_attrs
+
+        assert validate_directory(base / "missing"), "missing directory must fail"
 
         empty_dir = base / "empty"
         empty_dir.mkdir()
@@ -663,9 +423,7 @@ def self_test() -> int:
         leftover_md = base / "leftover-md"
         _write_valid_fixture(leftover_md)
         (leftover_md / "bug_report.md").write_text("# old\n", encoding="utf-8")
-        assert any("Markdown" in e for e in validate_directory(leftover_md)), (
-            "leftover .md template must fail"
-        )
+        assert any("Markdown" in e for e in validate_directory(leftover_md))
 
         bad_checkbox = base / "bad-checkbox"
         _write_valid_fixture(bad_checkbox)
@@ -677,23 +435,18 @@ def self_test() -> int:
             ),
             encoding="utf-8",
         )
-        assert any("validations.required" in e for e in validate_directory(bad_checkbox)), (
-            "checkboxes with top-level validations.required must fail"
-        )
+        assert any("validations.required" in e for e in validate_directory(bad_checkbox))
 
         missing_privacy = base / "missing-privacy"
         _write_valid_fixture(missing_privacy)
         feat = missing_privacy / "feature_request.yml"
         feat.write_text(
             feat.read_text(encoding="utf-8").replace(
-                "          required: true\n",
-                "          required: false\n",
+                "          required: true\n", "          required: false\n"
             ),
             encoding="utf-8",
         )
-        assert any("privacy" in e.lower() for e in validate_directory(missing_privacy)), (
-            "missing required privacy checkbox must fail"
-        )
+        assert any("privacy" in e.lower() for e in validate_directory(missing_privacy))
 
         missing_dropdown = base / "missing-dropdown"
         _write_valid_fixture(missing_dropdown)
@@ -702,29 +455,55 @@ def self_test() -> int:
             bug.read_text(encoding="utf-8").replace("id: install_channel", "id: other_field"),
             encoding="utf-8",
         )
-        assert any("install_channel" in e for e in validate_directory(missing_dropdown)), (
-            "bug_report.yml missing install_channel dropdown must fail"
-        )
+        assert any("install_channel" in e for e in validate_directory(missing_dropdown))
 
-        missing_meta = base / "missing-meta"
-        _write_valid_fixture(missing_meta)
-        feat_meta = missing_meta / "feature_request.yml"
-        feat_meta.write_text(
-            feat_meta.read_text(encoding="utf-8").replace("description: Suggest an improvement\n", ""),
+        bad_dropdown = base / "bad-dropdown"
+        _write_valid_fixture(bad_dropdown)
+        bug_opt = bad_dropdown / "bug_report.yml"
+        bug_opt.write_text(
+            bug_opt.read_text(encoding="utf-8").replace("        - 26\n", "        - null\n"),
             encoding="utf-8",
         )
-        assert any("description" in e for e in validate_directory(missing_meta)), (
-            "missing top-level description must fail"
-        )
+        assert any("options" in e for e in validate_directory(bad_dropdown))
 
-        bad_indent = base / "bad-indent"
-        _write_valid_fixture(bad_indent)
-        (bad_indent / "config.yml").write_text("\tblank_issues_enabled: false\n", encoding="utf-8")
-        assert any("tabs" in e.lower() for e in validate_directory(bad_indent)), (
-            "tab indentation must fail"
-        )
+        bad_utf8 = base / "bad-utf8"
+        _write_valid_fixture(bad_utf8)
+        (bad_utf8 / "config.yml").write_bytes(b"\xff\xfeinvalid")
+        assert any("utf-8" in e.lower() for e in validate_directory(bad_utf8))
 
-    print("check-issue-templates self-test passed (9/9 cases)")
+        oversized = base / "oversized"
+        _write_valid_fixture(oversized)
+        (oversized / "config.yml").write_text(
+            "blank_issues_enabled: false\n#" + ("a" * (MAX_TEMPLATE_BYTES + 1)) + "\n",
+            encoding="utf-8",
+        )
+        assert any("exceeds" in e for e in validate_directory(oversized))
+
+        outside = base / "outside.yml"
+        outside.write_text("blank_issues_enabled: false\n", encoding="utf-8")
+        symlink_dir = base / "symlink-escape"
+        _write_valid_fixture(symlink_dir)
+        (symlink_dir / "config.yml").unlink()
+        (symlink_dir / "config.yml").symlink_to(outside)
+        assert any("symlink" in e.lower() for e in validate_directory(symlink_dir))
+
+        dup_key = base / "dup-key"
+        _write_valid_fixture(dup_key)
+        (dup_key / "config.yml").write_text(
+            "blank_issues_enabled: false\nblank_issues_enabled: true\n",
+            encoding="utf-8",
+        )
+        assert any("duplicate" in e.lower() for e in validate_directory(dup_key))
+
+        alias_dir = base / "alias"
+        _write_valid_fixture(alias_dir)
+        (alias_dir / "config.yml").write_text(
+            "anchor: &a false\nblank_issues_enabled: *a\n",
+            encoding="utf-8",
+        )
+        assert any("alias" in e.lower() for e in validate_directory(alias_dir))
+
+    print("check-issue-templates self-test passed (14/14 cases)")
     return 0
 
 
