@@ -87,7 +87,7 @@ enum GanchoMenuBarCommand: String, CaseIterable {
         case .welcome: AppLanguage.localizedString("Open welcome")
         case .privacyCenter: AppLanguage.localizedString("Open privacy center")
         case .wrapped: AppLanguage.localizedString("Export clipboard wrapped")
-        case .keyboardShortcuts: AppLanguage.localizedString("Open keyboard shortcuts")
+        case .keyboardShortcuts: AppLanguage.localizedString("Keyboard shortcuts")
         case .fixClipboardAccess: AppLanguage.localizedString("Open clipboard access settings")
         case .quit: AppLanguage.localizedString("Quit Gancho")
         }

@@ -7,35 +7,61 @@ import SwiftUI
 /// presentation component so the main panel owns only whether it is visible,
 /// not the reference card's layout or dismissal affordances.
 struct PanelShortcutsOverlay: View {
+    private enum AccessibilityTarget: Hashable { case heading }
+
     @Binding var isPresented: Bool
     var onDismiss: (() -> Void)?
 
     @Environment(\.panelTypeScale) private var typeScale
     @State private var globalShortcuts = Self.loadGlobalShortcuts()
+    @AccessibilityFocusState private var accessibilityFocus: AccessibilityTarget?
 
     var body: some View {
-        if isPresented {
-            GeometryReader { proxy in
-                ZStack {
-                    Color.black.opacity(0.18)
-                        .contentShape(Rectangle())
-                        .onTapGesture { dismiss() }
-                    shortcutsCard(
-                        maxWidth: max(320, proxy.size.width - GanchoTokens.Spacing.xl * 2))
+        ZStack {
+            if isPresented {
+                GeometryReader { proxy in
+                    ZStack {
+                        Color.black.opacity(0.18)
+                            .contentShape(Rectangle())
+                            .onTapGesture { dismiss() }
+                        shortcutsCard(
+                            maxWidth: max(320, proxy.size.width - GanchoTokens.Spacing.xl * 2))
+                    }
+                    .frame(width: proxy.size.width, height: proxy.size.height)
                 }
-                .frame(width: proxy.size.width, height: proxy.size.height)
+                .transition(.opacity)
+                .onAppear { handlePresented() }
+                .onReceive(
+                    NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)
+                        .receive(on: DispatchQueue.main)
+                ) { _ in
+                    refreshGlobalShortcuts()
+                }
             }
-            .transition(.opacity)
-            .onReceive(
-                NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)
-                    .receive(on: DispatchQueue.main)
-            ) { _ in
-                globalShortcuts = Self.loadGlobalShortcuts()
+        }
+        .onChange(of: isPresented) { _, presented in
+            if presented {
+                handlePresented()
+            } else {
+                accessibilityFocus = nil
             }
         }
     }
 
+    private func handlePresented() {
+        refreshGlobalShortcuts()
+        DispatchQueue.main.async {
+            guard isPresented else { return }
+            accessibilityFocus = .heading
+        }
+    }
+
+    private func refreshGlobalShortcuts() {
+        globalShortcuts = Self.loadGlobalShortcuts()
+    }
+
     private func dismiss() {
+        accessibilityFocus = nil
         isPresented = false
         onDismiss?()
     }
@@ -44,7 +70,10 @@ struct PanelShortcutsOverlay: View {
         let cardWidth = min(maxWidth, max(400, 400 * typeScale))
         return VStack(alignment: .leading, spacing: GanchoTokens.Spacing.xs) {
             HStack {
-                Text("Keyboard shortcuts").panelFont(.headline)
+                Text("Keyboard shortcuts")
+                    .panelFont(.headline)
+                    .accessibilityAddTraits(.isHeader)
+                    .accessibilityFocused($accessibilityFocus, equals: .heading)
                 Spacer()
                 IconActionButton(
                     "Close", systemImage: "xmark.circle.fill",
@@ -166,7 +195,10 @@ extension PanelShortcutsCatalog {
         .downArrow: "Down Arrow",
         .leftArrow: "Left Arrow",
         .rightArrow: "Right Arrow",
-        .space: "Space"
+        .space: "Space",
+        .comma: "Comma",
+        .plusOrMinus: "Plus or minus",
+        .oneThroughNine: "1 through 9"
     ]
 
     /// Localized VoiceOver description for a keycap sequence (e.g. "Shift-Command-V").

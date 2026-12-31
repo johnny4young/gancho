@@ -111,8 +111,8 @@ The paste stack also supports configurable global shortcuts (`Paste from stack`,
 | `⌘P` | Pin or unpin |
 | `⌘B` / `⇧⌘B` | Add to board / last board |
 | `⇧⌘C` | Copy text from image |
-| `⇧⌘O` | Open link in browser |
-| `⇧⌘R` | Reveal file in Finder |
+| `⇧⌘O` | Open link in browser (when previews are visible) |
+| `⇧⌘R` | Reveal file in Finder (when previews are visible) |
 | `⌘Z` | Undo last action while an undo toast is visible |
 
 ## macOS Quick Paste mini-list
@@ -133,6 +133,7 @@ The paste stack also supports configurable global shortcuts (`Paste from stack`,
 | `⌘F` | Focus Library search |
 | `↑` / `↓` | Walk sidebar sections, boards, saved filters, and snippets |
 | `⌘S` | Save snippet (in the snippet editor) |
+| `⌘Z` | Undo last action while an undo toast is visible |
 
 ## macOS status-item menu & clicks
 

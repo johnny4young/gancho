@@ -50,15 +50,21 @@ struct PanelShortcutsCatalogTests {
     @Test("Spoken tokens expand modifiers, control keys, and arrows cleanly")
     func spokenTokenMapping() {
         let tokens = PanelShortcutsCatalog.spokenTokens(
-            for: ["⌃", "⌥", "⇧", "⌘", "↩", "esc", "⇥", "⌫", "↑", "↓", "←", "→", "Space", "K"]
+            for: [
+                "⌃", "⌥", "⇧", "⌘", "↩", "esc", "⎋", "⇥", "⌫", "↑", "↓", "←", "→", "Space",
+                "␣", ",", "+/−", "1–9", "K"
+            ]
         )
         #expect(
             tokens == [
-                .control, .option, .shift, .command, .returnKey, .escape, .tab, .delete,
-                .upArrow, .downArrow, .leftArrow, .rightArrow, .space, .literal("K")
+                .control, .option, .shift, .command, .returnKey, .escape, .escape, .tab, .delete,
+                .upArrow, .downArrow, .leftArrow, .rightArrow, .space, .space, .comma,
+                .plusOrMinus, .oneThroughNine, .literal("K")
             ])
 
-        let spoken = PanelShortcutsCatalog.spokenDescription(for: ["⇧", "⌘", "V"]) { token in
+        let spoken = PanelShortcutsCatalog.spokenDescription(
+            for: ["⇧", "⌘", "V"]
+        ) { token in
             switch token {
             case .shift: "Shift"
             case .command: "Command"
@@ -67,6 +73,21 @@ struct PanelShortcutsCatalogTests {
             }
         }
         #expect(spoken == "Shift-Command-V")
+
+        let symbolSpoken = PanelShortcutsCatalog.spokenDescription(
+            for: ["⌘", "+/−", "1–9", ",", "⎋", "␣"]
+        ) { token in
+            switch token {
+            case .command: "Command"
+            case .plusOrMinus: "Plus or minus"
+            case .oneThroughNine: "1 through 9"
+            case .comma: "Comma"
+            case .escape: "Escape"
+            case .space: "Space"
+            default: ""
+            }
+        }
+        #expect(symbolSpoken == "Command-Plus or minus-1 through 9-Comma-Escape-Space")
     }
 
     @Test("Built-in sections include newly surfaced shipped shortcuts")

@@ -18269,6 +18269,22 @@
         }
       }
     },
+    "1 through 9": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 through 9"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 a 9"
+          }
+        }
+      }
+    },
     "All actions (alias)": {
       "localizations": {
         "en": {
@@ -18429,22 +18445,6 @@
         }
       }
     },
-    "Open keyboard shortcuts": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Open keyboard shortcuts"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Abrir atajos de teclado"
-          }
-        }
-      }
-    },
     "Paste & Stack": {
       "localizations": {
         "en": {
@@ -18537,6 +18537,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Pegar con la última transformación"
+          }
+        }
+      }
+    },
+    "Plus or minus": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Plus or minus"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Más o menos"
           }
         }
       }

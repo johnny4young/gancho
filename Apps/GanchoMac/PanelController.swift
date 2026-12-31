@@ -454,6 +454,7 @@ final class PanelController: NSObject, NSWindowDelegate {
             created.setFrameAutosaveName("gancho-panel")
         #endif
         created.isReleasedWhenClosed = false
+        created.onPerformClose = { [weak self] in self?.pendingShortcutsOnShow = false }
         created.delegate = self
         panel = created
         return created
@@ -603,6 +604,7 @@ final class KeyPanel: NSPanel {
     /// SwiftUI keeps re-rendering a hosting view in an ordered-out window; parked
     /// content is out of the window and always returns before the panel shows.
     private var parkedContent: NSView?
+    var onPerformClose: (() -> Void)?
 
     override func orderOut(_ sender: Any?) {
         let wasVisible = isVisible
@@ -643,6 +645,7 @@ final class KeyPanel: NSPanel {
     /// any close request (⌘W, a programmatic close) hides it rather than
     /// destroying the instance.
     override func performClose(_ sender: Any?) {
+        onPerformClose?()
         orderOut(sender)
     }
 

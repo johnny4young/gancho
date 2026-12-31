@@ -358,6 +358,7 @@ struct PanelView: View {
                     preservingEdit: peekIsEditingInline)
                 // An unsaved inline edit survives a trip to another app.
                 guard !peekIsEditingInline else {
+                    _ = model.panel.consumePendingShortcutsOnShow()
                     Task {
                         if refreshesStore {
                             await search.refreshAfterStoreChange()
@@ -411,6 +412,7 @@ struct PanelView: View {
                 search.cancelMeaningSearch()
                 cancelPendingPaste()
                 model.clipboardPastes.panelClosed()
+                _ = model.panel.consumePendingShortcutsOnShow()
                 showShortcuts = false
                 showBoardPicker = false
             }

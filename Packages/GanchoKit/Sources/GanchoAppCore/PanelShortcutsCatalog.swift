@@ -104,6 +104,9 @@ public enum PanelShortcutsCatalog {
         case leftArrow
         case rightArrow
         case space
+        case comma
+        case plusOrMinus
+        case oneThroughNine
         case literal(String)
     }
 
@@ -122,13 +125,18 @@ public enum PanelShortcutsCatalog {
         "↩": .returnKey,
         "⏎": .returnKey,
         "esc": .escape,
+        "⎋": .escape,
         "⇥": .tab,
         "⌫": .delete,
         "↑": .upArrow,
         "↓": .downArrow,
         "←": .leftArrow,
         "→": .rightArrow,
-        "Space": .space
+        "Space": .space,
+        "␣": .space,
+        ",": .comma,
+        "+/−": .plusOrMinus,
+        "1–9": .oneThroughNine
     ]
 
     public static func spokenTokens(for keycaps: [String]) -> [SpokenKeyToken] {
