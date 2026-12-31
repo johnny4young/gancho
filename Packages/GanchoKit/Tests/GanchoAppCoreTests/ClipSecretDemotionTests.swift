@@ -59,8 +59,20 @@ struct ClipSecretDemotionTests {
             for: ingested.item, policy: .default, store: store)
         #expect(detected == .probablePassword)
 
+        guard
+            case .loaded(let summaries, let hash) = await controller.findingSummaries(
+                for: ingested.item, policy: keyed, store: store)
+        else {
+            Issue.record("Expected loaded summaries")
+            return
+        }
         let outcome = await controller.markNotSecret(
-            ingested.item, policy: keyed, store: store, syncEngine: sync)
+            ingested.item,
+            selectedGroupIDs: Set(summaries.map(\.id)),
+            expectedContentHash: hash,
+            policy: keyed,
+            store: store,
+            syncEngine: sync)
         guard case .demoted(let updated, _, let exception) = outcome else {
             Issue.record("Expected .demoted, got \(outcome)")
             return
@@ -68,29 +80,20 @@ struct ClipSecretDemotionTests {
         var updatedPolicy = keyed
         updatedPolicy.allow(try #require(exception))
 
-        #expect(!updated.isSensitive)
-        #expect(updated.expiresAt == nil)
-        #expect(updated.kind == .code)
+        #expect(!updated.isSensitive && updated.expiresAt == nil && updated.kind == .code)
         #expect(updated.preview.hasPrefix("#!/usr/bin/env bash"))
-
-        // Sync now sees the clip as a pending upload and received the enqueue call.
-        let pending = try await store.pendingUploads()
-        #expect(pending.map(\.item.id) == [updated.id])
+        #expect(try await store.pendingUploads().map(\.item.id) == [updated.id])
         let enqueued = await sync.enqueued
-        #expect(enqueued.last?.id == updated.id)
-        #expect(enqueued.last?.isSensitive == false)
+        #expect(enqueued.last?.id == updated.id && enqueued.last?.isSensitive == false)
 
-        // Future copies (same or edited script carrying the same fragment) stay non-secret.
         var nextIntelligence = IntelligencePreferences()
         nextIntelligence.secretDetection = updatedPolicy
         let editedCapture = PasteboardCapture(
             payload: .text(script + "\necho 'second run'\n"), sourceAppBundleID: "com.test")
-        let nextConfig = ClipIngestionCoordinator.Configuration(
-            tier: .pro, intelligence: nextIntelligence)
         let second = try await coordinator.ingest(
-            editedCapture, configuration: nextConfig, store: store, syncEngine: sync)
-        #expect(!second.item.isSensitive)
-        #expect(second.item.kind == .code)
+            editedCapture, configuration: .init(tier: .pro, intelligence: nextIntelligence),
+            store: store, syncEngine: sync)
+        #expect(!second.item.isSensitive && second.item.kind == .code)
     }
 
     @Test("Demoting a false-positive card flips kind to text and keeps future copies unmasked")
@@ -109,8 +112,20 @@ struct ClipSecretDemotionTests {
         #expect(ingested.item.isSensitive)
         #expect(ingested.item.kind == .creditCard)
 
+        guard
+            case .loaded(let summaries, let hash) = await controller.findingSummaries(
+                for: ingested.item, policy: keyed, store: store)
+        else {
+            Issue.record("Expected loaded summaries")
+            return
+        }
         let outcome = await controller.markNotSecret(
-            ingested.item, policy: keyed, store: store, syncEngine: sync)
+            ingested.item,
+            selectedGroupIDs: Set(summaries.map(\.id)),
+            expectedContentHash: hash,
+            policy: keyed,
+            store: store,
+            syncEngine: sync)
         guard case .demoted(let updated, _, let exception) = outcome else {
             Issue.record("Expected .demoted, got \(outcome)")
             return
@@ -165,8 +180,20 @@ struct ClipSecretDemotionTests {
                 sourceAppBundleID: "com.test"),
             configuration: config, store: store, syncEngine: sync)
 
+        guard
+            case .loaded(let summaries, let hash) = await controller.findingSummaries(
+                for: ingested.item, policy: keyed, store: store)
+        else {
+            Issue.record("Expected loaded summaries")
+            return
+        }
         let outcome = await controller.markNotSecret(
-            ingested.item, policy: keyed, store: store, syncEngine: sync)
+            ingested.item,
+            selectedGroupIDs: Set(summaries.map(\.id)),
+            expectedContentHash: hash,
+            policy: keyed,
+            store: store,
+            syncEngine: sync)
         guard case .demoted(_, _, let exception) = outcome else {
             Issue.record("Expected .demoted, got \(outcome)")
             return
@@ -182,8 +209,21 @@ struct ClipSecretDemotionTests {
             PasteboardCapture(payload: .text("DB_PASSWORD=Sup3r$ecret!"), sourceAppBundleID: nil),
             configuration: .init(tier: .pro, intelligence: IntelligencePreferences()),
             store: store, syncEngine: sync)
-        let outcome = await ClipSecretDemotionController().markNotSecret(
-            ingested.item, policy: .default, store: store, syncEngine: sync)
+        let controller = ClipSecretDemotionController()
+        guard
+            case .loaded(let summaries, let hash) = await controller.findingSummaries(
+                for: ingested.item, policy: .default, store: store)
+        else {
+            Issue.record("Expected loaded summaries")
+            return
+        }
+        let outcome = await controller.markNotSecret(
+            ingested.item,
+            selectedGroupIDs: Set(summaries.map(\.id)),
+            expectedContentHash: hash,
+            policy: .default,
+            store: store,
+            syncEngine: sync)
         guard case .demoted(let updated, _, let exception) = outcome else {
             Issue.record("Expected .demoted, got \(outcome)")
             return
@@ -204,8 +244,15 @@ struct ClipSecretDemotionTests {
             capture, configuration: .init(tier: .pro, intelligence: IntelligencePreferences()),
             store: store, syncEngine: sync)
         guard
+            case .loaded(let summaries, let hash) = await controller.findingSummaries(
+                for: ingested.item, policy: keyed, store: store),
             case .demoted(let demoted, _, let exception) = await controller.markNotSecret(
-                ingested.item, policy: keyed, store: store, syncEngine: sync)
+                ingested.item,
+                selectedGroupIDs: Set(summaries.map(\.id)),
+                expectedContentHash: hash,
+                policy: keyed,
+                store: store,
+                syncEngine: sync)
         else {
             Issue.record("Expected .demoted")
             return
@@ -277,7 +324,12 @@ struct ClipSecretDemotionTests {
         let item = ClipItem(kind: .text, preview: "hello", contentHash: "h")
         let stored = try await store.insert(item, content: .text("hello"))
         let outcome = await controller.markNotSecret(
-            stored, policy: .default, store: store, syncEngine: sync)
+            stored,
+            selectedGroupIDs: [],
+            expectedContentHash: "h",
+            policy: .default,
+            store: store,
+            syncEngine: sync)
         #expect(outcome == .alreadyNotSensitive)
         #expect(await sync.enqueued.isEmpty)
     }
@@ -298,8 +350,20 @@ struct ClipSecretDemotionTests {
             store: store, syncEngine: sync)
         #expect(ingested.item.isSensitive)
 
+        guard
+            case .loaded(let summaries, let hash) = await controller.findingSummaries(
+                for: ingested.item, policy: keyed, store: store)
+        else {
+            Issue.record("Expected loaded summaries")
+            return
+        }
         let outcome = await controller.markNotSecret(
-            ingested.item, policy: keyed, store: store, syncEngine: sync)
+            ingested.item,
+            selectedGroupIDs: Set(summaries.map(\.id)),
+            expectedContentHash: hash,
+            policy: keyed,
+            store: store,
+            syncEngine: sync)
         guard case .demoted(let updated, let content, _) = outcome else {
             Issue.record("Expected .demoted, got \(outcome)")
             return
@@ -326,8 +390,20 @@ struct ClipSecretDemotionTests {
 
         var disabledPolicy = keyed
         disabledPolicy.disabledGroups.insert(.passwords)
+        guard
+            case .loaded(let summaries, let hash) = await controller.findingSummaries(
+                for: ingested.item, policy: disabledPolicy, store: store)
+        else {
+            Issue.record("Expected loaded summaries")
+            return
+        }
         let outcome = await controller.markNotSecret(
-            ingested.item, policy: disabledPolicy, store: store, syncEngine: sync)
+            ingested.item,
+            selectedGroupIDs: Set(summaries.map(\.id)),
+            expectedContentHash: hash,
+            policy: disabledPolicy,
+            store: store,
+            syncEngine: sync)
         guard case .demoted(_, _, let exception?) = outcome else {
             Issue.record("Expected .demoted with exception")
             return

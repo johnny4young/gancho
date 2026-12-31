@@ -26,6 +26,7 @@ struct PanelSheetPresentations: ViewModifier {
         case combinedText(CombinedTextSelection)
         case aiContext(CombinedTextSelection)
         case savedFilter(SmartCollectionRule)
+        case notSecret(AppModel.PendingNotSecret)
         case importHistory
 
         var id: String {
@@ -35,6 +36,7 @@ struct PanelSheetPresentations: ViewModifier {
             case .combinedText(let selection): "combined-\(selection.id.uuidString)"
             case .aiContext(let selection): "ai-context-\(selection.id.uuidString)"
             case .savedFilter(let rule): "saved-filter-\(rule.id.uuidString)"
+            case .notSecret(let pending): "not-secret-\(pending.id.uuidString)"
             case .importHistory: "import-history"
             }
         }
@@ -88,7 +90,7 @@ struct PanelSheetPresentations: ViewModifier {
                     BoardIdentityEditor(board: board) { colorHex, emoji in
                         await updateBoardIdentity(board, colorHex, emoji)
                     }
-                case .combinedText, .aiContext, .savedFilter, .importHistory:
+                case .combinedText, .aiContext, .savedFilter, .notSecret, .importHistory:
                     reviewSheet(sheet)
                 }
             }

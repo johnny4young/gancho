@@ -1,0 +1,126 @@
+import Foundation
+import GanchoKit
+import Testing
+
+@testable import GanchoAI
+
+@Suite("SensitiveDataDetector — finding groups and exact spans")
+struct SensitiveDataDetectorFindingGroupsTests {
+    private let awsKey = "AKIA" + "IOSFODNN7EXAMPLE"
+    private let awsKey2 = "AKIA" + "I44QH8DHBEXAMPLE"
+    private let bearerTok = "abc123def456" + "ghi789jkl012"
+    private let githubTok = "ghp_" + String(repeating: "A1b2", count: 9)
+
+    @Test("AWS key and Authorization header form two groups; auth group carries both fragments")
+    func awsAndAuthHeader() {
+        let detector = SensitiveDataDetector()
+        let text = "key=\(awsKey)\nAuthorization: Bearer \(bearerTok)"
+        let groups = detector.findingGroups(text)
+        #expect(groups.count == 2)
+
+        #expect(groups[0].primaryCategory == .awsAccessKey)
+        #expect(groups[0].lines == [1])
+        #expect(groups[0].allowsFragmentException)
+        #expect(groups[0].fragments == [awsKey])
+
+        #expect(groups[1].primaryCategory == .authorizationHeader)
+        #expect(groups[1].lines == [2])
+        #expect(groups[1].allowsFragmentException)
+        #expect(groups[1].fragments.contains("Authorization: Bearer \(bearerTok)"))
+        #expect(groups[1].fragments.contains("Bearer \(bearerTok)"))
+    }
+
+    @Test("Authorization header on line 1 merges transitively with bare Bearer on line 3")
+    func transitiveBearerMerge() {
+        let detector = SensitiveDataDetector()
+        let text = "Authorization: Bearer \(bearerTok)\nplain\nBearer \(bearerTok)"
+        let groups = detector.findingGroups(text)
+        #expect(groups.count == 1)
+        #expect(groups[0].primaryCategory == .authorizationHeader)
+        #expect(groups[0].lines == [1, 3])
+        #expect(groups[0].spanOffsets.count == 3)
+        #expect(groups[0].fragments.contains("Authorization: Bearer \(bearerTok)"))
+        #expect(groups[0].fragments.contains("Bearer \(bearerTok)"))
+    }
+
+    @Test("Authorization Bearer GitHub token merges with bare GitHub token on another line")
+    func transitiveGitHubTokenMerge() {
+        let detector = SensitiveDataDetector()
+        let text = "Authorization: Bearer \(githubTok)\nfoo\nbar\n\(githubTok)"
+        let groups = detector.findingGroups(text)
+        #expect(groups.count == 1)
+        #expect(groups[0].primaryCategory == .githubToken)
+        #expect(groups[0].categories.contains(.githubToken))
+        #expect(groups[0].categories.contains(.authorizationHeader))
+        #expect(groups[0].lines == [1, 4])
+    }
+
+    @Test("Two distinct AWS keys on the same line produce distinct groups and span offsets")
+    func twoKeysSameLine() {
+        let detector = SensitiveDataDetector()
+        let text = "a=\(awsKey) b=\(awsKey2)"
+        let groups = detector.findingGroups(text)
+        #expect(groups.count == 2)
+        #expect(groups[0].lines == [1])
+        #expect(groups[1].lines == [1])
+        #expect(groups[0].spanOffsets != groups[1].spanOffsets)
+        #expect(groups[0].fragments == [awsKey])
+        #expect(groups[1].fragments == [awsKey2])
+    }
+
+    @Test("Formatted credit card reports exact formatted span and line number")
+    func formattedCardSpanAndLine() {
+        let detector = SensitiveDataDetector()
+        let card = "4111" + " 1111 1111 1111"
+        let text = "header\n\ncard: \(card) end"
+        let groups = detector.findingGroups(text)
+        #expect(groups.count == 1)
+        #expect(groups[0].primaryCategory == .creditCard)
+        #expect(groups[0].lines == [3])
+        #expect(groups[0].fragments == ["4111111111111111"])
+        let span = groups[0].spanOffsets[0]
+        let lower = String.Index(utf16Offset: span.lowerBound, in: text)
+        let upper = String.Index(utf16Offset: span.upperBound, in: text)
+        #expect(String(text[lower..<upper]) == card)
+    }
+
+    @Test("Credential URL and standalone password emit exact sub-spans")
+    func credentialURLAndStandalonePassword() {
+        let detector = SensitiveDataDetector()
+        let url = "postgres://admin:" + "s3cr3tPass@db.internal:5432/app"
+        let text = "line1\r\nDSN=(\(url)),"
+        let urlGroups = detector.findingGroups(text)
+        #expect(urlGroups.count == 1)
+        #expect(urlGroups[0].lines == [2])
+        #expect(urlGroups[0].fragments == [url])
+        let urlSpan = urlGroups[0].spanOffsets[0]
+        let lower = String.Index(utf16Offset: urlSpan.lowerBound, in: text)
+        let upper = String.Index(utf16Offset: urlSpan.upperBound, in: text)
+        #expect(String(text[lower..<upper]) == url)
+
+        let pw = "X9$mK2!qL7#v" + "R4@pZ8&w"
+        let padded = "  \n\(pw)  "
+        let pwGroups = detector.findingGroups(padded)
+        #expect(pwGroups.count == 1)
+        #expect(pwGroups[0].lines == [2])
+        #expect(pwGroups[0].fragments == [pw])
+        let pwSpan = pwGroups[0].spanOffsets[0]
+        let pLower = String.Index(utf16Offset: pwSpan.lowerBound, in: padded)
+        let pUpper = String.Index(utf16Offset: pwSpan.upperBound, in: padded)
+        #expect(String(padded[pLower..<pUpper]) == pw)
+    }
+
+    @Test("Fixed-header findings disallow fragment exceptions")
+    func fixedHeaderGroupDisallowsFragments() {
+        let detector = SensitiveDataDetector()
+        let header = "-----BEGIN PRIV" + "ATE KEY-----"
+        let text = "\(header)\nMIIEvAIBADANBgkqhkiG9w0BAQEFAASC\nkey=\(awsKey)"
+        let groups = detector.findingGroups(text)
+        #expect(groups.count == 2)
+        #expect(groups[0].primaryCategory == .pemPrivateKey)
+        #expect(!groups[0].allowsFragmentException)
+        #expect(groups[0].fragments.isEmpty)
+        #expect(groups[1].primaryCategory == .awsAccessKey)
+        #expect(groups[1].allowsFragmentException)
+    }
+}

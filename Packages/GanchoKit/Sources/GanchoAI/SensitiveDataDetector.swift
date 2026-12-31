@@ -105,7 +105,9 @@ public struct SensitiveDataDetector: Sendable {
     public func detectFinding(
         _ text: String, policy: SecretDetectionPolicy = .default
     ) -> Finding? {
-        scan(text, policy: policy, stopAfterFirst: true).first
+        scan(text, policy: policy, stopAfterFirst: true).first.map {
+            Finding(category: $0.category, matchedFragment: $0.matchedFragment)
+        }
     }
 
     /// Every un-allowed finding in `text`. Used when the user marks a clip
@@ -113,7 +115,9 @@ public struct SensitiveDataDetector: Sendable {
     public func allFindings(
         _ text: String, policy: SecretDetectionPolicy = .default
     ) -> [Finding] {
-        scan(text, policy: policy, stopAfterFirst: false)
+        scan(text, policy: policy, stopAfterFirst: false).map {
+            Finding(category: $0.category, matchedFragment: $0.matchedFragment)
+        }
     }
 
     /// Pasteboard and share concealment: a detected secret, an always-masked
@@ -130,22 +134,39 @@ public struct SensitiveDataDetector: Sendable {
 
     // Detection order is the policy: strongest structured signals first, then
     // loose password heuristics last.
-    private func scan(
+    func scan(
         _ text: String, policy: SecretDetectionPolicy, stopAfterFirst: Bool
-    ) -> [Finding] {
+    ) -> [LocatedFinding] {
         guard !policy.isAllowed(fullText: text) else { return [] }
-        var findings: [Finding] = []
+        var findings: [LocatedFinding] = []
 
-        func collect(_ category: Category, _ matches: [String]) -> Bool {
-            for fragment in matches
-            where !(category.allowsFragmentException && policy.isAllowed(fragment: fragment)) {
-                findings.append(Finding(category: category, matchedFragment: fragment))
+        func collect(_ ruleIndex: Int, _ category: Category, _ matches: [MatchedSpan]) -> Bool {
+            for match in matches
+            where !(category.allowsFragmentException && policy.isAllowed(fragment: match.fragment))
+            {
+                findings.append(
+                    LocatedFinding(
+                        ruleIndex: ruleIndex,
+                        category: category,
+                        matchedFragment: match.fragment,
+                        range: match.range))
                 if stopAfterFirst { return true }
             }
             return false
         }
 
-        let rules: [(SecretDetectionGroup, Category, () -> [String])] = [
+        let rules = detectionRules(for: text)
+        for (ruleIndex, (group, category, matcher)) in rules.enumerated()
+        where policy.isEnabled(group) {
+            if collect(ruleIndex, category, matcher()) { return findings }
+        }
+        return findings
+    }
+
+    private func detectionRules(
+        for text: String
+    ) -> [(SecretDetectionGroup, Category, () -> [MatchedSpan])] {
+        [
             (
                 .privateKeys, .pemPrivateKey,
                 { Self.allMatches(of: Self.pemPrivateKeyPattern, in: text) }
@@ -187,11 +208,6 @@ public struct SensitiveDataDetector: Sendable {
             (.creditCards, .creditCard, { validCardMatches(in: text) }),
             (.passwords, .probablePassword, { probablePasswordMatches(in: text) })
         ]
-
-        for (group, category, matcher) in rules where policy.isEnabled(group) {
-            if collect(category, matcher()) { return findings }
-        }
-        return findings
     }
 }
 
@@ -330,17 +346,19 @@ extension SensitiveDataDetector {
 extension SensitiveDataDetector {
     private static func allMatches(
         of regex: NSRegularExpression, in text: String
-    ) -> [String] {
+    ) -> [MatchedSpan] {
         let range = NSRange(text.startIndex..., in: text)
         return regex.matches(in: text, range: range).compactMap { match in
-            Range(match.range, in: text).map { String(text[$0]) }
+            Range(match.range, in: text).map {
+                MatchedSpan(range: $0, fragment: String(text[$0]))
+            }
         }
     }
 
     /// Rejects kebab/snake slugs like `sk-authentication-middleware-v2` while
     /// keeping real keys (`sk-`, `sk-proj-`, `sk-ant-`, `sk-or-`): a key body is
     /// mixed-case or holds one long alphanumeric run; a slug is short words.
-    private func openAIKeyMatches(in text: String) -> [String] {
+    private func openAIKeyMatches(in text: String) -> [MatchedSpan] {
         let full = NSRange(text.startIndex..., in: text)
         return Self.openAIKeyPattern.matches(in: text, range: full).compactMap { match in
             guard let wholeRange = Range(match.range, in: text),
@@ -356,7 +374,7 @@ extension SensitiveDataDetector {
                     }
                 : body.contains(where: { $0.isNumber || $0.isUppercase })
             guard looksRandom else { return nil }
-            return String(text[wholeRange])
+            return MatchedSpan(range: wholeRange, fragment: String(text[wholeRange]))
         }
     }
 
@@ -364,9 +382,9 @@ extension SensitiveDataDetector {
     /// Bearer/Basic/Token credential, or a bare `Bearer <long opaque token>`
     /// (curl snippets). The 20-char floor on the bare form keeps prose that
     /// merely contains the word "bearer" out of the secret bucket.
-    private func authorizationSecretMatches(in text: String) -> [String] {
+    private func authorizationSecretMatches(in text: String) -> [MatchedSpan] {
         let full = NSRange(text.startIndex..., in: text)
-        var results: [String] = []
+        var results: [MatchedSpan] = []
         for regex in [Self.authHeaderPattern, Self.bareBearerPattern] {
             for match in regex.matches(in: text, range: full) {
                 guard let wholeRange = Range(match.range, in: text),
@@ -374,7 +392,7 @@ extension SensitiveDataDetector {
                 else { continue }
                 let value = String(text[valueRange])
                 if Self.isPlaceholderValue(value) { continue }
-                results.append(String(text[wholeRange]))
+                results.append(MatchedSpan(range: wholeRange, fragment: String(text[wholeRange])))
             }
         }
         return results
@@ -383,8 +401,8 @@ extension SensitiveDataDetector {
     /// Checks every digit run. An order number that fails IIN+Luhn must not
     /// hide a later card, and a card glued to a CVV or a phone prefix must not
     /// hide inside one longer run.
-    private func validCardMatches(in text: String) -> [String] {
-        var found: [String] = []
+    private func validCardMatches(in text: String) -> [MatchedSpan] {
+        var found: [MatchedSpan] = []
         Self.digitRunPattern.enumerateMatches(
             in: text, range: NSRange(text.startIndex..., in: text)
         ) { match, _, _ in
@@ -399,14 +417,15 @@ extension SensitiveDataDetector {
     /// Tries the run's longest leading span of 13–19 digits whatever its
     /// grouping (so 8-8 or digit-by-digit layouts stay covered), then every
     /// contiguous span of separator-delimited groups whose digits total 13–19.
-    private static func cardSpan(in run: Substring) -> String? {
+    private static func cardSpan(in run: Substring) -> MatchedSpan? {
         let groups = run.split(whereSeparator: { $0 == " " || $0 == "-" })
         var leading = ""
         for group in groups {
             guard leading.count + group.count <= 19 else { break }
             leading += group
             if leading.count >= 13, CardNumberValidator.isValid(leading) {
-                return leading
+                return MatchedSpan(
+                    range: groups[0].startIndex..<group.endIndex, fragment: leading)
             }
         }
 
@@ -419,7 +438,10 @@ extension SensitiveDataDetector {
                 }
                 digits += groups[end]
                 if digits.count > 19 { break }
-                if digits.count >= 13, CardNumberValidator.isValid(digits) { return digits }
+                if digits.count >= 13, CardNumberValidator.isValid(digits) {
+                    return MatchedSpan(
+                        range: groups[start].startIndex..<groups[end].endIndex, fragment: digits)
+                }
             }
         }
         return nil
@@ -433,15 +455,16 @@ extension SensitiveDataDetector {
     ///    filenames, and UUIDs.
     /// 3. Shape: a single ≥24 char all-alphanumeric token with very high
     ///    entropy — base32 TOTP seeds, random generator output.
-    private func probablePasswordMatches(in text: String) -> [String] {
+    private func probablePasswordMatches(in text: String) -> [MatchedSpan] {
         let contextMatches = contextPasswordMatches(in: text)
         let urls = Self.credentialURLs(in: text)
         let combined =
             contextMatches
-            + urls.filter { url in !contextMatches.contains { $0.contains(url) } }
+            + urls.filter { url in !contextMatches.contains { $0.fragment.contains(url.fragment) } }
         if !combined.isEmpty { return combined }
 
-        let token = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmed = Self.trimmingSubrange(text[...], in: .whitespacesAndNewlines)
+        let token = String(trimmed)
         guard !token.contains(where: \.isWhitespace) else { return [] }
         guard (12...64).contains(token.count) else {
             return []
@@ -460,18 +483,19 @@ extension SensitiveDataDetector {
             token.contains(where: \.isNumber),
             token.contains { !$0.isLetter && !$0.isNumber }
         ]
+        let span = MatchedSpan(range: trimmed.startIndex..<trimmed.endIndex, fragment: token)
         if classes.allSatisfy({ $0 }), shannonEntropy(token) > 3.0 {
-            return [token]
+            return [span]
         }
         guard token.count >= 24,
             token.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber) }),
             shannonEntropy(token) > 4.0
         else { return [] }
-        return [token]
+        return [span]
     }
 
-    private func contextPasswordMatches(in text: String) -> [String] {
-        var results: [String] = []
+    private func contextPasswordMatches(in text: String) -> [MatchedSpan] {
+        var results: [MatchedSpan] = []
         let full = NSRange(text.startIndex..., in: text)
 
         for match in Self.passwordContextPattern.matches(in: text, range: full) {
@@ -485,7 +509,8 @@ extension SensitiveDataDetector {
             guard cleaned.count >= 8 else { continue }
             if Self.isNonSecretContextValue(cleaned, wasQuoted: wasQuoted) { continue }
 
-            results.append(String(text[keyRange.lowerBound..<valueRange.upperBound]))
+            let range = keyRange.lowerBound..<valueRange.upperBound
+            results.append(MatchedSpan(range: range, fragment: String(text[range])))
         }
         return results
     }
@@ -546,12 +571,17 @@ extension SensitiveDataDetector {
     /// Every credential URL, wherever it sits: YAML and JSON values, spaced
     /// assignments, command arguments. Returns the URL alone, so a "Not a secret"
     /// exception covers that URL and nothing around it.
-    private static func credentialURLs(in text: String) -> [String] {
+    private static func credentialURLs(in text: String) -> [MatchedSpan] {
         guard text.contains("://") else { return [] }
+        let trimSet = CharacterSet(charactersIn: ")]},;.'\\")
         return allMatches(of: credentialURLPattern, in: text).compactMap { match in
-            let url = match.prefix(2_048)
-                .trimmingCharacters(in: CharacterSet(charactersIn: ")]},;.'\\"))
-            return isURLWithEmbeddedCredential(url) ? url : nil
+            let capped = text[match.range].prefix(2_048)
+            let trimmed = trimmingSubrange(capped, in: trimSet)
+            guard !trimmed.isEmpty else { return nil }
+            let url = String(trimmed)
+            return isURLWithEmbeddedCredential(url)
+                ? MatchedSpan(range: trimmed.startIndex..<trimmed.endIndex, fragment: url)
+                : nil
         }
     }
 

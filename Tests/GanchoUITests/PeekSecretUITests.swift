@@ -167,6 +167,73 @@ final class PeekSecretUITests: XCTestCase {
             codeRow.waitForNonexistence(timeout: 5), "the reverted clip must not stay readable")
     }
 
+    @MainActor
+    func testMultiSecretChecklistPartialAllowAndPrivateModeDismissal() throws {
+        let nonce = UUID().uuidString
+        let app = launchPanel(nonce: nonce, seedFlag: "-seed-peek-multi-secret")
+        defer { app.terminate() }
+
+        let row = app.descendants(matching: .any).matching(identifier: "clip-row")
+            .matching(NSPredicate(format: "label BEGINSWITH 'secret,'")).firstMatch
+        XCTAssertTrue(row.appears(within: 15))
+        row.click()
+
+        let hero = app.descendants(matching: .any)["peek-secret-hero"].firstMatch
+        XCTAssertTrue(hero.appears(within: 5))
+        let reason = app.descendants(matching: .any)["peek-secret-reason"].firstMatch
+        XCTAssertTrue(reason.appears(within: 5))
+        XCTAssertTrue(
+            text(of: reason).contains("+1 more"),
+            "expected multi-finding caption, got: \(text(of: reason))")
+
+        let notSecret = app.buttons["peek-not-secret"].firstMatch
+        XCTAssertTrue(notSecret.appears(within: 5))
+
+        // Unchecked default keeps confirm disabled; Cancel dismisses without change.
+        notSecret.click()
+        let sheet = app.descendants(matching: .any)["not-secret-selection-sheet"].firstMatch
+        XCTAssertTrue(sheet.appears(within: 5))
+        let confirm = app.buttons["not-secret-confirm"].firstMatch
+        XCTAssertTrue(confirm.appears(within: 3))
+        XCTAssertFalse(confirm.isEnabled, "confirm must stay disabled while nothing is checked")
+        app.buttons["not-secret-cancel"].firstMatch.click()
+        XCTAssertTrue(sheet.waitForNonexistence(timeout: 5))
+        XCTAssertTrue(hero.exists)
+
+        // Private Mode dismisses an open checklist sheet.
+        notSecret.click()
+        XCTAssertTrue(sheet.appears(within: 5))
+        GanchoUITestCommands.post("togglePrivateMode", token: nonce)
+        XCTAssertTrue(sheet.waitForNonexistence(timeout: 5))
+        GanchoUITestCommands.post("togglePrivateMode", token: nonce)
+        XCTAssertTrue(hero.appears(within: 5))
+
+        // Allow only the first finding -> clip stays secret and caption updates.
+        notSecret.click()
+        XCTAssertTrue(sheet.appears(within: 5))
+        let first = app.buttons["not-secret-finding-0"].firstMatch
+        XCTAssertTrue(first.appears(within: 3))
+        first.click()
+        XCTAssertTrue(confirm.isEnabled)
+        XCTAssertTrue(
+            app.descendants(matching: .any)["not-secret-remaining-count"].firstMatch
+                .appears(within: 3))
+        confirm.click()
+        XCTAssertTrue(sheet.waitForNonexistence(timeout: 5))
+        XCTAssertTrue(hero.exists, "partial allow must keep the clip protected")
+        XCTAssertTrue(reason.appears(within: 5))
+        XCTAssertFalse(
+            text(of: reason).contains("+1 more"),
+            "caption should update after partial allow, got: \(text(of: reason))")
+
+        // Allowing the last remaining finding uses the single-finding dialog and demotes.
+        notSecret.click()
+        confirmNotSecret(in: app)
+        XCTAssertTrue(
+            hero.waitForNonexistence(timeout: 5),
+            "allowing the last remaining finding should demote the clip")
+    }
+
     /// The confirmation is a sheet on the panel; its button is matched by id, then label.
     @MainActor
     private func confirmNotSecret(in app: XCUIApplication) {

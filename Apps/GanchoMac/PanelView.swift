@@ -664,24 +664,58 @@ struct PanelView: View {
         panelSearchContent.modifier(sheetPresentations)
     }
 
+    private var notSecretDialogPending: AppModel.PendingNotSecret? {
+        guard let pending = model.pendingNotSecret, pending.summaries.count <= 1 else {
+            return nil
+        }
+        return pending
+    }
+
     private var notSecretPresented: Binding<Bool> {
         Binding(
-            get: { model.clipPendingNotSecret != nil },
-            set: { if !$0 { model.clipPendingNotSecret = nil } })
+            get: { notSecretDialogPending != nil },
+            set: { if !$0, notSecretDialogPending != nil { model.cancelPendingNotSecret() } })
     }
 
     private var panelDialogContent: some View {
         panelSheetContent
+            .onChange(of: model.pendingNotSecret) { _, pending in
+                if let pending, pending.summaries.count >= 2 {
+                    presentedSheet = .notSecret(pending)
+                } else if case .notSecret = presentedSheet {
+                    presentedSheet = nil
+                }
+            }
+            .onChange(of: presentedSheet?.id) { oldID, newID in
+                guard let pending = model.pendingNotSecret,
+                    oldID == PanelSheetPresentations.Sheet.notSecret(pending).id,
+                    newID != oldID
+                else { return }
+                model.cancelPendingNotSecret()
+            }
             .confirmationDialog(
                 "Treat this clip as not a secret?",
                 isPresented: notSecretPresented,
-                presenting: model.clipPendingNotSecret
-            ) { item in
-                Button("Not a secret") { model.markNotSecret(item) }
-                    .accessibilityIdentifier("not-secret-confirm")
-                Button("Cancel", role: .cancel) {}
-            } message: { _ in
-                Text("It will sync, and copies of the same text won’t be masked.")
+                presenting: notSecretDialogPending
+            ) { pending in
+                Button("Not a secret") {
+                    Task {
+                        await model.markNotSecret(
+                            pending.item,
+                            selectedGroupIDs: Set(pending.summaries.map(\.id)),
+                            expectedContentHash: pending.contentHash)
+                    }
+                }
+                .accessibilityIdentifier("not-secret-confirm")
+                Button("Cancel", role: .cancel) { model.cancelPendingNotSecret() }
+            } message: { pending in
+                if pending.summaries.first?.allowsFragmentException == true {
+                    Text(
+                        "It will sync, and this value will be ignored in other clips too."
+                    )
+                } else {
+                    Text("It will sync, and copies of the same text won’t be masked.")
+                }
             }
     }
 
@@ -1506,6 +1540,17 @@ struct PanelView: View {
                 SavedFilterEditor(rule: rule, boards: model.boards) {
                     await model.savedFilters.save($0)
                 })
+        case .notSecret(let pending):
+            AnyView(
+                NotSecretSelectionSheet(
+                    pending: pending,
+                    onConfirm: { selectedIDs in
+                        await model.markNotSecret(
+                            pending.item,
+                            selectedGroupIDs: selectedIDs,
+                            expectedContentHash: pending.contentHash)
+                    },
+                    onCancel: { model.cancelPendingNotSecret() }))
         case .importHistory:
             AnyView(MigrationImportView().environment(model))
         case .snippet, .boardAppearance:
@@ -1797,7 +1842,7 @@ struct PanelView: View {
             Button("Remove from board") { model.removeFromAllBoards(item) }
         }
         if item.isSensitive, item.kind != .image, model.secretRevealAllowed {
-            Button("Not a secret") { model.clipPendingNotSecret = item }
+            Button("Not a secret") { model.beginNotSecretFlow(item) }
         } else if model.canMarkSecret(item) {
             Button("Mark as secret") { model.markSecret(item) }
         }
