@@ -93,41 +93,6 @@ enum SQLiteHygiene {
     static func configure(_ db: Database) throws {
         try db.execute(sql: "PRAGMA secure_delete = ON")
     }
-
-    /// About where merging a 100k-clip index gets cheaper than scrubbing row by row,
-    /// for clips of a few words. Smaller indexes and longer clips cross over sooner.
-    static let bulkDeletionThreshold = 250
-
-    /// Deletes the clips matching `predicate` and returns how many. FTS5
-    /// `secure-delete` pays per indexed term, so a large batch merges the index once
-    /// instead, which drops the deleted terms in this transaction too. That cost
-    /// follows the size of the surviving index, not of the batch.
-    static func deleteClips(
-        where predicate: String, arguments: StatementArguments = [], in db: Database
-    ) throws -> Int {
-        let matching =
-            try Int.fetchOne(
-                db, sql: "SELECT COUNT(*) FROM clip WHERE " + predicate, arguments: arguments) ?? 0
-        let isBulk = matching >= bulkDeletionThreshold
-        var deleted = 0
-        try db.inSavepoint {
-            if isBulk { try setFTSSecureDelete(false, in: db) }
-            try db.execute(sql: "DELETE FROM clip WHERE " + predicate, arguments: arguments)
-            deleted = db.changesCount
-            if isBulk {
-                try db.execute(sql: "INSERT INTO clip_fts(clip_fts) VALUES('optimize')")
-                try setFTSSecureDelete(true, in: db)
-            }
-            return .commit
-        }
-        return deleted
-    }
-
-    static func setFTSSecureDelete(_ enabled: Bool, in db: Database) throws {
-        try db.execute(
-            sql: "INSERT INTO clip_fts(clip_fts, rank) VALUES('secure-delete', ?)",
-            arguments: [enabled ? 1 : 0])
-    }
 }
 
 extension GRDBClipboardStore {

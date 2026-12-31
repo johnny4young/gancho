@@ -81,6 +81,7 @@ enum RetentionBackgroundTask {
             // ten-minute foreground throttle must not skip a run the OS granted
             // hours later.
             await model.runMaintenance(refreshingList: false, ignoringThrottle: true)
+            await model.grdbForEngines?.waitForDeletedTextScrub()
             // Back to where we found it: still backgrounded means still
             // suspended, or the next process suspension is a 0xDEAD10CC. This
             // runs on both exits because expiration only cancels, leaving the

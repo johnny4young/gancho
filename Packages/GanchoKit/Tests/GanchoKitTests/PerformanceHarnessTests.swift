@@ -541,8 +541,10 @@ extension GRDBClipboardStore {
     /// the real policy-driven purge.
     func purgeForTest(olderThan epoch: TimeInterval) async throws -> Int {
         try await writer.write { db in
-            try SQLiteHygiene.deleteClips(
-                where: "createdAt < ?", arguments: [Date(timeIntervalSince1970: epoch)], in: db)
+            try db.execute(
+                sql: "DELETE FROM clip WHERE createdAt < ?",
+                arguments: [Date(timeIntervalSince1970: epoch)])
+            return db.changesCount
         }
     }
 }

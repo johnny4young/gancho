@@ -42,7 +42,7 @@ enum GanchoDatabaseMigrator {
         case snippetLiteral = "v35-snippet-literal"
         case restoredMembership = "v36-restored-membership"
         case localMaskedKinds = "v37-local-masked-kinds"
-        case ftsSecureDelete = "v38-fts-secure-delete"
+        case ftsScrub = "v38-fts-scrub"
     }
 
     static var identifiers: [String] {
@@ -69,7 +69,7 @@ enum GanchoDatabaseMigrator {
         GRDBClipboardStore.registerMCPAccessContextMigration(in: &migrator)
         registerReuseMigrations(in: &migrator)
         registerLocalMaskedKindsMigration(in: &migrator)
-        registerFTSSecureDeleteMigration(in: &migrator)
+        ClipIndexScrub.registerMigration(in: &migrator)
         return migrator
     }
 
@@ -188,30 +188,6 @@ enum GanchoDatabaseMigrator {
                     + "AND id NOT IN (SELECT clipID FROM clip_board) "
                     + "AND (expiresAt IS NULL OR expiresAt > ?)",
                 arguments: [expiry, expiry])
-        }
-    }
-
-    private static func registerFTSSecureDeleteMigration(in migrator: inout DatabaseMigrator) {
-        migrator.registerMigration(Identifier.ftsSecureDelete.rawValue) { db in
-            // Without this, deleted terms stay in the FTS5 shadow tables until
-            // a segment merge.
-            try SQLiteHygiene.setFTSSecureDelete(true, in: db)
-            // GRDB's trigger reindexes on every clip update, and each reindex now
-            // pays for the scrub. Same name, so GRDB can still drop it.
-            try db.execute(
-                sql: """
-                    DROP TRIGGER __clip_fts_au;
-                    CREATE TRIGGER __clip_fts_au
-                    AFTER UPDATE OF title, preview, contentText ON clip
-                    WHEN old.title IS NOT new.title OR old.preview IS NOT new.preview
-                        OR old.contentText IS NOT new.contentText
-                    BEGIN
-                        INSERT INTO clip_fts(clip_fts, rowid, title, preview, contentText)
-                        VALUES('delete', old.rowid, old.title, old.preview, old.contentText);
-                        INSERT INTO clip_fts(rowid, title, preview, contentText)
-                        VALUES (new.rowid, new.title, new.preview, new.contentText);
-                    END
-                    """)
         }
     }
 

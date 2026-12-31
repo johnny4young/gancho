@@ -5,7 +5,7 @@ import Testing
 
 @_spi(GanchoInternal) @testable import GanchoKit
 
-@Suite("Storage hygiene — secure_delete, FTS5 scrubbing, and 0700/0600 permissions")
+@Suite("Storage hygiene — secure_delete and 0700/0600 permissions")
 struct StorageHygieneTests {
     /// Minimal valid 1x1 PNG so BlobStore warms a cached thumbnail on write.
     private static let tinyPNG = Data(
@@ -30,9 +30,9 @@ struct StorageHygieneTests {
     }
 
     @Test(
-        "Writable pool connections enable PRAGMA secure_delete and FTS5 secure-delete scrubs deleted bytes"
+        "Writable pool connections enable PRAGMA secure_delete, which scrubs deleted row bytes"
     )
-    func secureDeleteAndFTSScrubbing() async throws {
+    func secureDeleteScrubsRows() async throws {
         let dir = try makeTempDirectory()
         defer { try? FileManager.default.removeItem(at: dir) }
 
@@ -42,14 +42,7 @@ struct StorageHygieneTests {
         }
         #expect(secureDelete == 1)
 
-        let ftsConfig = try await store.writer.read { db in
-            try Int.fetchOne(
-                db, sql: "SELECT v FROM clip_fts_config WHERE k = 'secure-delete'")
-        }
-        #expect(ftsConfig == 1)
-
-        // One FTS token each: a separator would keep the needle out of the index.
-        let sentinel = "z9q4x7m2k8p1v5n3"
+        let sentinel = "z9q4x7m2k8p1v5n3_secure_delete_sentinel"
         let item = ClipItem(kind: .text, preview: sentinel, contentHash: "sentinel-hash")
         try await store.insert(item, content: .text(sentinel))
         #expect(
@@ -60,23 +53,23 @@ struct StorageHygieneTests {
         try await store.delete(id: item.id)
         #expect(try await store.search(ClipSearchQuery(text: sentinel), limit: 10).isEmpty)
 
-        // PRAGMA secure_delete and FTS5 secure-delete scrub rewritten pages;
-        // existing WAL frames are only cleared once the WAL is truncated.
+        // Existing WAL frames are only cleared once the WAL is truncated. The search
+        // index has its own scrub, covered by `ClipIndexScrubTests`.
         _ = try await store.writer.writeWithoutTransaction { db in
             try db.checkpoint(.truncate)
         }
 
         let needle = Data(sentinel.utf8)
         let dbBytes = try Data(contentsOf: dir.appendingPathComponent("gancho.sqlite"))
-        #expect(!dbBytes.contains(needle), "deleted clip/FTS5 token must not remain in DB")
+        #expect(!dbBytes.contains(needle), "deleted clip text must not remain in DB")
         let walURL = dir.appendingPathComponent("gancho.sqlite-wal")
         if FileManager.default.fileExists(atPath: walURL.path) {
             let walBytes = try Data(contentsOf: walURL)
             #expect(!walBytes.contains(needle), "deleted token must not remain in WAL")
         }
 
-        let updatedOld = "w3m8v2r6k9p4n1q7"
-        let updatedNew = "b5c9f1j4t8y2h6x0"
+        let updatedOld = "w3m8v2r6k9p4n1q7_before_update_sentinel"
+        let updatedNew = "b5c9f1j4t8y2h6x0_after_update_sentinel"
         let updatable = ClipItem(kind: .text, preview: updatedOld, contentHash: "update-hash")
         try await store.insert(updatable, content: .text(updatedOld))
         try await store.writer.write { db in
@@ -95,12 +88,12 @@ struct StorageHygieneTests {
         let afterUpdateBytes = try Data(contentsOf: dir.appendingPathComponent("gancho.sqlite"))
         #expect(
             !afterUpdateBytes.contains(Data(updatedOld.utf8)),
-            "replaced clip/FTS5 token must not remain in DB after UPDATE")
+            "replaced clip text must not remain in DB after UPDATE")
     }
 
     #if SQLITE_HAS_CODEC
         @Test(
-            "Derived-key and raw-key stores enable secure_delete and FTS5 secure-delete"
+            "Derived-key and raw-key stores enable secure_delete"
         )
         func encryptedStoresSecureDelete() async throws {
             let dir = try makeTempDirectory()
@@ -111,11 +104,6 @@ struct StorageHygieneTests {
                 try Int.fetchOne(db, sql: "PRAGMA secure_delete")
             }
             #expect(derivedFlag == 1)
-            let derivedFTS = try await derived.writer.read { db in
-                try Int.fetchOne(
-                    db, sql: "SELECT v FROM clip_fts_config WHERE k = 'secure-delete'")
-            }
-            #expect(derivedFTS == 1)
 
             let rawDir = try makeTempDirectory()
             defer { try? FileManager.default.removeItem(at: rawDir) }
@@ -125,11 +113,6 @@ struct StorageHygieneTests {
                 try Int.fetchOne(db, sql: "PRAGMA secure_delete")
             }
             #expect(rawFlag == 1)
-            let rawFTS = try await raw.writer.read { db in
-                try Int.fetchOne(
-                    db, sql: "SELECT v FROM clip_fts_config WHERE k = 'secure-delete'")
-            }
-            #expect(rawFTS == 1)
             #expect(try posixMode(of: rawDir) == 0o700)
             let rawDB = rawDir.appendingPathComponent("gancho.sqlite")
             #expect(try posixMode(of: rawDB) == 0o600)
@@ -419,117 +402,5 @@ struct StorageHygieneTests {
         _ = try await store.unrecoverableLocalClipIDs()
         let keyCheck = dir.appendingPathComponent("blobs/\(GRDBClipboardStore.keyCheckFile)")
         #expect(try posixMode(of: keyCheck) == 0o600)
-    }
-}
-
-extension StorageHygieneTests {
-    @Test("A bulk deletion leaves no deleted term in the FTS index and keeps secure-delete on")
-    func bulkDeletionScrubsFTSIndex() async throws {
-        let dir = try makeTempDirectory()
-        defer { try? FileManager.default.removeItem(at: dir) }
-        let store = try GRDBClipboardStore(directory: dir, passphrase: nil)
-        let sentinel = "z9q4x7m2k8p1v5n3"
-        let kept = ClipItem(kind: .text, preview: "survivor", contentHash: "kept")
-        try await store.insert(kept, content: .text("survivor"))
-        let count = SQLiteHygiene.bulkDeletionThreshold
-        try await importSensitive(count, sharing: sentinel, into: store)
-        // A small buffer flushes delete markers mid-batch, as a real purge does.
-        try await store.writer.write { db in
-            try db.execute(sql: "INSERT INTO clip_fts(clip_fts, rank) VALUES('hashsize', 8000)")
-        }
-        #expect(try await indexBlocks(containing: sentinel, in: store) > 0)
-
-        #expect(try await store.deleteAllSensitive() == count)
-
-        #expect(try await indexBlocks(containing: sentinel, in: store) == 0)
-        #expect(
-            try await store.search(ClipSearchQuery(text: "survivor"), limit: 10).map(\.id) == [
-                kept.id
-            ])
-        let secureDelete = try await store.writer.write { db in
-            try db.execute(sql: "INSERT INTO clip_fts(clip_fts) VALUES('integrity-check')")
-            return try Int.fetchOne(
-                db, sql: "SELECT v FROM clip_fts_config WHERE k = 'secure-delete'")
-        }
-        #expect(secureDelete == 1)
-    }
-
-    @Test("A failed bulk deletion keeps the rows and secure-delete on, even if the caller commits")
-    func failedBulkDeletionRollsBack() async throws {
-        let dir = try makeTempDirectory()
-        defer { try? FileManager.default.removeItem(at: dir) }
-        let store = try GRDBClipboardStore(directory: dir, passphrase: nil)
-        let sentinel = "z9q4x7m2k8p1v5n3"
-        let count = SQLiteHygiene.bulkDeletionThreshold
-        try await importSensitive(count, sharing: sentinel, into: store)
-        try await store.writer.write { db in
-            try db.execute(
-                sql: """
-                    CREATE TRIGGER refuse BEFORE DELETE ON clip
-                    WHEN old.contentHash = 'bulk-\(count - 1)'
-                    BEGIN SELECT RAISE(ABORT, 'refused'); END
-                    """)
-            #expect(throws: DatabaseError.self) {
-                try SQLiteHygiene.deleteClips(where: "isSensitive = 1", in: db)
-            }
-        }
-        #expect(try await store.sensitiveCount() == count)
-
-        // The connection has to honor the option again, not just store it.
-        try await store.writer.write { db in
-            let option = "SELECT v FROM clip_fts_config WHERE k = 'secure-delete'"
-            #expect(try Int.fetchOne(db, sql: option) == 1)
-            try db.execute(sql: "DROP TRIGGER refuse")
-            try db.execute(sql: "INSERT INTO clip_fts(clip_fts, rank) VALUES('hashsize', 8000)")
-            try db.execute(sql: "DELETE FROM clip WHERE isSensitive = 1")
-        }
-        #expect(try await indexBlocks(containing: sentinel, in: store) == 0)
-    }
-
-    @Test("Only updates that change indexed text rewrite the FTS index")
-    func updatesReindexOnlyChangedText() async throws {
-        let dir = try makeTempDirectory()
-        defer { try? FileManager.default.removeItem(at: dir) }
-        let store = try GRDBClipboardStore(directory: dir, passphrase: nil)
-        try await importSensitive(50, sharing: "body", into: store)
-        let index = "SELECT group_concat(id || hex(block)) FROM clip_fts_data"
-        let before = try await store.writer.read { try String.fetchOne($0, sql: index) }
-
-        try await store.writer.write { db in
-            try db.execute(sql: "UPDATE clip SET needsUpload = 1, preview = preview")
-        }
-        #expect(try await store.writer.read { try String.fetchOne($0, sql: index) } == before)
-
-        try await store.writer.write { db in
-            try db.execute(sql: "UPDATE clip SET title = 'headline' WHERE contentHash = 'bulk-7'")
-        }
-        #expect(
-            try await store.search(ClipSearchQuery(text: "headline"), limit: 10).map(\.contentHash)
-                == ["bulk-7"])
-    }
-
-    private func importSensitive(
-        _ count: Int, sharing term: String, into store: GRDBClipboardStore
-    ) async throws {
-        try await store.importBatch(
-            (0..<count).map { index in
-                let text = "\(term) \(index)"
-                return (
-                    ClipItem(
-                        kind: .text, preview: text, contentHash: "bulk-\(index)", isSensitive: true),
-                    .text(text)
-                )
-            })
-    }
-
-    /// Skips the first characters: FTS5 omits what a term shares with its neighbor.
-    private func indexBlocks(
-        containing token: String, in store: GRDBClipboardStore
-    ) async throws -> Int {
-        try await store.writer.read { db in
-            try Int.fetchOne(
-                db, sql: "SELECT COUNT(*) FROM clip_fts_data WHERE instr(block, ?) > 0",
-                arguments: [Data(token.dropFirst(4).utf8)]) ?? 0
-        }
     }
 }
