@@ -167,23 +167,29 @@ public struct PolarValidator: LicenseAuthority, Sendable {
     }
 
     private enum ParsedExpiry {
-        case value(Date?)
+        case update(LicenseUpdatesUntilUpdate)
         case unparseable
     }
 
     private enum KeyStatusCheck {
-        case granted(updatesUntil: Date?)
+        case granted(updatesUntil: LicenseUpdatesUntilUpdate)
         case failure(Verdict)
     }
 
-    private static func parseExpiry(_ raw: String?) -> ParsedExpiry {
-        guard let raw, !raw.isEmpty else { return .value(nil) }
-        guard let expiryDate = parseISO8601(raw) else { return .unparseable }
-        return .value(expiryDate)
+    private static func parseExpiry(_ field: PolarExpiryField) -> ParsedExpiry {
+        switch field {
+        case .omitted:
+            return .update(.unchanged)
+        case .null:
+            return .update(.set(nil))
+        case .value(let raw):
+            guard let expiryDate = parseISO8601(raw) else { return .unparseable }
+            return .update(.set(expiryDate))
+        }
     }
 
     private static func checkKeyStatus(
-        _ status: String?, expiresAt: String?, releaseInstanceID: String? = nil
+        _ status: String?, expiresAt: PolarExpiryField, releaseInstanceID: String? = nil
     ) -> KeyStatusCheck {
         guard let status else {
             return .failure(.unrecognized(releaseInstanceID: releaseInstanceID))
@@ -196,8 +202,8 @@ public struct PolarValidator: LicenseAuthority, Sendable {
             return .failure(.unrecognized(releaseInstanceID: releaseInstanceID))
         }
         switch parseExpiry(expiresAt) {
-        case .value(let date):
-            return .granted(updatesUntil: date)
+        case .update(let update):
+            return .granted(updatesUntil: update)
         case .unparseable:
             return .failure(.unrecognized(releaseInstanceID: releaseInstanceID))
         }
@@ -232,10 +238,10 @@ public struct PolarValidator: LicenseAuthority, Sendable {
         {
             return .denied(Self.foreignKeyReason, releaseInstanceID: id)
         }
-        let updatesUntil: Date?
+        let updatesUntil: LicenseUpdatesUntilUpdate
         switch checkKeyStatus(keyObj.status, expiresAt: keyObj.expiresAt, releaseInstanceID: id) {
-        case .granted(let date):
-            updatesUntil = date
+        case .granted(let update):
+            updatesUntil = update
         case .failure(let failure):
             return failure
         }
@@ -244,7 +250,7 @@ public struct PolarValidator: LicenseAuthority, Sendable {
             orgID: keyObj.organizationId, benefitID: keyObj.benefitId,
             expectedOrgID: expectedOrgID, expectedBenefitID: expectedBenefitID)
         return match == .trusted
-            ? .confirmed(id, updatesUntil: .set(updatesUntil))
+            ? .confirmed(id, updatesUntil: updatesUntil)
             : .denied(Self.foreignKeyReason, releaseInstanceID: id)
     }
 
@@ -265,16 +271,17 @@ public struct PolarValidator: LicenseAuthority, Sendable {
             }
             return parseClientError(data: data)
         }
-        guard let payload = try? Self.makeDecoder().decode(ValidateResponse.self, from: data) else {
+        guard let payload = try? Self.makeDecoder().decode(PolarValidateResponse.self, from: data)
+        else {
             return .unrecognized()
         }
         if let errorMessage = payload.errorMessage, payload.status == nil {
             return .denied(errorMessage)
         }
-        let updatesUntil: Date?
+        let updatesUntil: LicenseUpdatesUntilUpdate
         switch checkKeyStatus(payload.status, expiresAt: payload.expiresAt) {
-        case .granted(let date):
-            updatesUntil = date
+        case .granted(let update):
+            updatesUntil = update
         case .failure(let failure):
             return failure
         }
@@ -284,7 +291,7 @@ public struct PolarValidator: LicenseAuthority, Sendable {
             orgID: payload.organizationId, benefitID: payload.benefitId,
             expectedOrgID: expectedOrgID, expectedBenefitID: expectedBenefitID)
         {
-        case .trusted: return .confirmed(instanceID, updatesUntil: .set(updatesUntil))
+        case .trusted: return .confirmed(instanceID, updatesUntil: updatesUntil)
         case .foreign: return .denied(Self.foreignKeyReason)
         case .absent: return .unrecognized()
         }
@@ -310,15 +317,15 @@ public struct PolarValidator: LicenseAuthority, Sendable {
     }
 
     private static func isExpiredResourceNotFound(_ data: Data) -> Bool {
-        guard let envelope = try? makeDecoder().decode(ErrorEnvelope.self, from: data),
+        guard let envelope = try? makeDecoder().decode(PolarErrorEnvelope.self, from: data),
             envelope.error == "ResourceNotFound",
-            let detail = envelope.detail?.text?.trimmingCharacters(in: .whitespacesAndNewlines)
+            case .string(let raw) = envelope.detail
         else { return false }
-        return detail == "License key has expired."
+        return raw.trimmingCharacters(in: .whitespacesAndNewlines) == "License key has expired."
     }
 
     private static func errorCode(in data: Data) -> String? {
-        (try? makeDecoder().decode(ErrorEnvelope.self, from: data))?.error
+        (try? makeDecoder().decode(PolarErrorEnvelope.self, from: data))?.error
     }
 
     private static func parseClientError(data: Data) -> Verdict {
@@ -395,7 +402,7 @@ public struct PolarValidator: LicenseAuthority, Sendable {
 
     private static func extractErrorMessage(from data: Data) -> String? {
         guard !data.isEmpty,
-            let decoded = try? makeDecoder().decode(ErrorEnvelope.self, from: data)
+            let decoded = try? makeDecoder().decode(PolarErrorEnvelope.self, from: data)
         else { return nil }
         return decoded.message
     }
@@ -418,81 +425,131 @@ public struct PolarValidator: LicenseAuthority, Sendable {
 
     private struct ActivateResponse: Decodable {
         let licenseKeyId: String?
-        let licenseKey: LicenseKeyObject?
+        let licenseKey: PolarLicenseKeyObject?
         let error: String?
-        let detail: ErrorDetail?
+        let detail: PolarErrorDetail?
 
-        var errorMessage: String? { ErrorEnvelope.resolve(error: error, detail: detail) }
+        var errorMessage: String? { PolarErrorEnvelope.resolve(error: error, detail: detail) }
     }
+}
 
-    private struct LicenseKeyObject: Decodable {
-        let id: String?
-        let organizationId: String?
-        let benefitId: String?
-        let status: String?
-        let expiresAt: String?
-    }
+private enum PolarExpiryField: Decodable {
+    case omitted
+    case null
+    case value(String)
 
-    private struct ValidateResponse: Decodable {
-        let id: String?
-        let organizationId: String?
-        let benefitId: String?
-        let status: String?
-        let expiresAt: String?
-        let error: String?
-        let detail: ErrorDetail?
-
-        var errorMessage: String? { ErrorEnvelope.resolve(error: error, detail: detail) }
-    }
-
-    private struct ErrorEnvelope: Decodable {
-        let error: String?
-        let detail: ErrorDetail?
-
-        var message: String? { Self.resolve(error: error, detail: detail) }
-
-        static func resolve(error: String?, detail: ErrorDetail?) -> String? {
-            if let text = detail?.text?.trimmingCharacters(in: .whitespacesAndNewlines),
-                !text.isEmpty
-            {
-                return text
-            }
-            if let text = error?.trimmingCharacters(in: .whitespacesAndNewlines),
-                !text.isEmpty
-            {
-                return text
-            }
-            return nil
+    init(from decoder: any Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        if container.decodeNil() {
+            self = .null
+        } else {
+            self = .value(try container.decode(String.self))
         }
     }
 
-    private enum ErrorDetail: Decodable {
-        case string(String)
-        case items([ErrorDetailItem])
+    static func decode<K: CodingKey>(
+        from container: KeyedDecodingContainer<K>, forKey key: K
+    ) throws -> PolarExpiryField {
+        guard container.contains(key) else { return .omitted }
+        return try container.decode(PolarExpiryField.self, forKey: key)
+    }
+}
 
-        var text: String? {
-            switch self {
-            case .string(let value): value
-            case .items(let items):
-                items.compactMap(\.msg).joined(separator: "; ")
-            }
+private struct PolarLicenseKeyObject: Decodable {
+    let id: String?
+    let organizationId: String?
+    let benefitId: String?
+    let status: String?
+    let expiresAt: PolarExpiryField
+
+    private enum CodingKeys: String, CodingKey {
+        case id, organizationId, benefitId, status, expiresAt
+    }
+
+    init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decodeIfPresent(String.self, forKey: .id)
+        organizationId = try container.decodeIfPresent(String.self, forKey: .organizationId)
+        benefitId = try container.decodeIfPresent(String.self, forKey: .benefitId)
+        status = try container.decodeIfPresent(String.self, forKey: .status)
+        expiresAt = try PolarExpiryField.decode(from: container, forKey: .expiresAt)
+    }
+}
+
+private struct PolarValidateResponse: Decodable {
+    let id: String?
+    let organizationId: String?
+    let benefitId: String?
+    let status: String?
+    let expiresAt: PolarExpiryField
+    let error: String?
+    let detail: PolarErrorDetail?
+
+    private enum CodingKeys: String, CodingKey {
+        case id, organizationId, benefitId, status, expiresAt, error, detail
+    }
+
+    init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decodeIfPresent(String.self, forKey: .id)
+        organizationId = try container.decodeIfPresent(String.self, forKey: .organizationId)
+        benefitId = try container.decodeIfPresent(String.self, forKey: .benefitId)
+        status = try container.decodeIfPresent(String.self, forKey: .status)
+        expiresAt = try PolarExpiryField.decode(from: container, forKey: .expiresAt)
+        error = try container.decodeIfPresent(String.self, forKey: .error)
+        detail = try container.decodeIfPresent(PolarErrorDetail.self, forKey: .detail)
+    }
+
+    var errorMessage: String? { PolarErrorEnvelope.resolve(error: error, detail: detail) }
+}
+
+private struct PolarErrorEnvelope: Decodable {
+    let error: String?
+    let detail: PolarErrorDetail?
+
+    var message: String? { Self.resolve(error: error, detail: detail) }
+
+    static func resolve(error: String?, detail: PolarErrorDetail?) -> String? {
+        if let text = detail?.text?.trimmingCharacters(in: .whitespacesAndNewlines),
+            !text.isEmpty
+        {
+            return text
         }
+        if let text = error?.trimmingCharacters(in: .whitespacesAndNewlines),
+            !text.isEmpty
+        {
+            return text
+        }
+        return nil
+    }
+}
 
-        init(from decoder: any Decoder) throws {
-            let container = try decoder.singleValueContainer()
-            if let value = try? container.decode(String.self) {
-                self = .string(value)
-            } else if let items = try? container.decode([ErrorDetailItem].self) {
-                self = .items(items)
-            } else {
-                self = .string("")
-            }
+private enum PolarErrorDetail: Decodable {
+    case string(String)
+    case items([PolarErrorDetailItem])
+
+    var text: String? {
+        switch self {
+        case .string(let value): value
+        case .items(let items):
+            items.compactMap(\.msg).joined(separator: "; ")
         }
     }
 
-    private struct ErrorDetailItem: Decodable {
-        let msg: String?
+    init(from decoder: any Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        if let value = try? container.decode(String.self) {
+            self = .string(value)
+        } else if let items = try? container.decode([PolarErrorDetailItem].self) {
+            self = .items(items)
+        } else {
+            self = .string("")
+        }
     }
+}
+
+private struct PolarErrorDetailItem: Decodable {
+    let msg: String?
 }
 
 /// Turns a Polar license key into a stored activation, and keeps that

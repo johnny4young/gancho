@@ -8,6 +8,7 @@ import os
 import pathlib
 import sys
 import tempfile
+import unicodedata
 import urllib.parse
 
 ENV_VAR = "PUBLIC_POLAR_CHECKOUT_PRO"
@@ -22,12 +23,12 @@ def validate_checkout_url(raw: str | None) -> str:
         raise ValueError(f"{ENV_VAR} must not be empty")
     if "$(" in trimmed or "${" in trimmed:
         raise ValueError(f"{ENV_VAR} must not contain unexpanded variable syntax")
-    if any(ch.isspace() for ch in trimmed):
-        raise ValueError(f"{ENV_VAR} must not contain whitespace")
+    if any(ch.isspace() or unicodedata.category(ch).startswith("C") for ch in trimmed):
+        raise ValueError(f"{ENV_VAR} must not contain whitespace or control characters")
     try:
         parsed = urllib.parse.urlparse(trimmed)
         hostname = parsed.hostname
-        _ = parsed.port
+        port = parsed.port
         username = parsed.username
         password = parsed.password
     except ValueError as error:
@@ -38,6 +39,13 @@ def validate_checkout_url(raw: str | None) -> str:
         raise ValueError(f"{ENV_VAR} must include a non-empty host")
     if username is not None or password is not None:
         raise ValueError(f"{ENV_VAR} must not include userinfo")
+    # Handle IPv6 brackets like https://[::1]:/x or https://[::1]:443/x cleanly.
+    hostport = parsed.netloc.rsplit("@", 1)[-1]
+    after_host = hostport.rsplit("]", 1)[-1] if "]" in hostport else hostport
+    if after_host.endswith(":"):
+        raise ValueError(f"{ENV_VAR} must not include an empty port")
+    if port == 0:
+        raise ValueError(f"{ENV_VAR} must not use port 0")
     return trimmed
 
 
@@ -84,6 +92,16 @@ def self_test() -> None:
         "https://[bad",
         "https://buy.polar.sh:abc",
         "https://buy.polar.sh:99999",
+        "https://buy.polar.sh:/x",
+        "https://[::1]:/x",
+        "https://buy.polar.sh:0/x",
+        "https://buy.polar.sh/a\x00b",
+        "https://buy.polar.sh/a\x07b",
+        "https://buy.polar.sh/a\x1bb",
+        "https://buy.polar.sh/a\x7fb",
+        "https://buy.polar.sh/a\x85b",
+        "https://buy.polar.sh/a\u200bb",
+        "https://buy.polar.sh/a\u202eb",
     ]
     sample_html = f'<a class="btn" {PLACEHOLDER}>Get Pro</a>\n'
     with tempfile.TemporaryDirectory() as root:
@@ -114,6 +132,20 @@ def self_test() -> None:
         custom_file.write_text(sample_html, encoding="utf-8")
         inject_checkout_url(custom_file, "https://checkout.gancho.app/pro")
         assert 'data-polar-checkout href="https://checkout.gancho.app/pro"' in custom_file.read_text(
+            encoding="utf-8"
+        )
+
+        ipv6_file = root_path / "ipv6.html"
+        ipv6_file.write_text(sample_html, encoding="utf-8")
+        inject_checkout_url(ipv6_file, "https://[::1]:443/pro")
+        assert 'data-polar-checkout href="https://[::1]:443/pro"' in ipv6_file.read_text(
+            encoding="utf-8"
+        )
+
+        ipv6_bare = root_path / "ipv6_bare.html"
+        ipv6_bare.write_text(sample_html, encoding="utf-8")
+        inject_checkout_url(ipv6_bare, "https://[::1]/pro")
+        assert 'data-polar-checkout href="https://[::1]/pro"' in ipv6_bare.read_text(
             encoding="utf-8"
         )
 

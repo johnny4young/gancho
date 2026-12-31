@@ -75,6 +75,58 @@ struct LicensePerpetualActivationTests {
             Issue.record("404 inactive key must reject on validate, got \(inactiveResult)")
             return
         }
+
+        let arrayExpired404 =
+            #"{"error":"ResourceNotFound","detail":[{"msg":"License key has expired."}]}"#
+        let arrayResult = await Self.makeValidator(
+            transport: Self.transport(arrayExpired404, status: 404)
+        ).validate(licenseKey: "K", instanceID: "i-1")
+        guard case .rejected = arrayResult else {
+            Issue.record("array-shaped 404 detail must reject on validate, got \(arrayResult)")
+            return
+        }
+    }
+
+    @Test("Omitted expires_at stays unchanged while empty string is unreachable")
+    func expiresAtPresenceSemantics() async {
+        let omittedValidate =
+            #"{"id":"lk-1","organization_id":"\#(Self.testOrgID)","benefit_id":"\#(Self.testBenefitID)","status":"granted"}"#
+        let omittedValidateResult = await Self.makeValidator(
+            transport: Self.transport(omittedValidate)
+        ).validate(licenseKey: "K", instanceID: "i-1")
+        #expect(omittedValidateResult == .confirmed(instanceID: "i-1", updatesUntil: .unchanged))
+
+        let omittedActivate =
+            #"{"id":"inst-42","license_key_id":"lk-1","license_key":{"id":"lk-1","organization_id":"\#(Self.testOrgID)","benefit_id":"\#(Self.testBenefitID)","status":"granted"}}"#
+        let omittedActivateResult = await Self.makeValidator(
+            transport: Self.transport(omittedActivate)
+        ).activate(licenseKey: "K", instanceName: "Mac")
+        #expect(
+            omittedActivateResult == .confirmed(instanceID: "inst-42", updatesUntil: .unchanged))
+
+        let emptyValidate =
+            #"{"id":"lk-1","organization_id":"\#(Self.testOrgID)","benefit_id":"\#(Self.testBenefitID)","status":"granted","expires_at":""}"#
+        let emptyValidateResult = await Self.makeValidator(
+            transport: Self.transport(emptyValidate)
+        ).validate(licenseKey: "K", instanceID: "i-1")
+        guard case .unreachable = emptyValidateResult else {
+            Issue.record(
+                "empty expires_at string must be unreachable on validate, got \(emptyValidateResult)"
+            )
+            return
+        }
+
+        let emptyActivate =
+            #"{"id":"inst-42","license_key_id":"lk-1","license_key":{"id":"lk-1","organization_id":"\#(Self.testOrgID)","benefit_id":"\#(Self.testBenefitID)","status":"granted","expires_at":""}}"#
+        let emptyActivateResult = await Self.makeValidator(
+            transport: Self.transport(emptyActivate)
+        ).activate(licenseKey: "K", instanceName: "Mac")
+        guard case .unreachable = emptyActivateResult else {
+            Issue.record(
+                "empty expires_at string must be unreachable on activate, got \(emptyActivateResult)"
+            )
+            return
+        }
     }
 
     @Test("Unconfigured authority keeps Pro past offline grace and skips revalidation")
@@ -127,6 +179,11 @@ struct LicensePerpetualHandlerTests {
 
     private func storedJSON(_ record: LicenseActivationRecord) throws -> String {
         String(bytes: try JSONEncoder.license.encode(record), encoding: .utf8)!
+    }
+
+    private func decodeSaved(_ store: InMemoryLicenseTokenStore) throws -> LicenseActivationRecord {
+        try JSONDecoder.license.decode(
+            LicenseActivationRecord.self, from: Data(try #require(store.load()).utf8))
     }
 
     @Test("Unconfigured build keeps existing Polar Pro past offline grace without networking")
@@ -229,26 +286,28 @@ struct LicensePerpetualHandlerTests {
     }
 
     @Test(
-        "Refresh preserves Pro and updatesUntil across 200 past expiry, 404 expired, and 200 null"
+        "Refresh preserves Pro and updatesUntil across 200 expiry, 404 expired, omitted, and null"
     )
     func refreshUpdatesUntilLifecycle() async throws {
         // 2020-01-01T00:00:00Z
         let pastExpiry = Date(timeIntervalSince1970: 1_577_836_800)
         let activatedAt = Date(timeIntervalSince1970: 1_500_000_000)
-        let now = Date(timeIntervalSince1970: 1_770_000_000)
+        let times = [1_770_000_000.0, 1_770_086_400, 1_770_172_800, 1_770_259_200].map(
+            Date.init(timeIntervalSince1970:))
         let initial = LicenseActivationRecord(
             licenseKey: "K", instanceID: "i-1",
             activatedAt: activatedAt, lastValidatedAt: activatedAt, provider: .polar)
         let store = InMemoryLicenseTokenStore(token: try storedJSON(initial))
 
+        final class ClockBox: @unchecked Sendable { var now = Date(timeIntervalSince1970: 0) }
         final class StepBox: @unchecked Sendable {
             var status = 200
             var body = ""
         }
+        let clock = ClockBox()
         let step = StepBox()
         let validator = PolarValidator(
-            organizationID: Self.testOrgID,
-            expectedBenefitID: Self.testBenefitID,
+            organizationID: Self.testOrgID, expectedBenefitID: Self.testBenefitID,
             transport: { request in
                 (
                     Data(step.body.utf8),
@@ -258,38 +317,24 @@ struct LicensePerpetualHandlerTests {
                 )
             })
         let handler = LicenseKeyPurchaseHandler(
-            store: store, authority: validator, instanceName: "Test Mac", now: { now })
-
-        // 1. 200 granted with past expires_at keeps Pro and stores updatesUntil.
-        step.status = 200
-        step.body =
-            #"{"id":"lk-1","organization_id":"\#(Self.testOrgID)","#
-            + #""benefit_id":"\#(Self.testBenefitID)","status":"granted","#
-            + #""expires_at":"2020-01-01T00:00:00Z"}"#
-        #expect(await handler.recheckNow() == .pro)
-        var saved = try JSONDecoder.license.decode(
-            LicenseActivationRecord.self, from: Data(try #require(store.load()).utf8))
-        #expect(saved.updatesUntil == pastExpiry)
-
-        // 2. 404 expired keeps Pro and preserves stored updatesUntil.
-        step.status = 404
-        step.body = #"{"error":"ResourceNotFound","detail":"License key has expired."}"#
-        #expect(await handler.recheckNow() == .pro)
-        saved = try JSONDecoder.license.decode(
-            LicenseActivationRecord.self, from: Data(try #require(store.load()).utf8))
-        #expect(saved.updatesUntil == pastExpiry)
-
-        // 3. 200 granted with expires_at: null keeps Pro and clears updatesUntil.
-        step.status = 200
-        step.body =
-            #"{"id":"lk-1","organization_id":"\#(Self.testOrgID)","#
-            + #""benefit_id":"\#(Self.testBenefitID)","status":"granted","expires_at":null}"#
-        #expect(await handler.recheckNow() == .pro)
-        saved = try JSONDecoder.license.decode(
-            LicenseActivationRecord.self, from: Data(try #require(store.load()).utf8))
-        #expect(saved.updatesUntil == nil)
-
-        // 4. 404 inactive still revokes Pro and clears the stored record.
+            store: store, authority: validator, instanceName: "Test Mac", now: { clock.now })
+        let prefix =
+            #"{"id":"lk-1","organization_id":"\#(Self.testOrgID)","benefit_id":"\#(Self.testBenefitID)","status":"granted""#
+        let cases: [(Int, String, Date?)] = [
+            (200, prefix + #","expires_at":"2020-01-01T00:00:00Z"}"#, pastExpiry),
+            (404, #"{"error":"ResourceNotFound","detail":"License key has expired."}"#, pastExpiry),
+            (200, prefix + "}", pastExpiry),
+            (200, prefix + #","expires_at":null}"#, nil)
+        ]
+        for (index, item) in cases.enumerated() {
+            clock.now = times[index]
+            step.status = item.0
+            step.body = item.1
+            #expect(await handler.recheckNow() == .pro)
+            let saved = try decodeSaved(store)
+            #expect(saved.updatesUntil == item.2)
+            #expect(saved.lastValidatedAt == times[index])
+        }
         step.status = 404
         step.body = #"{"error":"ResourceNotFound","detail":"License key is no longer active."}"#
         #expect(await handler.recheckNow() == .free)

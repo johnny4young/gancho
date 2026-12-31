@@ -647,13 +647,26 @@ still treats Polar's `404` `"License key has expired."` validation response and
 any 2xx `expires_at` timestamp on a `granted` key as non-revoking (storing
 `updatesUntil` when provided), while refunds continue to revoke via
 `revoked`/`disabled`, HTTP `403`, or other Polar `ResourceNotFound` `404`
-responses (such as `"License key is no longer active."`).
+responses (such as `"License key is no longer active."`). Note that for
+already-issued expired keys, the `404` expiry response is treated as a
+confirmation that advances `lastValidatedAt` (keeping Pro indefinitely) until
+the Polar benefit is set to no-expiry and those keys are updated.
 
-The accepted trade-off: with no signing key there is no cryptographic barrier
-against a user editing their own Keychain record to postpone the next check.
-That exposes a single install until its next successful validation — strictly
-better than an embedded private key, where extracting one build would
-compromise every entitlement, permanently.
+The accepted trade-offs:
+
+- With no signing key there is no cryptographic barrier against a user editing
+  their own Keychain record to postpone the next check. That exposes a single
+  install until its next successful validation — strictly better than an
+  embedded private key, where extracting one build would compromise every
+  entitlement, permanently.
+- Unconfigured builds (missing `organizationID` or `expectedBenefitID`) keep
+  existing `.polar` records as `.pro` and skip revalidation permanently (logging
+  one content-free diagnostic entry) so a misconfigured build never lapses paid
+  users offline. A mispackaged Release build produced without
+  `REQUIRE_PRODUCTION_RELEASE=1` or with a stripped `Info.plist` would therefore
+  skip Polar revalidation and revocation; production DMGs enforce
+  `REQUIRE_PRODUCTION_RELEASE=1` and `qa-release.sh`, and modifying `Info.plist`
+  inside a shipped bundle breaks its code signature.
 
 The App Store build continues to use StoreKit and is independent of this
 direct-download activation path.
