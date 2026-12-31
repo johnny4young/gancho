@@ -349,7 +349,10 @@ final class AppModel {
     }
 
     var retentionPolicy: RetentionPolicy {
-        didSet { retentionPolicy.save(to: defaults) }
+        didSet {
+            retentionPolicy.save(
+                to: defaults, preservingAutoAssignedGlobalFrom: oldValue)
+        }
     }
 
     /// App appearance: Auto follows the system, Light/Dark force it.
@@ -2864,6 +2867,8 @@ final class AppModel {
 
     func apply(_ snapshot: SettingsSnapshot) {
         retentionPolicy = snapshot.retention
+        // Imported snapshots carry an explicit policy, not a fresh-install default.
+        retentionPolicy.save(to: defaults)
         if let prefs = try? JSONDecoder().decode(
             CapturePreferences.self, from: snapshot.capturePreferencesJSON)
         {

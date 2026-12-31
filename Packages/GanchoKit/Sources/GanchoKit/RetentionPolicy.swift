@@ -158,6 +158,20 @@ public struct RetentionPolicy: Sendable, Equatable, Codable {
         save(to: defaults, autoAssigned: false)
     }
 
+    /// Persists a policy update while keeping the auto-assigned fresh-install
+    /// marker when `global` stayed at the untouched `.month` default (for
+    /// example when only `sensitiveLifetime` or `perKind` changed).
+    public func save(
+        to defaults: UserDefaults,
+        preservingAutoAssignedGlobalFrom previous: RetentionPolicy
+    ) {
+        let keepAutoAssigned =
+            Self.isAutoAssignedDefault(in: defaults)
+            && previous.global == Self.freshInstallGlobalWindow
+            && global == Self.freshInstallGlobalWindow
+        save(to: defaults, autoAssigned: keepAutoAssigned)
+    }
+
     private func save(to defaults: UserDefaults, autoAssigned: Bool) {
         guard let data = try? JSONEncoder().encode(self) else { return }
         defaults.set(data, forKey: Self.defaultsKey)

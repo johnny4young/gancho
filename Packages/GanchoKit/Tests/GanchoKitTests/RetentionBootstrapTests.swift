@@ -77,6 +77,57 @@ struct RetentionBootstrapTests {
     }
 
     @Test(
+        "Editing sensitiveLifetime or perKind preserves auto-assigned marker; changing global clears it"
+    )
+    func nonGlobalEditsPreserveAutoAssignedMarker() throws {
+        // Case 1: Editing sensitiveLifetime and perKind keeps auto-assigned marker,
+        // and promotion raises only global while preserving those edits.
+        let (defaults, suite) = try makeDefaults()
+        let dir = try makeTempDir()
+        defer {
+            defaults.removePersistentDomain(forName: suite)
+            try? FileManager.default.removeItem(at: dir)
+        }
+
+        let initial = RetentionPolicy.bootstrapIfNeeded(in: defaults, storeDirectory: dir)
+        #expect(initial.global == .month)
+        #expect(RetentionPolicy.isAutoAssignedDefault(in: defaults))
+
+        var edited = initial
+        edited.sensitiveLifetime = 300
+        edited.perKind[.image] = .week
+        edited.save(to: defaults, preservingAutoAssignedGlobalFrom: initial)
+        #expect(RetentionPolicy.isAutoAssignedDefault(in: defaults))
+        #expect(RetentionPolicy.load(from: defaults) == edited)
+
+        let promoted = try #require(
+            RetentionPolicy.promoteAutoAssignedDefaultIfNeeded(in: defaults))
+        #expect(promoted.global == .year)
+        #expect(promoted.sensitiveLifetime == 300)
+        #expect(promoted.perKind == [.image: .week])
+        #expect(!RetentionPolicy.isAutoAssignedDefault(in: defaults))
+
+        // Case 2: Changing global away and back clears the marker permanently.
+        let (globalDefaults, globalSuite) = try makeDefaults()
+        defer { globalDefaults.removePersistentDomain(forName: globalSuite) }
+        let fresh = RetentionPolicy.bootstrapIfNeeded(in: globalDefaults, storeDirectory: dir)
+        let weekPolicy = RetentionPolicy(global: .week)
+        weekPolicy.save(to: globalDefaults, preservingAutoAssignedGlobalFrom: fresh)
+        #expect(!RetentionPolicy.isAutoAssignedDefault(in: globalDefaults))
+        RetentionPolicy(global: .month).save(
+            to: globalDefaults, preservingAutoAssignedGlobalFrom: weekPolicy)
+        #expect(!RetentionPolicy.isAutoAssignedDefault(in: globalDefaults))
+        #expect(RetentionPolicy.promoteAutoAssignedDefaultIfNeeded(in: globalDefaults) == nil)
+
+        // Case 3: Explicit save(to:) with .month still clears the marker (e.g. snapshot import).
+        let (explicitDefaults, explicitSuite) = try makeDefaults()
+        defer { explicitDefaults.removePersistentDomain(forName: explicitSuite) }
+        _ = RetentionPolicy.bootstrapIfNeeded(in: explicitDefaults, storeDirectory: dir)
+        RetentionPolicy(global: .month).save(to: explicitDefaults)
+        #expect(!RetentionPolicy.isAutoAssignedDefault(in: explicitDefaults))
+    }
+
+    @Test(
         "iOS legacy adoption never clobbers fresh-install 30-day default and preserves custom legacy policy"
     )
     func legacyAdoptionOrdering() throws {
