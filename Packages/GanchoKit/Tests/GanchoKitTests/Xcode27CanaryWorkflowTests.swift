@@ -38,6 +38,9 @@ struct Xcode27CanaryWorkflowTests {
         #expect(canary.contains("xcode-spm-xcode27-"))
         #expect(!canary.contains("Packages/GanchoKit/.build"))
         #expect(canary.components(separatedBy: "timeout-minutes: 15").count == 4)
+        #expect(canary.contains("timeout-minutes: 2"))
+        #expect(canary.components(separatedBy: "timeout-minutes: 5").count == 3)
+        #expect(canary.contains(#"Selected Xcode path contains a newline"#))
 
         let cacheIndex = try #require(canary.range(of: "build/xcode-packages")?.lowerBound)
         let projectIndex = try #require(canary.range(of: "make project")?.lowerBound)
@@ -91,13 +94,22 @@ struct Xcode27CanaryWorkflowTests {
         #expect(runSection.contains(#"[ "$PACKAGE_TESTS" != "failure" ]"#))
         #expect(runSection.contains(#"[ "$MACOS_BUILD" != "failure" ]"#))
         #expect(runSection.contains(#"[ "$IOS_BUILD" != "failure" ]"#))
+        #expect(runSection.contains(#"[ "$CANARY_RESULT" = "success" ]"#))
+        #expect(runSection.contains(#"[ "$PACKAGE_TESTS" = "success" ]"#))
+        #expect(runSection.contains(#"[ "$MACOS_BUILD" = "success" ]"#))
+        #expect(runSection.contains(#"[ "$IOS_BUILD" = "success" ]"#))
         #expect(runSection.contains(#"[ "$HAS_WARNINGS" = "false" ]"#))
         #expect(runSection.contains(#"[ "$MISSING_LOGS" = "0" ]"#))
         #expect(runSection.contains(#"[ "$REF_FULL" = "refs/heads/main" ]"#))
+        #expect(runSection.contains(#"marker="<!-- xcode-27-canary -->""#))
+        #expect(runSection.contains("--json number,title,body"))
+        #expect(runSection.contains("select(.title == env.TITLE"))
+        #expect(runSection.contains("contains(env.MARKER)"))
     }
 
     @Test("Xcode 27 selector script self-test passes under Bash 3.2")
     func selectorSelfTest() throws {
+        let stderrPipe = Pipe()
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/bin/bash")
         process.arguments = [
@@ -105,9 +117,11 @@ struct Xcode27CanaryWorkflowTests {
             "--self-test"
         ]
         process.standardOutput = FileHandle.nullDevice
-        process.standardError = FileHandle.nullDevice
+        process.standardError = stderrPipe
         try process.run()
+        let stderrData = stderrPipe.fileHandleForReading.readDataToEndOfFile()
         process.waitUntilExit()
-        #expect(process.terminationStatus == 0)
+        let stderr = String(data: stderrData, encoding: .utf8) ?? ""
+        #expect(process.terminationStatus == 0, "\(stderr)")
     }
 }

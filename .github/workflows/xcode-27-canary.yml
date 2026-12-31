@@ -30,11 +30,24 @@ jobs:
 
       - name: Select Xcode 27
         id: select
+        timeout-minutes: 2
         run: |
           SELECTED=$(./scripts/select-xcode-27.sh)
+          case "$SELECTED" in
+            *$'\n'* | *$'\r'*)
+              echo "::error::Selected Xcode path contains a newline character" >&2
+              exit 1
+              ;;
+          esac
           sudo xcode-select -s "$SELECTED"
           echo "DEVELOPER_DIR=$SELECTED/Contents/Developer" >> "$GITHUB_ENV"
           XCODE_VERSION=$(./scripts/select-xcode-27.sh --format-version "$SELECTED")
+          case "$XCODE_VERSION" in
+            *$'\n'* | *$'\r'*)
+              echo "::error::Formatted Xcode version contains a newline character" >&2
+              exit 1
+              ;;
+          esac
           echo "xcode_version=$XCODE_VERSION" >> "$GITHUB_OUTPUT"
           {
             echo "### Xcode 27 Toolchain"
@@ -45,8 +58,10 @@ jobs:
           } | tee -a "$GITHUB_STEP_SUMMARY"
 
       # Dedicated cache key keeps Xcode 27 workspace-state.json isolated from
-      # the Xcode 26.6 lanes.
+      # the Xcode 26.6 lanes. Step timeouts turn hangs into outcome == failure
+      # instead of a silent job-level cancellation.
       - name: Cache resolved Swift packages (Xcode 27)
+        timeout-minutes: 5
         uses: actions/cache@v6
         with:
           path: build/xcode-packages
@@ -55,6 +70,7 @@ jobs:
             xcode-spm-xcode27-${{ runner.os }}-
 
       - name: Cache Sparkle framework
+        timeout-minutes: 2
         uses: actions/cache@v6
         with:
           path: Vendor
@@ -62,6 +78,7 @@ jobs:
 
       - name: Generate project
         id: project
+        timeout-minutes: 5
         env:
           HOMEBREW_NO_AUTO_UPDATE: "1"
           HOMEBREW_NO_INSTALL_CLEANUP: "1"
@@ -210,8 +227,11 @@ jobs:
           fi
 
           title="Xcode 27 canary: build, test, or warning regressions"
-          existing=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open \
-            --search "in:title \"$title\"" --json number --jq '.[0].number')
+          marker="<!-- xcode-27-canary -->"
+          existing=$(TITLE="$title" MARKER="$marker" gh issue list --repo "$GITHUB_REPOSITORY" \
+            --state open --limit 50 --search "in:title \"$title\"" \
+            --json number,title,body \
+            --jq '[.[] | select(.title == env.TITLE and ((.body // "") | contains(env.MARKER)))][0].number // empty')
 
           clean=false
           if [ "$CANARY_RESULT" = "success" ] \
@@ -241,7 +261,9 @@ jobs:
           - Has unexpected warnings: ${HAS_WARNINGS:-missing}
           - Unique unexpected warnings: ${WARNING_COUNT:-missing}
           - Missing logs: ${MISSING_LOGS:-missing}
-          - Run: ${RUN_URL}"
+          - Run: ${RUN_URL}
+
+          ${marker}"
 
           if [ -n "$existing" ]; then
             gh issue comment "$existing" --repo "$GITHUB_REPOSITORY" --body "$body"
