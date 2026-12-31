@@ -63,6 +63,9 @@ if [ ! -d "$APP_PATH" ]; then
 	exit 1
 fi
 
+printf '==> Checking macOS 15.0 deployment-floor linkage\n'
+python3 scripts/check-macos-floor-links.py "$APP_PATH"
+
 notary_args=()
 notary_profile=""
 notary_key_path="${MACOS_NOTARY_KEY_P8:-}"

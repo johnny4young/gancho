@@ -19,9 +19,9 @@ jobs:
   verify:
     name: Verify tagged build
     # Builds for a macOS 15.0 / iOS 26 deployment target with SDK-26 APIs and
-    # Swift 6.2, verified on the same macOS 26 runner family as CI (not on 15).
+    # Swift 6.2; verify-macos-15 smoke-tests the built bundle on macOS 15.
     runs-on: macos-26
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
 
@@ -103,9 +103,75 @@ jobs:
       - name: Build iOS app
         run: make build-ios
 
+      - name: Build direct-download Release app for macOS 15 smoke
+        env:
+          GANCHO_COMPILATION_CONDITIONS: GANCHO_DIRECT_DOWNLOAD
+        run: |
+          set -euo pipefail
+          make project
+          conditions="$(xcodebuild -disableAutomaticPackageResolution -showBuildSettings \
+            -project Gancho.xcodeproj -scheme Gancho -configuration Release \
+            | awk -F ' = ' '/SWIFT_ACTIVE_COMPILATION_CONDITIONS = / { print $2; exit }')"
+          case " ${conditions} " in
+            *" GANCHO_DIRECT_DOWNLOAD "*) ;;
+            *)
+              echo "::error::GANCHO_DIRECT_DOWNLOAD missing from Release SWIFT_ACTIVE_COMPILATION_CONDITIONS"
+              exit 1
+              ;;
+          esac
+          xcodebuild -disableAutomaticPackageResolution \
+            -project Gancho.xcodeproj \
+            -scheme Gancho \
+            -configuration Release \
+            -derivedDataPath build/verify-mac \
+            CODE_SIGNING_ALLOWED=YES \
+            CODE_SIGNING_REQUIRED=YES \
+            CODE_SIGN_STYLE=Manual \
+            CODE_SIGN_IDENTITY=- \
+            DEVELOPMENT_TEAM= \
+            GANCHO_MAC_ENTITLEMENTS_PATH= \
+            GANCHO_PROVISIONING_PROFILE_SPECIFIER= \
+            ENABLE_HARDENED_RUNTIME=NO \
+            build
+          /usr/bin/python3 scripts/check-macos-floor-links.py build/verify-mac/Build/Products/Release/Gancho.app
+          mkdir -p build/verify-artifact
+          ditto -c -k --keepParent \
+            build/verify-mac/Build/Products/Release/Gancho.app \
+            build/verify-artifact/Gancho-verify-macos-15.zip
+
+      - name: Upload macOS 15 smoke archive
+        uses: actions/upload-artifact@v7
+        with:
+          name: gancho-verify-macos-15
+          path: build/verify-artifact/Gancho-verify-macos-15.zip
+          retention-days: 1
+          if-no-files-found: error
+
+  verify-macos-15:
+    name: Smoke-launch on macOS 15
+    needs: verify
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Download macOS 15 smoke archive
+        uses: actions/download-artifact@v7
+        with:
+          name: gancho-verify-macos-15
+          path: build/verify-download
+
+      - name: Smoke-test built app on macOS 15
+        env:
+          CI: "true"
+        run: |
+          set -euo pipefail
+          ditto -x -k build/verify-download/Gancho-verify-macos-15.zip build/verify-unpacked
+          bash scripts/smoke-launch-macos.sh build/verify-unpacked/Gancho.app
+
   publish:
     name: Build, sign & publish the direct-download DMG
-    needs: verify
+    needs: [verify, verify-macos-15]
     runs-on: macos-26
     timeout-minutes: 120
     # The appcast deploy targets the github-pages environment.

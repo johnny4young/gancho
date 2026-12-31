@@ -245,6 +245,28 @@ check_polar_key() {
 	fi
 }
 
+section "Deployment-floor linkage"
+floor_check_script="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/check-macos-floor-links.py"
+if [ "$SIGNED" -eq 1 ] || [ "${REQUIRE_PRODUCTION_RELEASE:-0}" = "1" ]; then
+	if ! command -v otool >/dev/null 2>&1 || ! command -v lipo >/dev/null 2>&1; then
+		fail_app "otool and lipo are required to verify deployment-floor linkage"
+	elif python3 "$floor_check_script" "$APP"; then
+		pass "Mach-O linkage meets the macOS 15.0 floor"
+	else
+		fail_app "Mach-O linkage violates the macOS 15.0 floor"
+	fi
+elif [ "${SKIP_FLOOR_LINK_CHECK:-0}" = "1" ]; then
+	warn "Skipping deployment-floor linkage check (SKIP_FLOOR_LINK_CHECK=1; development artifact only)"
+elif [ "$(uname -s)" != "Darwin" ]; then
+	warn "Skipping deployment-floor linkage check on non-Darwin host (unsigned artifact only)"
+elif ! command -v otool >/dev/null 2>&1 || ! command -v lipo >/dev/null 2>&1; then
+	fail_app "otool and lipo are required to verify deployment-floor linkage"
+elif python3 "$floor_check_script" "$APP"; then
+	pass "Mach-O linkage meets the macOS 15.0 floor"
+else
+	fail_app "Mach-O linkage violates the macOS 15.0 floor"
+fi
+
 section "Direct-download licensing (Polar)"
 REQUIRE_POLAR=0
 if [ "$SIGNED" -eq 1 ] \

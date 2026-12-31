@@ -157,6 +157,7 @@ run_qa() {
 		REQUIRE_POLAR_CONFIG="$req_polar" \
 		REQUIRE_PRODUCTION_RELEASE="$req_prod" \
 		REQUIRE_SYNC_ENTITLEMENTS=0 \
+		SKIP_FLOOR_LINK_CHECK=1 \
 		/bin/bash "$repo_root/scripts/qa-release.sh" "$app" >"$out_file" 2>&1 || status=$?
 	return "$status"
 }
