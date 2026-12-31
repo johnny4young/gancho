@@ -144,6 +144,11 @@ struct SensitiveDataDetectorVendorRulesTests {
         let plainFinding = try #require(detector.detectFinding("See \(base)."))
         #expect(plainFinding.category == .gitlabToken)
         #expect(plainFinding.matchedFragment == base)
+
+        let exampleRoutable = "gl" + "pat-Example9xK2mP7qR4tV8wZ1aB3.01.9a8b7c6d"
+        let exampleFinding = try #require(detector.detectFinding("See \(exampleRoutable)."))
+        #expect(exampleFinding.category == .gitlabToken)
+        #expect(exampleFinding.matchedFragment == exampleRoutable)
     }
 
     @Test(
@@ -165,9 +170,13 @@ struct SensitiveDataDetectorVendorRulesTests {
     static let vendorNegatives: [String] = [
         "gl" + "pat-short",
         "gl" + "pat-your-gitlab-token-here",
+        "gl" + "pat-your-gitlab-token-here.txt",
         "gl" + "pat-your_gitlab_token_placeholder_here",
+        "gl" + "pat-your_gitlab_token_placeholder_here.01",
         "gl" + "pat-example_token_replace_me",
+        "gl" + "pat-example_token_replace_me.bak",
         "gl" + "pat-placeholder000000000000",
+        "gl" + "pat-placeholder000000000000.env",
         "gl" + "pat-changeme_placeholder_here",
         "gl" + "pat-redacted_token_here_0000",
         "hf" + "_hub_download(repo_id='org/model')",

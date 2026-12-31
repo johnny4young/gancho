@@ -33,7 +33,9 @@ extension SensitiveDataDetector {
         allMatches(of: gitlabTokenPattern, in: text).filter { match in
             guard let separator = match.firstIndex(of: "-") else { return true }
             let body = match[match.index(after: separator)...]
-            return !isExplicitTokenPlaceholder(body: body, allowSeparatorPrefixes: true)
+            // Inspect only the pre-dot base so suffixes (`.txt`, `.01`) cannot hide a placeholder.
+            let base = body.prefix { $0 != "." }
+            return !isExplicitTokenPlaceholder(body: base, allowSeparatorPrefixes: true)
         }
     }
 
