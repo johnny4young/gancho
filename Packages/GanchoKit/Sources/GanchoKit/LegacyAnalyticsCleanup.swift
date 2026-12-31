@@ -7,6 +7,15 @@ public enum LegacyAnalyticsCleanup {
     /// The SDK names its suite after the last 12 hex digits of the app ID's SHA-256.
     static let sdkSuite = "com.telemetrydeck.055cef3030b6"
     static let signalsDoneKey = "legacy-signal-cache-cleaned"
+    static let signalsAttemptsKey = "legacy-signal-cache-attempts"
+    static let maxFileBytes = 16 * 1024 * 1024
+    static let maxAttempts = 3
+
+    private enum RemoveOutcome {
+        case done
+        case concurrentChange
+        case retryableFailure
+    }
 
     private static let keys =
         [
@@ -38,37 +47,92 @@ public enum LegacyAnalyticsCleanup {
     }
 
     static func cleanSignalCache(
-        at url: URL, defaults: UserDefaults, beforeWrite: () -> Void = {}
+        at url: URL, defaults: UserDefaults, maxBytes: Int = maxFileBytes,
+        beforeWrite: () -> Void = {}
     ) {
         guard !defaults.bool(forKey: signalsDoneKey) else { return }
         do {
-            if try removeSignals(at: url, beforeWrite: beforeWrite) {
-                defaults.set(true, forKey: signalsDoneKey)
+            switch try removeSignals(at: url, maxBytes: maxBytes, beforeWrite: beforeWrite) {
+            case .done:
+                markDone(in: defaults)
+            case .concurrentChange:
+                break
+            case .retryableFailure:
+                recordFailure(in: defaults)
             }
         } catch CocoaError.fileReadNoSuchFile {
-            defaults.set(true, forKey: signalsDoneKey)
+            markDone(in: defaults)
         } catch {
-            // Not marked as done, so the next launch tries again.
+            recordFailure(in: defaults)
+        }
+    }
+
+    private static func markDone(in defaults: UserDefaults) {
+        defaults.set(true, forKey: signalsDoneKey)
+        defaults.removeObject(forKey: signalsAttemptsKey)
+    }
+
+    private static func recordFailure(in defaults: UserDefaults) {
+        let attempts = defaults.integer(forKey: signalsAttemptsKey) + 1
+        if attempts >= maxAttempts {
+            markDone(in: defaults)
+        } else {
+            defaults.set(attempts, forKey: signalsAttemptsKey)
+        }
+    }
+
+    private static func fileSize(at url: URL) -> Int? {
+        var fresh = url
+        fresh.removeCachedResourceValue(forKey: .fileSizeKey)
+        return (try? fresh.resourceValues(forKeys: [.fileSizeKey]))?.fileSize
+    }
+
+    /// Reads at most `maxBytes`, returning `nil` if the file exceeds the ceiling.
+    private static func readBounded(at url: URL, maxBytes: Int) throws -> Data? {
+        if let size = fileSize(at: url), size > maxBytes { return nil }
+        let handle = try FileHandle(forReadingFrom: url)
+        defer { try? handle.close() }
+        var buffer = Data()
+        while true {
+            let chunkSize = min(64 << 10, maxBytes + 1 - buffer.count)
+            let reachedEnd = try autoreleasepool { () throws -> Bool in
+                guard let chunk = try handle.read(upToCount: chunkSize), !chunk.isEmpty else {
+                    return true
+                }
+                buffer.append(chunk)
+                return false
+            }
+            if buffer.count > maxBytes { return nil }
+            if reachedEnd { return buffer }
         }
     }
 
     /// Outside a sandbox every app using the SDK shares this file, so only
-    /// Gancho's signals go. False when another app changed it meanwhile.
-    private static func removeSignals(at url: URL, beforeWrite: () -> Void) throws -> Bool {
-        let data = try Data(contentsOf: url)
-        guard let signals = try JSONSerialization.jsonObject(with: data) as? [[String: Any]] else {
-            return false
+    /// Gancho's signals go. `.concurrentChange` leaves the retry budget untouched.
+    private static func removeSignals(
+        at url: URL, maxBytes: Int, beforeWrite: () -> Void
+    ) throws -> RemoveOutcome {
+        guard let data = try readBounded(at: url, maxBytes: maxBytes),
+            let signals = try JSONSerialization.jsonObject(with: data) as? [[String: Any]]
+        else {
+            return .retryableFailure
         }
         let others = signals.filter { $0["appID"] as? String != appID }
-        guard others.count < signals.count else { return true }
+        guard others.count < signals.count else { return .done }
+        let originalDigest = GanchoArchive.sha256(data)
         let kept = others.isEmpty ? nil : try JSONSerialization.data(withJSONObject: others)
         beforeWrite()
-        guard (try? Data(contentsOf: url)) == data else { return false }
+        if let size = fileSize(at: url), size > maxBytes {
+            return .concurrentChange
+        }
+        guard (try? GanchoArchive.fileDigest(url)) == originalDigest else {
+            return .concurrentChange
+        }
         if let kept {
             try kept.write(to: url, options: .atomic)
         } else {
             try FileManager.default.removeItem(at: url)
         }
-        return true
+        return .done
     }
 }
