@@ -1,5 +1,5 @@
 {
-  "originHash" : "b82c30fdffbb7ca3a867da59e66a0b34046c24bfb28b9a33d390c806ec4fe6c2",
+  "originHash" : "6489efae430e9609e49c7532266cf2d0e3655085d98a9256e995b99a8df78c16",
   "pins" : [
     {
       "identity" : "grdb.swift",
@@ -14,8 +14,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/Clipy/Sauce.git",
       "state" : {
-        "revision" : "1fce89ccc9cbb091022c17ef8f9939901d4e951a",
-        "version" : "2.5.2"
+        "revision" : "680d5022fe8d62256a309f4987354c31383ebfa1",
+        "version" : "2.6.0"
       }
     },
     {
