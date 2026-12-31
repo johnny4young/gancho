@@ -193,7 +193,26 @@ struct MCPServerTests {
                 ])))
         #expect(hugeResponse?.error?.code == -32022)
         let echoed = try #require(hugeResponse?.error?.data?["requested"]?.stringValue)
-        #expect(echoed.count <= 64)
+        #expect(echoed.utf8.count <= 64)
+
+        let combiningAndControl =
+            "2099\u{001B}[31m\n\r\0" + "a" + String(repeating: "\u{0301}", count: 200)
+        let sanitizedResponse = await server.handle(
+            JSONRPCRequest(
+                id: .int(22), method: "ping",
+                params: .object([
+                    "_meta": .object([
+                        "io.modelcontextprotocol/protocolVersion": .string(combiningAndControl)
+                    ])
+                ])))
+        #expect(sanitizedResponse?.error?.code == -32022)
+        let sanitized = try #require(sanitizedResponse?.error?.data?["requested"]?.stringValue)
+        #expect(sanitized.utf8.count <= 64)
+        #expect(
+            !sanitized.unicodeScalars.contains {
+                CharacterSet.controlCharacters.contains($0)
+            })
+        #expect(sanitized.utf8.starts(with: "2099[31ma\u{0301}".utf8))
     }
 
     @Test("malformed _meta protocolVersion types fall back without crashing")

@@ -55,8 +55,17 @@ public struct JSONRPCError: Codable, Equatable, Sendable, Error {
     )
         -> JSONRPCError
     {
-        // Cap reflected version string so malformed clients cannot echo unbounded payloads.
-        let bounded = requested.count > 64 ? String(requested.prefix(64)) : requested
+        // Strip control characters and cap at 64 UTF-8 bytes to prevent
+        // combining-mark inflation or terminal injection in error payloads.
+        var bounded = ""
+        var byteCount = 0
+        for scalar in requested.unicodeScalars
+        where !CharacterSet.controlCharacters.contains(scalar) {
+            let scalarBytes = scalar.utf8.count
+            guard byteCount + scalarBytes <= 64 else { break }
+            bounded.unicodeScalars.append(scalar)
+            byteCount += scalarBytes
+        }
         return JSONRPCError(
             code: -32022,
             message: "Unsupported protocol version",
