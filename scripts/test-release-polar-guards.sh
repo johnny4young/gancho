@@ -209,8 +209,13 @@ expect_qa_fail "empty Polar keys (REQUIRE_POLAR_CONFIG=1)" "$app_empty" 1 0 \
 	"GanchoPolarOrganizationID is missing or empty in Info.plist"
 expect_qa_fail "empty Polar keys (REQUIRE_PRODUCTION_RELEASE=1)" "$app_empty" 0 1 \
 	"GanchoPolarBenefitID is missing or empty in Info.plist"
+if command -v otool >/dev/null 2>&1 && command -v lipo >/dev/null 2>&1; then
+	expected_floor_msg="Mach-O linkage violates the macOS 15.0 floor"
+else
+	expected_floor_msg="otool and lipo are required to verify deployment-floor linkage"
+fi
 expect_qa_fail "floor-link check still runs when REQUIRE_PRODUCTION_RELEASE=1 despite SKIP_FLOOR_LINK_CHECK=1" "$app_empty" 0 1 \
-	"Mach-O linkage violates the macOS 15.0 floor"
+	"$expected_floor_msg"
 expect_qa_pass "unsigned dev app with empty Polar keys emits warning only" "$app_empty" 0 0 \
 	"GanchoPolarOrganizationID is missing or empty in Info.plist (development artifact only)"
 
