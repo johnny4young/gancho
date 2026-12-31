@@ -233,7 +233,7 @@ stay in reusable modules.
 - Ask your clipboard — grounded Q&A over history (semantic retrieval + the
   on-device model), with sensitive clips filtered out.
 - Auto-board — suggest the board a clip belongs to from its semantic neighbors.
-- **Up next** (Mac, off by default in **Settings › Intelligence**) — offers the
+- **Up next** (Mac, off by default in **Settings › Capture › Open Intelligence…**) — offers the
   clip pasted at least twice into the front app with the reason and `⌘↩` to
   paste. Deterministic recency/frequency heuristic (no Apple Intelligence or
   cloud). Keeps a local 30-day log of clip IDs, target bundle IDs, and times
