@@ -150,6 +150,8 @@ jobs:
   verify-macos-15:
     name: Smoke-launch on macOS 15
     needs: verify
+    permissions:
+      contents: read
     runs-on: macos-15
     timeout-minutes: 15
     steps:

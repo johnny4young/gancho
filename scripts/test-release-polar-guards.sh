@@ -209,6 +209,8 @@ expect_qa_fail "empty Polar keys (REQUIRE_POLAR_CONFIG=1)" "$app_empty" 1 0 \
 	"GanchoPolarOrganizationID is missing or empty in Info.plist"
 expect_qa_fail "empty Polar keys (REQUIRE_PRODUCTION_RELEASE=1)" "$app_empty" 0 1 \
 	"GanchoPolarBenefitID is missing or empty in Info.plist"
+expect_qa_fail "floor-link check still runs when REQUIRE_PRODUCTION_RELEASE=1 despite SKIP_FLOOR_LINK_CHECK=1" "$app_empty" 0 1 \
+	"Mach-O linkage violates the macOS 15.0 floor"
 expect_qa_pass "unsigned dev app with empty Polar keys emits warning only" "$app_empty" 0 0 \
 	"GanchoPolarOrganizationID is missing or empty in Info.plist (development artifact only)"
 

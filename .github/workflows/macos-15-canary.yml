@@ -121,10 +121,18 @@ jobs:
           RELEASE_TAG: ${{ inputs.release_tag }}
         run: |
           set -euo pipefail
+          case "$RELEASE_TAG" in
+            -*|"")
+              echo "::error::Invalid release_tag: ${RELEASE_TAG}"
+              exit 1
+              ;;
+          esac
           mkdir -p build/canary-download
-          gh release download "$RELEASE_TAG" \
+          gh release download \
             --pattern 'Gancho-*.dmg' \
-            --dir build/canary-download
+            --pattern 'Gancho-*.dmg.sha256' \
+            --dir build/canary-download \
+            -- "$RELEASE_TAG"
 
       - name: Smoke-test app on macOS 15
         env:
@@ -133,11 +141,25 @@ jobs:
         run: |
           set -euo pipefail
           if [ -n "$RELEASE_TAG" ]; then
-            dmg="$(find build/canary-download -maxdepth 1 -name 'Gancho-*.dmg' -print -quit)"
-            if [ -z "$dmg" ]; then
-              echo "::error::No Gancho-*.dmg downloaded for ${RELEASE_TAG}"
+            dmg_list="$(find build/canary-download -maxdepth 1 -type f -name 'Gancho-*.dmg' | sort)"
+            dmg_count="$(printf '%s\n' "$dmg_list" | awk 'NF { c++ } END { print c + 0 }')"
+            if [ "$dmg_count" -ne 1 ]; then
+              echo "::error::Expected exactly 1 Gancho-*.dmg for ${RELEASE_TAG}, found ${dmg_count}"
               exit 1
             fi
+            dmg="$dmg_list"
+            sha_file="${dmg}.sha256"
+            if [ ! -f "$sha_file" ]; then
+              echo "::error::Missing checksum file ${sha_file} for ${RELEASE_TAG}"
+              exit 1
+            fi
+            expected_sha="$(awk '{print $1}' "$sha_file")"
+            actual_sha="$(shasum -a 256 "$dmg" | awk '{print $1}')"
+            if [ -z "$expected_sha" ] || [ "$expected_sha" != "$actual_sha" ]; then
+              echo "::error::SHA-256 mismatch for ${dmg} (expected ${expected_sha:-empty}, got ${actual_sha})"
+              exit 1
+            fi
+            codesign --verify --strict --verbose=2 "$dmg"
             bash scripts/smoke-launch-macos.sh "$dmg"
           else
             ditto -x -k build/canary-download/Gancho-macos-15-canary.zip build/canary-unpacked
@@ -158,13 +180,18 @@ jobs:
       - uses: actions/checkout@v7
 
       - name: Select newest Xcode 26.x and record toolchain
-        id: xcode
         run: |
           set -euo pipefail
-          selected="$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -n1 || true)"
+          all_xcodes="$(find /Applications -maxdepth 1 -type d -name 'Xcode_26*.app' | sort -V || true)"
+          selected="$(printf '%s\n' "$all_xcodes" \
+            | grep -viE '(beta|rc|release[_ -]?candidate)' \
+            | tail -n1 || true)"
+          if [ -z "$selected" ]; then
+            selected="$(printf '%s\n' "$all_xcodes" | tail -n1 || true)"
+          fi
           if [ -z "$selected" ]; then
             echo "::error::No /Applications/Xcode_26*.app found on macOS 15 runner"
-            ls -d /Applications/Xcode*.app 2>/dev/null || true
+            find /Applications -maxdepth 1 -type d -name 'Xcode*.app' | sort || true
             exit 1
           fi
           dev_dir="${selected}/Contents/Developer"

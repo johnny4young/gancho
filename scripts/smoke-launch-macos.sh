@@ -48,6 +48,9 @@ usage() {
 
 [ "$#" -eq 1 ] || usage
 artifact="$1"
+if [ "$artifact" != "/" ]; then
+	artifact="${artifact%/}"
+fi
 [ -e "$artifact" ] || { echo "error: artifact not found: $artifact" >&2; exit 1; }
 
 if [ "${CI:-}" != "true" ] && [ "${ALLOW_LOCAL_SMOKE:-0}" != "1" ]; then
@@ -80,6 +83,7 @@ case "$artifact" in
 		exit 1
 	fi
 	APP="$MOUNT_POINT/Gancho.app"
+	[ ! -L "$APP" ] || { echo "error: refusing symlink Gancho.app in mounted DMG" >&2; exit 1; }
 	[ -d "$APP" ] || { echo "error: Gancho.app not found in mounted DMG" >&2; exit 1; }
 	;;
 *.app)
@@ -113,7 +117,7 @@ echo "==> Checking macOS 15.0 deployment-floor linkage"
 cli_path="$APP/Contents/MacOS/gancho-cli"
 [ -x "$cli_path" ] || { echo "error: embedded CLI missing or not executable: $cli_path" >&2; exit 1; }
 echo "==> Smoke-checking gancho-cli --help"
-"$cli_path" --help >/dev/null
+perl -e 'alarm 10; exec @ARGV' -- "$cli_path" --help >/dev/null
 echo "✓ gancho-cli --help exited 0"
 
 echo "==> Checking GUI session"
@@ -252,7 +256,7 @@ LAUNCH_START_MARKER="$TEMP_DIR/launch-marker"
 : > "$LAUNCH_START_MARKER"
 
 echo "==> Launching $bundle_id with throwaway store and welcome window"
-"$exe_path" -use-temp-durable-store -has-seen-welcome NO >"$TEMP_DIR/app.log" 2>&1 &
+"$exe_path" -use-temp-durable-store -has-seen-welcome NO -force-free-tier >"$TEMP_DIR/app.log" 2>&1 &
 LAUNCHED_PID=$!
 
 window_found=0
