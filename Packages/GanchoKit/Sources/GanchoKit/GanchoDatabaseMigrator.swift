@@ -42,6 +42,7 @@ enum GanchoDatabaseMigrator {
         case snippetLiteral = "v35-snippet-literal"
         case restoredMembership = "v36-restored-membership"
         case localMaskedKinds = "v37-local-masked-kinds"
+        case ftsScrub = "v38-fts-scrub-stages"
     }
 
     static var identifiers: [String] {
@@ -68,6 +69,7 @@ enum GanchoDatabaseMigrator {
         GRDBClipboardStore.registerMCPAccessContextMigration(in: &migrator)
         registerReuseMigrations(in: &migrator)
         registerLocalMaskedKindsMigration(in: &migrator)
+        ClipIndexScrub.registerMigration(in: &migrator)
         return migrator
     }
 

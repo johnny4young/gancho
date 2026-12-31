@@ -78,7 +78,7 @@ public final class GRDBClipboardStore: ClipboardStore, ClipImporting {
                 try SQLCipherKeying.verifyLinkedCipherVersion(expectedMajor: expectedCipherMajor)
             }
         #endif
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try PrivateFilePermissions.ensurePrivateDirectory(directory)
         let generationLease = try StoreGenerationRecovery.openLease(
             in: directory, checkingPlaintextConversion: passphrase != nil)
         let dbPath = directory.appendingPathComponent("gancho.sqlite").path
@@ -126,16 +126,19 @@ public final class GRDBClipboardStore: ClipboardStore, ClipImporting {
         #else
             blobEncryptionKeyData = nil
         #endif
+        configuration.prepareDatabase(SQLiteHygiene.configure)
 
         // Actual writer/reader/snapshot connections retain the generation.
         // Closed GRDB configuration/watchdog objects must not over-pin it.
         generationLease.prepare(&configuration)
+        try PrivateFilePermissions.prepareStoreFiles(in: directory, dbPath: dbPath)
         let pool = try DatabasePool(path: dbPath, configuration: configuration)
         try GanchoDatabaseMigrator.make().migrate(pool)
         let blobStore = BlobStore(
             directory: directory.appendingPathComponent("blobs"),
             encryptionKeyData: blobEncryptionKeyData)
         try blobStore.encryptPlaintextFilesIfNeeded()
+        blobStore.hardenPermissionsIfNeeded()
         try generationLease.downgrade()
         self.init(
             writer: pool,
@@ -205,6 +208,9 @@ public final class GRDBClipboardStore: ClipboardStore, ClipImporting {
             guard header == Data("SQLite format 3\u{0}".utf8) else { return }  // already encrypted
 
             try? fileManager.removeItem(atPath: encryptedPath)
+            // ATTACH would create the export under the default umask.
+            try PrivateFilePermissions.createEmptyPrivateFile(
+                at: URL(fileURLWithPath: encryptedPath))
             // Scope the plaintext connection so it closes before the file swap.
             do {
                 let plaintext = try DatabaseQueue(path: path)
