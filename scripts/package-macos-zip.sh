@@ -76,12 +76,13 @@ fi
 
 if [ -n "${CODE_SIGN_IDENTITY:-}" ]; then
 	./scripts/finalize-app-signing.sh "$APP_PATH" "$CODE_SIGN_IDENTITY"
+	# Omit --release so local non-Developer-ID signed dry runs stay valid.
 	python3 scripts/check-cli-signature.py "$APP_PATH"
 	printf '==> Verifying code signature\n'
 	codesign --verify --deep --strict --verbose=2 "$APP_PATH"
 	# Capture first and feed via here-string to avoid SIGPIPE under pipefail.
 	sig_info="$(codesign --display --verbose=2 "$APP_PATH" 2>&1)"
-	if grep -q 'flags=.*runtime' <<<"$sig_info"; then
+	if grep -qE '^CodeDirectory .*flags=.*\(.*runtime.*\)' <<<"$sig_info"; then
 		printf '✓ Hardened runtime is enabled\n'
 	else
 		echo "error: signed app is missing the hardened runtime" >&2

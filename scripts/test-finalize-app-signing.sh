@@ -52,29 +52,6 @@ line_of_suffix() {
 	awk -v s="$suffix" 'length($0) >= length(s) && substr($0, length($0) - length(s) + 1) == s { print NR; exit }' "$file"
 }
 
-assert_before_line() {
-	local file="$1" first="$2" l2="$3" label="$4"
-	local l1
-	l1="$(line_of "$file" "$first")"
-	if [ -z "$l1" ] || [ -z "$l2" ] || [ "$l1" -ge "$l2" ]; then
-		printf '%s\n' "--- log ($file) ---" >&2
-		cat "$file" >&2
-		fail "$label (expected '$first' before line '$l2', got lines '$l1' and '$l2')"
-	fi
-}
-
-assert_before() {
-	local file="$1" first="$2" second="$3" label="$4"
-	local l1 l2
-	l1="$(line_of "$file" "$first")"
-	l2="$(line_of "$file" "$second")"
-	if [ -z "$l1" ] || [ -z "$l2" ] || [ "$l1" -ge "$l2" ]; then
-		printf '%s\n' "--- log ($file) ---" >&2
-		cat "$file" >&2
-		fail "$label (expected '$first' before '$second', got lines '$l1' and '$l2')"
-	fi
-}
-
 # Build stub tools in $tmp/stub. Behavior is controlled via STUB_* env vars.
 cat >"$tmp/stub/codesign" <<'STUB'
 #!/usr/bin/env bash
@@ -106,7 +83,7 @@ if [ "$mode" = "display" ] && [ "$has_entitlements_flag" -eq 1 ]; then
 		echo "codesign: entitlements read failed" >&2
 		exit 1
 	fi
-	if [ -n "${STUB_EMPTY_ENTITLEMENTS_MATCH:-}" ] && [[ "$target" == *"$STUB_EMPTY_ENTITLEMENTS_MATCH"* ]]; then
+	if [ -n "${STUB_EMPTY_ENTITLEMENTS_MATCH:-}" ] && [[ "$target" == *"$STUB_EMPTY_ENTITLEMENTS_MATCH" ]]; then
 		exit 0
 	fi
 	if [ "${STUB_INVALID_PLIST:-0}" = "1" ]; then
@@ -132,7 +109,17 @@ if [ "$mode" = "display" ]; then
 	# Emit long verbose output to exercise SIGPIPE safety under pipefail.
 	team="${STUB_APP_TEAM:-TEAM123456}"
 	sig_line="Signature size=9000"
-	if [ -n "${STUB_HOST_ADHOC:-}" ] && [[ "$target" == *.app ]] && [[ "$target" != *Updater.app ]]; then
+	cd_line="CodeDirectory v=20500 size=100 flags=0x10000(runtime) hashes=1+2 location=embedded"
+	exe_line="Executable=$target"
+	if [ -n "${STUB_INJECTED_TEAM_IN_EXE:-}" ] && [[ "$target" == *.app ]] && [[ "$target" != *Updater.app ]]; then
+		exe_line=$'Executable=/tmp/bad\nTeamIdentifier=FAKE000000\nCodeDirectory v=20500 flags=0x10000(runtime)\nGancho'
+		team=""
+	elif [ -n "${STUB_NO_RUNTIME_MATCH:-}" ] && [[ "$target" == *"$STUB_NO_RUNTIME_MATCH" ]]; then
+		cd_line="CodeDirectory v=20500 size=100 flags=0x0(none) hashes=1+2 location=embedded"
+	elif [ -n "${STUB_UNANCHORED_RUNTIME_MATCH:-}" ] && [[ "$target" == *"$STUB_UNANCHORED_RUNTIME_MATCH" ]]; then
+		cd_line="CodeDirectory v=20500 size=100 flags=0x0(none) hashes=1+2 location=embedded"
+		exe_line="Executable=/tmp/flags=0x10000(runtime)/$target"
+	elif [ -n "${STUB_HOST_ADHOC:-}" ] && [[ "$target" == *.app ]] && [[ "$target" != *Updater.app ]]; then
 		sig_line="Signature=adhoc"
 		team="not set"
 	elif [ -n "${STUB_HOST_MISSING_TEAM:-}" ] && [[ "$target" == *.app ]] && [[ "$target" != *Updater.app ]]; then
@@ -145,8 +132,8 @@ if [ "$mode" = "display" ]; then
 	elif [ -n "${STUB_HELPER_BAD_TEAM_MATCH:-}" ] && [[ "$target" == *"$STUB_HELPER_BAD_TEAM_MATCH" ]]; then
 		team="OTHER99999"
 	fi
-	printf 'Executable=%s\n' "$target"
-	printf 'CodeDirectory v=20500 size=100 flags=0x10000(runtime) hashes=1+2 location=embedded\n'
+	printf '%s\n' "$exe_line"
+	printf '%s\n' "$cd_line"
 	printf '%s\n' "$sig_line"
 	if [ -n "$team" ]; then
 		printf 'TeamIdentifier=%s\n' "$team"
@@ -157,6 +144,16 @@ if [ "$mode" = "display" ]; then
 		i=$((i + 1))
 	done
 	exit 0
+fi
+
+if [ "$mode" = "sign" ] && [ -n "${STUB_CAPTURE_ENTS_FILE:-}" ] && [[ "$target" == *"$STUB_CAPTURE_ENTS_MATCH" ]]; then
+	prev=""
+	for arg in "$@"; do
+		if [ "$prev" = "--entitlements" ] && [ -f "$arg" ]; then
+			cp "$arg" "$STUB_CAPTURE_ENTS_FILE"
+		fi
+		prev="$arg"
+	done
 fi
 
 if [ "$mode" = "sign" ] || [ "$mode" = "verify" ]; then
@@ -336,33 +333,68 @@ log="$tmp/case1.log"
 env -i PATH="$tmp/stub:/usr/bin:/bin" HOME="$tmp/home" TMPDIR="$tmp/tmp" STUB_LOG="$log" \
 	bash "$finalizer" "$app" "$identity" "$explicit_ents" >"$tmp/case1.out" 2>&1
 contents="$(cat "$log")"
+assert_contains "$contents" 'codesign --display --entitlements - --xml ' "case1 uses --entitlements - --xml"
 assert_contains "$contents" 'plutil -remove com\.apple\.security\.get-task-allow' "case1 escaped plutil -remove"
 assert_contains "$contents" "--force --options runtime --timestamp --identifier com.johnny4young.gancho.cli --entitlements" "case1 gancho-cli identifier"
 assert_contains "$contents" "--force --options runtime --timestamp --entitlements $explicit_ents --sign $identity $app" "case1 explicit entitlements on main app"
-spk_sign_line="$(line_of_suffix "$log" "--sign $identity $app/Contents/Frameworks/Sparkle.framework")"
-main_sign_line_num="$(line_of_suffix "$log" "--entitlements $explicit_ents --sign $identity $app")"
-assert_before "$log" "gancho-cli" "Downloader.xpc" "case1 aux before Sparkle"
-assert_before "$log" "helper-bin" "Downloader.xpc" "case1 helper-bin before Sparkle"
-assert_before_line "$log" "Downloader.xpc" "$spk_sign_line" "case1 Downloader before framework"
-assert_before_line "$log" "Installer.xpc" "$spk_sign_line" "case1 Installer before framework"
-assert_before_line "$log" "Autoupdate" "$spk_sign_line" "case1 Autoupdate before framework"
-assert_before_line "$log" "Updater.app" "$spk_sign_line" "case1 Updater before framework"
-if [ -z "$spk_sign_line" ] || [ -z "$main_sign_line_num" ] || [ "$spk_sign_line" -ge "$main_sign_line_num" ]; then
-	fail "case1 framework before main app (got lines '$spk_sign_line' and '$main_sign_line_num')"
+cli_sign_line="$(line_of_suffix "$log" "--sign $identity $app/Contents/MacOS/gancho-cli")"
+helper_bin_sign_line="$(line_of_suffix "$log" "--sign $identity $app/Contents/MacOS/helper-bin")"
+spk_base="$app/Contents/Frameworks/Sparkle.framework/Versions/Current"
+dl_sign_line="$(line_of_suffix "$log" "codesign --force --options runtime --timestamp --sign $identity $spk_base/XPCServices/Downloader.xpc")"
+inst_sign_line="$(line_of_suffix "$log" "codesign --force --options runtime --timestamp --sign $identity $spk_base/XPCServices/Installer.xpc")"
+auto_sign_line="$(line_of_suffix "$log" "codesign --force --options runtime --timestamp --sign $identity $spk_base/Autoupdate")"
+upd_sign_line="$(line_of_suffix "$log" "codesign --force --options runtime --timestamp --sign $identity $spk_base/Updater.app")"
+spk_sign_line="$(line_of_suffix "$log" "codesign --force --options runtime --timestamp --sign $identity $app/Contents/Frameworks/Sparkle.framework")"
+main_sign_line_num="$(line_of_suffix "$log" "codesign --force --options runtime --timestamp --entitlements $explicit_ents --sign $identity $app")"
+for pair in \
+	"gancho-cli:$cli_sign_line" \
+	"helper-bin:$helper_bin_sign_line" \
+	"Downloader.xpc:$dl_sign_line" \
+	"Installer.xpc:$inst_sign_line" \
+	"Autoupdate:$auto_sign_line" \
+	"Updater.app:$upd_sign_line" \
+	"Sparkle.framework:$spk_sign_line" \
+	"Gancho.app:$main_sign_line_num"; do
+	label="${pair%%:*}"
+	ln="${pair#*:}"
+	[ -n "$ln" ] || fail "case1 missing expected codesign --force line for $label"
+done
+for pair in \
+	"Downloader.xpc:$dl_sign_line" \
+	"Installer.xpc:$inst_sign_line" \
+	"Autoupdate:$auto_sign_line" \
+	"Updater.app:$upd_sign_line"; do
+	label="${pair%%:*}"
+	ln="${pair#*:}"
+	line_text="$(sed -n "${ln}p" "$log")"
+	assert_not_contains "$line_text" "--entitlements" "case1 $label must not pass --entitlements"
+done
+if [ "$cli_sign_line" -ge "$dl_sign_line" ] || [ "$helper_bin_sign_line" -ge "$dl_sign_line" ]; then
+	fail "case1 aux binaries must sign before Sparkle helpers"
 fi
-assert_not_contains "$contents" "codesign --force --options runtime --timestamp --sign $identity $app/Contents/Frameworks/Sparkle.framework/Versions/Current/Downloader.xpc --entitlements" "case1 Downloader no entitlements"
+for ln in "$dl_sign_line" "$inst_sign_line" "$auto_sign_line" "$upd_sign_line"; do
+	[ "$ln" -lt "$spk_sign_line" ] || fail "case1 Sparkle helper line $ln must precede framework line $spk_sign_line"
+done
+[ "$spk_sign_line" -lt "$main_sign_line_num" ] || fail "case1 framework must sign before main app"
 echo "PASS 1: explicit entitlements mode"
 
 # 2a. Omitted entitlements mode (ZIP, 2 args) preserves non-empty stripped entitlements.
 make_mock_app "$app" 1 0
 log="$tmp/case2a.log"
+captured_ents="$tmp/case2a-main.plist"
+rm -f "$captured_ents"
 : >"$log"
 env -i PATH="$tmp/stub:/usr/bin:/bin" HOME="$tmp/home" TMPDIR="$tmp/tmp" STUB_LOG="$log" \
+	STUB_CAPTURE_ENTS_FILE="$captured_ents" STUB_CAPTURE_ENTS_MATCH="Gancho.app" \
 	bash "$finalizer" "$app" "$identity" >"$tmp/case2a.out" 2>&1
 contents="$(cat "$log")"
 main_sign_line="$(grep -F -- "--sign $identity $app" "$log" | grep -F "codesign --force" | tail -n1 || true)"
 assert_contains "$main_sign_line" "--entitlements " "case2a main app preserves stripped entitlements"
 assert_not_contains "$main_sign_line" "$explicit_ents" "case2a does not use explicit plist"
+[ -f "$captured_ents" ] || fail "case2a expected captured main app entitlements plist"
+captured_text="$(cat "$captured_ents")"
+assert_not_contains "$captured_text" "com.apple.security.get-task-allow" "case2a stripped plist omits get-task-allow"
+assert_contains "$captured_text" "com.apple.developer.icloud-services" "case2a stripped plist retains icloud-services"
 echo "PASS 2a: ZIP mode preserves stripped entitlements"
 
 # 2b. Omitted entitlements mode omits --entitlements ONLY when stdout is empty.
@@ -372,6 +404,8 @@ log="$tmp/case2b.log"
 env -i PATH="$tmp/stub:/usr/bin:/bin" HOME="$tmp/home" TMPDIR="$tmp/tmp" STUB_LOG="$log" \
 	STUB_EMPTY_ENTITLEMENTS_MATCH="Gancho.app" \
 	bash "$finalizer" "$app" "$identity" >"$tmp/case2b.out" 2>&1
+cli_sign_text="$(grep -F -- "--sign $identity $app/Contents/MacOS/gancho-cli" "$log" | grep -F "codesign --force" | tail -n1 || true)"
+assert_contains "$cli_sign_text" "--entitlements " "case2b gancho-cli still gets non-empty entitlements"
 main_sign_line="$(grep -F -- "--sign $identity $app" "$log" | grep -F "codesign --force" | tail -n1 || true)"
 assert_not_contains "$main_sign_line" "--entitlements" "case2b empty entitlements omits flag"
 echo "PASS 2b: ZIP mode omits flag when entitlements empty"
@@ -413,6 +447,39 @@ assert_contains "$(cat "$tmp/case3c.out")" "get-task-allow" "case3c diagnostic m
 assert_not_contains "$(cat "$log")" "codesign --force" "case3c must not re-sign with get-task-allow present"
 echo "PASS 3c: fail closed when get-task-allow remains"
 
+# 3d. Explicit 3-arg mode rejects invalid XML plist and get-task-allow.
+bad_xml_ents="$tmp/bad-xml.plist"
+printf 'not xml plist\n' >"$bad_xml_ents"
+make_mock_app "$app" 1 0
+log="$tmp/case3d.log"
+: >"$log"
+if env -i PATH="$tmp/stub:/usr/bin:/bin" HOME="$tmp/home" TMPDIR="$tmp/tmp" STUB_LOG="$log" \
+	bash "$finalizer" "$app" "$identity" "$bad_xml_ents" >"$tmp/case3d.out" 2>&1; then
+	fail "case3d expected failure on invalid explicit XML plist"
+fi
+assert_not_contains "$(cat "$log")" "codesign --force" "case3d must not sign with invalid explicit plist"
+
+gta_ents="$tmp/gta.plist"
+cat >"$gta_ents" <<'PLIST'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>com.apple.security.get-task-allow</key>
+	<true/>
+</dict>
+</plist>
+PLIST
+log="$tmp/case3e.log"
+: >"$log"
+if env -i PATH="$tmp/stub:/usr/bin:/bin" HOME="$tmp/home" TMPDIR="$tmp/tmp" STUB_LOG="$log" \
+	bash "$finalizer" "$app" "$identity" "$gta_ents" >"$tmp/case3e.out" 2>&1; then
+	fail "case3e expected failure when explicit plist contains get-task-allow"
+fi
+assert_contains "$(cat "$tmp/case3e.out")" "get-task-allow" "case3e diagnostic mentions get-task-allow"
+assert_not_contains "$(cat "$log")" "codesign --force" "case3e must not sign with get-task-allow"
+echo "PASS 3d-3e: 3-arg mode rejects invalid plist and get-task-allow"
+
 # 4. Input validation (exit 2).
 expect_exit_2() {
 	local label="$1"
@@ -428,7 +495,9 @@ expect_exit_2 "case4 one arg" "$app"
 expect_exit_2 "case4 four args" "$app" "$identity" "$explicit_ents" "extra"
 expect_exit_2 "case4 missing app dir" "$tmp/does-not-exist.app" "$identity"
 expect_exit_2 "case4 empty identity" "$app" ""
+expect_exit_2 "case4 whitespace identity" "$app" "   "
 expect_exit_2 "case4 ad-hoc identity" "$app" "-"
+expect_exit_2 "case4 leading-dash identity" "$app" "--sign"
 expect_exit_2 "case4 empty entitlements arg" "$app" "$identity" ""
 expect_exit_2 "case4 missing entitlements file" "$app" "$identity" "$tmp/missing.plist"
 echo "PASS 4: input validation (exit 2)"
@@ -460,11 +529,14 @@ expect_verify_fail "case6a host missing TeamIdentifier" "STUB_HOST_MISSING_TEAM=
 expect_verify_fail "case6b host ad-hoc" "STUB_HOST_ADHOC=1" "ad-hoc"
 expect_verify_fail "case6c helper ad-hoc" "STUB_HELPER_ADHOC_MATCH=Autoupdate" "ad-hoc"
 expect_verify_fail "case6d helper not set" "STUB_HELPER_NOTSET_MATCH=Installer.xpc" "not set"
-expect_verify_fail "case6e helper team mismatch" "STUB_HELPER_BAD_TEAM_MATCH=Updater.app" "TeamIdentifier"
-expect_verify_fail "case6f framework team mismatch" "STUB_HELPER_BAD_TEAM_MATCH=Sparkle.framework" "TeamIdentifier"
+expect_verify_fail "case6e helper team mismatch" "STUB_HELPER_BAD_TEAM_MATCH=Updater.app" "does not match app"
+expect_verify_fail "case6f framework team mismatch" "STUB_HELPER_BAD_TEAM_MATCH=Sparkle.framework" "does not match app"
+expect_verify_fail "case6g aux binary team mismatch" "STUB_HELPER_BAD_TEAM_MATCH=helper-bin" "does not match app"
+expect_verify_fail "case6h newline-injected TeamIdentifier in Executable" "STUB_INJECTED_TEAM_IN_EXE=1" "TeamIdentifier"
+expect_verify_fail "case6i helper missing hardened runtime" "STUB_NO_RUNTIME_MATCH=Autoupdate" "runtime"
 echo "PASS 6: post-sign verification failures"
 
-# 7. Missing Sparkle.framework still signs aux + main app and verifies host.
+# 7a. Missing Sparkle.framework still signs aux + main app and verifies host.
 make_mock_app "$app" 0 0
 log="$tmp/case7.log"
 : >"$log"
@@ -473,7 +545,51 @@ env -i PATH="$tmp/stub:/usr/bin:/bin" HOME="$tmp/home" TMPDIR="$tmp/tmp" STUB_LO
 assert_contains "$(cat "$log")" "gancho-cli" "case7 signs gancho-cli"
 assert_contains "$(cat "$log")" "--sign $identity $app" "case7 signs main app"
 assert_not_contains "$(cat "$log")" "Sparkle.framework" "case7 skips Sparkle when absent"
-echo "PASS 7: missing Sparkle.framework"
+echo "PASS 7a: missing Sparkle.framework"
+
+# 7b. Symlink and unexpected sibling Sparkle Versions/* checks fail closed.
+make_mock_app "$app" 1 0
+ln -s "$tmp/explicit.plist" "$app/Contents/MacOS/evil-link"
+log="$tmp/case7b.log"
+: >"$log"
+if env -i PATH="$tmp/stub:/usr/bin:/bin" HOME="$tmp/home" TMPDIR="$tmp/tmp" STUB_LOG="$log" \
+	bash "$finalizer" "$app" "$identity" >"$tmp/case7b.out" 2>&1; then
+	fail "case7b expected failure on symlink in Contents/MacOS"
+fi
+assert_contains "$(cat "$tmp/case7b.out")" "symlink" "case7b mentions symlink"
+
+make_mock_app "$app" 1 0
+rm "$app/Contents/Frameworks/Sparkle.framework/Versions/B/Autoupdate"
+ln -s /usr/bin/true "$app/Contents/Frameworks/Sparkle.framework/Versions/B/Autoupdate"
+log="$tmp/case7c.log"
+: >"$log"
+if env -i PATH="$tmp/stub:/usr/bin:/bin" HOME="$tmp/home" TMPDIR="$tmp/tmp" STUB_LOG="$log" \
+	bash "$finalizer" "$app" "$identity" >"$tmp/case7c.out" 2>&1; then
+	fail "case7c expected failure on symlinked Sparkle helper"
+fi
+assert_contains "$(cat "$tmp/case7c.out")" "symlink" "case7c mentions symlink"
+
+make_mock_app "$app" 0 0
+mkdir -p "$app/Contents/Frameworks"
+ln -s "$tmp/nonexistent-sparkle" "$app/Contents/Frameworks/Sparkle.framework"
+log="$tmp/case7d.log"
+: >"$log"
+if env -i PATH="$tmp/stub:/usr/bin:/bin" HOME="$tmp/home" TMPDIR="$tmp/tmp" STUB_LOG="$log" \
+	bash "$finalizer" "$app" "$identity" >"$tmp/case7d.out" 2>&1; then
+	fail "case7d expected failure on broken Sparkle.framework symlink"
+fi
+assert_contains "$(cat "$tmp/case7d.out")" "symlink" "case7d mentions symlink"
+
+make_mock_app "$app" 1 0
+mkdir -p "$app/Contents/Frameworks/Sparkle.framework/Versions/A"
+log="$tmp/case7e.log"
+: >"$log"
+if env -i PATH="$tmp/stub:/usr/bin:/bin" HOME="$tmp/home" TMPDIR="$tmp/tmp" STUB_LOG="$log" \
+	bash "$finalizer" "$app" "$identity" >"$tmp/case7e.out" 2>&1; then
+	fail "case7e expected failure on unexpected sibling Sparkle Versions/A"
+fi
+assert_contains "$(cat "$tmp/case7e.out")" "Versions/A" "case7e mentions Versions/A"
+echo "PASS 7b-7e: symlink and sibling Versions safeguards"
 
 # 8. Isolated temp-repo integration tests for scripts/package-macos-zip.sh.
 repo="$tmp/repo"
@@ -512,11 +628,17 @@ log="$tmp/case8a.log"
 		CODE_SIGN_IDENTITY="$identity" \
 		bash scripts/package-macos-zip.sh >"$tmp/case8a.out" 2>&1
 )
-assert_before "$log" "codesign --force --options runtime --timestamp --identifier com.johnny4young.gancho.cli" "check-cli-signature.py" "case8a finalizer before check-cli-signature"
-assert_before "$log" "check-cli-signature.py" "codesign --verify --deep --strict" "case8a check-cli-signature before verify"
+zip_app_sign_line="$(line_of_suffix "$log" "--sign $identity $repo/build/release-macos/Build/Products/Release/Gancho.app")"
+check_cli_line="$(line_of "$log" "check-cli-signature.py")"
 verify_line="$(line_of "$log" "codesign --verify --deep --strict")"
 zip_display_line="$(grep -nF -- "codesign --display --verbose=2" "$log" | tail -n1 | cut -d: -f1 || true)"
 ditto_line="$(line_of "$log" "ditto -c -k --keepParent")"
+if [ -z "$zip_app_sign_line" ] || [ -z "$check_cli_line" ] || [ "$zip_app_sign_line" -ge "$check_cli_line" ]; then
+	fail "case8a final Gancho.app re-seal before check-cli-signature (got lines '$zip_app_sign_line' and '$check_cli_line')"
+fi
+if [ "$check_cli_line" -ge "$verify_line" ]; then
+	fail "case8a check-cli-signature before verify (got lines '$check_cli_line' and '$verify_line')"
+fi
 if [ -z "$verify_line" ] || [ -z "$zip_display_line" ] || [ "$verify_line" -ge "$zip_display_line" ]; then
 	fail "case8a verify before zip display (got lines '$verify_line' and '$zip_display_line')"
 fi
@@ -527,6 +649,27 @@ assert_not_contains "$(cat "$tmp/case8a.out")" "xcrun must not be called" "case8
 [ -f "$repo/dist/Gancho-1.0.0.zip" ] || fail "case8a missing ZIP"
 [ -f "$repo/dist/Gancho-1.0.0.zip.sha256" ] || fail "case8a missing ZIP sha256"
 echo "PASS 8a: signed package-macos-zip.sh integration"
+
+# 8d. package-macos-zip.sh rejects unanchored flags=.*runtime in Executable= line.
+log="$tmp/case8d.log"
+: >"$log"
+rm -rf "$repo/dist"
+if (
+	cd "$repo"
+	env -i PATH="$tmp/stub:/usr/bin:/bin" HOME="$tmp/home" TMPDIR="$tmp/tmp" \
+		STUB_LOG="$log" \
+		STUB_UNANCHORED_RUNTIME_MATCH="Gancho.app" \
+		VERSION=1.0.0 \
+		OUTPUT_DIR="$repo/dist" \
+		DERIVED_DATA="$repo/build/release-macos" \
+		RESULT_BUNDLE="$repo/build/release-macos.xcresult" \
+		CODE_SIGN_IDENTITY="$identity" \
+		bash scripts/package-macos-zip.sh >"$tmp/case8d.out" 2>&1
+); then
+	fail "case8d expected failure when runtime flag is absent from CodeDirectory"
+fi
+[ ! -e "$repo/dist/Gancho-1.0.0.zip" ] || fail "case8d must not create ZIP without hardened runtime"
+echo "PASS 8d: package-macos-zip.sh anchors CodeDirectory runtime check"
 
 # 8b. Finalizer failure prevents ZIP creation.
 log="$tmp/case8b.log"
