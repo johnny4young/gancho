@@ -11,10 +11,12 @@ and remains the final release for Intel Macs.
 
 - The deployment target itself is the gate: any newer API used without an
   availability guard is a compile error. `make test`, `make coverage`, the
-  pre-push hook and PR CI compile only `Packages/GanchoKit`; the app targets
-  (`Apps/GanchoMac`, `Apps/GanchoiOS`) are compiled by `make build`,
-  `make build-ios`, the UI and StoreKit targets, and the manual `build-apps`
-  CI job, so run `make build` before pushing app code.
+  pre-push hook and default owner PR CI compile only `Packages/GanchoKit`.
+  The `compile-apps` CI job compiles `Apps/GanchoMac` and `Apps/GanchoiOS` on
+  `run_macos && swift` runs (pushes to `main`, forks, bot/non-owner PRs,
+  manifest changes, and PRs labeled `ci: macos`), while `build-apps` also
+  compiles both on manual dispatch; run `make build` / `make build-ios` before
+  pushing app code on owner PRs without `ci: macos`.
 - The app's `LSMinimumSystemVersion` (`15.0`) and its single `arm64` slice stop
   it from launching on Intel Macs or macOS 14 and earlier.
 - Sparkle's `generate_appcast` reads both from the bundle and writes
