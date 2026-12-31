@@ -107,12 +107,12 @@ public struct RetentionPolicy: Sendable, Equatable, Codable {
     }
 
     /// Default global retention window for a brand-new local installation.
-    public static let freshInstallGlobalWindow: Window = .month
+    static let freshInstallGlobalWindow: Window = .month
 
     private static let defaultsKey = "retention-policy"
     static let autoAssignedDefaultKey = "retention-policy-auto-assigned-default"
 
-    public static func hasSavedPolicy(in defaults: UserDefaults) -> Bool {
+    private static func hasSavedPolicy(in defaults: UserDefaults) -> Bool {
         defaults.data(forKey: defaultsKey) != nil
     }
 
@@ -143,7 +143,7 @@ public struct RetentionPolicy: Sendable, Equatable, Codable {
 
     /// True when the stored policy was assigned automatically on a fresh
     /// install and has not yet been customized or promoted for sync/restore.
-    public static func isAutoAssignedDefault(in defaults: UserDefaults) -> Bool {
+    static func isAutoAssignedDefault(in defaults: UserDefaults) -> Bool {
         defaults.bool(forKey: autoAssignedDefaultKey)
     }
 
@@ -251,13 +251,38 @@ public struct RetentionPolicy: Sendable, Equatable, Codable {
         return policy
     }
 
-    /// Restores an untouched fresh-install default after a failed restore that
-    /// had promoted it. No-op unless `policy.global == freshInstallGlobalWindow`.
-    public static func restoreAutoAssignedDefault(
-        _ policy: RetentionPolicy, in defaults: UserDefaults
-    ) {
-        guard policy.global == freshInstallGlobalWindow else { return }
-        policy.save(to: defaults, autoAssigned: true)
+    /// Runs a restore under the policy it needs: an untouched fresh-install
+    /// default promoted to 1 year, or no limit with `keepingForever`. `didChange`
+    /// mirrors each change for a shell that holds the policy in memory.
+    ///
+    /// A failure brings the previous policy back unless it changed meanwhile. The
+    /// promotion stays when `syncIsOn`: the 30-day default would delete the older
+    /// history sync brought in, on every device.
+    public static func withRestorePolicy<T>(
+        in defaults: UserDefaults,
+        keepingForever: Bool = false,
+        isolation: isolated (any Actor)? = #isolation,
+        syncIsOn: () -> Bool,
+        didChange: (RetentionPolicy) -> Void = { _ in },
+        _ work: (RetentionPolicy) async throws -> T
+    ) async rethrows -> T {
+        let previous = load(from: defaults)
+        let promoted = effectivePolicyForRestore(in: defaults)
+        let policy = keepingForever ? promoted.keepingHistoryForever() : promoted
+        guard policy != previous else { return try await work(policy) }
+        didChange(policy)
+        policy.save(to: defaults)
+        do {
+            return try await work(policy)
+        } catch {
+            if load(from: defaults) == policy {
+                let rollback = syncIsOn() ? promoted : previous
+                didChange(rollback)
+                // After `didChange`, whose own save clears the marker.
+                rollback.save(to: defaults, autoAssigned: rollback != promoted)
+            }
+            throw error
+        }
     }
 }
 

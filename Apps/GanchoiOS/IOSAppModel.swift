@@ -378,8 +378,7 @@ final class IOSAppModel {
     /// Foreground maintenance: purge expired history (the "auto-expires after
     /// 10 minutes" promise for secrets) and apply free-tier ceilings, then
     /// refresh the visible list. Mirrors the Mac's timer-driven pass — iOS has
-    /// no retention-policy UI yet, so the policy loads its defaults until a
-    /// settings surface exists.
+    /// no retention-policy UI yet, so the policy is the one bootstrapped at launch.
     ///
     /// Throttled: foregrounding is frequent but the purge + tier pass (with
     /// its orphan-blob directory sweep) is not launch-critical, so it runs at
@@ -1240,21 +1239,11 @@ final class IOSAppModel {
         return dir
     }
 
-    private static func withPromotedAutoAssignedRetention<T>(
+    private func withRestorePolicy<T>(
         _ work: (RetentionPolicy) async throws -> T
     ) async rethrows -> T {
-        let defaults = SharedCapture.preferences
-        let previous = RetentionPolicy.load(from: defaults)
-        let promoted = RetentionPolicy.promoteAutoAssignedDefaultIfNeeded(in: defaults)
-        let policy = promoted ?? previous
-        do {
-            return try await work(policy)
-        } catch {
-            if let promoted, RetentionPolicy.load(from: defaults) == promoted {
-                RetentionPolicy.restoreAutoAssignedDefault(previous, in: defaults)
-            }
-            throw error
-        }
+        try await RetentionPolicy.withRestorePolicy(
+            in: SharedCapture.preferences, syncIsOn: { syncOptIn.allowsSync }, work)
     }
 
     /// Starts on the model, so the question about older clips still arrives
@@ -1271,7 +1260,7 @@ final class IOSAppModel {
                         from: url, into: grdb, policy: inspectionPolicy)
                 }
             } restore: { grdb in
-                try await Self.withPromotedAutoAssignedRetention { policy in
+                try await withRestorePolicy { policy in
                     try await Self.accessing(url) {
                         try await GanchoArchive.restore(
                             from: url, into: grdb, protection: .none, policy: policy)
@@ -1286,7 +1275,7 @@ final class IOSAppModel {
         let store = grdbForEngines
         Task {
             await backupRestore.confirm(in: store) { grdb in
-                try await Self.withPromotedAutoAssignedRetention { policy in
+                try await withRestorePolicy { policy in
                     try await Self.accessing(url) {
                         try await GanchoArchive.restore(
                             from: url, into: grdb, protection: protection, policy: policy)

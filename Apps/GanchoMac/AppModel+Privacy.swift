@@ -306,12 +306,12 @@ extension AppModel {
         archiveActionInFlight = true
         defer { archiveActionInFlight = false }
         let directory = mcpConfigDirectory
-        let inspectionPolicy = effectiveRestoreRetentionPolicy
+        let inspectionPolicy = RetentionPolicy.effectivePolicyForRestore(in: defaults)
         await archiveMerge.begin(archive.url, in: grdbForEngines) { store in
             try await ArchivedStoreRecovery.inspectMerge(
                 archive: archive, in: directory, into: store, policy: inspectionPolicy)
         } restore: { store in
-            try await self.withPromotedAutoAssignedRetention { policy in
+            try await self.withRestorePolicy { policy in
                 try await self.mergeArchive(archive, into: store, protection: .none, policy: policy)
             }
         }

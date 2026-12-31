@@ -16,9 +16,8 @@ extension AppModel {
         configureSync()
     }
 
-    /// Promotes an untouched fresh-install 30-day default to 1 year in both
-    /// memory and `defaults` before iCloud Sync or a backup restore pulls older
-    /// history that the first retention pass would otherwise prune.
+    /// Promotes an untouched fresh-install 30-day default to 1 year, in memory
+    /// and in `defaults`, before iCloud sync pulls older history.
     func promoteAutoAssignedRetentionIfNeeded() {
         if let promoted = RetentionPolicy.promoteAutoAssignedDefaultIfNeeded(in: defaults) {
             retentionPolicy = promoted

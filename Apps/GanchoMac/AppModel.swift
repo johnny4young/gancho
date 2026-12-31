@@ -403,28 +403,16 @@ final class AppModel {
         // "history isn't being saved" warning drivable). The throwaway store is
         // encrypted here so the Mac UI tests exercise the real open path.
         let storeRequest = StoreBootstrap.request()
-        let isProduction = storeRequest == .production
-        let hadPendingOrInterruptedRestore =
-            isProduction
-            && (ArchivedStoreRecovery.hasPendingRestore(in: directory)
-                || ArchivedStoreRecovery.hasInterruptedRestore(in: directory))
         // Decide fresh-install vs existing-store retention BEFORE opening the
-        // store, which creates `gancho.sqlite` on a fresh launch.
-        #if DEBUG
-            let isIsolatedDefaults = Self.uiTestDefaultsSuiteName() != nil
-        #else
-            let isIsolatedDefaults = false
-        #endif
-        var bootstrappedRetention: RetentionPolicy
-        if isProduction {
-            bootstrappedRetention = RetentionPolicy.bootstrapIfNeeded(
-                in: appDefaults, storeDirectory: directory)
-        } else if isIsolatedDefaults {
-            bootstrappedRetention = RetentionPolicy.bootstrapIfNeeded(
-                in: appDefaults, storeDirectory: nil)
-        } else {
-            bootstrappedRetention = RetentionPolicy.load(from: appDefaults)
-        }
+        // store, which creates `gancho.sqlite` on a fresh launch. Test launches
+        // never write it.
+        let isProduction = storeRequest == .production
+        let hadPendingRestore =
+            isProduction && ArchivedStoreRecovery.hasPendingRestore(in: directory)
+        var launchRetention =
+            isProduction
+            ? RetentionPolicy.bootstrapIfNeeded(in: appDefaults, storeDirectory: directory)
+            : RetentionPolicy.load(from: appDefaults)
         let opened = StoreBootstrap.open(
             storeRequest,
             configuration: StoreBootstrap.Configuration(
@@ -432,13 +420,11 @@ final class AppModel {
                 throwawayIsEncrypted: true,
                 throwawayDirectoryPrefix: "gancho-uitest-store"))
         let grdb = opened.durable
-        if hadPendingOrInterruptedRestore,
-            grdb != nil,
+        if hadPendingRestore, grdb != nil,
             !ArchivedStoreRecovery.hasPendingRestore(in: directory),
-            !ArchivedStoreRecovery.hasInterruptedRestore(in: directory),
             let promoted = RetentionPolicy.promoteAutoAssignedDefaultIfNeeded(in: appDefaults)
         {
-            bootstrappedRetention = promoted
+            launchRetention = promoted
         }
         // MCP config follows the store: into the throwaway directory for a UI
         // test, into a scratch directory when there is no store at all, and
@@ -532,7 +518,7 @@ final class AppModel {
         intelligence = loadedIntelligence
         spotlightIndexing = appDefaults.object(forKey: "spotlightIndexing") as? Bool ?? true
         privateModeAutoOff = PrivateModeAutoOff.load(from: appDefaults)
-        retentionPolicy = bootstrappedRetention
+        retentionPolicy = launchRetention
         appearance =
             AppearancePreference(rawValue: appDefaults.string(forKey: "appearance") ?? "")
             ?? .auto

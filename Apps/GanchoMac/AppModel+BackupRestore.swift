@@ -6,49 +6,27 @@ import GanchoKit
 /// Restoring runs on the model, not in Settings, so the question about older
 /// clips still arrives after that window closes or shows another section.
 extension AppModel {
-    /// Returns `retentionPolicy` with an untouched fresh-install 30-day default
-    /// promoted in memory to 1 year, without mutating `defaults`.
-    var effectiveRestoreRetentionPolicy: RetentionPolicy {
-        var policy = retentionPolicy
-        if RetentionPolicy.isAutoAssignedDefault(in: defaults),
-            policy.global == RetentionPolicy.freshInstallGlobalWindow
-        {
-            policy.global = .year
-        }
-        return policy
-    }
-
-    /// Promotes an untouched fresh-install default for the duration of a
-    /// restore that is starting now, restoring the marker if the restore fails.
-    func withPromotedAutoAssignedRetention<T>(
-        _ work: (RetentionPolicy) async throws -> T
+    /// Runs a restore under the policy it needs; a failure brings the previous
+    /// history limit back.
+    func withRestorePolicy<T>(
+        keepingForever: Bool = false, _ work: (RetentionPolicy) async throws -> T
     ) async rethrows -> T {
-        let previousPolicy = retentionPolicy
-        let promoted = RetentionPolicy.promoteAutoAssignedDefaultIfNeeded(in: defaults)
-        if let promoted {
-            retentionPolicy = promoted
-        }
-        do {
-            return try await work(retentionPolicy)
-        } catch {
-            if let promoted, retentionPolicy == promoted {
-                retentionPolicy = previousPolicy
-                RetentionPolicy.restoreAutoAssignedDefault(previousPolicy, in: defaults)
-            }
-            throw error
-        }
+        try await RetentionPolicy.withRestorePolicy(
+            in: defaults, keepingForever: keepingForever,
+            syncIsOn: { syncOptIn.allowsSync },
+            didChange: { retentionPolicy = $0 }, work)
     }
 
     func restoreBackup(from url: URL) {
         guard !backupRestore.isBusy else { return }
         let store = grdbForEngines
-        let inspectionPolicy = effectiveRestoreRetentionPolicy
+        let inspectionPolicy = RetentionPolicy.effectivePolicyForRestore(in: defaults)
         Task {
             await backupRestore.begin(url, in: store) { store in
                 try await GanchoArchive.inspectRestore(
                     from: url, into: store, policy: inspectionPolicy)
             } restore: { store in
-                try await self.withPromotedAutoAssignedRetention { policy in
+                try await self.withRestorePolicy { policy in
                     try await GanchoArchive.restore(
                         from: url, into: store, protection: .none, policy: policy)
                 }
@@ -80,34 +58,18 @@ extension AppModel {
         restore: (GRDBClipboardStore, GanchoArchive.RestoreProtection, RetentionPolicy)
             async throws -> GanchoArchive.RestoreSummary
     ) async -> Bool {
-        let previousPolicy = retentionPolicy
-        let wasAutoAssigned =
-            RetentionPolicy.isAutoAssignedDefault(in: defaults)
-            && previousPolicy.global == RetentionPolicy.freshInstallGlobalWindow
-        let basePolicy = effectiveRestoreRetentionPolicy
-        let policy =
-            choice == .keepForever ? basePolicy.keepingHistoryForever() : basePolicy
-        let shouldUpdatePolicy = choice == .keepForever || wasAutoAssigned
         let protection: GanchoArchive.RestoreProtection =
             switch choice {
             case .restoredBoard: .putAtRiskInBoard(name: AppLanguage.localizedString("Restored"))
             case .pin: .pinAtRisk
             case .keepForever, .restoreAnyway: .none
             }
-        let ran = await session.confirm(in: grdbForEngines) { store in
-            // Only a restore that starts changes the history limit.
-            if shouldUpdatePolicy { retentionPolicy = policy }
-            return try await restore(store, protection, policy)
-        }
-        guard ran else { return false }
-        // A limit chosen while the restore ran stays.
-        if session.outcome == .failed, shouldUpdatePolicy, retentionPolicy == policy {
-            retentionPolicy = previousPolicy
-            if wasAutoAssigned {
-                RetentionPolicy.restoreAutoAssignedDefault(previousPolicy, in: defaults)
+        // Only a restore that starts changes the history limit.
+        return await session.confirm(in: grdbForEngines) { store in
+            try await withRestorePolicy(keepingForever: choice == .keepForever) { policy in
+                try await restore(store, protection, policy)
             }
         }
-        return true
     }
 
     func cancelBackupRestore(from url: URL) {

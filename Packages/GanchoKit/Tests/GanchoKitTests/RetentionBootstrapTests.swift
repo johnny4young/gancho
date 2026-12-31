@@ -236,19 +236,22 @@ struct RetentionBootstrapTests {
         _ = RetentionPolicy.bootstrapIfNeeded(in: defaults, storeDirectory: targetDir)
         let target = try GRDBClipboardStore(directory: targetDir, passphrase: nil)
 
-        // Restore flow promotes untouched fresh-install default before inspecting/restoring.
-        _ = RetentionPolicy.promoteAutoAssignedDefaultIfNeeded(in: defaults)
-        let policy = RetentionPolicy.load(from: defaults)
-        #expect(policy.global == .year)
-
+        let preview = RetentionPolicy.effectivePolicyForRestore(in: defaults)
+        #expect(RetentionPolicy.load(from: defaults).global == .month, "inspecting changes nothing")
         let inspection = try await GanchoArchive.inspectRestore(
-            from: archiveDir, into: target, policy: policy, now: now)
+            from: archiveDir, into: target, policy: preview, now: now)
         #expect(inspection.atRiskByWindow == 0)
 
-        let restoreSummary = try await GanchoArchive.restore(
-            from: archiveDir, into: target, protection: .none, policy: policy, now: now)
+        let restoreSummary = try await RetentionPolicy.withRestorePolicy(
+            in: defaults, syncIsOn: { false },
+            { policy in
+                try await GanchoArchive.restore(
+                    from: archiveDir, into: target, protection: .none, policy: policy, now: now)
+            })
         #expect(restoreSummary.inserted == 1)
 
+        let policy = RetentionPolicy.load(from: defaults)
+        #expect(policy.global == .year)
         let purge = try await RetentionEngine(store: target).runPurge(policy: policy, now: now)
         #expect(purge.totalRowsPurged == 0)
         #expect(try await target.content(for: oldClip.id) == .text("archived 200d clip"))
@@ -284,105 +287,82 @@ struct RetentionBootstrapTests {
         #expect(!RetentionPolicy.isAutoAssignedDefault(in: defaults))
     }
 
-    @Test(
-        "Scheduled archive replace promotes auto-assigned 30d default and preserves 200-day clip"
-    )
-    func scheduledArchiveReplacePromotionPreservesOldClip() async throws {
-        let now = Date(timeIntervalSince1970: 1_760_000_000)
-        let twoHundredDaysAgo = now.addingTimeInterval(-200 * 86_400)
+    private struct RestoreFailed: Error {}
+
+    /// Runs a restore that fails after `during`, mirroring the policy in memory
+    /// the way the Mac model does. Returns the mirrored policy.
+    private func failRestore(
+        in defaults: UserDefaults, keepingForever: Bool = false, syncIsOn: Bool = false,
+        during: () -> Void = {}
+    ) async -> RetentionPolicy {
+        var mirrored = RetentionPolicy.load(from: defaults)
+        await #expect(throws: RestoreFailed.self) {
+            try await RetentionPolicy.withRestorePolicy(
+                in: defaults, keepingForever: keepingForever, syncIsOn: { syncIsOn },
+                didChange: { new in
+                    new.save(to: defaults, preservingAutoAssignedGlobalFrom: mirrored)
+                    mirrored = new
+                },
+                { policy in
+                    #expect(RetentionPolicy.load(from: defaults) == policy)
+                    #expect(policy.global == (keepingForever ? .never : .year))
+                    during()
+                    throw RestoreFailed()
+                })
+        }
+        return mirrored
+    }
+
+    @Test("A failed restore brings the fresh-install default back", arguments: [false, true])
+    func failedRestoreRollsBack(keepingForever: Bool) async throws {
         let (defaults, suite) = try makeDefaults()
-        let root = try makeTempDir()
-        defer {
-            defaults.removePersistentDomain(forName: suite)
-            try? FileManager.default.removeItem(at: root)
-        }
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let fresh = RetentionPolicy.bootstrapIfNeeded(in: defaults, storeDirectory: nil)
 
-        let liveDir = root.appendingPathComponent("live", isDirectory: true)
-        try FileManager.default.createDirectory(at: liveDir, withIntermediateDirectories: true)
-        let initial = RetentionPolicy.bootstrapIfNeeded(in: defaults, storeDirectory: liveDir)
-        #expect(initial.global == .month)
+        let mirrored = await failRestore(in: defaults, keepingForever: keepingForever)
+        #expect(mirrored == fresh)
+        #expect(RetentionPolicy.load(from: defaults) == fresh)
         #expect(RetentionPolicy.isAutoAssignedDefault(in: defaults))
-
-        // Seed an archived copy with a 200-day-old clip and schedule a replace.
-        let key = String(repeating: "ab", count: 32)
-        let keychain = KeychainPassphraseStore(
-            operations: RecoveryMemoryKeychain(local: key, sync: nil))
-        let archiveName = ".unreadable-1760000000"
-        let archiveDir = liveDir.appendingPathComponent(archiveName, isDirectory: true)
-        let oldClip = ClipItem(
-            createdAt: twoHundredDaysAgo, updatedAt: twoHundredDaysAgo,
-            kind: .text, preview: "archived 200d clip", contentHash: "sched-200d")
-        do {
-            let archived = try GRDBClipboardStore(directory: archiveDir, passphrase: key)
-            try await archived.insert(oldClip, content: .text("archived 200d clip"))
-        }
-        let archive = try #require(
-            ArchivedStoreRecovery.discover(in: liveDir, keychain: keychain).first)
-        try ArchivedStoreRecovery.scheduleRestore(archive, in: liveDir, keychain: keychain)
-        #expect(ArchivedStoreRecovery.hasPendingRestore(in: liveDir))
-
-        let hadPending =
-            ArchivedStoreRecovery.hasPendingRestore(in: liveDir)
-            || ArchivedStoreRecovery.hasInterruptedRestore(in: liveDir)
-        let applied = try ArchivedStoreRecovery.applyPendingRestoreIfNeeded(
-            in: liveDir, keychain: keychain)
-        #expect(applied)
-        #expect(!ArchivedStoreRecovery.hasPendingRestore(in: liveDir))
-
-        if hadPending, !ArchivedStoreRecovery.hasPendingRestore(in: liveDir),
-            !ArchivedStoreRecovery.hasInterruptedRestore(in: liveDir)
-        {
-            _ = RetentionPolicy.promoteAutoAssignedDefaultIfNeeded(in: defaults)
-        }
-        let restored = try GRDBClipboardStore(directory: liveDir, passphrase: key)
-        let policy = RetentionPolicy.load(from: defaults)
-        #expect(policy.global == .year)
-        #expect(!RetentionPolicy.isAutoAssignedDefault(in: defaults))
-
-        let purge = try await RetentionEngine(store: restored).runPurge(policy: policy, now: now)
-        #expect(purge.totalRowsPurged == 0)
-        #expect(try await restored.content(for: oldClip.id) == .text("archived 200d clip"))
     }
 
     @Test(
-        "effectivePolicyForRestore previews promotion without mutating defaults and rollback restores marker"
-    )
-    func restorePreviewAndRollbackHelpers() throws {
+        "A failed restore keeps the promotion when sync turned on meanwhile",
+        arguments: [false, true])
+    func failedRestoreKeepsPromotionForSync(keepingForever: Bool) async throws {
         let (defaults, suite) = try makeDefaults()
-        let dir = try makeTempDir()
-        defer {
-            defaults.removePersistentDomain(forName: suite)
-            try? FileManager.default.removeItem(at: dir)
+        defer { defaults.removePersistentDomain(forName: suite) }
+        RetentionPolicy.bootstrapIfNeeded(in: defaults, storeDirectory: nil)
+
+        let mirrored = await failRestore(
+            in: defaults, keepingForever: keepingForever, syncIsOn: true)
+        #expect(mirrored.global == .year)
+        #expect(RetentionPolicy.load(from: defaults).global == .year)
+        #expect(!RetentionPolicy.isAutoAssignedDefault(in: defaults))
+    }
+
+    @Test("A limit chosen while a failing restore runs stays")
+    func limitChosenDuringRestoreStays() async throws {
+        let (defaults, suite) = try makeDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        RetentionPolicy.bootstrapIfNeeded(in: defaults, storeDirectory: nil)
+
+        _ = await failRestore(in: defaults) {
+            RetentionPolicy(global: .week).save(to: defaults)
         }
+        #expect(RetentionPolicy.load(from: defaults).global == .week)
+        #expect(!RetentionPolicy.isAutoAssignedDefault(in: defaults))
+    }
 
-        let fresh = RetentionPolicy.bootstrapIfNeeded(in: defaults, storeDirectory: dir)
-        #expect(fresh.global == .month)
-        #expect(RetentionPolicy.isAutoAssignedDefault(in: defaults))
+    @Test("A restore never promotes an explicit 30-day choice")
+    func restoreRespectsExplicitMonth() async throws {
+        let (defaults, suite) = try makeDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        RetentionPolicy(global: .month).save(to: defaults)
 
-        let preview = RetentionPolicy.effectivePolicyForRestore(in: defaults)
-        #expect(preview.global == .year)
+        let used = await RetentionPolicy.withRestorePolicy(
+            in: defaults, syncIsOn: { false }, { $0.global })
+        #expect(used == .month)
         #expect(RetentionPolicy.load(from: defaults).global == .month)
-        #expect(RetentionPolicy.isAutoAssignedDefault(in: defaults))
-
-        // Simulate restore start + failure rollback.
-        let promoted = try #require(
-            RetentionPolicy.promoteAutoAssignedDefaultIfNeeded(in: defaults))
-        #expect(promoted.global == .year)
-        #expect(!RetentionPolicy.isAutoAssignedDefault(in: defaults))
-
-        RetentionPolicy.restoreAutoAssignedDefault(fresh, in: defaults)
-        #expect(RetentionPolicy.load(from: defaults) == fresh)
-        #expect(RetentionPolicy.isAutoAssignedDefault(in: defaults))
-
-        // Non-fresh policies are ignored by restoreAutoAssignedDefault.
-        RetentionPolicy.restoreAutoAssignedDefault(RetentionPolicy(global: .quarter), in: defaults)
-        #expect(RetentionPolicy.load(from: defaults) == fresh)
-        #expect(RetentionPolicy.isAutoAssignedDefault(in: defaults))
-
-        // Explicit `.month` is never previewed as `.year`.
-        RetentionPolicy(global: .month, sensitiveLifetime: 300).save(to: defaults)
-        #expect(RetentionPolicy.effectivePolicyForRestore(in: defaults).global == .month)
-        #expect(!RetentionPolicy.isAutoAssignedDefault(in: defaults))
     }
 
     @Test(
