@@ -187,4 +187,25 @@ struct SensitiveDataDetectorJoiningScalarsTests {
             #expect(detector.detect(text) == nil, "false positive for: \(text)")
         }
     }
+
+    @Test("Edge ZWSP never creates false-positive password matches and stays isolated on real ones")
+    func edgeZWSPSingleTokenEligibility() throws {
+        let publishable = "pk_" + "live_AbCdEf123456"
+        let benignWithZWSP = [
+            "Ab123456789\u{200B}",
+            "\u{200B}\(publishable)",
+            "/Users/me/App12\u{200B}"
+        ]
+        for text in benignWithZWSP {
+            #expect(detector.detect(text) == nil, "false positive for: \(text)")
+        }
+
+        let real = "Ab12!@cd34EF"
+        let realWithZWSP = "\(real)\u{200B}"
+        var allowClean = try policyWithKey()
+        allowClean.allow(fullText: "other", matchedFragments: [real])
+        #expect(
+            detector.detectFinding(realWithZWSP, policy: allowClean)?.matchedFragment
+                == realWithZWSP)
+    }
 }

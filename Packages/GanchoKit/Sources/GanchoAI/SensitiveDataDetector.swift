@@ -485,7 +485,9 @@ extension SensitiveDataDetector {
                 in: text, range: text.startIndex..<text.endIndex,
                 trimming: Self.tokenTrimSet)
         else { return [] }
-        let token = JoiningScalars.slice(text, range: tokenRange)
+        // Trim U+200B for eligibility checks so edge ZWSP never acts as a 4th
+        // character class or defeats prefix/path rules; keep it in tokenRange.
+        let token = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !token.contains(where: \.isWhitespace) else { return [] }
         guard (12...64).contains(token.count) else {
             return []
