@@ -42,7 +42,7 @@ struct ConnectRequest: Equatable {
             throw Invalid(message: "Invalid --expires-hours value. Use 1 to 8760.")
         }
         let path = options.value("config")
-        guard path == nil || (!options.flag("print") && client != .claudeCode) else {
+        guard path == nil || (!options.flag("print") && client.configURL() != nil) else {
             throw Invalid(message: "--config can't be used here, because no file is written.")
         }
 
@@ -97,15 +97,15 @@ extension GanchoCLI {
         }
         guard let configURL = request.configURL else {
             // Only the entry goes to stdout, so it can be piped.
-            let entry = result.entry
-            printData(
-                Data((request.client == .claudeCode ? entry.claudeCodeCommand : entry.json).utf8))
+            printData(Data(result.entry.setupText(for: request.client).utf8))
             return
         }
         printRow("Connected \(request.client.displayName) with grant \(result.grant.id).")
         printRow("Updated \(configURL.path). Restart \(request.client.displayName) to use it.")
         if let backup = result.backup {
-            printRow("Saved the previous file as \(backup.path).")
+            printRow(
+                "Saved the previous file as \(backup.path). "
+                    + "It may contain credentials from other MCP servers.")
         }
     }
 }

@@ -2032,11 +2032,30 @@ final class AppModel {
         _ connection: MCPClientConnection
     ) throws -> MCPClientConnection.Result {
         let result = try connection.connect(
-            configURL: connection.client.configURL(), command: Self.bundledCLI.path,
+            configURL: mcpClientConfigURL(for: connection.client),
+            command: Self.bundledCLI.path,
             storeDirectory: mcpConfigDirectory)
         mcpConfig = result.config
         removeUnservedReviewedImages()
         return result
+    }
+
+    /// The client's config file, honoring the debug override only on a temp store.
+    func mcpClientConfigURL(for client: MCPClientKind) -> URL? {
+        client.configURL(homeDirectory: Self.mcpClientHomeDirectory())
+    }
+
+    private static func mcpClientHomeDirectory() -> URL {
+        #if DEBUG
+            let arguments = CommandLine.arguments
+            if arguments.contains("-use-temp-durable-store"),
+                let index = arguments.firstIndex(of: "-mcp-client-home"),
+                arguments.indices.contains(index + 1)
+            {
+                return URL(fileURLWithPath: arguments[index + 1], isDirectory: true)
+            }
+        #endif
+        return URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true)
     }
 
     /// What ``connectMCPClient(_:)`` would add, with a placeholder for the grant.

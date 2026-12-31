@@ -52,6 +52,7 @@ public struct MCPClientConnection: Sendable {
         var grant = newGrant(at: now)
         var turnedServerOn = false
         var backup: URL?
+        var priorBackups: [URL] = []
         var wroteFile = false
         func entry() -> MCPClientEntry {
             MCPClientEntry(
@@ -78,9 +79,15 @@ public struct MCPClientConnection: Sendable {
                     config.grants.append(grant)
                 }
                 if let configURL {
-                    backup = try MCPClientConfigFile.write(entry(), to: configURL, now: now)
+                    // Snapshot inside the lock so rollback and concurrent writes stay safe.
+                    priorBackups = MCPClientConfigFile.existingBackups(for: configURL)
+                    backup = try MCPClientConfigFile.write(
+                        entry(), client: client, to: configURL, now: now)
                     wroteFile = true
                 }
+            }
+            if backup != nil {
+                MCPClientConfigFile.pruneBackups(priorBackups)
             }
             return Result(
                 config: config, grant: grant, entry: entry(), backup: backup,

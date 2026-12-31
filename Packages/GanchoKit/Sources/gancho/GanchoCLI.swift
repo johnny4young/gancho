@@ -472,42 +472,45 @@ struct GanchoCLI {
 extension GanchoCLI {
     /// The only multi-line output the CLI produces on purpose, so it goes out
     /// as bytes rather than through ``printRow(_:)`` — flattening it would
-    /// collapse the whole help screen onto one line. It is a fixed literal
-    /// with nothing interpolated, so there is nothing here to sanitize.
+    /// collapse the whole help screen onto one line. The only interpolated value
+    /// is the static list of ``MCPClientKind`` raw values.
+    static var usageText: String {
+        let clients = MCPClientKind.allCases.map(\.rawValue).joined(separator: "|")
+        return """
+            gancho — the Gancho clipboard CLI
+
+            USAGE:
+              gancho search <query> [--limit N] [--mode exact|fuzzy|regex]
+                            [--include-sensitive] [--json]
+              gancho copy <clip-id> [--reveal] [--local-only]
+              gancho save [--title <t>] [--language <id>] [--content-base64 <b64>]
+                          [--allow-secret]
+              gancho export [--csv] [--include-sensitive] [--out <path>]
+              gancho boards [--json]
+              gancho pin <clip-id>
+              gancho unpin <clip-id>
+              gancho mcp --grant <grant-id>
+              gancho status
+              gancho enable
+              gancho disable
+              gancho grant --client <name> --board <board-id> [--scope metadata|boards|all]
+                           [--write] [--time last-hour|last-day|last-week|last-month|all-time]
+                           [--expires-hours N]
+              gancho connect --client \(clients)
+                             --board <board-id> [--scope metadata|boards|all] [--write]
+                             [--time last-hour|last-day|last-week|last-month|all-time]
+                             [--expires-hours N] [--print | --config <path>]
+              gancho revoke <grant-id>
+
+            Exports skip detector-flagged sensitive clips unless you pass
+            --include-sensitive. The MCP server (gancho mcp) is opt-in and OFF
+            by default. Each MCP process needs a client grant created in Gancho
+            Settings or with `gancho grant`; revoke applies to its next call.
+            """
+    }
+
     static func printUsage() {
-        printData(
-            Data(
-                """
-                gancho — the Gancho clipboard CLI
-
-                USAGE:
-                  gancho search <query> [--limit N] [--mode exact|fuzzy|regex]
-                                [--include-sensitive] [--json]
-                  gancho copy <clip-id> [--reveal] [--local-only]
-                  gancho save [--title <t>] [--language <id>] [--content-base64 <b64>]
-                              [--allow-secret]
-                  gancho export [--csv] [--include-sensitive] [--out <path>]
-                  gancho boards [--json]
-                  gancho pin <clip-id>
-                  gancho unpin <clip-id>
-                  gancho mcp --grant <grant-id>
-                  gancho status
-                  gancho enable
-                  gancho disable
-                  gancho grant --client <name> --board <board-id> [--scope metadata|boards|all]
-                               [--write] [--time last-hour|last-day|last-week|last-month|all-time]
-                               [--expires-hours N]
-                  gancho connect --client claude-desktop|claude-code|cursor|windsurf
-                                 --board <board-id> [--scope metadata|boards|all] [--write]
-                                 [--time last-hour|last-day|last-week|last-month|all-time]
-                                 [--expires-hours N] [--print | --config <path>]
-                  gancho revoke <grant-id>
-
-                Exports skip detector-flagged sensitive clips unless you pass
-                --include-sensitive. The MCP server (gancho mcp) is opt-in and OFF
-                by default. Each MCP process needs a client grant created in Gancho
-                Settings or with `gancho grant`; revoke applies to its next call.
-                """.utf8))
+        printData(Data(usageText.utf8))
     }
 
     static func topLevelErrorMessage(for error: Error) -> String {

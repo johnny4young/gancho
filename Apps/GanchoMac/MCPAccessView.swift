@@ -11,6 +11,7 @@ struct MCPAccessView: View {
     @Environment(AppModel.self) private var model
     @State private var log: [MCPAccessEvent] = []
     @State private var presentsNewGrant = false
+    @State private var lastBackup: URL?
     @State private var currentTime = Date.now
 
     private var enabled: Bool { model.mcpConfig.isEnabled }
@@ -37,8 +38,13 @@ struct MCPAccessView: View {
         .buttonStyle(GanchoButtonStyle(.secondary))
         .frame(width: 620, height: 720)
         .sheet(isPresented: $presentsNewGrant) {
-            NewMCPGrantView { presentsNewGrant = false }
+            NewMCPGrantView(
+                onClose: { presentsNewGrant = false },
+                onConnected: { lastBackup = $0 })
         }
+        .onReceive(
+            NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)
+        ) { _ in pruneStaleBackupNote() }
         .task(id: model.mcpLedgerRevision) {
             log = await model.recentMCPAccesses(limit: 30)
         }
@@ -46,6 +52,7 @@ struct MCPAccessView: View {
             await model.refreshBoards()
             while !Task.isCancelled {
                 currentTime = .now
+                pruneStaleBackupNote()
                 log = await model.recentMCPAccesses(limit: 30)
                 do {
                     try await Task.sleep(for: .seconds(15))
@@ -95,6 +102,10 @@ struct MCPAccessView: View {
             }
             .disabled(model.boards.isEmpty)
             .accessibilityIdentifier("mcp-add-client-button")
+
+            if let lastBackup {
+                backupNote(lastBackup)
+            }
         } header: {
             HStack {
                 Text("Approved clients")
@@ -350,6 +361,28 @@ struct MCPAccessView: View {
 
     private func connectionCommand(for grant: MCPClientGrant) -> String {
         "gancho mcp --grant \(grant.id.uuidString)"
+    }
+
+    private func backupNote(_ backup: URL) -> some View {
+        let path = (backup.path as NSString).abbreviatingWithTildeInPath
+        return HStack(alignment: .firstTextBaseline, spacing: GanchoTokens.Spacing.xs) {
+            Image(systemName: "doc.on.doc")
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+            Text(
+                "Previous file saved as \(path). It may contain credentials from other MCP servers."
+            )
+            .font(.footnote)
+            .foregroundStyle(.secondary)
+            .textSelection(.enabled)
+            .accessibilityIdentifier("mcp-backup-note")
+        }
+    }
+
+    private func pruneStaleBackupNote() {
+        if let backup = lastBackup, !FileManager.default.fileExists(atPath: backup.path) {
+            lastBackup = nil
+        }
     }
 
     private func identifierSlug(_ value: String, fallback: String) -> String {

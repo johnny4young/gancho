@@ -7,6 +7,7 @@ import SwiftUI
 /// writes its configuration file, or copies the command that does it.
 struct NewMCPGrantView: View {
     let onClose: () -> Void
+    var onConnected: (URL?) -> Void = { _ in }
 
     @Environment(AppModel.self) private var model
     /// Nil for a client Gancho can't set up by itself.
@@ -139,14 +140,15 @@ struct NewMCPGrantView: View {
 
     private func setupSection(_ client: MCPClientKind) -> some View {
         let entry = model.previewMCPEntry()
+        let configURL = model.mcpClientConfigURL(for: client)
         return Section {
-            Text(verbatim: client.configURL() == nil ? entry.claudeCodeCommand : entry.json)
+            Text(verbatim: entry.setupText(for: client))
                 .font(.caption.monospaced())
                 .textSelection(.enabled)
                 .accessibilityIdentifier("mcp-connect-preview")
         } header: {
-            if let url = client.configURL() {
-                Text("Will be added to \((url.path as NSString).abbreviatingWithTildeInPath)")
+            if let configURL {
+                Text("Will be added to \((configURL.path as NSString).abbreviatingWithTildeInPath)")
             } else {
                 Text("Command to run in Terminal")
             }
@@ -172,6 +174,7 @@ struct NewMCPGrantView: View {
             model.createMCPGrant(
                 clientName: trimmedClientName, scope: scope, accessMode: accessMode, board: board,
                 timeScope: timeScope, expiresAt: Date().addingTimeInterval(duration.interval))
+            onConnected(nil)
             onClose()
             return
         }
@@ -180,14 +183,14 @@ struct NewMCPGrantView: View {
                 MCPClientConnection(
                     client: client, board: board, scope: scope, accessMode: accessMode,
                     timeScope: timeScope, lifetime: duration.interval))
-            if client.configURL() == nil {
-                SystemPasteboardWriter().write(
-                    .text(result.entry.claudeCodeCommand), asPlainText: true)
+            if let command = result.entry.setupCommand(for: client) {
+                SystemPasteboardWriter().write(.text(command), asPlainText: true)
                 model.toasts.show(GanchoToast(message: "Copied"))
             } else {
                 model.toasts.show(
                     GanchoToast(message: "Connected. Restart \(client.displayName) to use it."))
             }
+            onConnected(result.backup)
             onClose()
         } catch MCPClientConfigError.unexpectedFormat {
             failure =

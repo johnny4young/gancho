@@ -4,7 +4,10 @@ import Foundation
 public enum MCPClientKind: String, Sendable, CaseIterable, Identifiable {
     case claudeDesktop = "claude-desktop"
     case claudeCode = "claude-code"
+    case codex
     case cursor
+    case geminiCLI = "gemini-cli"
+    case vscode
     case windsurf
 
     public var id: String { rawValue }
@@ -13,21 +16,29 @@ public enum MCPClientKind: String, Sendable, CaseIterable, Identifiable {
         switch self {
         case .claudeDesktop: "Claude Desktop"
         case .claudeCode: "Claude Code"
+        case .codex: "Codex"
         case .cursor: "Cursor"
+        case .geminiCLI: "Gemini CLI"
+        case .vscode: "VS Code"
         case .windsurf: "Windsurf"
         }
     }
 
-    /// The client's JSON configuration file. Nil for Claude Code: it rewrites
-    /// its own file while it runs, so it is set up with a command instead.
+    var includesTransportType: Bool { self == .vscode }
+    var defaultTools: [String]? { self == .vscode ? ["*"] : nil }
+
+    /// The client's JSON configuration file. Nil for clients set up with a
+    /// command instead (Claude Code rewrites its file while running; Codex uses TOML).
     public func configURL(
         homeDirectory: URL = URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true)
     ) -> URL? {
         let path: String? =
             switch self {
             case .claudeDesktop: "Library/Application Support/Claude/claude_desktop_config.json"
-            case .claudeCode: nil
+            case .claudeCode, .codex: nil
             case .cursor: ".cursor/mcp.json"
+            case .geminiCLI: ".gemini/settings.json"
+            case .vscode: ".copilot/mcp-config.json"
             case .windsurf: ".codeium/windsurf/mcp_config.json"
             }
         return path.map { homeDirectory.appendingPathComponent($0) }
@@ -56,21 +67,36 @@ public struct MCPClientEntry: Sendable, Equatable {
 
     var args: [String] { ["mcp", "--grant", grant] }
 
-    /// The JSON to paste into a client's configuration file.
-    public var json: String {
-        let merged = try? MCPClientConfigFile.merge(self, into: nil)
+    /// The JSON to paste into the client's configuration file.
+    public func json(for client: MCPClientKind) -> String {
+        let merged = try? MCPClientConfigFile.merge(self, client: client, into: nil)
         return merged.flatMap { String(data: $0, encoding: .utf8) } ?? ""
     }
 
-    /// The Terminal command that adds the server to Claude Code. It removes the
-    /// previous entry first, because `add` refuses a name that exists.
-    public var claudeCodeCommand: String {
-        var words = ["claude", "mcp", "add", "--scope", "user", Self.serverName]
-        if let storeDirectory {
-            words += ["--env", "\(Self.storeDirectoryKey)=\(storeDirectory)"]
+    /// The Terminal command for command-configured clients, without a trailing newline.
+    public func setupCommand(for client: MCPClientKind) -> String? {
+        switch client {
+        case .claudeCode:
+            var words = ["claude", "mcp", "add", "--scope", "user", Self.serverName]
+            if let storeDirectory {
+                words += ["--env", "\(Self.storeDirectoryKey)=\(storeDirectory)"]
+            }
+            let add = (words + ["--", command] + args).map(Self.shellQuoted).joined(separator: " ")
+            return "claude mcp remove --scope user \(Self.serverName) 2>/dev/null; \(add)"
+        case .codex:
+            var words = ["codex", "mcp", "add", Self.serverName]
+            if let storeDirectory {
+                words += ["--env", "\(Self.storeDirectoryKey)=\(storeDirectory)"]
+            }
+            return (words + ["--", command] + args).map(Self.shellQuoted).joined(separator: " ")
+        case .claudeDesktop, .cursor, .geminiCLI, .vscode, .windsurf:
+            return nil
         }
-        let add = (words + ["--", command] + args).map(Self.shellQuoted).joined(separator: " ")
-        return "claude mcp remove --scope user \(Self.serverName) 2>/dev/null; \(add)"
+    }
+
+    /// The text shown by `--print` and the macOS setup preview.
+    public func setupText(for client: MCPClientKind) -> String {
+        setupCommand(for: client) ?? json(for: client)
     }
 
     private static func shellQuoted(_ word: String) -> String {
@@ -92,13 +118,21 @@ public enum MCPClientConfigError: Error, Equatable {
 enum MCPClientConfigFile {
     private static let serversKey = "mcpServers"
 
-    static func merge(_ entry: MCPClientEntry, into existing: Data?) throws -> Data {
+    static func merge(
+        _ entry: MCPClientEntry, client: MCPClientKind, into existing: Data?
+    ) throws -> Data {
         var root = try object(in: existing)
         var servers = try servers(in: root)
-        // Keep what the person added to the entry, such as `disabled`.
+        // Keep what the person added to the entry, such as `disabled` or `tools`.
         var server = servers[MCPClientEntry.serverName] as? [String: Any] ?? [:]
         server["command"] = entry.command
         server["args"] = entry.args
+        if client.includesTransportType {
+            server["type"] = "stdio"
+        }
+        if let defaultTools = client.defaultTools, server["tools"] == nil {
+            server["tools"] = defaultTools
+        }
         var environment = server["env"] as? [String: Any] ?? [:]
         environment[MCPClientEntry.storeDirectoryKey] = entry.storeDirectory
         server["env"] = environment.isEmpty ? nil : environment
@@ -131,9 +165,11 @@ enum MCPClientConfigFile {
 
     /// Returns the backup of the previous file, or nil when there was none or
     /// nothing changed.
-    static func write(_ entry: MCPClientEntry, to url: URL, now: Date) throws -> URL? {
+    static func write(
+        _ entry: MCPClientEntry, client: MCPClientKind, to url: URL, now: Date
+    ) throws -> URL? {
         let existing = try read(url)
-        let merged = try merge(entry, into: existing)
+        let merged = try merge(entry, client: client, into: existing)
         guard merged != existing else { return nil }
 
         let target = url.resolvingSymlinksInPath()
@@ -148,6 +184,7 @@ enum MCPClientConfigFile {
                         \(hour: .twoDigits(clock: .twentyFourHour, hourCycle: .zeroBased))\
                         \(minute: .twoDigits)\(second: .twoDigits)
                         """,
+                    locale: Locale(identifier: "en_US_POSIX"),
                     timeZone: .current, calendar: Calendar(identifier: .gregorian)))
             let name = "\(target.lastPathComponent).gancho-backup-\(stamp)"
             var url = directory.appendingPathComponent(name)
@@ -161,6 +198,52 @@ enum MCPClientConfigFile {
         }
         try publish(merged, as: target, permissions: permissions(of: target))
         return backup
+    }
+
+    /// Regular files in the target directory that match Gancho's exact backup pattern.
+    static func existingBackups(for url: URL) -> [URL] {
+        let target = url.resolvingSymlinksInPath()
+        let targetName = target.lastPathComponent
+        let directory = target.deletingLastPathComponent()
+        guard
+            let entries = try? FileManager.default.contentsOfDirectory(
+                at: directory,
+                includingPropertiesForKeys: [.isRegularFileKey, .isSymbolicLinkKey],
+                options: [])
+        else { return [] }
+        return entries.filter { entry in
+            guard isGanchoBackup(named: entry.lastPathComponent, for: targetName) else {
+                return false
+            }
+            let values = try? entry.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
+            return values?.isRegularFile == true && values?.isSymbolicLink != true
+        }
+    }
+
+    /// Best-effort deletion so a cleanup error never fails a committed connect.
+    static func pruneBackups(_ backups: [URL]) {
+        for backup in backups {
+            try? FileManager.default.removeItem(at: backup)
+        }
+    }
+
+    static func isGanchoBackup(named fileName: String, for targetName: String) -> Bool {
+        let prefix = "\(targetName).gancho-backup-"
+        guard fileName.hasPrefix(prefix) else { return false }
+        // Keep empty segments so doubled or trailing hyphens never match.
+        let parts = fileName.dropFirst(prefix.count)
+            .split(separator: "-", omittingEmptySubsequences: false)
+        guard parts.count == 2 || parts.count == 3 else { return false }
+        guard parts[0].count == 8, parts[0].allSatisfy(\.isASCIIDigit),
+            parts[1].count == 6, parts[1].allSatisfy(\.isASCIIDigit)
+        else { return false }
+        if parts.count == 3 {
+            let copy = parts[2]
+            guard !copy.isEmpty, copy.allSatisfy(\.isASCIIDigit), !copy.hasPrefix("0"),
+                Int(copy).map({ $0 >= 2 }) == true
+            else { return false }
+        }
+        return true
     }
 
     /// Puts back what ``read(_:)`` returned before a write.
@@ -203,4 +286,8 @@ enum MCPClientConfigFile {
         else { throw MCPClientConfigError.unexpectedFormat }
         return servers
     }
+}
+
+extension Character {
+    fileprivate var isASCIIDigit: Bool { isASCII && ("0"..."9").contains(self) }
 }

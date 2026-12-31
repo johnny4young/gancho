@@ -95,12 +95,16 @@ final class MCPClientConnectionTests {
             changed.config.resolveGrant(id: project.grant.id, at: now) == .active(project.grant))
     }
 
-    @Test("Connecting twice in one second keeps both previous versions")
-    func backupsAreNotOverwritten() throws {
+    @Test("Connecting twice in one second keeps only the backup from before the last write")
+    func backupsKeepOnlyLatest() throws {
         try Data("{}".utf8).write(to: file)
-        _ = try connect()
-        _ = try connect(scope: .all)
-        #expect(try backups().count == 2)
+        let first = try connect()
+        let afterFirst = try Data(contentsOf: file)
+        let second = try connect(scope: .all)
+        let latestBackup = try #require(second.backup)
+        #expect(first.backup != nil)
+        #expect(try backups() == [latestBackup.lastPathComponent])
+        #expect(try Data(contentsOf: latestBackup) == afterFirst)
     }
 
     @Test("When the grant can't be saved, the client's file goes back to how it was")
@@ -151,7 +155,7 @@ final class MCPClientConnectionTests {
         }
         let entry = MCPClientEntry(
             command: "/usr/local/bin/gancho", grant: reviewed.id.uuidString, storeDirectory: store)
-        _ = try MCPClientConfigFile.write(entry, to: file, now: now)
+        _ = try MCPClientConfigFile.write(entry, client: .cursor, to: file, now: now)
 
         let result = try connect(scope: .metadata, after: 60)
         #expect(result.grant.id != reviewed.id)
@@ -212,7 +216,7 @@ final class MCPClientConnectionTests {
             command: "/Applications/My Gancho.app/gancho-cli", grant: "ID",
             storeDirectory: SharedStorageLocation.macAppStoreDirectory)
         #expect(
-            entry.claudeCodeCommand
+            entry.setupCommand(for: .claudeCode)
                 == "claude mcp remove --scope user gancho 2>/dev/null; "
                 + "claude mcp add --scope user gancho -- "
                 + "'/Applications/My Gancho.app/gancho-cli' mcp --grant ID")
