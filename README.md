@@ -70,7 +70,7 @@ gallery layout behind ⌘G remain.
 
 <table>
   <tr>
-    <td colspan="2"><img src="site/assets/screen-panel-peek.png" alt="Gancho panel in graphite: rows that show each clip, the selected row's lime Return key and a link preview listing what each key pastes"><br><sub>A link names its scheme, host, path, query and fragment, decodes each parameter and lists what Return and ⌥Return paste — parsed on the Mac, never fetched — above one dock: Copy, Plain and Actions on ⌘K. The main button reads Copy because the capture runs without Accessibility; with it, the button names the app it pastes into.</sub></td>
+    <td colspan="2"><img src="site/assets/screen-panel-peek.png" alt="Gancho panel in graphite: rows that show each clip, the selected row's lime Return key and a link preview listing what each key pastes"><br><sub>A link names its scheme, host, path, query and fragment, decodes each parameter and lists what Return and ⌥Return paste — parsed on the Mac, never fetched — above one dock: Copy, Plain and Actions on ⌘K. The main button reads Copy because the capture runs without the direct pasting permission (Accessibility on macOS 15–26, Device Control and Data Access on macOS 27.0–27.2, or System & App Protection Override on macOS 27.3+); with it, the button names the app it pastes into.</sub></td>
   </tr>
   <tr>
     <td width="50%"><img src="site/assets/screen-panel-gallery.png" alt="Gancho panel gallery layout in dark mode with a colour clip selected"><br><sub>⌘G shows the history as cards; a color opens with its HEX, RGB, HSL and Swift values and its contrast.</sub></td>

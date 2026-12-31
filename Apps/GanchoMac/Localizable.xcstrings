@@ -3575,16 +3575,6 @@
         }
       }
     },
-    "One permission for instant pasting": {
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Un permiso para pegar al instante"
-          }
-        }
-      }
-    },
     "Open clipboard access settings": {
       "extractionState": "stale",
       "localizations": {
@@ -12505,16 +12495,6 @@
         }
       }
     },
-    "Gancho presses ⌘V for you in the app you came from. That needs Accessibility — the only permission it asks for, and never used to read your screen.": {
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Gancho presiona ⌘V por ti en la app de la que vienes. Eso requiere Accesibilidad — el único permiso que pide, y nunca se usa para leer tu pantalla."
-          }
-        }
-      }
-    },
     "With it": {
       "localizations": {
         "es": {
@@ -18265,6 +18245,118 @@
           "stringUnit": {
             "state": "translated",
             "value": "Parte del contenido archivado no se agregó."
+          }
+        }
+      }
+    },
+    "Permission for instant pasting": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Permission for instant pasting"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Permiso para pegar al instante"
+          }
+        }
+      }
+    },
+    "Gancho presses ⌘V for you in the app you came from using Accessibility. Screen Recording (for screen text) and Paste from Other Apps are optional and only requested when you use them.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gancho presses ⌘V for you in the app you came from using Accessibility. Screen Recording (for screen text) and Paste from Other Apps are optional and only requested when you use them."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gancho presiona ⌘V por ti en la app de la que vienes usando Accesibilidad. Grabación de pantalla (para texto en pantalla) y Pegar desde otras apps son opcionales y solo se piden cuando los usas."
+          }
+        }
+      }
+    },
+    "Gancho presses ⌘V for you in the app you came from using Device Control and Data Access. Screen Recording (for screen text) and Paste from Other Apps are optional and only requested when you use them.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gancho presses ⌘V for you in the app you came from using Device Control and Data Access. Screen Recording (for screen text) and Paste from Other Apps are optional and only requested when you use them."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gancho presiona ⌘V por ti en la app de la que vienes usando Control del dispositivo y acceso a datos. Grabación de pantalla (para texto en pantalla) y Pegar desde otras apps son opcionales y solo se piden cuando los usas."
+          }
+        }
+      }
+    },
+    "Gancho presses ⌘V for you in the app you came from using System & App Protection Override. Screen Recording (for screen text) and Paste from Other Apps are optional and only requested when you use them.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gancho presses ⌘V for you in the app you came from using System & App Protection Override. Screen Recording (for screen text) and Paste from Other Apps are optional and only requested when you use them."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gancho presiona ⌘V por ti en la app de la que vienes usando Invalidación de la protección del sistema y las apps. Grabación de pantalla (para texto en pantalla) y Pegar desde otras apps son opcionales y solo se piden cuando los usas."
+          }
+        }
+      }
+    },
+    "macOS 27.3+ shows five confirmation warnings for Override System Protections (all apps), or use Choose Apps for selected apps only. A Live Activity indicator stays in the menu bar while active. Gancho only sends ⌘V — it never reads keystrokes or background windows.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS 27.3+ shows five confirmation warnings for Override System Protections (all apps), or use Choose Apps for selected apps only. A Live Activity indicator stays in the menu bar while active. Gancho only sends ⌘V — it never reads keystrokes or background windows."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS 27.3+ muestra cinco avisos de confirmación para Invalidar protecciones del sistema (todas las apps), o usa Elegir apps para algunas. Un indicador de Actividad en vivo queda en la barra de menús mientras esté activo. Gancho solo envía ⌘V — nunca lee pulsaciones ni ventanas."
+          }
+        }
+      }
+    },
+    "Copied — enable Device Control and Data Access to paste directly": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copied — enable Device Control and Data Access to paste directly"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copiado — activa Control del dispositivo y acceso a datos para pegar directo"
+          }
+        }
+      }
+    },
+    "Copied — enable System & App Protection Override to paste directly": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copied — enable System & App Protection Override to paste directly"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copiado — activa Invalidación de la protección del sistema y las apps para pegar directo"
           }
         }
       }

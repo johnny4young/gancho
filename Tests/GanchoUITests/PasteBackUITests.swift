@@ -5,7 +5,16 @@ import XCTest
 /// developer's clipboard or post ⌘V into another app, and they choose the
 /// Accessibility answer instead of inheriting whatever this Mac has granted.
 final class PasteBackUITests: XCTestCase {
-    private static let copyOnlyNotice = "Copied — enable Accessibility to paste directly"
+    static var copyOnlyNotice: String {
+        let version = ProcessInfo.processInfo.operatingSystemVersion
+        if version.majorVersion < 27 {
+            return "Copied — enable Accessibility to paste directly"
+        }
+        if version.majorVersion == 27 && version.minorVersion < 3 {
+            return "Copied — enable Device Control and Data Access to paste directly"
+        }
+        return "Copied — enable System & App Protection Override to paste directly"
+    }
 
     @MainActor
     private func launchSeededPanel(pasteSink answer: String) -> XCUIApplication {
