@@ -718,3 +718,12 @@ make site-check
 
 The Sparkle `SUFeedURL` in `Apps/GanchoMac/Info.plist` stays on github.io and must
 not change — existing installs poll it for updates.
+
+## Security releases
+
+Security fixes are developed locally or in a GitHub Security Advisory temporary
+private fork (never on a public branch), verified with local gates, and shipped
+through the expedited 3-phase flow documented in
+[`docs/runbooks/vulnerability-report.md`](runbooks/vulnerability-report.md). Do
+not publish the repository advisory before merging the fix, because publishing
+deletes the temporary private fork.
