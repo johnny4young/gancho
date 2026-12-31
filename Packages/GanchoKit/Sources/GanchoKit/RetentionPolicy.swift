@@ -194,11 +194,11 @@ public struct RetentionPolicy: Sendable, Equatable, Codable {
         if hasSavedPolicy(in: defaults) {
             return load(from: defaults)
         }
-        let hasExistingStore =
+        let existingStorePresent =
             storeDirectory.map {
-                hasExistingStore(in: $0, fileManager: fileManager)
+                Self.hasExistingStore(in: $0, fileManager: fileManager)
             } ?? false
-        if hasExistingStore {
+        if existingStorePresent {
             let existing = RetentionPolicy(global: .year)
             existing.save(to: defaults)
             return existing
