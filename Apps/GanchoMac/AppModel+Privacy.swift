@@ -305,14 +305,15 @@ extension AppModel {
         guard !archiveActionInFlight, !archiveMerge.isBusy else { return }
         archiveActionInFlight = true
         defer { archiveActionInFlight = false }
-        promoteAutoAssignedRetentionIfNeeded()
         let directory = mcpConfigDirectory
-        let policy = retentionPolicy
+        let inspectionPolicy = effectiveRestoreRetentionPolicy
         await archiveMerge.begin(archive.url, in: grdbForEngines) { store in
             try await ArchivedStoreRecovery.inspectMerge(
-                archive: archive, in: directory, into: store, policy: policy)
+                archive: archive, in: directory, into: store, policy: inspectionPolicy)
         } restore: { store in
-            try await mergeArchive(archive, into: store, protection: .none, policy: policy)
+            try await self.withPromotedAutoAssignedRetention { policy in
+                try await self.mergeArchive(archive, into: store, protection: .none, policy: policy)
+            }
         }
         if archiveMerge.pending != nil {
             privacyCenterWindow.showIfHidden(model: self)

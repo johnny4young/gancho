@@ -116,6 +116,31 @@ public struct RetentionPolicy: Sendable, Equatable, Codable {
         defaults.data(forKey: defaultsKey) != nil
     }
 
+    private static func hasValidSavedPolicy(in defaults: UserDefaults) -> Bool {
+        guard let data = defaults.data(forKey: defaultsKey) else { return false }
+        return (try? JSONDecoder().decode(RetentionPolicy.self, from: data)) != nil
+    }
+
+    private static func hasExistingStore(in directory: URL, fileManager: FileManager) -> Bool {
+        let markers = [
+            GRDBClipboardStore.databaseFilename,
+            ArchivedStoreRecovery.pendingRestoreJournalName,
+            ArchivedStoreRecovery.claimedRestoreJournalName,
+            ArchivedStoreRecovery.inProgressJournalName,
+            StoreGenerationRecovery.journalName
+        ]
+        if markers.contains(where: {
+            fileManager.fileExists(atPath: directory.appendingPathComponent($0).path)
+        }) {
+            return true
+        }
+        let entries = (try? fileManager.contentsOfDirectory(atPath: directory.path)) ?? []
+        return entries.contains {
+            $0.hasPrefix(ArchivedStoreRecovery.unreadablePrefix)
+                || $0.hasPrefix(ArchivedStoreRecovery.replacedPrefix)
+        }
+    }
+
     /// True when the stored policy was assigned automatically on a fresh
     /// install and has not yet been customized or promoted for sync/restore.
     public static func isAutoAssignedDefault(in defaults: UserDefaults) -> Bool {
@@ -146,7 +171,7 @@ public struct RetentionPolicy: Sendable, Equatable, Codable {
     public static func adoptLegacyIfPresent(
         from legacy: UserDefaults, to shared: UserDefaults
     ) -> Bool {
-        guard shared !== legacy, !hasSavedPolicy(in: shared),
+        guard shared !== legacy, !hasValidSavedPolicy(in: shared),
             let data = legacy.data(forKey: defaultsKey),
             let policy = try? JSONDecoder().decode(RetentionPolicy.self, from: data)
         else { return false }
@@ -171,7 +196,7 @@ public struct RetentionPolicy: Sendable, Equatable, Codable {
         }
         let hasExistingStore =
             storeDirectory.map {
-                fileManager.fileExists(atPath: $0.appendingPathComponent("gancho.sqlite").path)
+                hasExistingStore(in: $0, fileManager: fileManager)
             } ?? false
         if hasExistingStore {
             let existing = RetentionPolicy(global: .year)
@@ -199,6 +224,26 @@ public struct RetentionPolicy: Sendable, Equatable, Codable {
         policy.global = .year
         policy.save(to: defaults)
         return policy
+    }
+
+    /// The policy that will govern a backup restore or archive merge once it
+    /// starts, promoting an untouched fresh-install default in memory without
+    /// mutating `defaults`.
+    public static func effectivePolicyForRestore(in defaults: UserDefaults) -> RetentionPolicy {
+        var policy = load(from: defaults)
+        if isAutoAssignedDefault(in: defaults), policy.global == freshInstallGlobalWindow {
+            policy.global = .year
+        }
+        return policy
+    }
+
+    /// Restores an untouched fresh-install default after a failed restore that
+    /// had promoted it. No-op unless `policy.global == freshInstallGlobalWindow`.
+    public static func restoreAutoAssignedDefault(
+        _ policy: RetentionPolicy, in defaults: UserDefaults
+    ) {
+        guard policy.global == freshInstallGlobalWindow else { return }
+        policy.save(to: defaults, autoAssigned: true)
     }
 }
 

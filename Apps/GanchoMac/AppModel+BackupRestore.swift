@@ -6,16 +6,52 @@ import GanchoKit
 /// Restoring runs on the model, not in Settings, so the question about older
 /// clips still arrives after that window closes or shows another section.
 extension AppModel {
+    /// Returns `retentionPolicy` with an untouched fresh-install 30-day default
+    /// promoted in memory to 1 year, without mutating `defaults`.
+    var effectiveRestoreRetentionPolicy: RetentionPolicy {
+        var policy = retentionPolicy
+        if RetentionPolicy.isAutoAssignedDefault(in: defaults),
+            policy.global == RetentionPolicy.freshInstallGlobalWindow
+        {
+            policy.global = .year
+        }
+        return policy
+    }
+
+    /// Promotes an untouched fresh-install default for the duration of a
+    /// restore that is starting now, restoring the marker if the restore fails.
+    func withPromotedAutoAssignedRetention<T>(
+        _ work: (RetentionPolicy) async throws -> T
+    ) async rethrows -> T {
+        let previousPolicy = retentionPolicy
+        let promoted = RetentionPolicy.promoteAutoAssignedDefaultIfNeeded(in: defaults)
+        if let promoted {
+            retentionPolicy = promoted
+        }
+        do {
+            return try await work(retentionPolicy)
+        } catch {
+            if let promoted, retentionPolicy == promoted {
+                retentionPolicy = previousPolicy
+                RetentionPolicy.restoreAutoAssignedDefault(previousPolicy, in: defaults)
+            }
+            throw error
+        }
+    }
+
     func restoreBackup(from url: URL) {
         guard !backupRestore.isBusy else { return }
-        promoteAutoAssignedRetentionIfNeeded()
         let store = grdbForEngines
-        let policy = retentionPolicy
+        let inspectionPolicy = effectiveRestoreRetentionPolicy
         Task {
             await backupRestore.begin(url, in: store) { store in
-                try await GanchoArchive.inspectRestore(from: url, into: store, policy: policy)
+                try await GanchoArchive.inspectRestore(
+                    from: url, into: store, policy: inspectionPolicy)
             } restore: { store in
-                try await GanchoArchive.restore(from: url, into: store)
+                try await self.withPromotedAutoAssignedRetention { policy in
+                    try await GanchoArchive.restore(
+                        from: url, into: store, protection: .none, policy: policy)
+                }
             }
             if backupRestore.pending != nil {
                 settingsWindow.showIfHidden(model: self)
@@ -45,8 +81,13 @@ extension AppModel {
             async throws -> GanchoArchive.RestoreSummary
     ) async -> Bool {
         let previousPolicy = retentionPolicy
+        let wasAutoAssigned =
+            RetentionPolicy.isAutoAssignedDefault(in: defaults)
+            && previousPolicy.global == RetentionPolicy.freshInstallGlobalWindow
+        let basePolicy = effectiveRestoreRetentionPolicy
         let policy =
-            choice == .keepForever ? previousPolicy.keepingHistoryForever() : previousPolicy
+            choice == .keepForever ? basePolicy.keepingHistoryForever() : basePolicy
+        let shouldUpdatePolicy = choice == .keepForever || wasAutoAssigned
         let protection: GanchoArchive.RestoreProtection =
             switch choice {
             case .restoredBoard: .putAtRiskInBoard(name: AppLanguage.localizedString("Restored"))
@@ -55,13 +96,16 @@ extension AppModel {
             }
         let ran = await session.confirm(in: grdbForEngines) { store in
             // Only a restore that starts changes the history limit.
-            if choice == .keepForever { retentionPolicy = policy }
+            if shouldUpdatePolicy { retentionPolicy = policy }
             return try await restore(store, protection, policy)
         }
         guard ran else { return false }
         // A limit chosen while the restore ran stays.
-        if session.outcome == .failed, choice == .keepForever, retentionPolicy == policy {
+        if session.outcome == .failed, shouldUpdatePolicy, retentionPolicy == policy {
             retentionPolicy = previousPolicy
+            if wasAutoAssigned {
+                RetentionPolicy.restoreAutoAssignedDefault(previousPolicy, in: defaults)
+            }
         }
         return true
     }

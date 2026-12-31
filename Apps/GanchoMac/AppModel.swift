@@ -400,11 +400,28 @@ final class AppModel {
         // "history isn't being saved" warning drivable). The throwaway store is
         // encrypted here so the Mac UI tests exercise the real open path.
         let storeRequest = StoreBootstrap.request()
+        let isProduction = storeRequest == .production
+        let hadPendingOrInterruptedRestore =
+            isProduction
+            && (ArchivedStoreRecovery.hasPendingRestore(in: directory)
+                || ArchivedStoreRecovery.hasInterruptedRestore(in: directory))
         // Decide fresh-install vs existing-store retention BEFORE opening the
         // store, which creates `gancho.sqlite` on a fresh launch.
-        let bootstrappedRetention = RetentionPolicy.bootstrapIfNeeded(
-            in: appDefaults,
-            storeDirectory: storeRequest == .production ? directory : nil)
+        #if DEBUG
+            let isIsolatedDefaults = Self.uiTestDefaultsSuiteName() != nil
+        #else
+            let isIsolatedDefaults = false
+        #endif
+        var bootstrappedRetention: RetentionPolicy
+        if isProduction {
+            bootstrappedRetention = RetentionPolicy.bootstrapIfNeeded(
+                in: appDefaults, storeDirectory: directory)
+        } else if isIsolatedDefaults {
+            bootstrappedRetention = RetentionPolicy.bootstrapIfNeeded(
+                in: appDefaults, storeDirectory: nil)
+        } else {
+            bootstrappedRetention = RetentionPolicy.load(from: appDefaults)
+        }
         let opened = StoreBootstrap.open(
             storeRequest,
             configuration: StoreBootstrap.Configuration(
@@ -412,6 +429,14 @@ final class AppModel {
                 throwawayIsEncrypted: true,
                 throwawayDirectoryPrefix: "gancho-uitest-store"))
         let grdb = opened.durable
+        if hadPendingOrInterruptedRestore,
+            grdb != nil,
+            !ArchivedStoreRecovery.hasPendingRestore(in: directory),
+            !ArchivedStoreRecovery.hasInterruptedRestore(in: directory),
+            let promoted = RetentionPolicy.promoteAutoAssignedDefaultIfNeeded(in: appDefaults)
+        {
+            bootstrappedRetention = promoted
+        }
         // MCP config follows the store: into the throwaway directory for a UI
         // test, into a scratch directory when there is no store at all, and
         // beside the real database otherwise. `opened.directory` reports the
@@ -672,6 +697,9 @@ final class AppModel {
         // the controller only drives the engine lifecycle and calls back.
         syncController.onStatus = { [weak self] status in self?.applySyncStatus(status) }
         syncController.onIdle = { [weak self] in self?.syncStatus = .idle }
+        syncController.onWillEnable = { [weak self] in
+            self?.promoteAutoAssignedRetentionIfNeeded()
+        }
         #if DEBUG
             // A forced free tier never starts sync, so nothing replaces this state.
             if forceFreeTier, CommandLine.arguments.contains("-ui-test-sync-up-to-date") {
@@ -2899,10 +2927,9 @@ final class AppModel {
 
     @discardableResult
     private func runRetention(after seed: Task<Void, Never>? = nil) -> Task<Void, Never> {
-        let policy = retentionPolicy
-        return Task {
+        Task {
             await seed?.value
-            await runRetentionPass(policy: policy)
+            await runRetentionPass(policy: retentionPolicy)
         }
     }
 

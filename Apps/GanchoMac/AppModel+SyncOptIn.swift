@@ -6,9 +6,6 @@ extension AppModel {
     /// Matches the engine to the plan and to this Mac's answer, and asks for one
     /// where sync could run.
     func configureSync() {
-        if syncOptIn.allowsSync {
-            promoteAutoAssignedRetentionIfNeeded()
-        }
         syncController.configure(tier: tier, optIn: syncOptIn)
         isSyncOptInPromptPresented = shouldAskAboutSync
     }
@@ -16,9 +13,6 @@ extension AppModel {
     func setSyncOptIn(_ optIn: SyncOptIn) {
         syncOptIn = optIn
         syncOptIn.save(to: defaults)
-        if optIn.allowsSync {
-            promoteAutoAssignedRetentionIfNeeded()
-        }
         configureSync()
     }
 
