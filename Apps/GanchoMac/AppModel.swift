@@ -2379,6 +2379,7 @@ final class AppModel {
         expectedContentHash: String
     ) async -> ClipSecretDemotionController.Outcome {
         guard let fullStore, secretRevealAllowed, !pendingDeletionIDs.contains(item.id) else {
+            clearPendingNotSecretIfMatching(item.id)
             return .clipUnavailable
         }
         retrySecretExceptionKeyIfLocked()
