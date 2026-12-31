@@ -394,6 +394,48 @@ struct SyncControllerTests {
         #expect(statuses == [.failed(.unknown)])
     }
 
+    @Test("resumeAfterPurge runs onPrepared(true) before forceSync or syncNow starts the engine")
+    func resumeAfterPurgeOnPreparedPrecedesForcedStart() async {
+        let stopEntered = Mutex(false)
+        let stopRelease = AsyncStream<Void>.makeStream()
+        let first = SuspendedStopEngine(
+            onStop: { stopEntered.withLock { $0 = true } },
+            release: stopRelease.stream)
+        let trace = Mutex<[String]>([])
+        let second = TracingStartEngine(onStart: { trace.withLock { $0.append("start") } })
+        var built = 0
+        let controller = SyncController(
+            store: FakeSyncLocalStore(),
+            stateStoreURL: Self.tempURL(),
+            iCloudAvailable: { true },
+            hasCloudKitEntitlement: { true },
+            prepareResumeAfterPurge: { _, _ in },
+            makeEngine: { _, _, _, _, _, _, _, _ in
+                built += 1
+                return built == 1 ? first : second
+            })
+
+        controller.configure(tier: .pro, optIn: .enabled)
+        await controller.settle()
+
+        controller.resumeAfterPurge(tier: .pro, optIn: .enabled) { ready in
+            #expect(ready)
+            trace.withLock { $0.append("onPrepared(true)") }
+        }
+        await Self.until { stopEntered.withLock { $0 } }
+        let forced = Task { await controller.forceSync() }
+        controller.syncNow()
+        await Task.yield()
+        stopRelease.continuation.finish()
+        await forced.value
+        await controller.settle()
+        await Self.until { trace.withLock { $0.contains("start") } }
+
+        let recorded = trace.withLock { $0 }
+        #expect(recorded.first == "onPrepared(true)")
+        #expect(recorded.contains("start"))
+    }
+
     /// A unique, unused temp path for the injected state store.
     private static func tempURL() -> URL {
         FileManager.default.temporaryDirectory
@@ -439,6 +481,21 @@ private actor SuspendedStopEngine: SyncEngine {
         onStop()
         for await _ in release { break }
     }
+    func enqueue(_ items: [ClipItem]) async {}
+    func enqueueDeletion(ids: [UUID]) async {}
+    func enqueue(boards: [Pinboard]) async {}
+    func enqueueBoardDeletion(ids: [UUID]) async {}
+}
+
+private actor TracingStartEngine: SyncEngine {
+    let onStart: @Sendable () -> Void
+
+    init(onStart: @escaping @Sendable () -> Void) {
+        self.onStart = onStart
+    }
+
+    func start() async throws { onStart() }
+    func stop() async {}
     func enqueue(_ items: [ClipItem]) async {}
     func enqueueDeletion(ids: [UUID]) async {}
     func enqueue(boards: [Pinboard]) async {}

@@ -254,13 +254,15 @@ public final class SyncController {
                 await next.stop()
                 return .failed(self.generation)
             }
+            // Run before returning so callers awaiting `lifecycle` (`syncNow`/`forceSync`)
+            // never start the engine before the shell persists `.enabled` and resets status.
+            onPrepared?(true)
             return .ready
         }
         Task { @MainActor in
             switch await outcome.value {
             case .ready:
                 guard self.generation == currentGeneration else { return }
-                onPrepared?(true)
                 try? await next.start()
             case .failed(let failedGeneration):
                 guard self.generation == failedGeneration else { return }
