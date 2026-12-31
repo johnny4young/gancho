@@ -40,4 +40,26 @@ struct DatabaseSuspensionTests {
         DatabaseSuspension.resume()
         #expect(ClipIndexScrubGate.shared.isOpen)
     }
+
+    @Test("GRDB refuses writes on a suspended store but not checkpoints")
+    func suspensionDoesNotStopACheckpoint() async throws {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("gancho-suspend-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        var configuration = Configuration()
+        configuration.observesSuspensionNotifications = true
+        let pool = try DatabasePool(
+            path: dir.appendingPathComponent("t.sqlite").path, configuration: configuration)
+        try await pool.write { try $0.execute(sql: "CREATE TABLE t(x)") }
+
+        defer { DatabaseSuspension.resume() }
+        DatabaseSuspension.suspend()
+        await #expect(throws: DatabaseError.self) {
+            try await pool.write { try $0.execute(sql: "INSERT INTO t VALUES (1)") }
+        }
+        let wal = try await pool.writeWithoutTransaction { try $0.checkpoint(.passive) }
+        #expect(wal.checkpointedFrameCount > 0)
+        #expect(wal.checkpointedFrameCount == wal.walFrameCount)
+    }
 }

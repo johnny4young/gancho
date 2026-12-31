@@ -117,17 +117,23 @@ enum PrivateFilePermissions {
     static func removeAbandonedStagedFiles(
         in directory: URL, olderThan cutoff: Date = Date(timeIntervalSinceNow: -3600)
     ) {
-        let files =
-            (try? FileManager.default.contentsOfDirectory(
-                at: directory, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
-        for file in files
-        where file.lastPathComponent.hasPrefix(".")
-            && file.lastPathComponent.hasSuffix(stagedSuffix)
-        {
-            let modified = try? file.resourceValues(forKeys: [.contentModificationDateKey])
-                .contentModificationDate
-            guard let modified, modified < cutoff else { continue }
-            try? FileManager.default.removeItem(at: file)
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
+        for name in names where isStagedName(name) {
+            let path = directory.appendingPathComponent(name).path
+            var info = stat()
+            guard lstat(path, &info) == 0, (info.st_mode & S_IFMT) == S_IFREG,
+                Double(info.st_mtimespec.tv_sec) < cutoff.timeIntervalSince1970
+            else { continue }
+            unlink(path)
         }
+    }
+
+    /// Only the exact names `writePrivateAtomically` makes: the store folder can be
+    /// one the user chose, with other files in it.
+    private static func isStagedName(_ name: String) -> Bool {
+        guard name.hasPrefix("."), name.hasSuffix(stagedSuffix) else { return false }
+        let parts = name.dropFirst().dropLast(stagedSuffix.count)
+        guard let dot = parts.lastIndex(of: "."), dot != parts.startIndex else { return false }
+        return UUID(uuidString: String(parts[parts.index(after: dot)...])) != nil
     }
 }

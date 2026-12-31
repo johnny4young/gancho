@@ -52,7 +52,7 @@ struct DatabaseMigrationTests {
                 "v35-snippet-literal",
                 "v36-restored-membership",
                 "v37-local-masked-kinds",
-                "v38-fts-scrub"
+                "v38-fts-scrub-stages"
             ])
         #expect(Set(GanchoDatabaseMigrator.identifiers).count == 38)
     }

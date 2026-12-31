@@ -24,30 +24,52 @@ enum ClipIndexScrub {
         try Bool.fetchOne(db, sql: "SELECT deletions > scrubbed FROM clip_fts_scrub") ?? false
     }
 
+    /// False once the index holds no deleted terms, even if the main file still does.
+    static func needsMerge(_ db: Database) throws -> Bool {
+        try Bool.fetchOne(db, sql: "SELECT deletions > merged FROM clip_fts_scrub") ?? false
+    }
+
     /// One short step of the recorded pass, or of a new one. Returns the pace for the
     /// next step, or nil when nothing is left. A lost `pass` only resets that pace.
     static func step(
         _ pass: Pass?, reindexLimit: Int = reindexLimit, in db: Database
     ) throws -> Pass? {
-        if try isMerging(db) {
+        guard try needsMerge(db) else { return nil }
+        // Starting another merge over an unfinished one would add its half-written
+        // output to the new input, so the index would grow with every interruption.
+        let isMerging =
+            try Bool.fetchOne(db, sql: "SELECT merging IS NOT NULL FROM clip_fts_scrub") ?? false
+        // A session checks once: the history may have been cleared since the last one.
+        if pass == nil || !isMerging, try liveTextFits(reindexLimit, in: db) {
+            try reindex(db)
+            return nil
+        }
+        if isMerging {
             let pass = pass ?? Pass()
             if try merge(pages: pass.pages, in: db) { return pass }
-            try finish(in: db)
+            // Later deletions stay pending: this merge did not cover them.
+            try db.execute(sql: "UPDATE clip_fts_scrub SET merged = merging, merging = NULL")
+            try setAutomerge(4, in: db)
+            guard try needsMerge(db) else { return nil }
         }
-        guard try isPending(db) else { return nil }
         try db.execute(sql: "UPDATE clip_fts_scrub SET merging = deletions")
-        if try liveTextFits(reindexLimit, in: db) || !startMerge(in: db) {
-            try db.execute(sql: "INSERT INTO clip_fts(clip_fts) VALUES('rebuild')")
-            try finish(in: db)
+        guard try startMerge(in: db) else {
+            try reindex(db)
             return nil
         }
         return Pass()
     }
 
     static func advance(
-        _ pass: Pass?, reindexLimit: Int = reindexLimit, in writer: any DatabaseWriter
+        _ pass: Pass?, reindexLimit: Int = reindexLimit, in writer: any DatabaseWriter,
+        through gate: ClipIndexScrubGate
     ) async throws -> Pass? {
-        if pass == nil, try await !writer.read(isPending) { return nil }
+        // Any write transaction wakes the scrub again, even an empty one, so a
+        // checkpoint being tried again must not open one.
+        guard try await writer.read(needsMerge) else {
+            if try await writer.read(isPending) { try await checkpoint(writer, through: gate) }
+            return nil
+        }
         let start = ContinuousClock.now
         var next = try await writer.write {
             try step(pass, reindexLimit: reindexLimit, in: $0)
@@ -56,21 +78,40 @@ enum ClipIndexScrub {
             let isQuick = ContinuousClock.now - start < stepTarget
             next?.pages = isQuick ? min(pages * 2, 4096) : max(pages / 2, 1)
         } else {
-            // The main file keeps the old pages until a checkpoint overwrites them.
-            _ = try? await writer.writeWithoutTransaction { try $0.checkpoint(.passive) }
+            try await checkpoint(writer, through: gate)
         }
         return next
     }
 
-    /// Starting another merge over an unfinished one would add its half-written
-    /// output to the new input, so the index would grow with every interruption.
-    private static func isMerging(_ db: Database) throws -> Bool {
-        try Bool.fetchOne(db, sql: "SELECT merging IS NOT NULL FROM clip_fts_scrub") ?? false
+    /// The main file keeps the old pages until a checkpoint overwrites them, so the
+    /// scrub stays pending until one has copied the whole WAL. A reader can hold it
+    /// back, and suspending the store interrupts it; both throw, to be tried again.
+    ///
+    /// GRDB lets a checkpoint start on a suspended database, so this checks the gate,
+    /// which closes first.
+    static func checkpoint(
+        _ writer: any DatabaseWriter, through gate: ClipIndexScrubGate
+    ) async throws {
+        try await writer.writeWithoutTransaction { db in
+            guard gate.isOpen,
+                let merged = try Int.fetchOne(
+                    db, sql: "SELECT merged FROM clip_fts_scrub WHERE merged > scrubbed")
+            else { return }
+            let wal = try db.checkpoint(.passive)
+            guard wal.checkpointedFrameCount == wal.walFrameCount else {
+                throw DatabaseError(resultCode: .SQLITE_BUSY)
+            }
+            try db.execute(
+                sql: "UPDATE clip_fts_scrub SET scrubbed = MAX(scrubbed, ?)", arguments: [merged])
+        }
     }
 
-    /// Later deletions stay pending: the finished merge did not cover them.
-    private static func finish(in db: Database) throws {
-        try db.execute(sql: "UPDATE clip_fts_scrub SET scrubbed = merging, merging = NULL")
+    private static func reindex(_ db: Database) throws {
+        try db.execute(
+            sql: """
+                INSERT INTO clip_fts(clip_fts) VALUES('rebuild');
+                UPDATE clip_fts_scrub SET merged = deletions, merging = NULL;
+                """)
         try setAutomerge(4, in: db)
     }
 
@@ -130,26 +171,34 @@ enum ClipIndexScrub {
 extension ClipIndexScrub {
     static func registerMigration(in migrator: inout DatabaseMigrator) {
         migrator.registerMigration(GanchoDatabaseMigrator.Identifier.ftsScrub.rawValue) { db in
-            // Pending while `deletions` is ahead of `scrubbed`. It starts pending so
-            // the first launch also clears what earlier versions left. `merging` is
-            // the deletion count the pass in progress covers.
+            // Each column holds the deletion count a stage has reached: recorded,
+            // being merged, out of the index and out of the main file. It starts
+            // pending so the first launch also clears what earlier versions left.
+            //
+            // Unreleased builds left other shapes of this table and these triggers,
+            // and FTS5 options of their own, so this replaces whatever is there.
             //
             // The triggers replace GRDB's under the same names, so GRDB can still
             // drop them. GRDB's update trigger reindexes on every clip update.
             try db.execute(
                 sql: """
-                    CREATE TABLE clip_fts_scrub(
-                        deletions INTEGER NOT NULL, scrubbed INTEGER NOT NULL, merging INTEGER);
-                    INSERT INTO clip_fts_scrub VALUES (1, 0, NULL);
+                    INSERT INTO clip_fts(clip_fts, rank) VALUES('secure-delete', 0);
+                    INSERT INTO clip_fts(clip_fts, rank) VALUES('automerge', 4);
 
-                    DROP TRIGGER __clip_fts_ad;
+                    DROP TABLE IF EXISTS clip_fts_scrub;
+                    CREATE TABLE clip_fts_scrub(
+                        deletions INTEGER NOT NULL, merging INTEGER,
+                        merged INTEGER NOT NULL, scrubbed INTEGER NOT NULL);
+                    INSERT INTO clip_fts_scrub VALUES (1, NULL, 0, 0);
+
+                    DROP TRIGGER IF EXISTS __clip_fts_ad;
                     CREATE TRIGGER __clip_fts_ad AFTER DELETE ON clip BEGIN
                         INSERT INTO clip_fts(clip_fts, rowid, title, preview, contentText)
                         VALUES('delete', old.rowid, old.title, old.preview, old.contentText);
                         UPDATE clip_fts_scrub SET deletions = deletions + 1;
                     END;
 
-                    DROP TRIGGER __clip_fts_au;
+                    DROP TRIGGER IF EXISTS __clip_fts_au;
                     CREATE TRIGGER __clip_fts_au
                     AFTER UPDATE OF title, preview, contentText ON clip
                     WHEN old.title IS NOT new.title OR old.preview IS NOT new.preview
@@ -261,7 +310,7 @@ final class ClipIndexScrubber: TransactionObserver, Sendable {
             do {
                 guard gate.isOpen, let writer = store() else { return }
                 pass = try await ClipIndexScrub.advance(
-                    pass, reindexLimit: reindexLimit, in: writer)
+                    pass, reindexLimit: reindexLimit, in: writer, through: gate)
                 failures = 0
             } catch {
                 // Busy or suspended. The count stays pending, so giving up only

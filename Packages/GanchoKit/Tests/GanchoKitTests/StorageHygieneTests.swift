@@ -373,14 +373,26 @@ struct StorageHygieneTests {
         defer { try? FileManager.default.removeItem(at: dir) }
         let abandoned = dir.appendingPathComponent(".\(SyncStateStore.filename).\(UUID()).tmp")
         let fresh = dir.appendingPathComponent(".\(SyncStateStore.filename).\(UUID()).tmp")
-        for file in [abandoned, fresh] { try Data("state".utf8).write(to: file) }
-        try FileManager.default.setAttributes(
-            [.modificationDate: Date(timeIntervalSinceNow: -7200)], ofItemAtPath: abandoned.path)
+        // The folder may be the user's own, so only exact staged names of files go.
+        let theirs = [".mine.tmp", ".notes.\(UUID())", ".\(UUID()).tmp"]
+            .map { dir.appendingPathComponent($0) }
+        let folder = dir.appendingPathComponent(".notes.\(UUID()).tmp", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let link = dir.appendingPathComponent(".link.\(UUID()).tmp")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: folder)
+        for file in [abandoned, fresh] + theirs { try Data("state".utf8).write(to: file) }
+        for file in [abandoned, folder] + theirs {
+            try FileManager.default.setAttributes(
+                [.modificationDate: Date(timeIntervalSinceNow: -7200)], ofItemAtPath: file.path)
+        }
+        #expect(lutimes(link.path, [timeval(), timeval()]) == 0)
 
         _ = try GRDBClipboardStore(directory: dir, passphrase: nil)
 
         #expect(!FileManager.default.fileExists(atPath: abandoned.path))
-        #expect(FileManager.default.fileExists(atPath: fresh.path))
+        for file in [fresh, folder, link] + theirs {
+            #expect(FileManager.default.fileExists(atPath: file.path), "\(file.lastPathComponent)")
+        }
     }
 
     @Test("Permission tightening skips symlinks without altering target modes")
