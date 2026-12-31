@@ -1,0 +1,110 @@
+name: Bug report
+description: Report a problem with Gancho
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Privacy reminder:** Please do **not** paste real clipboard contents, credentials, tokens, or screenshots of sensitive data. Describe the behavior with synthetic examples instead.
+
+        To report a security vulnerability privately, follow the [security policy](https://github.com/johnny4young/gancho/security/policy) instead of opening a public issue.
+
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: A clear and concise description of the bug.
+      placeholder: Describe the unexpected behavior.
+    validations:
+      required: true
+
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to reproduce
+      description: Minimal steps to trigger the issue.
+      placeholder: |
+        1. Open Gancho with ...
+        2. Copy synthetic text such as "example"
+        3. Press ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+      description: What you expected to happen instead.
+    validations:
+      required: true
+
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options:
+        - macOS 26 (Tahoe)
+        - macOS 15 (Sequoia)
+        - iOS 26
+        - iPadOS 26
+        - Other
+    validations:
+      required: true
+
+  - type: input
+    id: os_version
+    attributes:
+      label: OS version (optional)
+      description: Exact point release if known.
+      placeholder: e.g. 15.4, 26.2
+
+  - type: dropdown
+    id: chip
+    attributes:
+      label: Chip / device family
+      options:
+        - Apple Silicon M1
+        - Apple Silicon M2
+        - Apple Silicon M3
+        - Apple Silicon M4
+        - Apple Silicon M5
+        - Other / iOS / iPadOS
+        - Intel (legacy v0.10.2)
+    validations:
+      required: true
+
+  - type: dropdown
+    id: install_channel
+    attributes:
+      label: Install channel
+      options:
+        - Direct DMG
+        - Homebrew cask
+        - Built from source
+        - Other
+    validations:
+      required: true
+
+  - type: input
+    id: app_version
+    attributes:
+      label: Gancho version
+      description: From Gancho > About Gancho (or the build you compiled).
+      placeholder: e.g. 0.16.0
+    validations:
+      required: true
+
+  - type: textarea
+    id: context
+    attributes:
+      label: Additional context
+      description: Non-sensitive logs, sanitized screenshots, or related details.
+      placeholder: Paste only redacted logs with no clipboard content.
+
+  - type: checkboxes
+    id: privacy_confirm
+    attributes:
+      label: Privacy check
+      options:
+        - label: I confirm this report contains no real clipboard contents, credentials, tokens, or sensitive screenshots.
+          required: true
