@@ -20,6 +20,7 @@ import GanchoMCP
 ///   gancho mcp --grant <grant-id>   # run one authorized stdio MCP session
 ///   gancho grant --client <name> --board <board-id> [policy options]
 ///   gancho status | enable | disable | revoke <grant-id>
+///   gancho completions <zsh|bash|fish>
 ///
 /// `search`/`copy`/`save`/`export`/`boards`/`pin` are the user's own actions
 /// and are not logged; the `mcp` server (which serves automated agents) logs
@@ -53,6 +54,7 @@ struct GanchoCLI {
             case "connect": try await runConnect(args)
             case "grant": try await runGrant(args)
             case "revoke": try runRevoke(args)
+            case "completions": runCompletions(args)
             case "help", "--help", "-h": printUsage()
             default:
                 printErr("Unknown command: \(command)")
@@ -396,6 +398,17 @@ struct GanchoCLI {
         printRow("Revoked client grant \(rawID). New calls now fail closed.")
     }
 
+    private static func runCompletions(_ args: [String]) {
+        guard let shell = CLICompletions.parseShell(args) else {
+            if let raw = args.first, args.count == 1 {
+                printErr("Unknown shell: \(raw)")
+            }
+            printErr(CLICompletions.usageLine)
+            exit(2)
+        }
+        printData(Data(CLICompletions.script(for: shell).utf8))
+    }
+
     // MARK: - Helpers
 
     /// The store directory: the app's by default, overridable with
@@ -502,6 +515,7 @@ extension GanchoCLI {
                                  [--time last-hour|last-day|last-week|last-month|all-time]
                                  [--expires-hours N] [--print | --config <path>]
                   gancho revoke <grant-id>
+                  gancho completions <zsh|bash|fish>
 
                 Exports skip detector-flagged sensitive clips unless you pass
                 --include-sensitive. The MCP server (gancho mcp) is opt-in and OFF
