@@ -84,6 +84,9 @@ struct ClipDetailView: View {
     var allowsDragOut = false
     /// Closes a peek; the bar shows Done only when set.
     var onDone: (() -> Void)?
+    /// Notified right when the user deletes this clip so owning shells drop
+    /// selection and any cached deep-link snapshot immediately.
+    var onDelete: ((UUID) -> Void)?
     @State var fullText = ""
     @State var hasLoadedFullText = false
     @State var showsRawMarkdown = false

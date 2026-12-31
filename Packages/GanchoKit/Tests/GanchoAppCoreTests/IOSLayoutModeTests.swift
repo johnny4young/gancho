@@ -118,4 +118,46 @@ struct IOSLayoutModeTests {
             IOSLayoutMode.shouldClearSelection(
                 selectedID: selected, visibleIDs: [], deepLinkedIDs: [], isSearching: false))
     }
+
+    @Test func removingDeletedDropsGhostClipAndClearsNavigationState() {
+        let deleted = UUID()
+        let other = UUID()
+
+        let cleared = IOSLayoutMode.removingDeleted(
+            deleted,
+            selectedID: deleted,
+            path: [other, deleted],
+            deepLinked: [deleted: "secret-snapshot", other: "older-clip"])
+        #expect(cleared.selectedID == nil)
+        #expect(cleared.path == [other])
+        #expect(cleared.deepLinked == [other: "older-clip"])
+
+        #expect(
+            !IOSLayoutMode.shouldClearSelection(
+                selectedID: cleared.selectedID,
+                visibleIDs: [],
+                deepLinkedIDs: Set(cleared.deepLinked.keys),
+                isSearching: false))
+    }
+
+    @Test func removingUnrelatedClipPreservesDeepLinkedSelection() {
+        let selected = UUID()
+        let deleted = UUID()
+
+        let preserved = IOSLayoutMode.removingDeleted(
+            deleted,
+            selectedID: selected,
+            path: [selected],
+            deepLinked: [selected: "older-clip", deleted: "deleted-clip"])
+        #expect(preserved.selectedID == selected)
+        #expect(preserved.path == [selected])
+        #expect(preserved.deepLinked == [selected: "older-clip"])
+
+        #expect(
+            !IOSLayoutMode.shouldClearSelection(
+                selectedID: preserved.selectedID,
+                visibleIDs: [],
+                deepLinkedIDs: Set(preserved.deepLinked.keys),
+                isSearching: false))
+    }
 }

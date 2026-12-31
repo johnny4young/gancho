@@ -37,12 +37,14 @@ struct AdaptiveRootView: View {
                     selectedID: $selectedID,
                     deepLinkedClips: $deepLinkedClips,
                     activeSheet: $activeSheet,
-                    sidebarVisible: $sidebarVisible)
+                    sidebarVisible: $sidebarVisible,
+                    onDeleteClip: handleDeletedClip)
             case .compact:
                 CaptureView(
                     activeSheet: $activeSheet,
                     path: $path,
-                    deepLinkedClips: $deepLinkedClips)
+                    deepLinkedClips: $deepLinkedClips,
+                    onDeleteClip: handleDeletedClip)
             }
         }
         .onChange(of: layoutMode, initial: true) { _, nextMode in
@@ -62,5 +64,16 @@ struct AdaptiveRootView: View {
             guard previousMode == .compact, layoutMode == .compact else { return }
             selectedID = newPath.last
         }
+    }
+
+    private func handleDeletedClip(_ id: UUID) {
+        let next = IOSLayoutMode.removingDeleted(
+            id,
+            selectedID: selectedID,
+            path: path,
+            deepLinked: deepLinkedClips)
+        selectedID = next.selectedID
+        path = next.path
+        deepLinkedClips = next.deepLinked
     }
 }

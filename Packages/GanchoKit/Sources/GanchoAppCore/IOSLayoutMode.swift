@@ -60,4 +60,21 @@ public enum IOSLayoutMode: Sendable, Equatable {
         guard let selectedID, !isSearching else { return false }
         return !visibleIDs.contains(selectedID) && !deepLinkedIDs.contains(selectedID)
     }
+
+    /// Removes a deleted clip from selection, stack path, and deep-link
+    /// snapshots so a deleted item can never stay visible or copyable.
+    public static func removingDeleted<Snapshot>(
+        _ deletedID: UUID,
+        selectedID: UUID?,
+        path: [UUID],
+        deepLinked: [UUID: Snapshot]
+    ) -> (selectedID: UUID?, path: [UUID], deepLinked: [UUID: Snapshot]) {
+        var remaining = deepLinked
+        remaining.removeValue(forKey: deletedID)
+        return (
+            selectedID: selectedID == deletedID ? nil : selectedID,
+            path: path.filter { $0 != deletedID },
+            deepLinked: remaining
+        )
+    }
 }

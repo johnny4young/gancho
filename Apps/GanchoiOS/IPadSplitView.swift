@@ -12,6 +12,7 @@ struct IPadSplitView: View {
     @Binding var deepLinkedClips: [UUID: ClipItem]
     @Binding var activeSheet: CaptureSheet?
     @Binding var sidebarVisible: Bool
+    let onDeleteClip: (UUID) -> Void
     private let keyboard = HardwareKeyboard.shared
     /// Bound to the history search field so ⌘F can focus it from a hardware
     /// keyboard (Magic Keyboard / Smart Keyboard Folio).
@@ -83,7 +84,8 @@ struct IPadSplitView: View {
                 // The id gives every clip fresh detail state: a revealed secret
                 // or a draft must never carry over to the next selection.
                 ClipDetailView(
-                    item: item, showsCopyShortcut: keyboard.isConnected, allowsDragOut: true
+                    item: item, showsCopyShortcut: keyboard.isConnected, allowsDragOut: true,
+                    onDelete: onDeleteClip
                 )
                 .id(item.id)
             } else {
@@ -92,6 +94,10 @@ struct IPadSplitView: View {
             }
         }
         .onChange(of: model.kindGroup) { _, _ in
+            deepLinkedClips = [:]
+            Task { await model.search() }
+        }
+        .onChange(of: model.kindFilter) { _, _ in
             deepLinkedClips = [:]
             Task { await model.search() }
         }
@@ -107,7 +113,7 @@ struct IPadSplitView: View {
         // selected clip, ⌘1–9 copy the Nth recent clip. ↑↓ row navigation comes
         // free from the List's selection binding.
         .background { keyboardCommands }
-        .captureShell(activeSheet: $activeSheet) { clip in
+        .captureShell(activeSheet: $activeSheet, onDeleteClip: onDeleteClip) { clip in
             // Select it when the current filters show it; otherwise peek.
             if model.visibleClips.contains(where: { $0.id == clip.id }) {
                 activeSheet = nil
@@ -163,7 +169,7 @@ struct IPadSplitView: View {
         .clipDragSource(item, model: model)
         .task(id: ClipContentVersion(item)) { await model.thumbnails.ensureLoaded(item) }
         .onAppear { Task { await model.loadMoreIfNeeded(item) } }
-        .clipRowActions(item, model: model) { activeSheet = .move(item) }
+        .clipRowActions(item, model: model, onDelete: onDeleteClip) { activeSheet = .move(item) }
     }
 
     /// Invisible buttons whose only job is to carry `.keyboardShortcut`s for a

@@ -20,6 +20,7 @@ struct CaptureView: View {
     /// Deep-linked clips by id, so the pushed detail survives a list refresh
     /// that no longer contains them.
     @Binding var deepLinkedClips: [UUID: ClipItem]
+    let onDeleteClip: (UUID) -> Void
     @State private var boardPendingDeletion: Pinboard?
     @State private var answer: IOSAppModel.ClipboardAnswer?
     @State private var isAsking = false
@@ -41,12 +42,21 @@ struct CaptureView: View {
                         askTask = nil
                         isAsking = false
                         answer = nil
+                        deepLinkedClips = [:]
                         Task { await model.search() }
                     }
                     .onChange(of: model.kindFilter) { _, _ in
+                        deepLinkedClips = [:]
                         Task { await model.search() }
                     }
+                    .onChange(of: model.kindGroup) { _, _ in
+                        deepLinkedClips = [:]
+                    }
+                    .onChange(of: model.selectedBoardID) { _, _ in
+                        deepLinkedClips = [:]
+                    }
                     .onChange(of: model.selectedSourceAppBundleID) { _, _ in
+                        deepLinkedClips = [:]
                         Task { await model.search() }
                     }
                     .navigationTitle("Gancho")
@@ -55,7 +65,8 @@ struct CaptureView: View {
                             ?? Text(verbatim: "")
                     )
                     .navigationDestination(for: UUID.self) { id in
-                        ClipDetailDestination(id: id, fallback: deepLinkedClips[id])
+                        ClipDetailDestination(
+                            id: id, fallback: deepLinkedClips[id], onDelete: onDeleteClip)
                     }
                     .toolbar {
                         CaptureToolbar(layout: .compact, model: model, activeSheet: $activeSheet)
@@ -86,7 +97,7 @@ struct CaptureView: View {
             }
             .background(GanchoTokens.Palette.listSurface.ignoresSafeArea())
         }
-        .captureShell(activeSheet: $activeSheet) { clip in
+        .captureShell(activeSheet: $activeSheet, onDeleteClip: onDeleteClip) { clip in
             activeSheet = nil
             deepLinkedClips[clip.id] = clip
             path = [clip.id]
@@ -274,7 +285,7 @@ struct CaptureView: View {
         .alignmentGuide(.listRowSeparatorTrailing) { $0[.trailing] }
         .task(id: ClipContentVersion(item)) { await model.thumbnails.ensureLoaded(item) }
         .onAppear { Task { await model.loadMoreIfNeeded(item) } }
-        .clipRowActions(item, model: model) { activeSheet = .move(item) }
+        .clipRowActions(item, model: model, onDelete: onDeleteClip) { activeSheet = .move(item) }
     }
 
     /// Rows sit straight on the graphite at the screen's 20 pt margin; with
@@ -436,10 +447,11 @@ private struct ClipDetailDestination: View {
     @Environment(IOSAppModel.self) private var model
     let id: UUID
     let fallback: ClipItem?
+    let onDelete: (UUID) -> Void
 
     var body: some View {
         if let item = model.captures.first(where: { $0.id == id }) ?? fallback {
-            ClipDetailView(item: item)
+            ClipDetailView(item: item, onDelete: onDelete)
                 .id(item.id)
         } else {
             ContentUnavailableView("This clip is no longer available", systemImage: "tray")

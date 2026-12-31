@@ -173,11 +173,15 @@ final class IPadSplitUITests: XCTestCase {
         app.launch()
         let sidebar = app.descendants(matching: .any)["sidebar-board-row"].firstMatch
         if sidebar.appears(within: 10) { return app }
-        if app.descendants(matching: .any)["capture-screen"].firstMatch.exists {
+        let compactVisible = app.descendants(matching: .any)["capture-screen"].firstMatch.exists
+        if compactVisible, UIDevice.current.userInterfaceIdiom != .pad {
             throw XCTSkip("this viewport uses the compact stack layout rather than split view")
         }
-        try sidebar.requireAppearance(
-            within: 1, "either the split sidebar or the compact capture screen must appear")
+        let message =
+            compactVisible
+            ? "expected split view on landscape iPad, but the compact capture screen rendered"
+            : "either the split sidebar or the compact capture screen must appear"
+        try sidebar.requireAppearance(within: 1, message)
         return app
     }
 }

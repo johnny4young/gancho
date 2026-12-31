@@ -36,11 +36,14 @@ struct CaptureShell: ViewModifier {
     @Binding var activeSheet: CaptureSheet?
     /// Receives a deep link only once its clip resolved.
     let openClip: (ClipItem) -> Void
+    /// Notified when a clip is deleted from a peek sheet.
+    let onDeleteClip: ((UUID) -> Void)?
 
     func body(content: Content) -> some View {
         content
             .sheet(item: $activeSheet) { sheet in
-                CaptureSheetContent(sheet: sheet) { activeSheet = nil }
+                CaptureSheetContent(
+                    sheet: sheet, close: { activeSheet = nil }, onDeleteClip: onDeleteClip)
             }
             // Settings asks about a restore's older clips; reopen it if it closed.
             .onChange(
@@ -101,9 +104,13 @@ struct CaptureShell: ViewModifier {
 
 extension View {
     func captureShell(
-        activeSheet: Binding<CaptureSheet?>, openClip: @escaping (ClipItem) -> Void
+        activeSheet: Binding<CaptureSheet?>,
+        onDeleteClip: ((UUID) -> Void)? = nil,
+        openClip: @escaping (ClipItem) -> Void
     ) -> some View {
-        modifier(CaptureShell(activeSheet: activeSheet, openClip: openClip))
+        modifier(
+            CaptureShell(
+                activeSheet: activeSheet, openClip: openClip, onDeleteClip: onDeleteClip))
     }
 }
 
@@ -111,6 +118,7 @@ private struct CaptureSheetContent: View {
     @Environment(IOSAppModel.self) private var model
     let sheet: CaptureSheet
     let close: () -> Void
+    let onDeleteClip: ((UUID) -> Void)?
 
     var body: some View {
         switch sheet {
@@ -125,7 +133,7 @@ private struct CaptureSheetContent: View {
             // drag-to-dismiss isn't discoverable. The row resolves live so a
             // pin or an edit shows without reopening the peek.
             NavigationStack {
-                ClipDetailView(item: model.liveClip(clip), onDone: close)
+                ClipDetailView(item: model.liveClip(clip), onDone: close, onDelete: onDeleteClip)
             }
         case .move(let clip): MoveToBoardSheet(item: clip)
         case .pro:
@@ -198,12 +206,14 @@ struct ClipRowActions: ViewModifier {
     let item: ClipItem
     let model: IOSAppModel
     let onMove: () -> Void
+    let onDelete: ((UUID) -> Void)?
 
     func body(content: Content) -> some View {
         content
             .swipeActions(edge: .trailing) {
                 Button(role: .destructive) {
                     Task { await model.delete(item) }
+                    onDelete?(item.id)
                 } label: {
                     Label("Delete", systemImage: "trash")
                 }
@@ -237,6 +247,7 @@ struct ClipRowActions: ViewModifier {
                 Divider()
                 Button(role: .destructive) {
                     Task { await model.delete(item) }
+                    onDelete?(item.id)
                 } label: {
                     Label("Delete", systemImage: "trash")
                 }
@@ -275,9 +286,12 @@ struct ClipRowActions: ViewModifier {
 
 extension View {
     func clipRowActions(
-        _ item: ClipItem, model: IOSAppModel, onMove: @escaping () -> Void
+        _ item: ClipItem,
+        model: IOSAppModel,
+        onDelete: ((UUID) -> Void)? = nil,
+        onMove: @escaping () -> Void
     ) -> some View {
-        modifier(ClipRowActions(item: item, model: model, onMove: onMove))
+        modifier(ClipRowActions(item: item, model: model, onMove: onMove, onDelete: onDelete))
     }
 }
 
