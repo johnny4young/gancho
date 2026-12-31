@@ -73,7 +73,10 @@ struct CaptureShell: ViewModifier {
                 model.clipActivity.endIfPasteboardChanged()
                 Task {
                     await model.refreshHints()
-                    await model.drainSharedInbox()
+                    if await model.drainSharedInbox() {
+                        await model.refreshBoards()
+                        await model.search()
+                    }
                 }
             }
             .onReceive(

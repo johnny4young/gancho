@@ -198,12 +198,15 @@ extensions read one copy; this is not cross-device preference synchronization.
 Reading an App Group inbox file no longer removes it. Draining surfaces commit
 the clip and a content-free local delivery receipt in one SQLite transaction
 under an exclusive non-blocking POSIX lock (`<inbox>/.drain.lock`, created with
-`O_NOFOLLOW | O_CLOEXEC` and Class C protection on iOS). The lock is released
-before host foreground enrichment (Vision OCR, titles) runs, and the file is
-acknowledged only after enrichment completes; cancelling before acknowledgment
-leaves the file queued so `inbox_receipt` replays enrichment without duplicating
-the clip or bumping recency. A deleted clip stays deleted. Receipts are not
-linked by cascading deletion and never sync to CloudKit.
+`O_NOFOLLOW | O_CLOEXEC` and Class C protection on iOS). The lock is released before post-commit hooks and host foreground enrichment
+(Vision OCR, titles) run, and the file is acknowledged only after they finish;
+cancelling before acknowledgment leaves the file queued so `inbox_receipt`
+replays enrichment without duplicating the clip or bumping recency. For
+non-image deliveries, post-commit host enrichment is best-effort: if another
+concurrent drain commits and acknowledges the delivery first, its receipt is
+already durable and the file is gone before the host foreground pass runs. A
+deleted clip stays deleted. Receipts are not linked by cascading deletion and
+never sync to CloudKit.
 
 Keyboard, widget, App Intent, and background-refresh drains never run heavy
 host enrichment: image deliveries and files exceeding the extension size cap

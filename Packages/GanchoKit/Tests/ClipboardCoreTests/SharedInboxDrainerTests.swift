@@ -174,8 +174,12 @@ struct SharedInboxDrainerTests {
 
     private func releaseLockHolder(_ process: Process, _ stdinPipe: Pipe) {
         try? stdinPipe.fileHandleForWriting.close()
-        process.waitUntilExit()
+        let deadline = ContinuousClock.now + .seconds(2)
+        while process.isRunning, ContinuousClock.now < deadline {
+            Thread.sleep(forTimeInterval: 0.01)
+        }
         if process.isRunning { process.terminate() }
+        process.waitUntilExit()
     }
 
     @Test("Cross-process flock contention leaves deliveries queued until released")
@@ -270,6 +274,38 @@ struct SharedInboxDrainerTests {
         #expect(report.deferred == 1)
         #expect(seenTexts.withLock { $0 }.contains("small"))
         #expect(try inbox.pendingFileCount() == 1)
+    }
+
+    @Test("maxFileBytes rejects symlink, directory, and missing targets while enforcing exact cap")
+    func maxFileBytesRejectsSpecialFilesAndEnforcesExactCap() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(
+            "inbox-bounded-\(UUID())")
+        let outside = FileManager.default.temporaryDirectory.appendingPathComponent(
+            "inbox-outside-\(UUID()).json")
+        defer {
+            try? FileManager.default.removeItem(at: directory)
+            try? FileManager.default.removeItem(at: outside)
+        }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let inbox = SharedInbox(directory: directory, key: nil)
+        let validBytes = try JSONEncoder().encode(PasteboardCapture(text: "exact"))
+        try validBytes.write(to: outside)
+        try FileManager.default.createSymbolicLink(
+            at: directory.appendingPathComponent("link.json"), withDestinationURL: outside)
+        try FileManager.default.createSymbolicLink(
+            at: directory.appendingPathComponent("missing.json"),
+            withDestinationURL: outside.appendingPathExtension("absent"))
+        try FileManager.default.createDirectory(
+            at: directory.appendingPathComponent("dir.json"), withIntermediateDirectories: false)
+        try validBytes.write(to: directory.appendingPathComponent("exact.json"))
+
+        let exact = try inbox.readPending(maxFileBytes: validBytes.count)
+        #expect(exact.deliveries.count == 1)
+        #expect(exact.deferred == 3)
+
+        let tooSmall = try inbox.readPending(maxFileBytes: validBytes.count - 1)
+        #expect(tooSmall.deliveries.isEmpty)
+        #expect(tooSmall.deferred == 4)
     }
 
     @Test("Four failing older files do not block a newer good delivery")

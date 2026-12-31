@@ -284,15 +284,22 @@ public struct SharedInbox: Sendable {
     }
 
     private func read(_ file: URL, maxFileBytes: Int?) -> FileRead {
-        let values = try? file.resourceValues(
-            forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
-        guard values?.isRegularFile == true, values?.isSymbolicLink != true else {
-            return .unreadable
+        let raw: Data
+        if let maxFileBytes {
+            guard let bounded = Self.readBounded(file, maxFileBytes: maxFileBytes) else {
+                return .unreadable
+            }
+            raw = bounded
+        } else {
+            let values = try? file.resourceValues(
+                forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
+            guard values?.isRegularFile == true, values?.isSymbolicLink != true,
+                let loaded = try? Data(contentsOf: file)
+            else {
+                return .unreadable
+            }
+            raw = loaded
         }
-        if let maxFileBytes, let fileSize = values?.fileSize, fileSize > maxFileBytes {
-            return .unreadable
-        }
-        guard let raw = try? Data(contentsOf: file) else { return .unreadable }
         let data: Data
         if SealedEnvelope.isSealed(raw) {
             guard let key, let opened = try? SealedEnvelope.open(raw, key: key) else {
@@ -315,6 +322,41 @@ public struct SharedInbox: Sendable {
         let id = SHA256.hash(data: identity).map { String(format: "%02x", $0) }.joined()
         return .delivery(
             Delivery(id: id, prepared: prepared, fileName: file.lastPathComponent, digest: digest))
+    }
+
+    private static func readBounded(_ file: URL, maxFileBytes: Int) -> Data? {
+        guard maxFileBytes >= 0 else { return nil }
+        let fd = open(file.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
+        guard fd >= 0 else { return nil }
+        defer { _ = close(fd) }
+        var info = stat()
+        guard fstat(fd, &info) == 0,
+            (info.st_mode & S_IFMT) == S_IFREG,
+            info.st_size >= 0,
+            Int64(info.st_size) <= Int64(maxFileBytes)
+        else { return nil }
+        var data = Data()
+        let chunkLimit = min(64 * 1024, max(1, maxFileBytes))
+        var buffer = [UInt8](repeating: 0, count: chunkLimit)
+        while true {
+            let remaining = maxFileBytes - data.count
+            let toRead = remaining == Int.max ? chunkLimit : min(chunkLimit, remaining + 1)
+            let readCount = buffer.withUnsafeMutableBytes { rawBuffer -> Int in
+                guard let base = rawBuffer.baseAddress else { return -1 }
+                #if canImport(Darwin)
+                    return Darwin.read(fd, base, toRead)
+                #else
+                    return Glibc.read(fd, base, toRead)
+                #endif
+            }
+            if readCount == 0 { return data }
+            if readCount < 0 {
+                if errno == EINTR { continue }
+                return nil
+            }
+            if readCount > remaining { return nil }
+            data.append(contentsOf: buffer[..<readCount])
+        }
     }
 
     /// Call only after an atomic durable insert/receipt or a confirmed receipt

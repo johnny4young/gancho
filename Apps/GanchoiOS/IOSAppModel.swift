@@ -1357,6 +1357,7 @@ final class IOSAppModel {
         var sawNew = false
         var sawExisting = false
         var sawOversized = false
+        var sawChoices = false
 
         func record(_ event: InboxDrainCoordinator.Event) {
             switch event {
@@ -1380,13 +1381,16 @@ final class IOSAppModel {
     /// Captures handed over by the share extension through the App Group.
     /// Foreground mode commits under `.drain.lock`, releases the lock, enriches
     /// (OCR/titles), and only then acknowledges the sealed file.
-    func drainSharedInbox() async {
-        guard store.isDurable, let inboxStore = store as? InboxDrainCoordinator.Store,
+    @discardableResult
+    func drainSharedInbox() async -> Bool {
+        guard !Task.isCancelled,
+            store.isDurable, let inboxStore = store as? InboxDrainCoordinator.Store,
             let key = try? StoreContentKey.load(
                 keychainAccessGroup: KeychainPassphraseStore.iosSharedAccessGroup),
             let inbox = SharedInbox.inAppGroup(key: key)
-        else { return }
-        let coordinator = foregroundInboxCoordinator(inbox: inbox, store: inboxStore)
+        else { return false }
+        let flags = InboxDrainFlags()
+        let coordinator = foregroundInboxCoordinator(inbox: inbox, store: inboxStore, flags: flags)
         let taskID = UUID()
         let task = Task { [weak self] in
             do {
@@ -1404,14 +1408,16 @@ final class IOSAppModel {
             }
         }
         activeInboxDrainCancelers[taskID] = { task.cancel() }
-        await task.value
+        await withTaskCancellationHandler(
+            operation: { await task.value },
+            onCancel: { task.cancel() })
         activeInboxDrainCancelers.removeValue(forKey: taskID)
+        return flags.sawChoices
     }
 
     private func foregroundInboxCoordinator(
-        inbox: SharedInbox, store inboxStore: InboxDrainCoordinator.Store
+        inbox: SharedInbox, store inboxStore: InboxDrainCoordinator.Store, flags: InboxDrainFlags
     ) -> InboxDrainCoordinator {
-        let flags = InboxDrainFlags()
         return InboxDrainCoordinator(
             inbox: inbox,
             drainer: inboxDrainer,
@@ -1466,6 +1472,9 @@ final class IOSAppModel {
                     }
                 }
             },
+            onChoicesApplied: {
+                await MainActor.run { flags.sawChoices = true }
+            },
             onLockChange: { [inboxLockSignal] held in
                 inboxLockSignal.setHeld(held)
             },
@@ -1476,7 +1485,8 @@ final class IOSAppModel {
     /// notes, no Live Activity, no list refreshes. Returns landed count so the
     /// caller can run a second retention pass for newly drained secrets.
     func drainSharedInboxForBackground() async -> Int {
-        guard store.isDurable, let inboxStore = store as? InboxDrainCoordinator.Store,
+        guard !Task.isCancelled,
+            store.isDurable, let inboxStore = store as? InboxDrainCoordinator.Store,
             let key = try? StoreContentKey.loadExisting(
                 keychainAccessGroup: KeychainPassphraseStore.iosSharedAccessGroup),
             let inbox = SharedInbox.inAppGroup(key: key)
@@ -1509,7 +1519,9 @@ final class IOSAppModel {
             (try? await coordinator.drain().acknowledged) ?? 0
         }
         activeInboxDrainCancelers[taskID] = { task.cancel() }
-        let landed = await task.value
+        let landed = await withTaskCancellationHandler(
+            operation: { await task.value },
+            onCancel: { task.cancel() })
         activeInboxDrainCancelers.removeValue(forKey: taskID)
         return landed
     }
@@ -1759,35 +1771,4 @@ struct CaptureStatusNote: Equatable {
 
     let text: String
     let kind: Kind
-}
-
-nonisolated private final class DrainLockSignal: Sendable {
-    private struct State {
-        var held = false
-        var waiters: [CheckedContinuation<Void, Never>] = []
-    }
-
-    private let state = Mutex(State())
-
-    func setHeld(_ held: Bool) {
-        let waiters = state.withLock { current -> [CheckedContinuation<Void, Never>] in
-            current.held = held
-            guard !held else { return [] }
-            let pending = current.waiters
-            current.waiters.removeAll()
-            return pending
-        }
-        for waiter in waiters { waiter.resume() }
-    }
-
-    func waitUntilReleased() async {
-        await withCheckedContinuation { continuation in
-            let resumeNow = state.withLock { current -> Bool in
-                guard current.held else { return true }
-                current.waiters.append(continuation)
-                return false
-            }
-            if resumeNow { continuation.resume() }
-        }
-    }
 }

@@ -6506,15 +6506,39 @@
       "extractionState": "manual",
       "localizations": {
         "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Removed %lld sensitive clips. Shared items are still waiting — open Gancho to finish clearing them."
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Removed %lld sensitive clip. Shared items are still waiting — open Gancho to finish clearing them."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Removed %lld sensitive clips. Shared items are still waiting — open Gancho to finish clearing them."
+                }
+              }
+            }
           }
         },
         "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Se borraron %lld clips sensibles. Todavía hay elementos compartidos pendientes — abre Gancho para terminar de borrarlos."
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Se borró %lld clip sensible. Todavía hay elementos compartidos pendientes — abre Gancho para terminar de borrarlos."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Se borraron %lld clips sensibles. Todavía hay elementos compartidos pendientes — abre Gancho para terminar de borrarlos."
+                }
+              }
+            }
           }
         }
       }

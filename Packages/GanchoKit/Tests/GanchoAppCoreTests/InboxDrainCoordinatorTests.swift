@@ -425,4 +425,98 @@ struct InboxDrainCoordinatorTests {
         #expect(!report.lockedByOtherProcess)
         #expect(try inbox.pendingFileCount() == 0)
     }
+
+    @Test("Config, tier, sync enqueue, and hooks run with .drain.lock released")
+    func slowWorkRunsOutsideDrainLock() async throws {
+        let (root, inbox, store) = try makeFixture()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let lockPath = root.appendingPathComponent("inbox/.drain.lock").path
+        let isLockFree: @Sendable () -> Bool = {
+            let fd = open(lockPath, O_CREAT | O_RDWR | O_CLOEXEC, 0o600)
+            guard fd >= 0 else { return false }
+            defer { _ = close(fd) }
+            let free = flock(fd, LOCK_EX | LOCK_NB) == 0
+            if free { _ = flock(fd, LOCK_UN) }
+            return free
+        }
+
+        try inbox.deposit(
+            .init(
+                capture: PasteboardCapture(text: "unlock-check"), kind: .text,
+                choices: .init(title: "Custom", isPinned: true)))
+        for index in 0..<PinLimits.freeMaxPins {
+            let item = ClipItem(contentHash: "unlock-pin-\(index)", isPinned: true)
+            _ = try await store.insert(item, content: .text("unlock-pin-\(index)"))
+        }
+        let checked = Mutex<[String: Bool]>([:])
+        let record: @Sendable (String) -> Void = { name in
+            let free = isLockFree()
+            checked.withLock { $0[name] = free }
+        }
+        actor LockCheckingSync: SyncEngine {
+            let check: @Sendable () -> Void
+            init(check: @escaping @Sendable () -> Void) { self.check = check }
+            func start() async throws {}
+            func stop() async {}
+            func enqueue(_ items: [ClipItem]) async { check() }
+            func enqueueDeletion(ids: [UUID]) async {}
+            func enqueue(boards: [Pinboard]) async { check() }
+            func enqueueBoardDeletion(ids: [UUID]) async {}
+        }
+        let coord = InboxDrainCoordinator(
+            inbox: inbox,
+            drainer: SharedInboxDrainer(batchSize: 1),
+            store: store,
+            syncEngine: LockCheckingSync(check: { record("sync") }),
+            configurationProvider: { prepared in
+                record("config")
+                return .init(precomputedKind: prepared.kind, tier: .free, intelligence: .init())
+            },
+            resolveConfirmedTier: {
+                record("tier")
+                return .free
+            },
+            hooks: .init(
+                onEvent: { _ in record("event") },
+                onInserted: { _, _ in record("inserted") },
+                onLimitNote: { _ in record("limitNote") },
+                onChoicesApplied: { record("choicesApplied") }))
+        let report = try await coord.drain()
+        #expect(report.acknowledged == 1)
+        let results = checked.withLock { $0 }
+        for stage in ["config", "tier", "sync", "event", "inserted", "limitNote", "choicesApplied"]
+        {
+            #expect(results[stage] == true, "Expected lock free during \(stage)")
+        }
+    }
+
+    @Test("Background drain keeps detected secret sensitive and skips share-sheet title and pin")
+    func secretSkipsShareChoicesOnDrain() async throws {
+        let (root, inbox, store) = try makeFixture()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let token = "sk-" + "abcdefghijklmnopqrstuvwxyz" + "123456"
+        let secret = "OPENAI_API_KEY=" + token
+        try inbox.deposit(
+            .init(
+                capture: PasteboardCapture(text: secret), kind: .text,
+                choices: .init(title: "ShouldSkipTitle", isPinned: true)))
+        let coord = InboxDrainCoordinator(
+            inbox: inbox,
+            drainer: SharedInboxDrainer(batchSize: 1),
+            store: store,
+            syncEngine: NoopSyncEngine(),
+            configurationProvider: { prepared in
+                .init(
+                    detectSecrets: true, precomputedKind: prepared.kind, tier: .pro,
+                    intelligence: .init())
+            },
+            resolveConfirmedTier: { .pro },
+            deferHostEnrichment: true)
+        let report = try await coord.drain()
+        #expect(report.acknowledged == 1)
+        let saved = try #require(try await store.items(offset: 0, limit: 10).first)
+        #expect(saved.isSensitive)
+        #expect(saved.title.isEmpty)
+        #expect(!saved.isPinned)
+    }
 }

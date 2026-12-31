@@ -79,11 +79,18 @@ public actor SharedInboxDrainer {
             })
     }
 
+    private struct DrainHooks: Sendable {
+        let onLockChange: (@Sendable (Bool) -> Void)?
+        let beforeLock: (@Sendable (SharedInbox.Delivery) async -> Void)?
+        let afterUnlock: (@Sendable (SharedInbox.Delivery) async -> Void)?
+    }
+
     /// A call that arrives mid-drain returns `isBusy` and makes the running
     /// drain sweep again, so a deposit after its scan is not left for later.
     public func drain(
         _ inbox: SharedInbox,
         onLockChange: (@Sendable (Bool) -> Void)? = nil,
+        beforeLock: (@Sendable (SharedInbox.Delivery) async -> Void)? = nil,
         commit: @Sendable (SharedInbox.Delivery) async throws -> CommitDisposition,
         afterUnlock: (@Sendable (SharedInbox.Delivery) async -> Void)? = nil
     ) async throws -> Report {
@@ -95,12 +102,13 @@ public actor SharedInboxDrainer {
         running = true
         defer { running = false }
         let deadline = timeBudget.map { ContinuousClock.now + $0 }
+        let hooks = DrainHooks(
+            onLockChange: onLockChange, beforeLock: beforeLock, afterUnlock: afterUnlock)
         var report = Report()
         repeat {
             rerunRequested = false
             let shouldContinue = try await sweep(
-                inbox, deadline: deadline, onLockChange: onLockChange,
-                commit: commit, afterUnlock: afterUnlock, into: &report)
+                inbox, deadline: deadline, hooks: hooks, commit: commit, into: &report)
             guard shouldContinue else { break }
         } while rerunRequested && !reachedLimit(report, deadline: deadline)
         return report
@@ -117,9 +125,8 @@ public actor SharedInboxDrainer {
     private func sweep(
         _ inbox: SharedInbox,
         deadline: ContinuousClock.Instant?,
-        onLockChange: (@Sendable (Bool) -> Void)?,
+        hooks: DrainHooks,
         commit: @Sendable (SharedInbox.Delivery) async throws -> CommitDisposition,
-        afterUnlock: (@Sendable (SharedInbox.Delivery) async -> Void)?,
         into report: inout Report
     ) async throws -> Bool {
         var cursor: SharedInbox.Cursor?
@@ -139,23 +146,65 @@ public actor SharedInboxDrainer {
                     return false
                 }
                 let ok = try await process(
-                    delivery, in: inbox, onLockChange: onLockChange,
-                    commit: commit, afterUnlock: afterUnlock, into: &report)
+                    delivery, in: inbox, hooks: hooks, commit: commit, into: &report)
                 guard ok else { return false }
             }
         } while cursor != nil
         return true
     }
 
+    private enum LockCommitResult {
+        case committed(CommitDisposition)
+        case failedContinue
+        case stop
+    }
+
     private func process(
+        _ delivery: SharedInbox.Delivery,
+        in inbox: SharedInbox,
+        hooks: DrainHooks,
+        commit: @Sendable (SharedInbox.Delivery) async throws -> CommitDisposition,
+        into report: inout Report
+    ) async throws -> Bool {
+        if let beforeLock = hooks.beforeLock {
+            await beforeLock(delivery)
+            guard !Task.isCancelled else { return false }
+        }
+        let disposition: CommitDisposition
+        switch try await commitWithLock(
+            delivery, in: inbox, onLockChange: hooks.onLockChange, commit: commit, into: &report)
+        {
+        case .committed(let value):
+            disposition = value
+        case .failedContinue:
+            return true
+        case .stop:
+            return false
+        }
+        switch disposition {
+        case .deferDelivery:
+            report.deferred += 1
+        case .acknowledge:
+            guard !Task.isCancelled else { return false }
+            if let afterUnlock = hooks.afterUnlock {
+                await afterUnlock(delivery)
+                guard !Task.isCancelled else { return false }
+            }
+            do {
+                try inbox.acknowledge(delivery)
+                report.acknowledged += 1
+            } catch { report.undeletable += 1 }
+        }
+        return true
+    }
+
+    private func commitWithLock(
         _ delivery: SharedInbox.Delivery,
         in inbox: SharedInbox,
         onLockChange: (@Sendable (Bool) -> Void)?,
         commit: @Sendable (SharedInbox.Delivery) async throws -> CommitDisposition,
-        afterUnlock: (@Sendable (SharedInbox.Delivery) async -> Void)?,
         into report: inout Report
-    ) async throws -> Bool {
-        let disposition: CommitDisposition
+    ) async throws -> LockCommitResult {
         do {
             let lock = try inbox.acquireDrainLock()
             onLockChange?(true)
@@ -169,30 +218,15 @@ public actor SharedInboxDrainer {
             onLockChange?(false)
             switch commitResult {
             case .success(let value):
-                disposition = value
+                return .committed(value)
             case .failure:
-                guard !Task.isCancelled else { return false }
+                guard !Task.isCancelled else { return .stop }
                 report.failed += 1
-                return true
+                return .failedContinue
             }
         } catch SharedInbox.DrainLockError.contended {
             report.lockedByOtherProcess = true
-            return false
+            return .stop
         }
-        switch disposition {
-        case .deferDelivery:
-            report.deferred += 1
-        case .acknowledge:
-            guard !Task.isCancelled else { return false }
-            if let afterUnlock {
-                await afterUnlock(delivery)
-                guard !Task.isCancelled else { return false }
-            }
-            do {
-                try inbox.acknowledge(delivery)
-                report.acknowledged += 1
-            } catch { report.undeletable += 1 }
-        }
-        return true
     }
 }

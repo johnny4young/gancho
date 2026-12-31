@@ -74,4 +74,63 @@ struct ExpiringActivityBridgeTests {
         #expect(result == .unavailable)
         #expect(!ran.withLock { $0 })
     }
+
+    @Test("Caller task cancellation propagates to the running operation")
+    func callerCancellationPropagates() async {
+        let bridge = ExpiringActivityBridge(
+            runner: ScriptedExpiringActivityRunner(mode: .normal))
+        let entered = Mutex(false)
+        let sawCancel = Mutex(false)
+        let task = Task {
+            await bridge.run(reason: "test") {
+                entered.withLock { $0 = true }
+                do {
+                    try await Task.sleep(for: .milliseconds(400))
+                } catch {
+                    sawCancel.withLock { $0 = Task.isCancelled }
+                }
+                return Task.isCancelled
+            }
+        }
+        while !entered.withLock({ $0 }) {
+            try? await Task.sleep(for: .milliseconds(5))
+        }
+        task.cancel()
+        let result = await task.value
+        #expect(sawCancel.withLock { $0 })
+        #expect(result == .completed(true))
+    }
+
+    @Test("Expiration arriving before task storage still cancels the task")
+    func expirationBeforeTaskStoreCancelsImmediately() async {
+        final class CallbackBox: Sendable {
+            let block = Mutex<(@Sendable (Bool) -> Void)?>(nil)
+        }
+        struct CapturingRunner: ExpiringActivityRunning {
+            let box: CallbackBox
+            func performExpiringActivity(
+                withReason reason: String,
+                using block: @escaping @Sendable (Bool) -> Void
+            ) {
+                box.block.withLock { $0 = block }
+                block(false)
+            }
+        }
+        let callbacks = CallbackBox()
+        let bridge = ExpiringActivityBridge(
+            runner: CapturingRunner(box: callbacks),
+            beforeTaskStore: {
+                let expire = callbacks.block.withLock { $0 }
+                expire?(true)
+            })
+        let result = await bridge.run(reason: "test") {
+            do {
+                try await Task.sleep(for: .seconds(5))
+                return false
+            } catch {
+                return Task.isCancelled
+            }
+        }
+        #expect(result == .completed(true))
+    }
 }
