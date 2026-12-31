@@ -603,8 +603,7 @@ public final class GRDBClipboardStore: ClipboardStore, ClipImporting {
                     + "SELECT id, ? FROM clip "
                     + "WHERE isSensitive = 1 AND syncSystemFields IS NOT NULL",
                 arguments: [Date()])
-            try db.execute(sql: "DELETE FROM clip WHERE isSensitive = 1")
-            return (db.changesCount, candidates)
+            return (try SQLiteHygiene.deleteClips(where: "isSensitive = 1", in: db), candidates)
         }
         _ = try await removeBlobsIfOrphaned(blobCandidates)
         return removed

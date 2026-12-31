@@ -48,9 +48,8 @@ public struct RetentionEngine: Sendable {
                         + "SELECT id, ? FROM clip "
                         + "WHERE syncSystemFields IS NOT NULL AND " + predicate,
                     arguments: StatementArguments([now]) + arguments)
-                try db.execute(
-                    sql: "DELETE FROM clip WHERE " + predicate, arguments: arguments)
-                return db.changesCount
+                return try SQLiteHygiene.deleteClips(
+                    where: predicate, arguments: arguments, in: db)
             }
 
             // 1. Per-item explicit expiry.

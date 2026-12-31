@@ -195,8 +195,23 @@ enum GanchoDatabaseMigrator {
         migrator.registerMigration(Identifier.ftsSecureDelete.rawValue) { db in
             // Without this, deleted terms stay in the FTS5 shadow tables until
             // a segment merge.
+            try SQLiteHygiene.setFTSSecureDelete(true, in: db)
+            // GRDB's trigger reindexes on every clip update, and each reindex now
+            // pays for the scrub. Same name, so GRDB can still drop it.
             try db.execute(
-                sql: "INSERT INTO clip_fts(clip_fts, rank) VALUES('secure-delete', 1)")
+                sql: """
+                    DROP TRIGGER __clip_fts_au;
+                    CREATE TRIGGER __clip_fts_au
+                    AFTER UPDATE OF title, preview, contentText ON clip
+                    WHEN old.title IS NOT new.title OR old.preview IS NOT new.preview
+                        OR old.contentText IS NOT new.contentText
+                    BEGIN
+                        INSERT INTO clip_fts(clip_fts, rowid, title, preview, contentText)
+                        VALUES('delete', old.rowid, old.title, old.preview, old.contentText);
+                        INSERT INTO clip_fts(rowid, title, preview, contentText)
+                        VALUES (new.rowid, new.title, new.preview, new.contentText);
+                    END
+                    """)
         }
     }
 
