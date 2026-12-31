@@ -1,6 +1,9 @@
+import CoreGraphics
 import Foundation
 import GRDB
+import ImageIO
 import Testing
+import UniformTypeIdentifiers
 
 @testable import GanchoKit
 
@@ -498,5 +501,54 @@ extension ArchivedStoreMergeSafetyTests {
         let summary = try await merge(fixture)
         #expect(summary.skippedSensitive == 0)
         #expect(try await fixture.live.item(id: secretID) != nil)
+    }
+
+    @Test("A verified live blob skips rewriting, fsyncing, and re-warming its thumbnail")
+    func liveBlobSkipsRewriteAndFsync() async throws {
+        let context = try #require(
+            CGContext(
+                data: nil, width: 4, height: 4, bitsPerComponent: 8, bytesPerRow: 0,
+                space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        let cgImage = try #require(context.makeImage())
+        let pngBuffer = NSMutableData()
+        let destination = try #require(
+            CGImageDestinationCreateWithData(
+                pngBuffer, UTType.png.identifier as CFString, 1, nil))
+        CGImageDestinationAddImage(destination, cgImage, nil)
+        #expect(CGImageDestinationFinalize(destination))
+        let pngData = pngBuffer as Data
+        let hash = GanchoArchive.sha256(pngData)
+
+        let fixture = try await makeFixture { archived in
+            _ = try await archived.insert(
+                ClipItem(createdAt: now, kind: .image, preview: "png", contentHash: "png"),
+                content: .binary(data: pngData, typeIdentifier: "public.png"))
+        }
+        defer { try? FileManager.default.removeItem(at: fixture.directory) }
+
+        _ = try await fixture.live.insert(
+            ClipItem(createdAt: now, kind: .image, preview: "png", contentHash: "png"),
+            content: .binary(data: pngData, typeIdentifier: "public.png"))
+
+        let blobsDir = fixture.live.blobsForMaintenance.directory
+        let liveBlob = blobsDir.appendingPathComponent(hash)
+        let cachedThumbnail = blobsDir.appendingPathComponent("thumbnails/\(hash).png")
+        try #require(FileManager.default.fileExists(atPath: cachedThumbnail.path))
+        try FileManager.default.removeItem(at: cachedThumbnail)
+
+        try FileManager.default.setAttributes(
+            [.posixPermissions: 0o400], ofItemAtPath: liveBlob.path)
+        defer {
+            try? FileManager.default.setAttributes(
+                [.posixPermissions: 0o600], ofItemAtPath: liveBlob.path)
+        }
+
+        let summary = try await merge(fixture)
+        #expect(summary.damagedBlobs == 0)
+        #expect(summary.insertedClips == 2)
+        #expect(summary.skippedDuplicates == 1)
+        #expect(!FileManager.default.fileExists(atPath: cachedThumbnail.path))
+        #expect(!isOffered(fixture))
     }
 }

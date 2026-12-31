@@ -401,12 +401,13 @@ extension ArchivedStoreRecovery {
             try autoreleasepool {
                 // The store comes first: a picture it already has needs no archive.
                 var (status, plaintext) = readBlob(hash, in: folder, from: [target])
-                if plaintext == nil {
+                let cameFromArchive = plaintext == nil
+                if cameFromArchive {
                     (status, plaintext) = readBlob(hash, in: folder, from: sources)
                     if plaintext != nil { copied.append(hash) }
                 }
                 statuses[hash] = status
-                guard let plaintext else { return }
+                guard cameFromArchive, let plaintext else { return }
                 try target.write(plaintext)
                 let written = try FileHandle(
                     forWritingTo: target.directory.appendingPathComponent(hash))
@@ -414,7 +415,7 @@ extension ArchivedStoreRecovery {
                 try written.synchronize()
             }
         }
-        if statuses.values.contains(.ok) {
+        if !copied.isEmpty {
             try StoreGenerationRecovery.synchronizeDirectory(target.directory)
         }
 
