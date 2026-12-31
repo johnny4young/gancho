@@ -192,7 +192,7 @@ struct MigrationImportView: View {
             document,
             sourceName: sourceName,
             configuration: .init(
-                retentionPolicy: model.retentionPolicy,
+                retentionPolicy: RetentionPolicy.effectivePolicyForRestore(in: model.defaults),
                 detectSecrets: model.intelligence.detectSecrets,
                 tier: model.tier),
             store: model.migrationStore)
@@ -203,10 +203,12 @@ struct MigrationImportView: View {
         phase = .importing
         operation = Task { @MainActor in
             do {
-                let summary = try await coordinator.execute(
-                    plan,
-                    store: model.migrationStore,
-                    syncEngine: model.syncController.engine)
+                let summary = try await model.withRestorePolicy { _ in
+                    try await coordinator.execute(
+                        plan,
+                        store: model.migrationStore,
+                        syncEngine: model.syncController.engine)
+                }
                 await model.refreshRecents()
                 model.notifyStoreChanged(for: .clips)
                 phase = .complete(summary)

@@ -293,7 +293,7 @@ struct RetentionBootstrapTests {
     /// the way the Mac model does. Returns the mirrored policy.
     private func failRestore(
         in defaults: UserDefaults, keepingForever: Bool = false, syncIsOn: Bool = false,
-        during: () -> Void = {}
+        during: () async -> Void = {}
     ) async -> RetentionPolicy {
         var mirrored = RetentionPolicy.load(from: defaults)
         await #expect(throws: RestoreFailed.self) {
@@ -306,7 +306,7 @@ struct RetentionBootstrapTests {
                 { policy in
                     #expect(RetentionPolicy.load(from: defaults) == policy)
                     #expect(policy.global == (keepingForever ? .never : .year))
-                    during()
+                    await during()
                     throw RestoreFailed()
                 })
         }
@@ -340,16 +340,55 @@ struct RetentionBootstrapTests {
         #expect(!RetentionPolicy.isAutoAssignedDefault(in: defaults))
     }
 
-    @Test("A limit chosen while a failing restore runs stays")
-    func limitChosenDuringRestoreStays() async throws {
+    @Test(
+        "A limit saved while a failing restore runs stays, even the one it promoted to",
+        arguments: [RetentionPolicy.Window.week, .year])
+    func limitChosenDuringRestoreStays(window: RetentionPolicy.Window) async throws {
         let (defaults, suite) = try makeDefaults()
         defer { defaults.removePersistentDomain(forName: suite) }
         RetentionPolicy.bootstrapIfNeeded(in: defaults, storeDirectory: nil)
 
         _ = await failRestore(in: defaults) {
-            RetentionPolicy(global: .week).save(to: defaults)
+            RetentionPolicy(global: window).save(to: defaults)
         }
-        #expect(RetentionPolicy.load(from: defaults).global == .week)
+        #expect(RetentionPolicy.load(from: defaults).global == window)
+        #expect(!RetentionPolicy.isAutoAssignedDefault(in: defaults))
+    }
+
+    @Test("A failed restore keeps the promotion an overlapping restore used")
+    func overlappingRestoreKeepsPromotion() async throws {
+        let (defaults, suite) = try makeDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        RetentionPolicy.bootstrapIfNeeded(in: defaults, storeDirectory: nil)
+
+        let mirrored = await failRestore(in: defaults) {
+            let used = await RetentionPolicy.withRestorePolicy(
+                in: defaults, syncIsOn: { false }, { $0.global })
+            #expect(used == .year)
+        }
+        #expect(mirrored.global == .year)
+        #expect(RetentionPolicy.load(from: defaults).global == .year)
+        #expect(!RetentionPolicy.isAutoAssignedDefault(in: defaults))
+    }
+
+    @Test("A scheduled restore promotes the default at launch, before the store opens")
+    func scheduledRestorePromotesAtLaunch() throws {
+        let (defaults, suite) = try makeDefaults()
+        let dir = try makeTempDir()
+        defer {
+            defaults.removePersistentDomain(forName: suite)
+            try? FileManager.default.removeItem(at: dir)
+        }
+        RetentionPolicy.bootstrapIfNeeded(in: defaults, storeDirectory: dir)
+        #expect(
+            RetentionPolicy.bootstrapIfNeeded(in: defaults, storeDirectory: dir).global == .month,
+            "a plain relaunch keeps the default")
+
+        try Data("{}".utf8).write(
+            to: dir.appendingPathComponent(ArchivedStoreRecovery.pendingRestoreJournalName))
+        let launched = RetentionPolicy.bootstrapIfNeeded(in: defaults, storeDirectory: dir)
+        #expect(launched.global == .year)
+        #expect(RetentionPolicy.load(from: defaults).global == .year)
         #expect(!RetentionPolicy.isAutoAssignedDefault(in: defaults))
     }
 

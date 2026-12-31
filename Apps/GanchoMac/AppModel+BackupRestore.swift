@@ -6,8 +6,8 @@ import GanchoKit
 /// Restoring runs on the model, not in Settings, so the question about older
 /// clips still arrives after that window closes or shows another section.
 extension AppModel {
-    /// Runs a restore under the policy it needs; a failure brings the previous
-    /// history limit back.
+    /// Runs a restore or an import under the policy it needs; a failure brings
+    /// the previous history limit back.
     func withRestorePolicy<T>(
         keepingForever: Bool = false, _ work: (RetentionPolicy) async throws -> T
     ) async rethrows -> T {

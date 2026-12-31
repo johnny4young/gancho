@@ -23,9 +23,10 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
   by up to 30 minutes. Tokens already in your history that you have not kept
   expire 30 minutes after the update.
 - **New installs keep history for 30 days** (macOS, iOS) instead of 1 year. An
-  existing install keeps its current limit, and a limit you chose never changes.
-  A new install that still has the default goes to 1 year when you turn on iCloud
-  sync or restore a backup, so older clips are not deleted.
+  existing install keeps its current limit. A new install that still has the
+  default goes to 1 year when you turn on iCloud sync, restore a backup or import
+  clips from another app, so older clips are not deleted. If you want 30 days
+  after that, choose it again in **Settings > Retention** on the Mac.
 
 ### Fixed
 

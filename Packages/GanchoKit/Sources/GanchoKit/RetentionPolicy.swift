@@ -111,6 +111,8 @@ public struct RetentionPolicy: Sendable, Equatable, Codable {
 
     private static let defaultsKey = "retention-policy"
     static let autoAssignedDefaultKey = "retention-policy-auto-assigned-default"
+    /// Names the restore that last set the policy; any other save clears it.
+    private static let restoreClaimKey = "retention-policy-restore-claim"
 
     private static func hasSavedPolicy(in defaults: UserDefaults) -> Bool {
         defaults.data(forKey: defaultsKey) != nil
@@ -143,7 +145,7 @@ public struct RetentionPolicy: Sendable, Equatable, Codable {
 
     /// True when the stored policy was assigned automatically on a fresh
     /// install and has not yet been customized or promoted for sync/restore.
-    static func isAutoAssignedDefault(in defaults: UserDefaults) -> Bool {
+    public static func isAutoAssignedDefault(in defaults: UserDefaults) -> Bool {
         defaults.bool(forKey: autoAssignedDefaultKey)
     }
 
@@ -172,10 +174,11 @@ public struct RetentionPolicy: Sendable, Equatable, Codable {
         save(to: defaults, autoAssigned: keepAutoAssigned)
     }
 
-    private func save(to defaults: UserDefaults, autoAssigned: Bool) {
+    func save(to defaults: UserDefaults, autoAssigned: Bool) {
         guard let data = try? JSONEncoder().encode(self) else { return }
         defaults.set(data, forKey: Self.defaultsKey)
         defaults.set(autoAssigned, forKey: Self.autoAssignedDefaultKey)
+        defaults.removeObject(forKey: Self.restoreClaimKey)
     }
 
     /// Copies a persisted policy from `legacy` to `shared` only when `legacy`
@@ -194,7 +197,9 @@ public struct RetentionPolicy: Sendable, Equatable, Codable {
     }
 
     /// Runs at launch BEFORE the store database file is created.
-    /// - Keeps any already-saved policy untouched.
+    /// - Keeps any already-saved policy, promoting an untouched fresh-install
+    ///   default when a scheduled restore is about to run. Waiting for the store
+    ///   to open would lose the promotion if that open failed.
     /// - Pins `.year` for existing installs (`gancho.sqlite` already on disk).
     /// - Assigns `.month` for brand-new local installs, flagged as auto-assigned
     ///   so enabling iCloud sync or restoring a backup promotes it to `.year`
@@ -206,6 +211,9 @@ public struct RetentionPolicy: Sendable, Equatable, Codable {
         fileManager: FileManager = .default
     ) -> RetentionPolicy {
         if hasSavedPolicy(in: defaults) {
+            if let storeDirectory, ArchivedStoreRecovery.hasPendingRestore(in: storeDirectory) {
+                promoteAutoAssignedDefaultIfNeeded(in: defaults)
+            }
             return load(from: defaults)
         }
         let existingStorePresent =
@@ -251,13 +259,14 @@ public struct RetentionPolicy: Sendable, Equatable, Codable {
         return policy
     }
 
-    /// Runs a restore under the policy it needs: an untouched fresh-install
-    /// default promoted to 1 year, or no limit with `keepingForever`. `didChange`
-    /// mirrors each change for a shell that holds the policy in memory.
+    /// Runs a restore or an import under the policy it needs: an untouched
+    /// fresh-install default promoted to 1 year, or no limit with
+    /// `keepingForever`. `didChange` mirrors each change for a shell that holds
+    /// the policy in memory.
     ///
-    /// A failure brings the previous policy back unless it changed meanwhile. The
-    /// promotion stays when `syncIsOn`: the 30-day default would delete the older
-    /// history sync brought in, on every device.
+    /// A failure brings the previous policy back unless another restore or any
+    /// save touched it meanwhile. The promotion stays when `syncIsOn`: the 30-day
+    /// default would delete the older history sync brought in, on every device.
     public static func withRestorePolicy<T>(
         in defaults: UserDefaults,
         keepingForever: Bool = false,
@@ -269,13 +278,18 @@ public struct RetentionPolicy: Sendable, Equatable, Codable {
         let previous = load(from: defaults)
         let promoted = effectivePolicyForRestore(in: defaults)
         let policy = keepingForever ? promoted.keepingHistoryForever() : promoted
-        guard policy != previous else { return try await work(policy) }
-        didChange(policy)
-        policy.save(to: defaults)
+        if policy != previous {
+            didChange(policy)
+            policy.save(to: defaults)
+        }
+        // Claimed even when nothing changed, so an overlapping restore that fails
+        // does not bring back a limit this one relies on.
+        let claim = UUID().uuidString
+        defaults.set(claim, forKey: restoreClaimKey)
         do {
             return try await work(policy)
         } catch {
-            if load(from: defaults) == policy {
+            if policy != previous, defaults.string(forKey: restoreClaimKey) == claim {
                 let rollback = syncIsOn() ? promoted : previous
                 didChange(rollback)
                 // After `didChange`, whose own save clears the marker.

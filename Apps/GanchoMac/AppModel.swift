@@ -406,11 +406,8 @@ final class AppModel {
         // Decide fresh-install vs existing-store retention BEFORE opening the
         // store, which creates `gancho.sqlite` on a fresh launch. Test launches
         // never write it.
-        let isProduction = storeRequest == .production
-        let hadPendingRestore =
-            isProduction && ArchivedStoreRecovery.hasPendingRestore(in: directory)
-        var launchRetention =
-            isProduction
+        let launchRetention =
+            storeRequest == .production
             ? RetentionPolicy.bootstrapIfNeeded(in: appDefaults, storeDirectory: directory)
             : RetentionPolicy.load(from: appDefaults)
         let opened = StoreBootstrap.open(
@@ -420,12 +417,6 @@ final class AppModel {
                 throwawayIsEncrypted: true,
                 throwawayDirectoryPrefix: "gancho-uitest-store"))
         let grdb = opened.durable
-        if hadPendingRestore, grdb != nil,
-            !ArchivedStoreRecovery.hasPendingRestore(in: directory),
-            let promoted = RetentionPolicy.promoteAutoAssignedDefaultIfNeeded(in: appDefaults)
-        {
-            launchRetention = promoted
-        }
         // MCP config follows the store: into the throwaway directory for a UI
         // test, into a scratch directory when there is no store at all, and
         // beside the real database otherwise. `opened.directory` reports the
@@ -2836,6 +2827,7 @@ final class AppModel {
     func settingsSnapshot() -> SettingsSnapshot {
         SettingsSnapshot(
             retention: retentionPolicy,
+            retentionIsDefault: RetentionPolicy.isAutoAssignedDefault(in: defaults),
             capturePreferencesJSON: (try? JSONEncoder().encode(preferences)) ?? Data(),
             appSettings: panelDisplaySettings.appSettings.merging([
                 "panel-position": panel.position.rawValue,
@@ -2852,9 +2844,7 @@ final class AppModel {
     }
 
     func apply(_ snapshot: SettingsSnapshot) {
-        retentionPolicy = snapshot.retention
-        // Imported snapshots carry an explicit policy, not a fresh-install default.
-        retentionPolicy.save(to: defaults)
+        retentionPolicy = snapshot.applyRetention(to: defaults)
         if let prefs = try? JSONDecoder().decode(
             CapturePreferences.self, from: snapshot.capturePreferencesJSON)
         {
