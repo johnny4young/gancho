@@ -230,6 +230,7 @@ release-check: warnings-check ## Verify release metadata/version sync before tag
 	./scripts/check-version-sync.sh
 	./scripts/check-product-truth.sh
 	./scripts/test-release-polar-guards.sh
+	./scripts/test-finalize-app-signing.sh
 
 package-macos: release-check project ## Build and package the macOS Release app as dist/Gancho-<version>.zip
 	./scripts/package-macos-zip.sh

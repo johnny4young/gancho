@@ -442,7 +442,8 @@ executable requests the com.apple.security.get-task-allow entitlement`.**
 the bundle — the app and the embedded `gancho-cli` — and
 notarization rejects all of them. Passing `ENABLE_GET_TASK_ALLOW=NO` does **not**
 affect the `build` action (only `archive`, whose export path has its own
-problems). `package-macos-dmg.sh` therefore strips the entitlement after the
+problems). `scripts/finalize-app-signing.sh` (used by `package-macos-dmg.sh` and
+signed `package-macos-zip.sh` builds) therefore strips the entitlement after the
 build and re-signs inside-out, re-sealing the app last. When removing it with
 `plutil -remove`, escape the dots — `'com\.apple\.security\.get-task-allow'` —
 because plutil treats `.` as a key-path level separator, so the unescaped key

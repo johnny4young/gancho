@@ -184,7 +184,10 @@ Sparkle is not an SPM dependency: `scripts/fetch-sparkle.sh` downloads the
 release tarball and verifies a pinned SHA-256. Updating = new version + new
 checksum in that script (the canary's `SPARKLE` pin cross-checks it), then the
 signed direct-download DMG must build with re-signed helpers and pass
-`codesign --verify --deep --strict` before merging.
+`codesign --verify --deep --strict` before merging. Both `package-macos-dmg.sh`
+and signed `package-macos-zip.sh` builds invoke `scripts/finalize-app-signing.sh`
+to re-sign auxiliary executables and Sparkle's nested helpers inside-out and
+verify that they match the host app's non-adhoc `TeamIdentifier`.
 
 ## Bundled typefaces
 
@@ -231,6 +234,44 @@ pyftsubset "$FONTS/InstrumentSerif-Regular.ttf" --unicodes="$RANGE" --layout-fea
 ```
 
 ## December 2026 storage stack refresh
+
+### Sparkle 2.11.1 → 2.11.2
+
+[The release](https://github.com/sparkle-project/Sparkle/releases/tag/2.11.2)
+addresses `GHSA-x8vx-9cjg-vr2f` (high severity: local privilege escalation to
+root code execution when `Autoupdate` has no Team ID — unsigned or ad-hoc signed —
+and runs in the system domain). Even on 2.11.2, elevated-privilege updates of
+apps installed in user-writable parent folders remain a residual risk; keep apps
+in admin/root-controlled folders (`/Applications`). It also bundles `#3004`,
+`#2998` (delta creation hang), `#3003` (`loadUnaligned` in `generate_appcast`),
+`#3002` (`NSLock` in `generate_appcast`), and `#2990` (exact match for
+code-signing extended attributes).
+
+The download pin, published SHA-256 digest
+(`5bf1bedbee125ed4de7fa2499969976ba5bd8e2a5bd0c2e3a6ad8757178ac528`), and canary
+pin moved together in `scripts/fetch-sparkle.sh` and `scripts/upstream-pins.env`.
+Nested helpers remain the same four binaries (`Downloader.xpc`, `Installer.xpc`,
+`Autoupdate`, `Updater.app`), still shipped ad-hoc upstream.
+
+Helper re-signing and `get-task-allow` stripping now live in
+`scripts/finalize-app-signing.sh`, shared by `package-macos-dmg.sh` and signed
+`package-macos-zip.sh` builds. It fails closed on entitlement read, lint, or
+removal errors, rejects missing Sparkle helpers, and verifies that the host app,
+`Sparkle.framework`, and all four nested helpers share the same non-adhoc
+`TeamIdentifier`. For `package-macos-zip.sh`, Sparkle is only compiled behind
+`GANCHO_DIRECT_DOWNLOAD` (enabled by `package-macos-dmg.sh`), so ZIP helper
+re-signing is defense in depth and a notarization fix; unsigned development ZIP
+builds still carry ad-hoc helpers. Signed `package-macos-zip.sh` builds without
+a provisioning profile still fail in `xcodebuild` (exit 65) because
+`Apps/GanchoMac/Gancho.entitlements` requests iCloud and Push Notifications.
+
+The [Sparkle](#sparkle) merge gate passed on December 31, 2026: a Developer
+ID-signed direct-download DMG built from this change (not notarized) passed
+`codesign --verify --deep --strict --verbose=2`, and `codesign -dvv` reported
+`TeamIdentifier=JGWX5ZT2N2` with `flags=0x10000(runtime)` and no ad-hoc
+signature on `Gancho.app`, `Sparkle.framework`, and all four nested helpers.
+`codesign -d --entitlements :- Gancho.app` confirmed no `get-task-allow` with
+production CloudKit/APS entitlements intact.
 
 ### Sparkle 2.11.0 → 2.11.1
 
