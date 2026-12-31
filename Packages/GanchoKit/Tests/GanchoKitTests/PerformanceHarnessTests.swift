@@ -603,7 +603,7 @@ struct ListContentIsolationTests {
         let recorder = SQLRecorder()
         var configuration = Configuration()
         configuration.prepareDatabase { db in
-            db.trace { recorder.record("\($0)") }
+            db.trace { recorder.record($0.expandedDescription) }
         }
         let store = GRDBClipboardStore(
             writer: try DatabaseQueue(configuration: configuration),
@@ -702,7 +702,11 @@ struct ListContentIsolationTests {
         let found = try await store.search(ClipSearchQuery(text: "BodyNeedle"), limit: 50)
         #expect(found.map(\.id) == [item.id])
         let trace = recorder.drain()
-        #expect(trace.contains { $0.contains("substr(clip.contentText") })
+        #expect(
+            trace.contains {
+                $0.contains("substr(clip.contentText")
+                    && $0.contains("LIMIT \(GRDBClipboardStore.substringScanCeiling)")
+            })
     }
 }
 

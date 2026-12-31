@@ -15,13 +15,18 @@ extension GRDBClipboardStore {
         let raw: String
         /// Lowercased ASCII bytes when `raw` is pure ASCII; nil otherwise.
         let lowerASCIIBytes: [UInt8]?
+        /// KMP longest-prefix-suffix table precomputed once per ASCII token.
+        let lps: [Int]
 
         init(_ raw: String) {
             self.raw = raw
             if raw.utf8.allSatisfy({ $0 < 0x80 }) {
-                self.lowerASCIIBytes = raw.utf8.map(foldASCII)
+                let bytes = raw.utf8.map(foldASCII)
+                self.lowerASCIIBytes = bytes
+                self.lps = computeKMPPrefixTable(bytes)
             } else {
                 self.lowerASCIIBytes = nil
+                self.lps = []
             }
         }
     }
@@ -59,10 +64,10 @@ extension GRDBClipboardStore {
         else { return [] }
 
         let tokens = rawTokens.map(SearchToken.init)
-        let (sql, arguments) = substringScanSQL(for: query)
+        let (sql, arguments) = substringScanSQL(for: query, idColumn: "clip.id AS id")
         var matchedIDs: [String] = []
         let cursor = try Row.fetchCursor(db, sql: sql, arguments: arguments)
-        while let row = try cursor.next(), matchedIDs.count < limit {
+        while matchedIDs.count < limit, let row = try cursor.next() {
             let rowID: String = row["id"]
             if excludedIDs.contains(rowID) { continue }
             if matchesAllTokens(tokens, row: row, query: query) {
@@ -81,79 +86,62 @@ extension GRDBClipboardStore {
         else { return 0 }
 
         let tokens = rawTokens.map(SearchToken.init)
-        let (sql, arguments) = substringCountSQL(for: query, ftsMatch: ftsMatch)
-        var total = 0
+        let (sql, arguments) = substringScanSQL(for: query, idColumn: "clip.rowid AS clipRowID")
+        var matchedRowIDs: [Int64] = []
+        var minRowID = Int64.max
+        var maxRowID = Int64.min
         let cursor = try Row.fetchCursor(db, sql: sql, arguments: arguments)
         while let row = try cursor.next() {
             if matchesAllTokens(tokens, row: row, query: query) {
-                total += 1
+                let rowID: Int64 = row["clipRowID"]
+                matchedRowIDs.append(rowID)
+                if rowID < minRowID { minRowID = rowID }
+                if rowID > maxRowID { maxRowID = rowID }
             }
         }
-        return total
+        guard !matchedRowIDs.isEmpty else { return 0 }
+
+        // Bound FTS5 exclusion to the matched rowid span instead of materializing
+        // every FTS hit with NOT IN or re-running FTS5 per row with NOT EXISTS.
+        let ftsRowIDs = try Set(
+            Int64.fetchAll(
+                db,
+                sql: """
+                    SELECT rowid FROM clip_fts
+                    WHERE clip_fts MATCH ? AND rowid >= ? AND rowid <= ?
+                    """,
+                arguments: [ftsMatch, minRowID, maxRowID]))
+        return matchedRowIDs.reduce(into: 0) { count, rowID in
+            if !ftsRowIDs.contains(rowID) { count += 1 }
+        }
     }
 
-    private static func substringScanSQL(
-        for query: ClipSearchQuery
+    static func substringScanSQL(
+        for query: ClipSearchQuery, idColumn: String
     ) -> (String, StatementArguments) {
         var arguments: [any DatabaseValueConvertible] = []
         let projection: String
         if query.metadataOnly {
-            projection = "clip.id, clip.title, clip.preview"
+            projection = "\(idColumn), clip.title, clip.preview"
         } else if query.bodyOnly {
-            projection = "clip.id, substr(clip.contentText, 1, ?) AS bodyPrefix"
+            projection = "\(idColumn), substr(clip.contentText, 1, ?) AS bodyPrefix"
             arguments.append(substringHaystackLimit)
         } else {
             projection =
-                "clip.id, clip.title, clip.preview, substr(clip.contentText, 1, ?) AS bodyPrefix"
+                "\(idColumn), clip.title, clip.preview, "
+                + "substr(clip.contentText, 1, ?) AS bodyPrefix"
             arguments.append(substringHaystackLimit)
         }
 
         // Unary `+` keeps SQLite from picking a partial `isArchived = 0` index
-        // with a temp B-tree sort instead of walking `createdAt` newest-first.
-        var sql = "SELECT \(projection) FROM clip WHERE +clip.isArchived = 0"
+        // with a temp B-tree sort when walking `createdAt`; omit it when
+        // `sourceAppBundleID` can target `idx_clip_source_app`.
+        let archivedPredicate =
+            query.sourceAppBundleID == nil ? "+clip.isArchived = 0" : "clip.isArchived = 0"
+        var sql = "SELECT \(projection) FROM clip WHERE \(archivedPredicate)"
         appendFilters(for: query, to: &sql, arguments: &arguments)
         sql += " ORDER BY clip.createdAt DESC, clip.id DESC LIMIT ?"
         arguments.append(substringScanCeiling)
-        return (sql, StatementArguments(arguments))
-    }
-
-    private static func substringCountSQL(
-        for query: ClipSearchQuery, ftsMatch: String
-    ) -> (String, StatementArguments) {
-        var arguments: [any DatabaseValueConvertible] = []
-        let inner: String
-        let outer: String
-        if query.metadataOnly {
-            inner = "clip.rowid AS clipRowID, clip.title AS title, clip.preview AS preview"
-            outer = "title, preview"
-        } else if query.bodyOnly {
-            inner = "clip.rowid AS clipRowID, substr(clip.contentText, 1, ?) AS bodyPrefix"
-            outer = "bodyPrefix"
-            arguments.append(substringHaystackLimit)
-        } else {
-            inner =
-                "clip.rowid AS clipRowID, clip.title AS title, clip.preview AS preview, "
-                + "substr(clip.contentText, 1, ?) AS bodyPrefix"
-            outer = "title, preview, bodyPrefix"
-            arguments.append(substringHaystackLimit)
-        }
-
-        var innerWhere = "+clip.isArchived = 0"
-        appendFilters(for: query, to: &innerWhere, arguments: &arguments)
-        arguments.append(substringScanCeiling)
-        arguments.append(ftsMatch)
-
-        let sql = """
-            SELECT \(outer)
-            FROM (
-                SELECT \(inner)
-                FROM clip
-                WHERE \(innerWhere)
-                ORDER BY clip.createdAt DESC, clip.id DESC
-                LIMIT ?
-            )
-            WHERE clipRowID NOT IN (SELECT rowid FROM clip_fts WHERE clip_fts MATCH ?)
-            """
         return (sql, StatementArguments(arguments))
     }
 
@@ -179,7 +167,7 @@ extension GRDBClipboardStore {
 
     private static func tokenMatches(_ token: SearchToken, in text: String) -> Bool {
         if let needle = token.lowerASCIIBytes,
-            let fast = pureASCIICaseInsensitiveContains(text, needle: needle)
+            let fast = pureASCIICaseInsensitiveContains(text, needle: needle, lps: token.lps)
         {
             return fast
         }
@@ -189,51 +177,88 @@ extension GRDBClipboardStore {
     /// Exact match for `[.caseInsensitive, .diacriticInsensitive]` when both
     /// token and haystack are pure ASCII; returns `nil` if any non-ASCII byte
     /// is present so the caller falls back to Foundation's Unicode folding.
-    /// Uses plain index loops so Debug builds stay responsive on large scans.
     private static func pureASCIICaseInsensitiveContains(
-        _ haystack: String, needle: [UInt8]
+        _ haystack: String, needle: [UInt8], lps: [Int]
     ) -> Bool? {
         guard !needle.isEmpty else { return true }
         return haystack.utf8.withContiguousStorageIfAvailable { buf -> Bool? in
             let count = buf.count
-            let needleCount = needle.count
             var idx = 0
             while idx < count {
                 if buf[idx] >= 0x80 { return nil }
                 idx &+= 1
             }
-            guard needleCount <= count else { return false }
-            return containsLowerASCIINeedle(buf, count: count, needle: needle)
+            return containsLowerASCIINeedle(buf, count: count, needle: needle, lps: lps)
         }.flatMap { $0 }
     }
 
-    private static func containsLowerASCIINeedle(
-        _ buf: UnsafeBufferPointer<UInt8>, count: Int, needle: [UInt8]
+    static func computeKMPPrefixTable(_ needle: [UInt8]) -> [Int] {
+        var lps = Array(repeating: 0, count: needle.count)
+        var length = 0
+        var idx = 1
+        while idx < needle.count {
+            if needle[idx] == needle[length] {
+                length &+= 1
+                lps[idx] = length
+                idx &+= 1
+            } else if length > 0 {
+                length = lps[length &- 1]
+            } else {
+                idx &+= 1
+            }
+        }
+        return lps
+    }
+
+    static func containsLowerASCIINeedle(
+        _ buf: UnsafeBufferPointer<UInt8>, count: Int, needle: [UInt8], lps: [Int]
     ) -> Bool {
         let needleCount = needle.count
-        let first = needle[0]
-        let limit = count &- needleCount
-        var start = 0
-        while start <= limit {
-            let byte = buf[start]
-            let folded = (byte >= 65 && byte <= 90) ? byte &+ 32 : byte
-            if folded == first {
-                var offset = 1
-                while offset < needleCount {
-                    let next = buf[start &+ offset]
-                    let nextFolded = (next >= 65 && next <= 90) ? next &+ 32 : next
-                    if nextFolded != needle[offset] { break }
-                    offset &+= 1
-                }
-                if offset == needleCount { return true }
+        guard needleCount > 0, needleCount <= count else { return false }
+        let firstLower = needle[0]
+        let firstUpper = foldASCIIUpper(firstLower)
+        var hayIdx = 0
+        var patIdx = 0
+        while hayIdx < count {
+            if patIdx == 0 {
+                guard
+                    let match = findFirstASCII(
+                        buf, from: hayIdx, count: count, lower: firstLower, upper: firstUpper)
+                else { return false }
+                hayIdx = match &+ 1
+                patIdx = 1
+                if needleCount == 1 { return true }
+                continue
             }
-            start &+= 1
+            if foldASCII(buf[hayIdx]) == needle[patIdx] {
+                hayIdx &+= 1
+                patIdx &+= 1
+                if patIdx == needleCount { return true }
+            } else {
+                patIdx = lps[patIdx &- 1]
+            }
         }
         return false
     }
 
+    private static func findFirstASCII(
+        _ buf: UnsafeBufferPointer<UInt8>, from start: Int, count: Int, lower: UInt8, upper: UInt8
+    ) -> Int? {
+        var idx = start
+        while idx < count {
+            let raw = buf[idx]
+            if raw == lower || raw == upper { return idx }
+            idx &+= 1
+        }
+        return nil
+    }
+
     private static func foldASCII(_ byte: UInt8) -> UInt8 {
         (byte >= 65 && byte <= 90) ? byte &+ 32 : byte
+    }
+
+    private static func foldASCIIUpper(_ byte: UInt8) -> UInt8 {
+        (byte >= 97 && byte <= 122) ? byte &- 32 : byte
     }
 
     private static func hydrateClips(ids: [String], in db: Database) throws -> [ClipItem] {

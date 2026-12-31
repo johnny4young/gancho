@@ -256,4 +256,74 @@ struct ClipSubstringSearchTests {
             createdAt: base.addingTimeInterval(100_000))
         #expect(try await store.search(ClipSearchQuery(text: "deepNeedle"), limit: 10).isEmpty)
     }
+
+    @Test("Oversized token counts and lengths skip fallback without blocking FTS hits")
+    func oversizedTokenLimits() async throws {
+        let store = try makeStore()
+        _ = try await insertText("useState(false)", into: store)
+        let ftsHit = try await insertText(
+            "alpha beta gamma delta epsilon zeta eta theta state", into: store)
+
+        let nineTokens = "alpha beta gamma delta epsilon zeta eta theta state"
+        let nineHits = try await store.search(ClipSearchQuery(text: nineTokens), limit: 10)
+        #expect(nineHits.map(\.id) == [ftsHit.id])
+
+        let longASCII = String(repeating: "a", count: ClipSearchQuery.substringMaxTokenBytes + 1)
+        _ = try await insertText("prefix\(longASCII)suffix", into: store, preview: "long-ascii")
+        #expect(try await store.search(ClipSearchQuery(text: longASCII), limit: 10).isEmpty)
+
+        // 43 CJK characters encode to 129 UTF-8 bytes, exceeding the 128-byte cap.
+        let longCJK = String(repeating: "渋", count: 43)
+        _ = try await insertText("前\(longCJK)後", into: store, preview: "long-cjk")
+        #expect(try await store.search(ClipSearchQuery(text: longCJK), limit: 10).isEmpty)
+    }
+
+    @Test("KMP matcher stays linear on adversarial repeating inputs")
+    func kmpMatcherLinearTime() async throws {
+        let haystack = String(repeating: "a", count: 100_000)
+        let needle50k = Array((String(repeating: "a", count: 50_000) + "b").utf8)
+        let lps = GRDBClipboardStore.computeKMPPrefixTable(needle50k)
+        let directStart = ContinuousClock.now
+        let directFound = haystack.utf8.withContiguousStorageIfAvailable { buf in
+            GRDBClipboardStore.containsLowerASCIINeedle(
+                buf, count: buf.count, needle: needle50k, lps: lps)
+        }
+        let directElapsed = ContinuousClock.now - directStart
+        #expect(directFound == false)
+        #expect(directElapsed < .milliseconds(50), "KMP 50k took \(directElapsed)")
+
+        let store = try makeStore()
+        _ = try await insertText(haystack, into: store, preview: "repeating")
+        let query128 = String(repeating: "a", count: 127) + "b"
+        let searchStart = ContinuousClock.now
+        let hits = try await store.search(ClipSearchQuery(text: query128), limit: 10)
+        let searchElapsed = ContinuousClock.now - searchStart
+        #expect(hits.isEmpty)
+        #expect(searchElapsed < .milliseconds(50), "search 128B took \(searchElapsed)")
+    }
+
+    @Test("Substring scan SQL selects createdAt index or source-app index appropriately")
+    func queryPlannerUsesExpectedIndexes() async throws {
+        let store = try makeStore()
+        try await store.writer.read { db in
+            let (globalSQL, globalArgs) = GRDBClipboardStore.substringScanSQL(
+                for: ClipSearchQuery(text: "state"), idColumn: "clip.id AS id")
+            let globalPlan = try Row.fetchAll(
+                db, sql: "EXPLAIN QUERY PLAN " + globalSQL, arguments: globalArgs
+            ).map { String(describing: $0["detail"] as String? ?? "") }
+            #expect(
+                globalPlan.contains { $0.contains("clip_on_createdAt") },
+                "expected clip_on_createdAt, got \(globalPlan)")
+
+            let (appSQL, appArgs) = GRDBClipboardStore.substringScanSQL(
+                for: ClipSearchQuery(text: "state", sourceAppBundleID: "com.example.editor"),
+                idColumn: "clip.id AS id")
+            let appPlan = try Row.fetchAll(
+                db, sql: "EXPLAIN QUERY PLAN " + appSQL, arguments: appArgs
+            ).map { String(describing: $0["detail"] as String? ?? "") }
+            #expect(
+                appPlan.contains { $0.contains("idx_clip_source_app") },
+                "expected idx_clip_source_app, got \(appPlan)")
+        }
+    }
 }

@@ -54,6 +54,73 @@ extension PerformanceHarnessTests {
         #expect(
             warm.p95 < budget,
             "5 saved-filter counts p95 \(warm.p95) blew \(budget)")
+
+        let commonTerms = ["deploy", "meeting", "invoice", "review", "release"]
+        let commonRules = commonTerms.map {
+            SmartCollectionRule(name: "Common \($0)", textContains: $0)
+        }
+        for rule in commonRules { _ = try await store.count(matching: rule) }
+        var ftsOnlySamples: [Duration] = []
+        var totalSamples: [Duration] = []
+        for _ in 0..<Self.searchRounds {
+            let ftsStart = ContinuousClock.now
+            for term in commonTerms {
+                _ = try await store.writer.read { db in
+                    var sql =
+                        "SELECT COUNT(*) FROM clip JOIN clip_fts ON clip_fts.rowid = clip.rowid "
+                        + "WHERE clip_fts MATCH ? AND clip.isArchived = 0"
+                    var args: [any DatabaseValueConvertible] = ["\"\(term)\"*"]
+                    GRDBClipboardStore.appendFilters(
+                        for: ClipSearchQuery(text: term), to: &sql, arguments: &args)
+                    return try Int.fetchOne(db, sql: sql, arguments: StatementArguments(args)) ?? 0
+                }
+            }
+            ftsOnlySamples.append(ContinuousClock.now - ftsStart)
+
+            let totalStart = ContinuousClock.now
+            for rule in commonRules {
+                #expect(try await store.count(matching: rule) > 0)
+            }
+            totalSamples.append(ContinuousClock.now - totalStart)
+        }
+        let ftsSummary = LatencySummary(ftsOnlySamples)
+        let totalSummary = LatencySummary(totalSamples)
+        let overhead = totalSummary.median - ftsSummary.median
+        print(
+            "perf: 5 common-prefix fuzzy counts (100k in-memory) fts-median=\(ftsSummary.median) "
+                + "total-median=\(totalSummary.median) overhead=\(overhead) budget=\(budget)")
+        #expect(overhead < budget, "5 common-prefix fallback overhead \(overhead) blew \(budget)")
+    }
+
+    @Test("Non-ASCII 500 x 4KB fallback benchmark (Foundation folding)")
+    func nonASCIIFallbackBenchmark() async throws {
+        let store = GRDBClipboardStore(
+            writer: try DatabaseQueue(),
+            blobs: BlobStore(
+                directory: FileManager.default.temporaryDirectory
+                    .appendingPathComponent("perf-nonascii-\(UUID().uuidString)")))
+        try store.migrate()
+        let body = String(repeating: "café résumé naïve 日本語テキスト ", count: 100)
+        let fixtures = (0..<GRDBClipboardStore.substringScanCeiling).map { index in
+            (
+                item: ClipItem(
+                    kind: .text, title: "t\(index)", preview: "p\(index)",
+                    contentHash: "na-\(index)"),
+                content: ClipContent?.some(.text(body))
+            )
+        }
+        try await store.importBatch(fixtures)
+        _ = try await store.search(ClipSearchQuery(text: "zznomatch"), limit: 50)
+        var samples: [Duration] = []
+        for _ in 0..<3 {
+            let start = ContinuousClock.now
+            #expect(try await store.search(ClipSearchQuery(text: "zznomatch"), limit: 50).isEmpty)
+            samples.append(ContinuousClock.now - start)
+        }
+        let summary = LatencySummary(samples)
+        print(
+            "perf: non-ASCII fallback (500 x 4KB, Foundation) median=\(summary.median) "
+                + "p95=\(summary.p95) max=\(summary.maximum)")
     }
 }
 

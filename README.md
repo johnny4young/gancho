@@ -164,8 +164,9 @@ stay in reusable modules.
 - FTS5 full-text search (exact / fuzzy / regex; filters by kind, source app,
   date) with dedicated short-prefix indexes so fuzzy recall stays responsive
   while typing, plus a best-effort mid-word substring fallback in fuzzy mode
-  over the newest clips passing the active filters. The 100k-item performance
-  harness measures cold startup and reproducible warm rounds separately.
+  over the newest 500 clips passing the active filters. The 100k-item
+  performance harness measures cold startup and reproducible warm rounds
+  separately.
 - A 512-dimension on-device embedding index used by Ask your clipboard and
   auto-board suggestions. Main history search remains FTS5 exact/fuzzy/regex.
 

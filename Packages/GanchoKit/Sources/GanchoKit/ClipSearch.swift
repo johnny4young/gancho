@@ -97,8 +97,14 @@ public struct ClipSearchQuery: Sendable, Equatable {
         text.split(whereSeparator: \.isWhitespace).map(String.init)
     }
 
+    static let substringMaxTokenCount = 8
+    static let substringMaxTokenBytes = 128
+
     func shouldRunSubstringFallback(tokens: [String]) -> Bool {
-        tokens.contains { token in
+        guard tokens.count <= Self.substringMaxTokenCount,
+            tokens.allSatisfy({ $0.utf8.count <= Self.substringMaxTokenBytes })
+        else { return false }
+        return tokens.contains { token in
             let hasAlphanumeric = token.unicodeScalars.contains {
                 CharacterSet.alphanumerics.contains($0)
             }

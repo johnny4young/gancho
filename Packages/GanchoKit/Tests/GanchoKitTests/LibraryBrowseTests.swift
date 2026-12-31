@@ -194,5 +194,15 @@ struct LibraryBrowseTests {
         let shortItems = try await store.items(matching: shortLatin, limit: 100)
         #expect(shortItems.count == 1)
         #expect(try await store.count(matching: shortLatin) == shortItems.count)
+
+        try await insert(
+            [
+                clip("deploy notes", minutesAgo: 3), clip("redeploy script", minutesAgo: 4),
+                clip("autoDeploy", minutesAgo: 5)
+            ], into: store)
+        let deploy = SmartCollectionRule(name: "deploy", textContains: "deploy")
+        let deployItems = try await store.items(matching: deploy, limit: 100)
+        #expect(deployItems.count == 3)
+        #expect(try await store.count(matching: deploy) == deployItems.count)
     }
 }
