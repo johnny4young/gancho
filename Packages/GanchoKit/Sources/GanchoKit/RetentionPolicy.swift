@@ -106,7 +106,7 @@ public struct RetentionPolicy: Sendable, Equatable, Codable {
             sensitiveLifetime: sensitiveLifetime)
     }
 
-    /// Default global retention window for a brand-new local installation.
+    /// Default global retention window for a brand-new Mac installation.
     static let freshInstallGlobalWindow: Window = .month
 
     private static let defaultsKey = "retention-policy"
@@ -116,11 +116,6 @@ public struct RetentionPolicy: Sendable, Equatable, Codable {
 
     private static func hasSavedPolicy(in defaults: UserDefaults) -> Bool {
         defaults.data(forKey: defaultsKey) != nil
-    }
-
-    private static func hasValidSavedPolicy(in defaults: UserDefaults) -> Bool {
-        guard let data = defaults.data(forKey: defaultsKey) else { return false }
-        return (try? JSONDecoder().decode(RetentionPolicy.self, from: data)) != nil
     }
 
     private static func hasExistingStore(in directory: URL, fileManager: FileManager) -> Bool {
@@ -181,22 +176,8 @@ public struct RetentionPolicy: Sendable, Equatable, Codable {
         defaults.removeObject(forKey: Self.restoreClaimKey)
     }
 
-    /// Copies a persisted policy from `legacy` to `shared` only when `legacy`
-    /// holds one and `shared` does not. Never writes the fallback `.year` onto
-    /// a fresh install.
-    @discardableResult
-    public static func adoptLegacyIfPresent(
-        from legacy: UserDefaults, to shared: UserDefaults
-    ) -> Bool {
-        guard shared !== legacy, !hasValidSavedPolicy(in: shared),
-            let data = legacy.data(forKey: defaultsKey),
-            let policy = try? JSONDecoder().decode(RetentionPolicy.self, from: data)
-        else { return false }
-        policy.save(to: shared)
-        return true
-    }
-
-    /// Runs at launch BEFORE the store database file is created.
+    /// Runs at launch BEFORE the store database file is created. macOS only: iOS
+    /// has no history-limit setting, so it keeps the 1-year fallback of `load`.
     /// - Keeps any already-saved policy, promoting an untouched fresh-install
     ///   default when a scheduled restore is about to run. Waiting for the store
     ///   to open would lose the promotion if that open failed.

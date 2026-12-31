@@ -193,21 +193,11 @@ final class IOSAppModel {
 
     // swiftlint:disable:next function_body_length
     init() {
-        let storeRequest = StoreBootstrap.request()
-        // Adopt real legacy preferences first, then bootstrap fresh-install
-        // retention BEFORE `openStore()` creates `gancho.sqlite`. Skip on
-        // non-production launches so test runs never mutate App Group defaults.
-        if storeRequest == .production {
-            SharedCapture.adoptLegacyPreferences(from: defaults)
-            let bootstrapDirectory = SharedStorageLocation.storeDirectory(
-                appGroupID: SharedInbox.appGroupID)
-            RetentionPolicy.bootstrapIfNeeded(
-                in: SharedCapture.preferences, storeDirectory: bootstrapDirectory)
-        }
         let opened = Self.openStore()
         store = opened.durable ?? InMemoryClipboardStore()
         storeDirectory = opened.durable == nil ? nil : opened.directory
         let forceFreeTier = CommandLine.arguments.contains("-force-free-tier")
+        SharedCapture.adoptLegacyPreferences(from: defaults)
         LegacyAnalyticsCleanup.run(defaults: defaults)
         var loadedIntelligence = IntelligencePreferences.load(from: SharedCapture.preferences)
         secretExceptionKeyLoad = Self.loadSecretExceptionKey()
@@ -261,9 +251,6 @@ final class IOSAppModel {
         syncController.onIdle = { [weak self] in
             self?.syncStatus = .idle
             WidgetState.syncedAt = nil
-        }
-        syncController.onWillEnable = {
-            RetentionPolicy.promoteAutoAssignedDefaultIfNeeded(in: SharedCapture.preferences)
         }
         // Content-free sync-trouble trail → the Privacy Center's "Recent issues"
         // (fetched records that fail to decode/apply, non-transient save errors).
@@ -378,7 +365,8 @@ final class IOSAppModel {
     /// Foreground maintenance: purge expired history (the "auto-expires after
     /// 10 minutes" promise for secrets) and apply free-tier ceilings, then
     /// refresh the visible list. Mirrors the Mac's timer-driven pass — iOS has
-    /// no retention-policy UI yet, so the policy is the one bootstrapped at launch.
+    /// no retention-policy UI yet, so the policy loads its defaults until a
+    /// settings surface exists.
     ///
     /// Throttled: foregrounding is frequent but the purge + tier pass (with
     /// its orphan-blob directory sweep) is not launch-critical, so it runs at
@@ -1239,32 +1227,20 @@ final class IOSAppModel {
         return dir
     }
 
-    private func withRestorePolicy<T>(
-        _ work: (RetentionPolicy) async throws -> T
-    ) async rethrows -> T {
-        try await RetentionPolicy.withRestorePolicy(
-            in: SharedCapture.preferences, syncIsOn: { syncOptIn.allowsSync }, work)
-    }
-
     /// Starts on the model, so the question about older clips still arrives
     /// after Settings closes.
     func restoreBackup(from url: URL) {
         guard !backupRestore.isBusy else { return }
         let store = grdbForEngines
-        let inspectionPolicy = RetentionPolicy.effectivePolicyForRestore(
-            in: SharedCapture.preferences)
+        let policy = RetentionPolicy.load(from: SharedCapture.preferences)
         Task {
             await backupRestore.begin(url, in: store) { grdb in
                 try await Self.accessing(url) {
-                    try await GanchoArchive.inspectRestore(
-                        from: url, into: grdb, policy: inspectionPolicy)
+                    try await GanchoArchive.inspectRestore(from: url, into: grdb, policy: policy)
                 }
             } restore: { grdb in
-                try await withRestorePolicy { policy in
-                    try await Self.accessing(url) {
-                        try await GanchoArchive.restore(
-                            from: url, into: grdb, protection: .none, policy: policy)
-                    }
+                try await Self.accessing(url) {
+                    try await GanchoArchive.restore(from: url, into: grdb)
                 }
             }
             if backupRestore.pending == nil { await finishBackupRestore(from: url) }
@@ -1273,13 +1249,12 @@ final class IOSAppModel {
 
     func confirmBackupRestore(from url: URL, protection: GanchoArchive.RestoreProtection) {
         let store = grdbForEngines
+        let policy = RetentionPolicy.load(from: SharedCapture.preferences)
         Task {
             await backupRestore.confirm(in: store) { grdb in
-                try await withRestorePolicy { policy in
-                    try await Self.accessing(url) {
-                        try await GanchoArchive.restore(
-                            from: url, into: grdb, protection: protection, policy: policy)
-                    }
+                try await Self.accessing(url) {
+                    try await GanchoArchive.restore(
+                        from: url, into: grdb, protection: protection, policy: policy)
                 }
             }
             await finishBackupRestore(from: url)

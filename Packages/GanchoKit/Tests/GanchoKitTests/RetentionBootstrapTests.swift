@@ -127,42 +127,19 @@ struct RetentionBootstrapTests {
         #expect(!RetentionPolicy.isAutoAssignedDefault(in: explicitDefaults))
     }
 
-    @Test(
-        "iOS legacy adoption never clobbers fresh-install 30-day default and preserves custom legacy policy"
-    )
-    func legacyAdoptionOrdering() throws {
-        // Case 1: Fresh install — empty legacy must not write `.year` into shared.
-        let (legacyFresh, legacyFreshSuite) = try makeDefaults()
-        let (sharedFresh, sharedFreshSuite) = try makeDefaults()
-        let freshDir = try makeTempDir()
+    @Test("A shell without the bootstrap, like iOS, keeps the 1-year default")
+    func noBootstrapKeepsOneYear() throws {
+        let (legacy, legacySuite) = try makeDefaults()
+        let (shared, sharedSuite) = try makeDefaults()
         defer {
-            legacyFresh.removePersistentDomain(forName: legacyFreshSuite)
-            sharedFresh.removePersistentDomain(forName: sharedFreshSuite)
-            try? FileManager.default.removeItem(at: freshDir)
+            legacy.removePersistentDomain(forName: legacySuite)
+            shared.removePersistentDomain(forName: sharedSuite)
         }
+        // The copy iOS makes into its App Group on first launch.
+        RetentionPolicy.load(from: legacy).save(to: shared)
 
-        #expect(!RetentionPolicy.adoptLegacyIfPresent(from: legacyFresh, to: sharedFresh))
-        let freshBoot = RetentionPolicy.bootstrapIfNeeded(in: sharedFresh, storeDirectory: freshDir)
-        #expect(freshBoot.global == .month)
-        #expect(RetentionPolicy.isAutoAssignedDefault(in: sharedFresh))
-
-        // Case 2: Legacy install with custom `.quarter` policy in standard defaults.
-        let (legacyCustom, legacyCustomSuite) = try makeDefaults()
-        let (sharedCustom, sharedCustomSuite) = try makeDefaults()
-        defer {
-            legacyCustom.removePersistentDomain(forName: legacyCustomSuite)
-            sharedCustom.removePersistentDomain(forName: sharedCustomSuite)
-        }
-        RetentionPolicy(global: .quarter).save(to: legacyCustom)
-        #expect(RetentionPolicy.adoptLegacyIfPresent(from: legacyCustom, to: sharedCustom))
-        let adopted = RetentionPolicy.bootstrapIfNeeded(in: sharedCustom, storeDirectory: freshDir)
-        #expect(adopted.global == .quarter)
-        #expect(!RetentionPolicy.isAutoAssignedDefault(in: sharedCustom))
-
-        // Case 3: Already-adopted shared defaults keep their existing value.
-        RetentionPolicy(global: .week).save(to: sharedCustom)
-        #expect(!RetentionPolicy.adoptLegacyIfPresent(from: legacyCustom, to: sharedCustom))
-        #expect(RetentionPolicy.load(from: sharedCustom).global == .week)
+        #expect(RetentionPolicy.load(from: shared).global == .year)
+        #expect(!RetentionPolicy.isAutoAssignedDefault(in: shared))
     }
 
     @Test(
@@ -404,33 +381,14 @@ struct RetentionBootstrapTests {
         #expect(RetentionPolicy.load(from: defaults).global == .month)
     }
 
-    @Test(
-        "Corrupt saved data does not block adoptLegacyIfPresent and never tightens bootstrapIfNeeded"
-    )
+    @Test("Corrupt saved data never tightens the bootstrap")
     func corruptSavedPolicyHandling() throws {
-        let (legacy, legacySuite) = try makeDefaults()
-        let (shared, sharedSuite) = try makeDefaults()
-        let dir = try makeTempDir()
-        defer {
-            legacy.removePersistentDomain(forName: legacySuite)
-            shared.removePersistentDomain(forName: sharedSuite)
-            try? FileManager.default.removeItem(at: dir)
-        }
+        let (defaults, suite) = try makeDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set(Data("not-json".utf8), forKey: "retention-policy")
 
-        shared.set(Data("not-json".utf8), forKey: "retention-policy")
-        RetentionPolicy(global: .week).save(to: legacy)
-
-        #expect(RetentionPolicy.adoptLegacyIfPresent(from: legacy, to: shared))
-        #expect(RetentionPolicy.load(from: shared).global == .week)
-        #expect(!RetentionPolicy.isAutoAssignedDefault(in: shared))
-
-        // bootstrapIfNeeded with corrupt bytes keeps fallback `.year` instead of tightening.
-        let (corruptDefaults, corruptSuite) = try makeDefaults()
-        defer { corruptDefaults.removePersistentDomain(forName: corruptSuite) }
-        corruptDefaults.set(Data("not-json".utf8), forKey: "retention-policy")
-        let bootstrapped = RetentionPolicy.bootstrapIfNeeded(
-            in: corruptDefaults, storeDirectory: dir)
-        #expect(bootstrapped.global == .year)
-        #expect(!RetentionPolicy.isAutoAssignedDefault(in: corruptDefaults))
+        #expect(
+            RetentionPolicy.bootstrapIfNeeded(in: defaults, storeDirectory: nil).global == .year)
+        #expect(!RetentionPolicy.isAutoAssignedDefault(in: defaults))
     }
 }
