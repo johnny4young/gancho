@@ -106,7 +106,6 @@ public struct InboxDrainCoordinator: Sendable {
 
     private struct CommittedStep: Sendable {
         let result: ClipIngestionCoordinator.InboxResult
-        let bufferedSync: BufferingSyncEngine
         let limitNotes: [LimitNote]
         let appliedChoices: Bool
 
@@ -138,25 +137,35 @@ public struct InboxDrainCoordinator: Sendable {
     public func drain() async throws -> SharedInboxDrainer.Report {
         let preparedBox = StepBox<PreparedStep>()
         let committedBox = StepBox<CommittedStep>()
-        let report = try await drainer.drain(
-            inbox,
-            onLockChange: hooks.onLockChange,
-            beforeLock: { delivery in
-                committedBox.set(nil)
-                preparedBox.set(await prepare(delivery))
-            },
-            commit: { delivery in
-                let prepared = preparedBox.take()
-                committedBox.set(nil)
-                let (disposition, committed) = try await commitInsideLock(
-                    delivery, prepared: prepared)
-                committedBox.set(committed)
-                return disposition
-            },
-            afterUnlock: { delivery in
-                guard let committed = committedBox.take() else { return }
-                await finishOutsideLock(delivery, committed: committed)
-            })
+        let bufferedSync = BufferingSyncEngine()
+        let report: SharedInboxDrainer.Report
+        do {
+            report = try await drainer.drain(
+                inbox,
+                onLockChange: hooks.onLockChange,
+                beforeLock: { delivery in
+                    await bufferedSync.flush(to: syncEngine)
+                    committedBox.set(nil)
+                    preparedBox.set(await prepare(delivery))
+                },
+                commit: { delivery in
+                    let prepared = preparedBox.take()
+                    committedBox.set(nil)
+                    let (disposition, committed) = try await commitInsideLock(
+                        delivery, prepared: prepared, bufferedSync: bufferedSync)
+                    committedBox.set(committed)
+                    return disposition
+                },
+                afterUnlock: { delivery in
+                    guard let committed = committedBox.take() else { return }
+                    await finishOutsideLock(
+                        delivery, committed: committed, bufferedSync: bufferedSync)
+                })
+        } catch {
+            await bufferedSync.flush(to: syncEngine)
+            throw error
+        }
+        await bufferedSync.flush(to: syncEngine)
         if hooks.prunesReceipts, !report.isBusy, !report.lockedByOtherProcess,
             (try? inbox.hasPendingFiles()) == false
         {
@@ -201,7 +210,8 @@ public struct InboxDrainCoordinator: Sendable {
 
     private func commitInsideLock(
         _ delivery: SharedInbox.Delivery,
-        prepared: PreparedStep?
+        prepared: PreparedStep?,
+        bufferedSync: BufferingSyncEngine
     ) async throws -> (SharedInboxDrainer.CommitDisposition, CommittedStep?) {
         if prepared?.deferred == true
             || (deferHostEnrichment && Self.isImageDelivery(delivery.prepared))
@@ -211,7 +221,6 @@ public struct InboxDrainCoordinator: Sendable {
         guard let configuration = prepared?.configuration else {
             return (.deferDelivery, nil)
         }
-        let bufferedSync = BufferingSyncEngine()
         let result = try await ingestionCoordinator.ingestInbox(
             delivery, configuration: configuration, store: store, syncEngine: bufferedSync)
         var limitNotes: [LimitNote] = []
@@ -235,16 +244,16 @@ public struct InboxDrainCoordinator: Sendable {
             break
         }
         let committed = CommittedStep(
-            result: result, bufferedSync: bufferedSync, limitNotes: limitNotes,
-            appliedChoices: appliedChoices)
+            result: result, limitNotes: limitNotes, appliedChoices: appliedChoices)
         return (.acknowledge, committed)
     }
 
     private func finishOutsideLock(
         _ delivery: SharedInbox.Delivery,
-        committed: CommittedStep
+        committed: CommittedStep,
+        bufferedSync: BufferingSyncEngine
     ) async {
-        await committed.bufferedSync.flush(to: syncEngine)
+        await bufferedSync.flush(to: syncEngine)
         switch committed.result {
         case .inserted(let outcome):
             await hooks.onInserted?(outcome, delivery.prepared.capture)

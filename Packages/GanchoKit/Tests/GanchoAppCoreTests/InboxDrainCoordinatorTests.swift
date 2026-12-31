@@ -23,11 +23,18 @@ private final class FailingBoardCreateStore: InboxClipIngesting, ClipReading, Cl
     let base: GRDBClipboardStore
     let failCreateBoard: Bool
     let failAssign: Bool
+    let onCreateBoard: (@Sendable (String) -> Void)?
 
-    init(base: GRDBClipboardStore, failCreateBoard: Bool = false, failAssign: Bool = false) {
+    init(
+        base: GRDBClipboardStore,
+        failCreateBoard: Bool = false,
+        failAssign: Bool = false,
+        onCreateBoard: (@Sendable (String) -> Void)? = nil
+    ) {
         self.base = base
         self.failCreateBoard = failCreateBoard
         self.failAssign = failAssign
+        self.onCreateBoard = onCreateBoard
     }
 
     func insertInboxDelivery(
@@ -84,7 +91,9 @@ private final class FailingBoardCreateStore: InboxClipIngesting, ClipReading, Cl
     func pinboards() async throws -> [Pinboard] { try await base.pinboards() }
     func createPinboard(name: String, sfSymbol: String) async throws -> Pinboard {
         if failCreateBoard { throw CocoaError(.fileWriteUnknown) }
-        return try await base.createPinboard(name: name, sfSymbol: sfSymbol)
+        let board = try await base.createPinboard(name: name, sfSymbol: sfSymbol)
+        onCreateBoard?(name)
+        return board
     }
     func renameBoard(id: UUID, name: String) async throws {
         try await base.renameBoard(id: id, name: name)
@@ -145,7 +154,7 @@ private final class FailingBoardCreateStore: InboxClipIngesting, ClipReading, Cl
 
 @Suite("InboxDrainCoordinator — shared drain orchestration", .timeLimit(.minutes(1)))
 struct InboxDrainCoordinatorTests {
-    private func makeFixture() throws -> (URL, SharedInbox, GRDBClipboardStore) {
+    fileprivate func makeFixture() throws -> (URL, SharedInbox, GRDBClipboardStore) {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(
             "inbox-coord-\(UUID())")
         let inbox = SharedInbox(
@@ -518,5 +527,60 @@ struct InboxDrainCoordinatorTests {
         #expect(saved.isSensitive)
         #expect(saved.title.isEmpty)
         #expect(!saved.isPinned)
+    }
+}
+
+extension InboxDrainCoordinatorTests {
+    @Test("Created board sync enqueue flushes even on partial throw or post-unlock cancellation")
+    func bufferedBoardSyncFlushesOnPartialThrowAndCancel() async throws {
+        let (root, inbox, store) = try makeFixture()
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        // Case 1: createBoard succeeds, then assign fails (partial throw inside applyShareChoices).
+        try inbox.deposit(
+            .init(
+                capture: PasteboardCapture(text: "partial-throw"), kind: .text,
+                choices: .init(newBoardName: "ThrowBoard")))
+        let syncThrow = CoordinatorSyncSpy()
+        let failAssignStore = FailingBoardCreateStore(base: store, failAssign: true)
+        let throwCoord = InboxDrainCoordinator(
+            inbox: inbox,
+            drainer: SharedInboxDrainer(batchSize: 1),
+            store: failAssignStore,
+            syncEngine: syncThrow,
+            configurationProvider: {
+                .init(precomputedKind: $0.kind, tier: .pro, intelligence: .init())
+            },
+            resolveConfirmedTier: { .pro })
+        let throwReport = try await throwCoord.drain()
+        #expect(throwReport.failed == 1)
+        let throwBoards = await syncThrow.boards
+        #expect(throwBoards.map(\.name) == ["ThrowBoard"])
+
+        // Case 2: createBoard succeeds and task is cancelled before afterUnlock runs.
+        try inbox.deposit(
+            .init(
+                capture: PasteboardCapture(text: "cancel-after-board"), kind: .text,
+                choices: .init(newBoardName: "CancelBoard")))
+        let cancelStore = FailingBoardCreateStore(
+            base: store,
+            onCreateBoard: { name in
+                if name == "CancelBoard" {
+                    withUnsafeCurrentTask { $0?.cancel() }
+                }
+            })
+        let syncCancel = CoordinatorSyncSpy()
+        let cancelCoord = InboxDrainCoordinator(
+            inbox: inbox,
+            drainer: SharedInboxDrainer(batchSize: 1, order: .newestFirst),
+            store: cancelStore,
+            syncEngine: syncCancel,
+            configurationProvider: {
+                .init(precomputedKind: $0.kind, tier: .pro, intelligence: .init())
+            },
+            resolveConfirmedTier: { .pro })
+        _ = try? await cancelCoord.drain()
+        let cancelBoards = await syncCancel.boards
+        #expect(cancelBoards.map(\.name) == ["CancelBoard"])
     }
 }
