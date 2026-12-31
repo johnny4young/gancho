@@ -1293,6 +1293,19 @@
       </div>
     </div>
 
+    <div class="ic-card" style="margin-top:16px">
+      <div class="top">
+        <span class="ic" style="background:color-mix(in srgb,var(--accent) 14%,transparent);color:var(--accent-text)"><svg aria-hidden="true" class="i" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4h14"/><path d="M12 20V8"/><path d="M7 13l5-5 5 5"/></svg></span>
+        <span class="t" data-i18n="intel.f5.t">Siguiente (Up next)</span>
+        <span class="tier" data-i18n="intel.f5.tier">Desactivado por defecto · determinista</span>
+      </div>
+      <p data-i18n="intel.f5.p">En Mac, desactivado por defecto en <b>Ajustes › Inteligencia</b>. Mientras está activo, sugiere el clip pegado al menos dos veces en la app en frente, muestra el motivo y se pega con <b>⌘↩</b>. Heurística local de recencia y frecuencia (sin Apple Intelligence ni nube): guarda solo IDs y fechas durante 30 días en este Mac, omite secretos y tipos enmascarados, nunca sincroniza ni exporta y se borra al desactivarlo.</p>
+      <div class="ba">
+        <div class="line"><span class="tag" data-i18n="intel.f5.l1">App</span><span class="raw" data-i18n="intel.f5.reason">Slack · pegado 3× hoy</span></div>
+        <div class="line"><span class="tag" data-i18n="intel.f5.l2">Sugiere</span><svg class="arrow i" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h13M12 6l6 6-6 6"/></svg><span class="good" data-i18n="intel.f5.out">Siguiente · en el dispositivo (⌘↩)</span></div>
+      </div>
+    </div>
+
     <div class="sa-note" style="justify-content:center;width:100%;margin-top:22px">
       <svg aria-hidden="true" class="i" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v5c0 4.5-3 7.6-7 9-4-1.4-7-4.5-7-9V6l7-3Z"/></svg>
       <span data-i18n="intel.foot">Cada etapa de inteligencia corre en este dispositivo. El procesamiento de modelos no envía texto a servidores de IA.</span>
@@ -1306,7 +1319,7 @@
     <div class="sec-head">
       <span class="kicker" data-i18n="int.kicker">Integraciones locales</span>
       <h2 class="h2" data-i18n="int.title">Tu portapapeles ayuda a tus herramientas sin volverse un servicio en la nube.</h2>
-      <p class="lede" data-i18n="int.lede">La CLI <span class="mono">gancho</span> y el servidor MCP local exponen contexto aprobado por ti a agentes y editores. Cada cliente usa un permiso independiente, revocable y con caducidad; los clips sensibles siempre quedan excluidos.</p>
+      <p class="lede" data-i18n="int.lede">La CLI <span class="mono">gancho</span> y el servidor MCP local exponen contexto aprobado por ti a agentes y editores. Cada cliente usa un permiso independiente, revocable y con caducidad; los clips sensibles siempre quedan excluidos. En Mac cada lectura en vivo es visible: punto en la barra de menú, aviso con cliente, cantidad, alcance y <b>Revocar</b>, e insignia <b>Expuesto a agentes</b> en los boards expuestos de la Biblioteca.</p>
     </div>
     <div class="codewrap">
       <div class="code-bar">
@@ -1323,6 +1336,28 @@
 <span class="c" data-i18n="int.demo.2"># el servidor MCP es opt-in y registra solo metadatos</span>
 <span class="g">$</span> gancho mcp status --json
 { <span class="p">"server"</span>: <span class="b">"off"</span>, <span class="p">"scope"</span>: <span class="b">"metadata"</span>, <span class="p">"sensitive"</span>: <span class="b">"vetoed"</span> }</pre>
+    </div>
+    <div class="grid f2" style="margin-top:22px">
+      <div class="card">
+        <div class="ic" style="background:color-mix(in srgb,var(--kind-secret) 16%,transparent);color:var(--kind-secret)"><svg aria-hidden="true" class="i" width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M17 9V7a5 5 0 0 0-10 0v2H5v13h14V9h-2zM9 7a3 3 0 0 1 6 0v2H9V7z"/></svg></div>
+        <h3 data-i18n="int.d1.t">Historial cifrado con SQLCipher</h3>
+        <p data-i18n="int.d1.p">El historial local se cifra con SQLCipher y los binarios usan sobres sellados. Los clips sensibles nunca se sincronizan.</p>
+      </div>
+      <div class="card">
+        <div class="ic" style="background:color-mix(in srgb,var(--sync-ok) 16%,transparent);color:var(--accent-text)"><svg aria-hidden="true" class="i" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 15a4 4 0 0 1 1-7.7A5.5 5.5 0 0 1 16 6.6 4 4 0 0 1 19 15Z"/><path d="M12 11v7M9 15l3 3 3-3"/></svg></div>
+        <h3 data-i18n="int.d2.t">Sync privado por iCloud (opt-in)</h3>
+        <p data-i18n="int.d2.p">CKSyncEngine en tu cuenta privada de iCloud, sin servidor intermediario. La matriz firmada entre dos Mac sigue pendiente.</p>
+      </div>
+      <div class="card">
+        <div class="ic" style="background:color-mix(in srgb,var(--kind-url) 16%,transparent);color:var(--kind-url)"><svg aria-hidden="true" class="i" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v4l2.5 2.5"/></svg></div>
+        <h3 data-i18n="int.d3.t">Auditoría MCP en vivo</h3>
+        <p data-i18n="int.d3.p">Punto en la barra de menú por 2 min, aviso con cliente, alcance y <b>Revocar</b>, e insignia <b>Expuesto a agentes</b>. Configurable en <b>Ajustes › Integraciones</b>.</p>
+      </div>
+      <div class="card">
+        <div class="ic" style="background:color-mix(in srgb,var(--kind-image) 16%,transparent);color:var(--kind-image)"><svg aria-hidden="true" class="i" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2.5"/><circle cx="8.5" cy="9.5" r="1.6"/><path d="M21 16l-5-5L5 20"/></svg></div>
+        <h3 data-i18n="int.d4.t">OCR manual gratuito</h3>
+        <p data-i18n="int.d4.p">Extrae texto de imágenes o una región de pantalla sin red, sin guardado ni pegado automático y reteniendo secretos detectados.</p>
+      </div>
     </div>
   </div>
 </section>
@@ -1832,6 +1867,9 @@
       "intel.f4.t": "Searchable screenshots", "intel.f4.tier": "Vision · OCR",
       "intel.f4.p": "On-device OCR (Vision) reads text out of image clips and attaches it to the same full-text index — so a screenshot is findable by the words inside it. No network, like every tier. Manually copying text from images or a screen region is free in v0.16.0 and does not enable this indexing.",
       "intel.f4.l1": "Image", "intel.f4.l2": "OCR text", "intel.f4.ocr": "“Release checklist · v0.6”",
+      "intel.f5.t": "Up next", "intel.f5.tier": "Off by default · deterministic",
+      "intel.f5.p": "On Mac, off by default in <b>Settings › Intelligence</b>. While on, it offers the clip pasted at least twice into the app in front, shows the reason, and pastes with <b>⌘↩</b>. Deterministic local recency and frequency heuristic (no Apple Intelligence or cloud): logs clip IDs and times for 30 days on this Mac only, skips secrets and masked kinds, never syncs or exports, and erases when turned off.",
+      "intel.f5.l1": "App", "intel.f5.l2": "Offers", "intel.f5.reason": "Slack · pasted 3× today", "intel.f5.out": "Up next · on-device (⌘↩)",
       "intel.foot": "Every intelligence stage runs on this device. Model processing sends no clip text to AI servers.",
       "sa.kicker": "Developer actions", "sa.title": "The right clip knows what you can do with it.",
       "sa.lede": "gancho detects the kind and offers pure, offline transforms — no network, ever. Decode a JWT, pretty-print JSON, parse a URL, or convert a color, and the result drops into a box you copy with one click. On the Mac they sit under <b>More actions</b> in the peek, which remembers your choice.",
@@ -1844,9 +1882,13 @@
       "sa.k.colornm": "Color", "sa.k.uuid": "Formats", "sa.k.uuid.opts": "upper/lowercase · no hyphens", "sa.k.textnm": "Text / Code", "sa.k.text": "Base64", "sa.k.text.opts": "encode / decode",
       "sa.note": "Transforms run locally. Nothing leaves the device.",
       "int.kicker": "Local integrations", "int.title": "Your clipboard helps your tools without becoming a cloud service.",
-      "int.lede": "The gancho CLI and local MCP server expose user-approved context to local agents and editors. Every client uses its own expiring, revocable grant, and sensitive clips are always excluded.",
+      "int.lede": "The gancho CLI and local MCP server expose user-approved context to local agents and editors. Every client uses its own expiring, revocable grant, and sensitive clips are always excluded. On Mac every live read stays visible: a menu-bar dot, a HUD with client, count, scope, and <b>Revoke</b>, and an <b>Exposed to agents</b> badge on exposed Library boards.",
       "int.demo.1": "# metadata-scoped search · no sensitive content",
       "int.demo.2": "# the MCP server is opt-in and logs metadata only",
+      "int.d1.t": "SQLCipher-encrypted history", "int.d1.p": "Local history is encrypted with SQLCipher and binary blobs use sealed envelopes. Sensitive clips never sync.",
+      "int.d2.t": "Opt-in private iCloud sync", "int.d2.p": "CKSyncEngine in your private iCloud account with no intermediary server. The signed two-Mac matrix remains pending.",
+      "int.d3.t": "Live MCP read audit", "int.d3.p": "Menu-bar dot for 2 min, a HUD with client, scope, and <b>Revoke</b>, and an <b>Exposed to agents</b> badge. Toggle in <b>Settings › Integrations</b>.",
+      "int.d4.t": "Free manual OCR", "int.d4.p": "Extract text from images or a screen region offline, with no automatic save or paste, holding back detected secrets.",
       "log.kicker": "Changelog", "log.title": "The full journey, without turning the page into a wall of text.",
       "log.lede": "Explore every release from newest to first. Open only the milestone you want to know; its metadata and artifacts are verified together in CI.",
       "log.v080.d": "Jul 2026 · daily driver", "log.v080.t": "A panel that fits your day and a distribution lane that fails closed",

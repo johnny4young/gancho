@@ -113,6 +113,11 @@ between devices:
 - **Earn trust visibly.** No analytics, and no clipboard content in logs,
   diagnostics, or error reports — ever.
 
+Together on macOS: SQLCipher-encrypted local history, opt-in private iCloud
+sync with no intermediary server, visible live MCP read auditing (menu-bar dot,
+HUD with **Revoke**, and an **Exposed to agents** Library badge), and free
+manual OCR for images and screen regions.
+
 ## Platform plan
 
 | Platform | Role | Capture model |
@@ -158,7 +163,8 @@ stay in reusable modules.
 
 **Storage & search**
 
-- GRDB/SQLite store with content-addressed disk blobs, lazy thumbnails, paged
+- SQLCipher-encrypted GRDB/SQLite store with sealed content-addressed disk
+  blobs, lazy thumbnails, paged
   metadata-only lists, versioned migrations, device-aware dedup, and
   always-available JSON/CSV export.
 - FTS5 full-text search (exact / fuzzy / regex; filters by kind, source app,
@@ -227,17 +233,26 @@ stay in reusable modules.
 - Ask your clipboard — grounded Q&A over history (semantic retrieval + the
   on-device model), with sensitive clips filtered out.
 - Auto-board — suggest the board a clip belongs to from its semantic neighbors.
+- **Up next** (Mac, off by default in **Settings › Intelligence**) — offers the
+  clip pasted at least twice into the front app with the reason and `⌘↩` to
+  paste. Deterministic recency/frequency heuristic (no Apple Intelligence or
+  cloud). Keeps a local 30-day log of clip IDs, target bundle IDs, and times
+  only; skips secrets and masked kinds, never syncs or exports, and erases the
+  log when turned off.
 
 **Sync & integrations**
 
 - `CKSyncEngine` over the user's private iCloud database behind the `SyncEngine`
   boundary (clips, board membership, deletions) with a visible sync status. Earlier
-  development builds passed real-device smoke; the signed v0.13.0 matrix remains
+  development builds passed real-device smoke; the signed two-Mac matrix remains
   pending and must use the released bytes.
 - `gancho` CLI and a local, opt-in MCP server with expiring, revocable
   per-client grants, explicit board/time context, independent read/write
-  permission, and a metadata-only access log, plus a VS Code "Save Selection"
-  command — see
+  permission, a metadata-only access log, and visible live read auditing
+  (menu-bar dot for 2 minutes, a HUD with client, count, scope, and
+  **Revoke**, and an **Exposed to agents** badge on exposed Library boards;
+  turn the dot and HUD off in **Settings › Integrations**), plus a VS Code
+  "Save Selection" command — see
   [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md).
 
 **Monetization & operations**
