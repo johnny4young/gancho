@@ -43,14 +43,32 @@ struct SensitiveDataDetectorVendorRulesTests {
         ("gl" + "soat-a1B2c3D4e5F6g7H8i9J0", .gitlabToken),
         ("gl" + "imt-a1B2c3D4e5F6g7H8i9J0", .gitlabToken),
         ("gl" + "agent-a1B2c3D4e5F6g7H8i9J0", .gitlabToken),
+        // GitLab tokens starting with placeholder-like words followed by random credential chars.
+        ("gl" + "pat-Example9xK2mP7qR4tV8wZ1aB3", .gitlabToken),
+        ("gl" + "pat-your_a1b2c3d4e5f6g7h8i9j0", .gitlabToken),
+        ("gl" + "pat-placeholder9xK2mP7qR4tV8wZ1", .gitlabToken),
+        // GitLab tokens preceded by underscore or combining mark (ASCII lookaround boundary).
+        ("TOKEN_" + "gl" + "pat-a1B2c3D4e5F6g7H8i9J0", .gitlabToken),
+        ("e\u{0301}" + "gl" + "pat-a1B2c3D4e5F6g7H8i9J0", .gitlabToken),
+        // GitLab 17+ routable token format.
+        ("gl" + "pat-a1B2c3D4e5F6g7H8i9J0.01.9a8b7c6d", .gitlabToken),
         // Hugging Face tokens (34+ alphanumeric chars, letters-only, mixed, embedded).
         ("hf" + "_AbCdEfGhIjKlMnOpQrStUvWxYzAbCdEfGh", .huggingFaceToken),
         ("hf" + "_AbCdEfGhIjKlMnOpQrStUvWxYz01234567", .huggingFaceToken),
         ("export HF_TOKEN=" + "hf" + "_AbCdEfGhIjKlMnOpQrStUvWxYz01234567", .huggingFaceToken),
         ("hf" + "_" + String(repeating: "a", count: 34), .huggingFaceToken),
-        // Discord webhooks (standard, ptb + v10, canary + discordapp, mixed-case, bare).
+        ("hf" + "_example1234567890abcdefghijklmnopq", .huggingFaceToken),
+        ("MY_" + "hf" + "_AbCdEfGhIjKlMnOpQrStUvWxYz01234567", .huggingFaceToken),
+        ("hf" + "_AbCdEfGhIjKlMnOpQrStUvWxYz01234567_prod", .huggingFaceToken),
+        ("hf" + "_AbCdEfGhIjKlMnOpQrStUvWxYz01234567\u{0301}", .huggingFaceToken),
+        // Discord webhooks (standard, ptb + v10, canary + discordapp, mixed-case, bare, :443).
         (
             "https://discord." + "com/api/webhooks/123456789012345678/"
+                + "AbCdEfGhIjKlMnOpQrStUvWxYz0123456789",
+            .discordWebhookURL
+        ),
+        (
+            "https://discord." + "com:443/api/webhooks/123456789012345678/"
                 + "AbCdEfGhIjKlMnOpQrStUvWxYz0123456789",
             .discordWebhookURL
         ),
@@ -90,6 +108,22 @@ struct SensitiveDataDetectorVendorRulesTests {
             "https://Hooks.Slack."
                 + "com/triggers/T12345678/1234567890123/0123456789abcdef0123456789abcdef",
             .slackWebhookURL
+        ),
+        (
+            "https://hooks.slack."
+                + "com:443/services/T12345678/B12345678/XXXXXXXXXXXXXXXXXXXXXXXX",
+            .slackWebhookURL
+        ),
+        (
+            "https://hooks.slack."
+                + "com:443/workflows/T12345678/A12345678/123456789012345678/"
+                + "0123456789abcdef0123456789abcdef",
+            .slackWebhookURL
+        ),
+        (
+            "https://hooks.slack."
+                + "com:443/triggers/T12345678/1234567890123/0123456789abcdef0123456789abcdef",
+            .slackWebhookURL
         )
     ]
 
@@ -99,23 +133,60 @@ struct SensitiveDataDetectorVendorRulesTests {
         #expect(detector.shouldConceal(input))
     }
 
+    @Test("Routable GitLab tokens capture full suffix without swallowing trailing sentence period")
+    func gitlabRoutableTokenFragmentBoundaries() throws {
+        let base = "gl" + "pat-a1B2c3D4e5F6g7H8i9J0"
+        let routable = "\(base).01.9a8b7c6d"
+        let routableFinding = try #require(detector.detectFinding("See \(routable)."))
+        #expect(routableFinding.category == .gitlabToken)
+        #expect(routableFinding.matchedFragment == routable)
+
+        let plainFinding = try #require(detector.detectFinding("See \(base)."))
+        #expect(plainFinding.category == .gitlabToken)
+        #expect(plainFinding.matchedFragment == base)
+    }
+
+    @Test(
+        "Embedded placeholder-prefixed random tokens bypass probablePassword fallback and still match"
+    )
+    func embeddedRandomTokensWithPlaceholderPrefixMatch() {
+        let samples: [(String, SensitiveDataDetector.Category)] = [
+            ("export GITLAB_TOKEN=" + "gl" + "pat-Example9xK2mP7qR4tV8wZ1aB3", .gitlabToken),
+            ("export GITLAB_TOKEN=" + "gl" + "pat-your_a1b2c3d4e5f6g7h8i9j0", .gitlabToken),
+            ("export HF_TOKEN=" + "hf" + "_example1234567890abcdefghijklmnopq", .huggingFaceToken)
+        ]
+        for (input, expected) in samples {
+            #expect(detector.detect(input) == expected, "Expected \(expected) for \(input)")
+        }
+    }
+
     // MARK: - Negatives
 
     static let vendorNegatives: [String] = [
         "gl" + "pat-short",
         "gl" + "pat-your-gitlab-token-here",
+        "gl" + "pat-your_gitlab_token_placeholder_here",
+        "gl" + "pat-example_token_replace_me",
         "gl" + "pat-placeholder000000000000",
+        "gl" + "pat-changeme_placeholder_here",
+        "gl" + "pat-redacted_token_here_0000",
         "hf" + "_hub_download(repo_id='org/model')",
         "hf" + "_short",
         "hf" + "_exampleplaceholder" + String(repeating: "0", count: 16),
+        "hf" + "_placeholder" + String(repeating: "0", count: 23),
+        "hf" + "_yourtokenhere" + String(repeating: "0", count: 21),
         "https://discord." + "com/developers/docs/resources/webhook",
         "https://evil-discord." + "com/api/webhooks/123456789012345678/"
+            + "AbCdEfGhIjKlMnOpQrStUvWxYz0123456789",
+        "https://evil-discord." + "com:443/api/webhooks/123456789012345678/"
             + "AbCdEfGhIjKlMnOpQrStUvWxYz0123456789",
         "https://sub.discord." + "com/api/webhooks/123456789012345678/"
             + "AbCdEfGhIjKlMnOpQrStUvWxYz0123456789",
         "https://hooks.slack." + "com/docs/configuring-incoming-webhooks",
         "https://hooks.slack." + "com/services/about",
         "https://evil-hooks.slack." + "com/services/T12345678/B12345678/XXXXXXXXXXXXXXXXXXXXXXXX",
+        "https://evil-hooks.slack."
+            + "com:443/services/T12345678/B12345678/XXXXXXXXXXXXXXXXXXXXXXXX",
         "https://hooks.slack."
             + "com/workflows/T12345678/A12345678/123456789012345678/short"
     ]

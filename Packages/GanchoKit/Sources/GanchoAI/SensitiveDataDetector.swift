@@ -237,7 +237,7 @@ extension SensitiveDataDetector {
     // post to the workspace, so the URL itself is the credential. Host matching
     // is case-insensitive while path segments stay case-sensitive.
     private static let slackWebhookPattern = compile(
-        #"(?<![A-Za-z0-9+.-])(?i:hooks\.slack\.com)/"#
+        #"(?<![A-Za-z0-9+.-])(?i:hooks\.slack\.com)(?::[0-9]{1,5})?/"#
             + #"(?:services/T[0-9A-Z]{5}[0-9A-Z]*/B[0-9A-Z]{5}[0-9A-Z]*/"#
             + #"[0-9A-Za-z]{10}[0-9A-Za-z]*"#
             + #"|(?:workflows|triggers)/T[0-9A-Z]{5}[0-9A-Z]*/"#
