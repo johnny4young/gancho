@@ -1,6 +1,46 @@
 import Foundation
 
 extension SensitiveDataDetector {
+    /// Keeps only outer raw ranges sorted by ascending `lowerBound` and strictly
+    /// ascending `upperBound` so containment queries run in O(log M).
+    static func outerSortedRanges(
+        _ rawRanges: [Range<String.Index>]
+    ) -> [Range<String.Index>] {
+        guard rawRanges.count > 1 else { return rawRanges }
+        let sorted = rawRanges.sorted { lhs, rhs in
+            if lhs.lowerBound != rhs.lowerBound { return lhs.lowerBound < rhs.lowerBound }
+            return lhs.upperBound > rhs.upperBound
+        }
+        var outer: [Range<String.Index>] = []
+        outer.reserveCapacity(sorted.count)
+        for range in sorted {
+            if let last = outer.last, range.upperBound <= last.upperBound { continue }
+            outer.append(range)
+        }
+        return outer
+    }
+
+    /// Binary searches `outerRanges` (built by `outerSortedRanges`) for a range
+    /// covering `target`.
+    static func isCovered(
+        _ target: Range<String.Index>,
+        by outerRanges: [Range<String.Index>]
+    ) -> Bool {
+        guard !outerRanges.isEmpty else { return false }
+        var low = 0
+        var high = outerRanges.count
+        while low < high {
+            let mid = low + (high - low) / 2
+            if outerRanges[mid].lowerBound <= target.lowerBound {
+                low = mid + 1
+            } else {
+                high = mid
+            }
+        }
+        guard low > 0 else { return false }
+        return target.upperBound <= outerRanges[low - 1].upperBound
+    }
+
     /// Projects a stripped-pass match back onto `raw`. Returns `nil` when any
     /// raw-pass match in the same rule already covers the exact mapped span,
     /// avoiding duplicates and preserving allowlists on raw matches next to
@@ -9,17 +49,15 @@ extension SensitiveDataDetector {
         span: MatchedSpan,
         in raw: String,
         stripped: JoiningScalars.StrippedText,
-        seenRawRanges: [Range<String.Index>]
+        outerRawRanges: [Range<String.Index>]
     ) -> String? {
         let nsRange = NSRange(span.range, in: stripped.text)
         guard let exactRange = stripped.rawRange(for: nsRange) else { return nil }
-        let coveredByRaw = seenRawRanges.contains {
-            $0.lowerBound <= exactRange.lowerBound && exactRange.upperBound <= $0.upperBound
-        }
-        guard !coveredByRaw else { return nil }
-        guard let absorbedRange = stripped.rawRangeAbsorbingTrailingStripped(for: nsRange) else {
-            return nil
-        }
+        guard !isCovered(exactRange, by: outerRawRanges) else { return nil }
+        guard
+            let absorbedRange = stripped.rawRangeAbsorbingSurroundingStripped(
+                for: nsRange, in: raw)
+        else { return nil }
         let rawFragment = JoiningScalars.slice(raw, range: absorbedRange)
         if let normalized = span.normalizedFragment {
             let strippedSlice = JoiningScalars.slice(stripped.text, range: span.range)

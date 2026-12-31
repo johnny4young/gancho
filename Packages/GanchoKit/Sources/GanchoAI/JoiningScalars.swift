@@ -21,14 +21,26 @@ enum JoiningScalars: Sendable {
         }
 
         /// Raw span extended over any immediately trailing stripped scalars
-        /// (and leading ones when the match starts at index 0), without ever
-        /// stealing a preceding kept character's combining mark.
-        func rawRangeAbsorbingTrailingStripped(for nsRange: NSRange) -> Range<String.Index>? {
+        /// and any preceding stripped scalars that are not combining/modifier
+        /// marks owned by a preceding attachable base (never stealing `cafe\u{0301}`).
+        func rawRangeAbsorbingSurroundingStripped(
+            for nsRange: NSRange, in raw: String
+        ) -> Range<String.Index>? {
             guard nsRange.location != NSNotFound, nsRange.length > 0 else { return nil }
             let start = nsRange.location
             let end = start + nsRange.length
             guard start >= 0, end <= utf16RawStarts.count else { return nil }
-            let lower = start == 0 ? rawStartIndex : utf16RawStarts[start]
+            let lower: String.Index
+            if start == 0 {
+                lower = rawStartIndex
+            } else {
+                lower = JoiningScalars.leadingBoundary(
+                    in: raw,
+                    afterKeptStart: utf16RawStarts[start - 1],
+                    afterKeptEnd: utf16RawEnds[start - 1],
+                    matchStart: utf16RawStarts[start]
+                )
+            }
             let upper = end < utf16RawStarts.count ? utf16RawStarts[end] : rawEndIndex
             return lower..<upper
         }
@@ -81,6 +93,8 @@ enum JoiningScalars: Sendable {
 
     static func shouldStrip(_ scalar: Unicode.Scalar) -> Bool {
         let value = scalar.value
+        // Braille Pattern Blank renders empty and sits inside the fast-reject block below.
+        if value == 0x2800 { return true }
         // Fast-reject safe BMP blocks; Hangul Syllables stops before PUA.
         if value < 0x00AD
             || (0x00AE..<0x0300).contains(value)
@@ -103,5 +117,38 @@ enum JoiningScalars: Sendable {
             || properties.isDefaultIgnorableCodePoint
             || properties.generalCategory == .format
             || properties.generalCategory == .spacingMark
+    }
+
+    private static func leadingBoundary(
+        in raw: String,
+        afterKeptStart: String.Index,
+        afterKeptEnd: String.Index,
+        matchStart: String.Index
+    ) -> String.Index {
+        guard afterKeptEnd < matchStart else { return matchStart }
+        let scalars = raw.unicodeScalars
+        guard isAttachableBase(scalars[afterKeptStart]) else { return afterKeptEnd }
+        var cursor = afterKeptEnd
+        while cursor < matchStart, isOwnedLeadingMark(scalars[cursor]) {
+            cursor = scalars.index(after: cursor)
+        }
+        return cursor
+    }
+
+    private static func isAttachableBase(_ scalar: Unicode.Scalar) -> Bool {
+        switch scalar.properties.generalCategory {
+        case .uppercaseLetter, .lowercaseLetter, .titlecaseLetter, .modifierLetter, .otherLetter,
+            .decimalNumber, .letterNumber, .otherNumber, .otherSymbol, .mathSymbol,
+            .currencySymbol, .modifierSymbol:
+            true
+        default:
+            false
+        }
+    }
+
+    private static func isOwnedLeadingMark(_ scalar: Unicode.Scalar) -> Bool {
+        let category = scalar.properties.generalCategory
+        return category == .nonspacingMark || category == .spacingMark
+            || category == .enclosingMark || (0x1F3FB...0x1F3FF).contains(scalar.value)
     }
 }

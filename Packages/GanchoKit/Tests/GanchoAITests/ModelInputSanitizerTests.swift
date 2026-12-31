@@ -137,6 +137,11 @@ struct ModelInputSanitizerTests {
         let bearer = ModelInputSanitizer.sanitized(
             "Bearer abcdef0123456789\u{200B}tailSecret99")
         #expect(!bearer.contains("tailSecret99"))
+
+        let brailleBlank = ModelInputSanitizer.sanitized(
+            "sk-proj-abc123\u{2800}def456ghi789jkl012")
+        #expect(!brailleBlank.contains("def456ghi789jkl012"))
+        #expect(brailleBlank == ModelInputSanitizer.placeholder)
     }
 
     @Test("Handles cross-template overlaps, PEM inner assignments, and preserves adjacent emoji")

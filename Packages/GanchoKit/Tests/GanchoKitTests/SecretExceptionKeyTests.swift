@@ -158,6 +158,16 @@ struct SecretExceptionKeyTests {
         #expect(policy.isAllowed(fullText: "other false positive"))
     }
 
+    @Test("exceptionHash trims ASCII whitespace but keeps U+200B distinct")
+    func exceptionHashPreservesZWSP() throws {
+        let key = try #require(SecretExceptionKey.random())
+        let policy = SecretDetectionPolicy(exceptionKey: key)
+        let clean = policy.exceptionHash(of: "AKIAIOSFODNN7EXAMPLE")
+        #expect(policy.exceptionHash(of: "  AKIAIOSFODNN7EXAMPLE\n\t") == clean)
+        #expect(policy.exceptionHash(of: "AKIAIOSFODNN7EXAMPLE\u{200B}") != clean)
+        #expect(policy.exceptionHash(of: "\u{200B}AKIAIOSFODNN7EXAMPLE") != clean)
+    }
+
     private static func sha256Hex(_ value: String) -> String {
         SHA256.hash(data: Data(value.utf8)).map { String(format: "%02x", $0) }.joined()
     }

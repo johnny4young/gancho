@@ -135,10 +135,15 @@ public struct SecretDetectionPolicy: Sendable, Equatable, Codable {
         }
     }
 
+    /// Standard whitespace/newlines excluding `U+200B` (ZWSP), which Foundation
+    /// includes in `.whitespacesAndNewlines` on Apple platforms.
+    private static let exceptionTrimSet = CharacterSet.whitespacesAndNewlines.subtracting(
+        CharacterSet(charactersIn: "\u{200B}"))
+
     /// HMAC-SHA256 of the trimmed value under the per-install key; nil without one.
     public func exceptionHash(of value: String) -> String? {
         guard let exceptionKey else { return nil }
-        let normalized = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        let normalized = value.trimmingCharacters(in: Self.exceptionTrimSet)
         let code = HMAC<SHA256>.authenticationCode(
             for: Data(normalized.utf8), using: SymmetricKey(data: exceptionKey.bytes))
         return code.map { String(format: "%02x", $0) }.joined()
@@ -164,7 +169,7 @@ public struct SecretDetectionPolicy: Sendable, Equatable, Codable {
         guard let textHash = exceptionHash(of: fullText) else { return nil }
         var seen: Set<String> = []
         let fragmentHashes = matchedFragments.compactMap { fragment -> String? in
-            let trimmed = fragment.trimmingCharacters(in: .whitespacesAndNewlines)
+            let trimmed = fragment.trimmingCharacters(in: Self.exceptionTrimSet)
             guard !trimmed.isEmpty, let hash = exceptionHash(of: trimmed) else { return nil }
             return seen.insert(hash).inserted ? hash : nil
         }

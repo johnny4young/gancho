@@ -9,8 +9,9 @@ struct SensitiveDataDetectorJoiningScalarsTests {
     let detector = SensitiveDataDetector()
 
     private static let scalars: [Unicode.Scalar] = [
-        "\u{00AD}", "\u{200B}", "\u{200C}", "\u{200D}", "\u{FE0F}",
-        "\u{0301}", "\u{0600}", "\u{FEFF}", "\u{3164}", "\u{20E3}"
+        "\u{00AD}", "\u{0301}", "\u{034F}", "\u{0600}", "\u{061C}", "\u{180E}",
+        "\u{200B}", "\u{200C}", "\u{200D}", "\u{202E}", "\u{2060}", "\u{2800}",
+        "\u{FE0F}", "\u{FEFF}", "\u{3164}", "\u{20E3}"
     ]
 
     private func policyWithKey() throws -> SecretDetectionPolicy {
@@ -71,14 +72,18 @@ struct SensitiveDataDetectorJoiningScalarsTests {
         let cleanKey = "AKIAIOSFODNN7EXAMPLE"
         let inlineKey = "AKIA\u{200B}IOSFODNN7EXAMPLE"
         let trailingZWJ = "AKIAIOSFODNN7EXAMPLE\u{200D}"
+        let trailingZWSP = "AKIAIOSFODNN7EXAMPLE\u{200B}"
         let trailingAcute = "AKIAIOSFODNN7EXAMPLE\u{0301}"
+        let leadingHangul = " \u{3164}AKIAIOSFODNN7EXAMPLE"
 
         var allowClean = try policyWithKey()
         allowClean.allow(fullText: "other", matchedFragments: [cleanKey])
         #expect(detector.detect(cleanKey, policy: allowClean) == nil)
         #expect(detector.detect(inlineKey, policy: allowClean) == .awsAccessKey)
         #expect(detector.detect(trailingZWJ, policy: allowClean) == .awsAccessKey)
+        #expect(detector.detect(trailingZWSP, policy: allowClean) == .awsAccessKey)
         #expect(detector.detect(trailingAcute, policy: allowClean) == .awsAccessKey)
+        #expect(detector.detect(leadingHangul, policy: allowClean) == .awsAccessKey)
 
         var allowObfuscated = try policyWithKey()
         allowObfuscated.allow(fullText: "other", matchedFragments: [inlineKey])
@@ -92,9 +97,57 @@ struct SensitiveDataDetectorJoiningScalarsTests {
         #expect(detector.detect("4111 1111 1111 1111\u{200B}", policy: allowCard) == nil)
         #expect(detector.detect(obfuscatedCard, policy: allowCard) == .creditCard)
 
+        let passwordFragment = "PASS" + "WORD=Sup3r$" + "ecret!"
         var allowPassword = try policyWithKey()
-        allowPassword.allow(fullText: "other", matchedFragments: ["PASSWORD=Sup3r$ecret!"])
-        #expect(detector.detect("⚠️PASSWORD=Sup3r$ecret!", policy: allowPassword) == nil)
+        allowPassword.allow(fullText: "other", matchedFragments: [passwordFragment])
+        #expect(detector.detect("⚠️\(passwordFragment)", policy: allowPassword) == nil)
+    }
+
+    @Test(
+        "Leading Hangul fillers stay inside matchedFragment while preceding combining marks do not")
+    func leadingFillersIsolatedAndCombiningMarksPreserved() {
+        let stripe = "sk_" + "live_4eC39HqLyjWDarjtT1zdp7dc"
+        let github = "ghp_" + "abcdefghijklmnopqrstuvwxyz0123456789"
+        let openAI = "sk-" + "proj-abc123DEF456ghi789JKL012"
+        let leadingCases: [(String, String)] = [
+            (" \u{3164}AKIAIOSFODNN7EXAMPLE", "\u{3164}AKIAIOSFODNN7EXAMPLE"),
+            (" \u{115F}\(stripe)", "\u{115F}\(stripe)"),
+            (":\u{FFA0}\(github)", "\u{FFA0}\(github)"),
+            (" \u{1160}\(openAI)", "\u{1160}\(openAI)")
+        ]
+        for (input, expected) in leadingCases {
+            #expect(detector.detectFinding(input)?.matchedFragment == expected, "for: \(input)")
+        }
+
+        let cardWithPrecedingMark = "cafe\u{0301}4111\u{200B}111111111111"
+        #expect(
+            detector.detectFinding(cardWithPrecedingMark)?.matchedFragment
+                == "4111\u{200B}111111111111")
+    }
+
+    @Test("Deduplication scales linearly on 4,000 raw keys alongside a trailing ZWSP")
+    func linearTimeDeduplicationOnRepeatedKeys() {
+        let text = String(repeating: "AKIAIOSFODNN7EXAMPLE ", count: 4_000) + "\u{200B}"
+        let start = ContinuousClock.now
+        let findings = detector.allFindings(text)
+        let elapsed = ContinuousClock.now - start
+        #expect(findings.count == 4_000)
+        #expect(elapsed < .seconds(1), "dedup took \(elapsed)")
+    }
+
+    @Test("Outer range containment handles nested and overlapping raw ranges")
+    func outerRangeContainment() {
+        let s = "0123456789"
+        func r(_ start: Int, _ end: Int) -> Range<String.Index> {
+            s.index(s.startIndex, offsetBy: start)..<s.index(s.startIndex, offsetBy: end)
+        }
+        let outer = SensitiveDataDetector.outerSortedRanges([r(2, 5), r(0, 8), r(6, 9)])
+        #expect(outer == [r(0, 8), r(6, 9)])
+        #expect(SensitiveDataDetector.isCovered(r(2, 5), by: outer))
+        #expect(SensitiveDataDetector.isCovered(r(6, 9), by: outer))
+        #expect(!SensitiveDataDetector.isCovered(r(5, 9), by: outer))
+        #expect(!SensitiveDataDetector.isCovered(r(0, 9), by: outer))
+        #expect(!SensitiveDataDetector.isCovered(r(0, 1), by: []))
     }
 
     @Test(
@@ -104,7 +157,7 @@ struct SensitiveDataDetectorJoiningScalarsTests {
         let singleCases = [
             "\u{FEFF}AKIAIOSFODNN7EXAMPLE",
             "a \u{200B}AKIAIOSFODNN7EXAMPLE",
-            "⚠️PASSWORD=Sup3r$ecret!",
+            "⚠️" + "PASS" + "WORD=Sup3r$" + "ecret!",
             "cafe\u{0301}4111111111111111",
             "4111 1111 1111 1111\u{200B}",
             "note\u{200B} here and AKIAIOSFODNN7EXAMPLE"

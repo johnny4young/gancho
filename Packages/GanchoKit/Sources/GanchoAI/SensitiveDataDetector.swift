@@ -157,18 +157,19 @@ public struct SensitiveDataDetector: Sendable {
         }
 
         for (group, category, matcher) in detectionRules() where policy.isEnabled(group) {
-            var seenRawRanges: [Range<String.Index>] = []
+            var rawRanges: [Range<String.Index>] = []
             for span in matcher(text) {
-                seenRawRanges.append(span.range)
+                rawRanges.append(span.range)
                 let fragment =
                     span.normalizedFragment ?? JoiningScalars.slice(text, range: span.range)
                 if record(category, fragment: fragment) { return findings }
             }
             guard let stripped else { continue }
+            let outerRawRanges = Self.outerSortedRanges(rawRanges)
             for span in matcher(stripped.text) {
                 guard
                     let fragment = Self.strippedOnlyFragment(
-                        span: span, in: text, stripped: stripped, seenRawRanges: seenRawRanges)
+                        span: span, in: text, stripped: stripped, outerRawRanges: outerRawRanges)
                 else { continue }
                 if record(category, fragment: fragment) { return findings }
             }
@@ -319,6 +320,8 @@ extension SensitiveDataDetector {
     ]
 
     private static let trailingURLPunctuation = CharacterSet(charactersIn: ")]},;.'\\")
+    private static let tokenTrimSet = CharacterSet.whitespacesAndNewlines.subtracting(
+        CharacterSet(charactersIn: "\u{200B}"))
 
     /// Documentation and local-default passwords, only inside a URL: too short or
     /// too common to be anyone's secret there.
@@ -480,7 +483,7 @@ extension SensitiveDataDetector {
         guard
             let tokenRange = Self.trimmedScalarRange(
                 in: text, range: text.startIndex..<text.endIndex,
-                trimming: .whitespacesAndNewlines)
+                trimming: Self.tokenTrimSet)
         else { return [] }
         let token = JoiningScalars.slice(text, range: tokenRange)
         guard !token.contains(where: \.isWhitespace) else { return [] }

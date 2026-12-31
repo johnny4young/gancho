@@ -8,7 +8,7 @@ struct JoiningScalarsTests {
     private static let targetScalars: [Unicode.Scalar] = [
         "\u{00AD}", "\u{0301}", "\u{034F}", "\u{0600}", "\u{0605}", "\u{061C}",
         "\u{115F}", "\u{1160}", "\u{180E}", "\u{200B}", "\u{200C}", "\u{200D}",
-        "\u{202E}", "\u{2060}", "\u{20E3}", "\u{3164}", "\u{FE0F}", "\u{FEFF}",
+        "\u{202E}", "\u{2060}", "\u{20E3}", "\u{2800}", "\u{3164}", "\u{FE0F}", "\u{FEFF}",
         "\u{FFA0}", "\u{1F3FD}"
     ]
 
@@ -40,14 +40,14 @@ struct JoiningScalarsTests {
         #expect(JoiningScalars.slice(raw, range: rawRange) == "AKIA\u{200B}IOSFODNN7EXAMPLE")
     }
 
-    @Test("Absorbs trailing stripped scalars without stealing preceding combining marks")
-    func absorbsTrailingOnly() throws {
+    @Test("Absorbs surrounding non-combining stripped scalars without stealing preceding marks")
+    func absorbsSurroundingWithoutStealingPrecedingMarks() throws {
         let trailing = "AKIA\u{200B}IOSFODNN7EXAMPLE\u{200D} ok"
         let strippedTrailing = try #require(JoiningScalars.strip(from: trailing))
         let keyRange = try #require(strippedTrailing.text.range(of: "AKIAIOSFODNN7EXAMPLE"))
         let absorbed = try #require(
-            strippedTrailing.rawRangeAbsorbingTrailingStripped(
-                for: NSRange(keyRange, in: strippedTrailing.text)))
+            strippedTrailing.rawRangeAbsorbingSurroundingStripped(
+                for: NSRange(keyRange, in: strippedTrailing.text), in: trailing))
         #expect(
             JoiningScalars.slice(trailing, range: absorbed)
                 == "AKIA\u{200B}IOSFODNN7EXAMPLE\u{200D}"
@@ -57,18 +57,38 @@ struct JoiningScalarsTests {
         let strippedLeading = try #require(JoiningScalars.strip(from: leading))
         let leadingKey = try #require(strippedLeading.text.range(of: "AKIAIOSFODNN7EXAMPLE"))
         let absorbedLeading = try #require(
-            strippedLeading.rawRangeAbsorbingTrailingStripped(
-                for: NSRange(leadingKey, in: strippedLeading.text)))
+            strippedLeading.rawRangeAbsorbingSurroundingStripped(
+                for: NSRange(leadingKey, in: strippedLeading.text), in: leading))
         #expect(JoiningScalars.slice(leading, range: absorbedLeading) == leading)
+
+        let leadingFiller = " \u{3164}AKIAIOSFODNN7EXAMPLE"
+        let strippedFiller = try #require(JoiningScalars.strip(from: leadingFiller))
+        let fillerKey = try #require(strippedFiller.text.range(of: "AKIAIOSFODNN7EXAMPLE"))
+        let absorbedFiller = try #require(
+            strippedFiller.rawRangeAbsorbingSurroundingStripped(
+                for: NSRange(fillerKey, in: strippedFiller.text), in: leadingFiller))
+        #expect(
+            JoiningScalars.slice(leadingFiller, range: absorbedFiller)
+                == "\u{3164}AKIAIOSFODNN7EXAMPLE")
 
         let precededByMark = "cafe\u{0301}4111\u{200B}111111111111"
         let strippedMark = try #require(JoiningScalars.strip(from: precededByMark))
         let cardRange = try #require(strippedMark.text.range(of: "4111111111111111"))
         let absorbedCard = try #require(
-            strippedMark.rawRangeAbsorbingTrailingStripped(
-                for: NSRange(cardRange, in: strippedMark.text)))
+            strippedMark.rawRangeAbsorbingSurroundingStripped(
+                for: NSRange(cardRange, in: strippedMark.text), in: precededByMark))
         #expect(
             JoiningScalars.slice(precededByMark, range: absorbedCard) == "4111\u{200B}111111111111")
+
+        let markThenZWSP = "cafe\u{0301}\u{200B}4111\u{200B}111111111111"
+        let strippedBoth = try #require(JoiningScalars.strip(from: markThenZWSP))
+        let bothCardRange = try #require(strippedBoth.text.range(of: "4111111111111111"))
+        let absorbedBoth = try #require(
+            strippedBoth.rawRangeAbsorbingSurroundingStripped(
+                for: NSRange(bothCardRange, in: strippedBoth.text), in: markThenZWSP))
+        #expect(
+            JoiningScalars.slice(markThenZWSP, range: absorbedBoth)
+                == "\u{200B}4111\u{200B}111111111111")
     }
 
     @Test("Handles 64K combining-mark storm, Hangul, surrogate pairs, and ZWJ emoji")
