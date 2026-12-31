@@ -158,7 +158,7 @@ struct MigrationImportView: View {
                 try Task.checkCancellation()
                 phase = .review(plan)
             } catch is CancellationError {
-                phase = .choose
+                // Whoever cancelled already set the phase.
             } catch {
                 phase = .failed(FailureReason(error))
             }
@@ -177,7 +177,7 @@ struct MigrationImportView: View {
                 try Task.checkCancellation()
                 phase = .review(plan)
             } catch is CancellationError {
-                phase = .choose
+                // Whoever cancelled already set the phase.
             } catch {
                 phase = .failed(FailureReason(error))
             }
@@ -188,14 +188,16 @@ struct MigrationImportView: View {
         _ document: ClipImporter.Document,
         sourceName: String
     ) async throws -> ClipMigrationCoordinator.Plan {
-        try await coordinator.preview(
-            document,
-            sourceName: sourceName,
-            configuration: .init(
-                retentionPolicy: model.retentionPolicy,
-                detectSecrets: model.intelligence.detectSecrets,
-                tier: model.tier),
-            store: model.migrationStore)
+        try await model.planningRestore { policy in
+            try await coordinator.preview(
+                document,
+                sourceName: sourceName,
+                configuration: .init(
+                    retentionPolicy: policy,
+                    detectSecrets: model.intelligence.detectSecrets,
+                    tier: model.tier),
+                store: model.migrationStore)
+        }
     }
 
     private func execute(_ plan: ClipMigrationCoordinator.Plan) {
@@ -203,15 +205,18 @@ struct MigrationImportView: View {
         phase = .importing
         operation = Task { @MainActor in
             do {
-                let summary = try await coordinator.execute(
-                    plan,
-                    store: model.migrationStore,
-                    syncEngine: model.syncController.engine)
+                let summary = try await model.withRestorePolicy { _ in
+                    try Task.checkCancellation()
+                    return try await coordinator.execute(
+                        plan,
+                        store: model.migrationStore,
+                        syncEngine: model.syncController.engine)
+                }
                 await model.refreshRecents()
                 model.notifyStoreChanged(for: .clips)
                 phase = .complete(summary)
             } catch is CancellationError {
-                phase = .choose
+                // Whoever cancelled already set the phase.
             } catch {
                 phase = .failed(.unknown)
             }

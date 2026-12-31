@@ -95,6 +95,16 @@ and what is already in iCloud. A device that was syncing before the question
 existed keeps syncing and is asked whether to continue. The answer is stored per
 device: it does not sync and is not part of a settings export.
 
+On macOS, fresh installs default to a 30-day global retention window (existing
+installs keep their 1-year window or saved choice). iOS keeps the 1-year default
+because it has no history-limit setting. If a fresh Mac still has that untouched
+30-day default when iCloud sync is enabled, a backup or archived history is
+restored, or clips are imported from another clipboard manager, the app promotes
+its retention window to 1 year first so the first purge pass does not prune or
+tombstone older history. Importing a settings file that carries the untouched
+default keeps this device's own window. A window the user selected is not
+promoted.
+
 ## Sync record: encrypted vs plain, field by field
 
 `ClipRecordMapper` is the only code that knows the CloudKit record shape. The
