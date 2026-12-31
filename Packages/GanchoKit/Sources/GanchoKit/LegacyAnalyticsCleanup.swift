@@ -60,8 +60,12 @@ public enum LegacyAnalyticsCleanup {
             case .retryableFailure:
                 recordFailure(in: defaults)
             }
-        } catch CocoaError.fileReadNoSuchFile {
-            markDone(in: defaults)
+        } catch CocoaError.fileNoSuchFile, CocoaError.fileReadNoSuchFile {
+            if FileManager.default.fileExists(atPath: url.path) {
+                recordFailure(in: defaults)
+            } else {
+                markDone(in: defaults)
+            }
         } catch {
             recordFailure(in: defaults)
         }
@@ -73,28 +77,30 @@ public enum LegacyAnalyticsCleanup {
     }
 
     private static func recordFailure(in defaults: UserDefaults) {
-        let attempts = defaults.integer(forKey: signalsAttemptsKey) + 1
-        if attempts >= maxAttempts {
+        let prior = max(0, defaults.integer(forKey: signalsAttemptsKey))
+        if prior >= maxAttempts - 1 {
             markDone(in: defaults)
         } else {
-            defaults.set(attempts, forKey: signalsAttemptsKey)
+            defaults.set(prior + 1, forKey: signalsAttemptsKey)
         }
     }
 
     private static func fileSize(at url: URL) -> Int? {
-        var fresh = url
-        fresh.removeCachedResourceValue(forKey: .fileSizeKey)
-        return (try? fresh.resourceValues(forKeys: [.fileSizeKey]))?.fileSize
+        var resolved = url.resolvingSymlinksInPath()
+        resolved.removeCachedResourceValue(forKey: .fileSizeKey)
+        return (try? resolved.resourceValues(forKeys: [.fileSizeKey]))?.fileSize
     }
 
     /// Reads at most `maxBytes`, returning `nil` if the file exceeds the ceiling.
     private static func readBounded(at url: URL, maxBytes: Int) throws -> Data? {
+        guard maxBytes >= 0 else { return nil }
         if let size = fileSize(at: url), size > maxBytes { return nil }
         let handle = try FileHandle(forReadingFrom: url)
         defer { try? handle.close() }
         var buffer = Data()
         while true {
-            let chunkSize = min(64 << 10, maxBytes + 1 - buffer.count)
+            let remaining = maxBytes - buffer.count
+            let chunkSize = remaining > 0 ? min(64 << 10, remaining) : 1
             let reachedEnd = try autoreleasepool { () throws -> Bool in
                 guard let chunk = try handle.read(upToCount: chunkSize), !chunk.isEmpty else {
                     return true

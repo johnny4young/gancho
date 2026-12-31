@@ -109,11 +109,15 @@ struct LegacyAnalyticsCleanupTests {
     func missing() throws {
         let url = FileManager.default.temporaryDirectory
             .appendingPathComponent("signals-\(UUID().uuidString)")
-        try withDefaults { defaults, _ in
-            defaults.set(2, forKey: LegacyAnalyticsCleanup.signalsAttemptsKey)
-            LegacyAnalyticsCleanup.cleanSignalCache(at: url, defaults: defaults)
-            #expect(defaults.bool(forKey: LegacyAnalyticsCleanup.signalsDoneKey))
-            #expect(defaults.object(forKey: LegacyAnalyticsCleanup.signalsAttemptsKey) == nil)
+        for priorAttempts: Int? in [nil, 1] {
+            try withDefaults { defaults, _ in
+                if let priorAttempts {
+                    defaults.set(priorAttempts, forKey: LegacyAnalyticsCleanup.signalsAttemptsKey)
+                }
+                LegacyAnalyticsCleanup.cleanSignalCache(at: url, defaults: defaults)
+                #expect(defaults.bool(forKey: LegacyAnalyticsCleanup.signalsDoneKey))
+                #expect(defaults.object(forKey: LegacyAnalyticsCleanup.signalsAttemptsKey) == nil)
+            }
         }
     }
 
@@ -148,6 +152,16 @@ struct LegacyAnalyticsCleanupTests {
             // A directory fails to read without counting as a missing file.
             LegacyAnalyticsCleanup.cleanSignalCache(
                 at: FileManager.default.temporaryDirectory, defaults: defaults)
+            #expect(!defaults.bool(forKey: LegacyAnalyticsCleanup.signalsDoneKey))
+            #expect(defaults.integer(forKey: LegacyAnalyticsCleanup.signalsAttemptsKey) == 1)
+        }
+
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("signals-dir-\(UUID().uuidString)", isDirectory: false)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        try withDefaults { defaults, _ in
+            LegacyAnalyticsCleanup.cleanSignalCache(at: dir, defaults: defaults)
             #expect(!defaults.bool(forKey: LegacyAnalyticsCleanup.signalsDoneKey))
             #expect(defaults.integer(forKey: LegacyAnalyticsCleanup.signalsAttemptsKey) == 1)
         }
@@ -336,6 +350,59 @@ struct LegacyAnalyticsCleanupTests {
             #expect(actual == grown)
             #expect(!defaults.bool(forKey: LegacyAnalyticsCleanup.signalsDoneKey))
             #expect(defaults.object(forKey: LegacyAnalyticsCleanup.signalsAttemptsKey) == nil)
+        }
+    }
+
+    @Test("Negative and overflowing stored attempt counts are handled safely")
+    func clampsAndGuardsStoredAttempts() throws {
+        let contents = Data("{}".utf8)
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("signals-\(UUID().uuidString)")
+        try contents.write(to: url)
+        defer { try? FileManager.default.removeItem(at: url) }
+
+        try withDefaults { defaults, _ in
+            defaults.set(-5, forKey: LegacyAnalyticsCleanup.signalsAttemptsKey)
+            LegacyAnalyticsCleanup.cleanSignalCache(at: url, defaults: defaults)
+            #expect(!defaults.bool(forKey: LegacyAnalyticsCleanup.signalsDoneKey))
+            #expect(defaults.integer(forKey: LegacyAnalyticsCleanup.signalsAttemptsKey) == 1)
+        }
+
+        try withDefaults { defaults, _ in
+            defaults.set(Int.max, forKey: LegacyAnalyticsCleanup.signalsAttemptsKey)
+            LegacyAnalyticsCleanup.cleanSignalCache(at: url, defaults: defaults)
+            #expect(defaults.bool(forKey: LegacyAnalyticsCleanup.signalsDoneKey))
+            #expect(defaults.object(forKey: LegacyAnalyticsCleanup.signalsAttemptsKey) == nil)
+        }
+    }
+
+    @Test("Oversized symlinks and negative maxBytes fail safely without cleaning")
+    func oversizedSymlinkAndNegativeLimit() throws {
+        let contents = try Self.signals(Self.gancho, Self.other)
+        #expect(contents.count > 64)
+        let folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent("signals-link-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let target = folder.appendingPathComponent("target")
+        let link = folder.appendingPathComponent("link")
+        try contents.write(to: target)
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: target)
+
+        try withDefaults { defaults, _ in
+            LegacyAnalyticsCleanup.cleanSignalCache(at: link, defaults: defaults, maxBytes: 64)
+            #expect(!defaults.bool(forKey: LegacyAnalyticsCleanup.signalsDoneKey))
+            #expect(defaults.integer(forKey: LegacyAnalyticsCleanup.signalsAttemptsKey) == 1)
+            let targetBytes = try Data(contentsOf: target)
+            #expect(targetBytes == contents)
+        }
+
+        try withDefaults { defaults, _ in
+            LegacyAnalyticsCleanup.cleanSignalCache(at: target, defaults: defaults, maxBytes: -1)
+            #expect(!defaults.bool(forKey: LegacyAnalyticsCleanup.signalsDoneKey))
+            #expect(defaults.integer(forKey: LegacyAnalyticsCleanup.signalsAttemptsKey) == 1)
+            let targetBytes = try Data(contentsOf: target)
+            #expect(targetBytes == contents)
         }
     }
 }
