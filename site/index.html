@@ -1306,7 +1306,7 @@
     <div class="sec-head">
       <span class="kicker" data-i18n="int.kicker">Integraciones locales</span>
       <h2 class="h2" data-i18n="int.title">Tu portapapeles ayuda a tus herramientas sin volverse un servicio en la nube.</h2>
-      <p class="lede" data-i18n="int.lede">La CLI <span class="mono">gancho</span> y el servidor MCP local exponen contexto aprobado por ti a agentes y editores. Cada cliente usa un permiso independiente, revocable y con caducidad; los clips sensibles siempre quedan excluidos.</p>
+      <p class="lede" data-i18n="int.lede">La CLI <span class="mono">gancho</span> y el servidor MCP local por stdio funcionan sin depender de un lanzador. Cada cliente usa un permiso independiente, revocable y con caducidad; los clips sensibles quedan vetados antes de cada lectura y el registro sin contenido vive en <b>Centro de privacidad → Acceso de agentes</b>.</p>
     </div>
     <div class="codewrap">
       <div class="code-bar">
@@ -1323,6 +1323,28 @@
 <span class="c" data-i18n="int.demo.2"># el servidor MCP es opt-in y registra solo metadatos</span>
 <span class="g">$</span> gancho mcp status --json
 { <span class="p">"server"</span>: <span class="b">"off"</span>, <span class="p">"scope"</span>: <span class="b">"metadata"</span>, <span class="p">"sensitive"</span>: <span class="b">"vetoed"</span> }</pre>
+    </div>
+    <div class="grid f2" style="margin-top:22px">
+      <div class="card">
+        <div class="ic" style="background:color-mix(in srgb,var(--accent) 14%,transparent);color:var(--accent-text)"><svg aria-hidden="true" class="i" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg></div>
+        <h3 data-i18n="int.p1.t">CLI y MCP independientes</h3>
+        <p data-i18n="int.p1.p">Usa <span class="mono">gancho</span> y el servidor MCP local por stdio desde tus agentes y editores sin adoptar un ecosistema de lanzador.</p>
+      </div>
+      <div class="card">
+        <div class="ic" style="background:color-mix(in srgb,var(--kind-secret) 14%,transparent);color:var(--kind-secret)"><svg aria-hidden="true" class="i" width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M17 9V7a5 5 0 0 0-10 0v2H5v13h14V9h-2zM9 7a3 3 0 0 1 6 0v2H9V7z"/></svg></div>
+        <h3 data-i18n="int.p2.t">Gobernanza MCP zero-trust</h3>
+        <p data-i18n="int.p2.p">Historial cifrado con SQLCipher, veto de secretos antes de leer, permisos por board y ventana de tiempo que caducan o se revocan, y registro sin contenido en <b>Centro de privacidad → Acceso de agentes</b> (<b>Acceso MCP…</b>).</p>
+      </div>
+      <div class="card">
+        <div class="ic" style="background:color-mix(in srgb,var(--kind-url) 14%,transparent);color:var(--kind-url)"><svg aria-hidden="true" class="i" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 15a4 4 0 0 1 1-7.7A5.5 5.5 0 0 1 16 6.6 4 4 0 0 1 19 15Z"/><path d="M12 11v7M9 15l3 3 3-3"/></svg></div>
+        <h3 data-i18n="int.p3.t">Sync privado por iCloud (opt-in)</h3>
+        <p data-i18n="int.p3.p">Sin servidor intermediario. Pensado para llevar tu historial a iPhone y iPad (aún no disponibles públicamente); la matriz firmada entre dos Mac sigue pendiente.</p>
+      </div>
+      <div class="card">
+        <div class="ic" style="background:color-mix(in srgb,var(--kind-uuid) 14%,transparent);color:var(--kind-uuid)"><svg aria-hidden="true" class="i" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v5c0 4.5-3 7.6-7 9-4-1.4-7-4.5-7-9V6l7-3Z"/><path d="M9 12l2 2 4-4"/></svg></div>
+        <h3 data-i18n="int.p4.t">Licencia perpetua, no suscripción</h3>
+        <p data-i18n="int.p4.p">Un solo pago con 1 año de actualizaciones incluidas y renovación opcional, en vez de una suscripción recurrente de lanzador o portapapeles.</p>
+      </div>
     </div>
   </div>
 </section>
@@ -1353,7 +1375,7 @@
           <a class="btn btn-accent" data-polar-checkout href="https://github.com/johnny4young/gancho/releases/latest" data-i18n="pro.cta">Obtener Gancho Pro en Polar</a>
           <a class="btn btn-ghost" href="https://github.com/johnny4young/gancho/releases/latest" data-i18n="pro.cta2">Descargar gratis</a>
         </div>
-        <p class="price-fine" data-i18n="pro.fine">La licencia se valida con Polar; ninguna clave privada de firma se distribuye con Gancho.</p>
+        <p class="price-fine" data-i18n="pro.fine">Pago único sin suscripción recurrente de lanzador ni portapapeles. La licencia se valida con Polar; ninguna clave privada de firma se distribuye con Gancho.</p>
       </div>
       <aside class="bundle-card" data-mac-bundle-card hidden aria-labelledby="mac-bundle-title">
         <div class="bundle-copy">
@@ -1844,7 +1866,15 @@
       "sa.k.colornm": "Color", "sa.k.uuid": "Formats", "sa.k.uuid.opts": "upper/lowercase · no hyphens", "sa.k.textnm": "Text / Code", "sa.k.text": "Base64", "sa.k.text.opts": "encode / decode",
       "sa.note": "Transforms run locally. Nothing leaves the device.",
       "int.kicker": "Local integrations", "int.title": "Your clipboard helps your tools without becoming a cloud service.",
-      "int.lede": "The gancho CLI and local MCP server expose user-approved context to local agents and editors. Every client uses its own expiring, revocable grant, and sensitive clips are always excluded.",
+      "int.lede": "The <span class=\"mono\">gancho</span> CLI and local stdio MCP server work standalone without adopting a launcher ecosystem. Every client uses its own expiring, revocable grant; sensitive clips are vetoed before any read, and the content-free access log lives in <b>Privacy Center → Agent access</b>.",
+      "int.p1.t": "Standalone CLI & stdio MCP",
+      "int.p1.p": "Use the <span class=\"mono\">gancho</span> CLI and local stdio MCP server from your agents and editors without adopting a launcher ecosystem.",
+      "int.p2.t": "Zero-trust MCP governance",
+      "int.p2.p": "SQLCipher-encrypted store, secret veto before reads, expiring and revocable board/time-scoped grants, and a content-free log in <b>Privacy Center → Agent access</b> (<b>MCP Access…</b>).",
+      "int.p3.t": "Private iCloud sync (opt-in)",
+      "int.p3.p": "No intermediary server. Built to carry your history to iPhone and iPad (not yet publicly available); the signed two-Mac matrix remains pending.",
+      "int.p4.t": "Perpetual license, no subscription",
+      "int.p4.p": "One-time purchase with 1 year of included updates and optional renewal, instead of a recurring launcher or clipboard subscription.",
       "int.demo.1": "# metadata-scoped search · no sensitive content",
       "int.demo.2": "# the MCP server is opt-in and logs metadata only",
       "log.kicker": "Changelog", "log.title": "The full journey, without turning the page into a wall of text.",
@@ -1916,7 +1946,7 @@
       "pro.l2": "<b>Unlimited pins &amp; boards</b> — past the free 15 pins across 3 boards.",
       "pro.l3": "<b>Full on-device AI</b> — Ask your clipboard, semantic board suggestions, automatic screenshot OCR indexing, and unlimited AI titles.",
       "pro.cta": "Get Gancho Pro on Polar", "pro.cta2": "Download for free",
-      "pro.fine": "The license is validated by Polar; no private signing key is distributed with Gancho.",
+      "pro.fine": "One-time purchase with no recurring launcher or clipboard subscription. The license is validated by Polar; no private signing key is distributed with Gancho.",
       "pro.free": "The v0.16.0 DMG keeps local history and manual OCR free. Pro unlocks unlimited history, pins, boards, automatic OCR, and on-device AI today — and includes iCloud sync and upcoming iOS/iPadOS apps at no extra cost.",
       "bundle.title": "Mac Local-First Suite",
       "bundle.summary": "Gancho Pro + Vitrine PRO + Portavoz PRO — 3 perpetual licenses + 1 year of updates each.",

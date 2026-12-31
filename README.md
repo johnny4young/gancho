@@ -113,6 +113,17 @@ between devices:
 - **Earn trust visibly.** No analytics, and no clipboard content in logs,
   diagnostics, or error reports — ever.
 
+On macOS, Gancho stays standalone — use the `gancho` CLI and local stdio MCP
+server without adopting a launcher ecosystem. Local history is encrypted with
+SQLCipher, secrets are vetoed before agent reads, every MCP client uses an
+expiring, revocable grant scoped by board and time window, and metadata-only
+reads appear in **Privacy Center → Agent access** (grant controls in **MCP
+Access…**). Optional private iCloud sync carries clips across Apple devices with
+no intermediary server (the signed two-Mac matrix remains pending, and
+iOS/iPadOS apps are not yet publicly available). Direct-download Pro is a
+one-time perpetual license with 1 year of included updates and optional renewal
+rather than a recurring launcher or clipboard subscription.
+
 ## Platform plan
 
 | Platform | Role | Capture model |
@@ -234,11 +245,12 @@ stay in reusable modules.
   boundary (clips, board membership, deletions) with a visible sync status. Earlier
   development builds passed real-device smoke; the signed v0.13.0 matrix remains
   pending and must use the released bytes.
-- `gancho` CLI and a local, opt-in MCP server with expiring, revocable
-  per-client grants, explicit board/time context, independent read/write
-  permission, and a metadata-only access log, plus a VS Code "Save Selection"
-  command — see
-  [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md).
+- Standalone `gancho` CLI and a local, opt-in stdio MCP server (no launcher
+  ecosystem required) with expiring, revocable per-client grants, explicit
+  board/time context, independent read/write permission, secret veto before
+  reads, and a content-free access log in **Privacy Center → Agent access**
+  (grant controls in **MCP Access…**), plus a VS Code "Save Selection" command
+  — see [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md).
 
 **Monetization & operations**
 
