@@ -236,21 +236,27 @@ extension ClipDetailView {
     func beginNotSecretFlow() {
         let targetID = activeItem.id
         let targetItem = activeItem
+        let requestToken = UUID()
+        notSecretRequestToken = requestToken
         notSecretNotice = nil
         Task { @MainActor in
             let result = await model.loadNotSecretFindings(for: targetItem)
-            guard activeItem.id == targetID else { return }
+            guard notSecretRequestToken == requestToken, activeItem.id == targetID else { return }
             switch result {
             case .loaded(let summaries, let contentHash):
+                if case .move = activeSheet { return }
                 let pending = IOSAppModel.PendingNotSecret(
                     item: targetItem, summaries: summaries, contentHash: contentHash)
                 if summaries.count >= 2 {
                     pendingNotSecretDialog = nil
                     activeSheet = .notSecret(pending)
                 } else {
+                    if case .notSecret = activeSheet { activeSheet = nil }
                     pendingNotSecretDialog = pending
                 }
             case .unavailable:
+                pendingNotSecretDialog = nil
+                if case .notSecret = activeSheet { activeSheet = nil }
                 notSecretNotice = "Couldn’t update this clip."
             }
         }

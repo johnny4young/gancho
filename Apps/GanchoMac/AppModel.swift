@@ -2340,6 +2340,7 @@ final class AppModel {
     /// Loads content-free finding groups before opening the dialog or checklist sheet.
     func beginNotSecretFlow(_ item: ClipItem) {
         guard let fullStore, secretRevealAllowed, !pendingDeletionIDs.contains(item.id) else {
+            cancelPendingNotSecret()
             return
         }
         retrySecretExceptionKeyIfLocked()
@@ -2348,10 +2349,11 @@ final class AppModel {
         Task { @MainActor in
             let result = await secretDemotionController.findingSummaries(
                 for: item, policy: intelligence.secretDetection, store: fullStore)
-            guard notSecretRequestToken == requestID,
-                secretRevealAllowed,
-                !pendingDeletionIDs.contains(item.id)
-            else { return }
+            guard notSecretRequestToken == requestID else { return }
+            guard secretRevealAllowed, !pendingDeletionIDs.contains(item.id) else {
+                cancelPendingNotSecret()
+                return
+            }
             switch result {
             case .loaded(let summaries, let contentHash):
                 pendingNotSecret = PendingNotSecret(
@@ -2360,6 +2362,7 @@ final class AppModel {
                     contentHash: contentHash,
                     requestID: requestID)
             case .unavailable:
+                cancelPendingNotSecret()
                 diagnostics.record(
                     String(localized: "Secrets"),
                     String(localized: "Couldn’t update this clip."))

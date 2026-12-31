@@ -60,21 +60,41 @@ extension SensitiveDataDetector {
         var unionFind = UnionFind(count: located.count)
         var firstByFragment: [String: Int] = [:]
 
-        for i in located.indices {
-            let finding = located[i]
-            if finding.category.allowsFragmentException {
-                let key = finding.matchedFragment.trimmingCharacters(in: .whitespacesAndNewlines)
-                if !key.isEmpty {
-                    if let owner = firstByFragment[key] {
-                        unionFind.union(owner, i)
-                    } else {
-                        firstByFragment[key] = i
-                    }
+        for i in located.indices where located[i].category.allowsFragmentException {
+            let key = located[i].matchedFragment.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !key.isEmpty {
+                if let owner = firstByFragment[key] {
+                    unionFind.union(owner, i)
+                } else {
+                    firstByFragment[key] = i
                 }
             }
-            for j in (i + 1)..<located.count
-            where Self.spansOverlap(finding.range, located[j].range) {
-                unionFind.union(i, j)
+        }
+
+        // Sweep indices sorted by start bound so disjoint and heavily overlapping
+        // inputs both group connected overlap components in O(n log n).
+        let orderedByStart = located.indices.sorted { lhs, rhs in
+            let lhsRange = located[lhs].range
+            let rhsRange = located[rhs].range
+            if lhsRange.lowerBound != rhsRange.lowerBound {
+                return lhsRange.lowerBound < rhsRange.lowerBound
+            }
+            return lhsRange.upperBound < rhsRange.upperBound
+        }
+        var activeIndex: Int?
+        var activeUpper: String.Index?
+        for j in orderedByStart {
+            let rangeJ = located[j].range
+            guard !rangeJ.isEmpty else { continue }
+            if let current = activeIndex, let upper = activeUpper, rangeJ.lowerBound < upper {
+                unionFind.union(current, j)
+                if rangeJ.upperBound > upper {
+                    activeIndex = j
+                    activeUpper = rangeJ.upperBound
+                }
+            } else {
+                activeIndex = j
+                activeUpper = rangeJ.upperBound
             }
         }
 
@@ -112,7 +132,7 @@ extension SensitiveDataDetector {
         return substring[start..<end]
     }
 
-    private static func spansOverlap(
+    static func spansOverlap(
         _ lhs: Range<String.Index>, _ rhs: Range<String.Index>
     ) -> Bool {
         lhs.lowerBound < rhs.upperBound && rhs.lowerBound < lhs.upperBound
@@ -203,22 +223,38 @@ extension SensitiveDataDetector {
 
 private struct UnionFind {
     private var parent: [Int]
+    private var rank: [Int]
 
     init(count: Int) {
         parent = Array(0..<count)
+        rank = Array(repeating: 0, count: count)
     }
 
     mutating func find(_ index: Int) -> Int {
-        if parent[index] == index { return index }
-        parent[index] = find(parent[index])
-        return parent[index]
+        var root = index
+        while parent[root] != root {
+            root = parent[root]
+        }
+        var node = index
+        while parent[node] != root {
+            let next = parent[node]
+            parent[node] = root
+            node = next
+        }
+        return root
     }
 
     mutating func union(_ a: Int, _ b: Int) {
         let rootA = find(a)
         let rootB = find(b)
-        if rootA != rootB {
+        guard rootA != rootB else { return }
+        if rank[rootA] < rank[rootB] {
+            parent[rootA] = rootB
+        } else if rank[rootA] > rank[rootB] {
             parent[rootB] = rootA
+        } else {
+            parent[rootB] = rootA
+            rank[rootA] += 1
         }
     }
 }

@@ -142,6 +142,7 @@ struct ClipDetailView: View {
     /// Live replacement after "Not a secret" or "Mark as secret".
     @State var updatedItem: ClipItem?
     @State var pendingNotSecretDialog: IOSAppModel.PendingNotSecret?
+    @State var notSecretRequestToken = UUID()
     @State var detectedSecretSummary: ClipSecretDemotionController.DetectedSummary?
     @State var notSecretNotice: LocalizedStringKey?
 
@@ -228,7 +229,10 @@ struct ClipDetailView: View {
                     onConfirm: { selectedIDs in
                         await applyNotSecret(pending, selectedGroupIDs: selectedIDs)
                     },
-                    onCancel: { activeSheet = nil })
+                    onCancel: {
+                        notSecretRequestToken = UUID()
+                        activeSheet = nil
+                    })
             }
         }
         .fullScreenCover(isPresented: $showFullImage) {
@@ -271,6 +275,7 @@ struct ClipDetailView: View {
             updatedItem = nil
             detectedSecretSummary = nil
             pendingNotSecretDialog = nil
+            notSecretRequestToken = UUID()
             notSecretNotice = nil
             if case .notSecret = activeSheet { activeSheet = nil }
             revealed = false

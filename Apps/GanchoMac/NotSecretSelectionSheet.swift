@@ -33,8 +33,23 @@ struct NotSecretSelectionSheet: View {
         isFullSelection || hasFragmentAllowableSelection
     }
 
+    private var fragmentAllowableIDs: Set<String> {
+        Set(pending.summaries.filter(\.allowsFragmentException).map(\.id))
+    }
+
+    private var allFragmentAllowableSelected: Bool {
+        fragmentAllowableIDs.isSubset(of: selectedIDs)
+    }
+
     private var remainingCount: Int {
-        max(0, pending.summaries.count - selectedIDs.count)
+        if isFullSelection { return 0 }
+        return pending.summaries.filter {
+            !($0.allowsFragmentException && selectedIDs.contains($0.id))
+        }.count
+    }
+
+    private func isRowDisabled(_ summary: ClipSecretDemotionController.FindingSummary) -> Bool {
+        !summary.allowsFragmentException && !allFragmentAllowableSelected
     }
 
     var body: some View {
@@ -110,18 +125,29 @@ struct NotSecretSelectionSheet: View {
         .accessibilityIdentifier("not-secret-selection-sheet")
     }
 
+    private func toggleSelection(for summary: ClipSecretDemotionController.FindingSummary) {
+        guard !isRowDisabled(summary) else { return }
+        inlineError = nil
+        if selectedIDs.contains(summary.id) {
+            selectedIDs.remove(summary.id)
+            if summary.allowsFragmentException {
+                let fullOnlyIDs = Set(
+                    pending.summaries.filter { !$0.allowsFragmentException }.map(\.id))
+                selectedIDs.subtract(fullOnlyIDs)
+            }
+        } else {
+            selectedIDs.insert(summary.id)
+        }
+    }
+
     private func findingRow(
         _ summary: ClipSecretDemotionController.FindingSummary, index: Int
     ) -> some View {
         let isSelected = selectedIDs.contains(summary.id)
+        let isDisabled = isRowDisabled(summary)
         let shape = RoundedRectangle(cornerRadius: GanchoTokens.Radius.sm, style: .continuous)
         return Button {
-            inlineError = nil
-            if isSelected {
-                selectedIDs.remove(summary.id)
-            } else {
-                selectedIDs.insert(summary.id)
-            }
+            toggleSelection(for: summary)
         } label: {
             HStack(alignment: .top, spacing: GanchoTokens.Spacing.xs) {
                 Image(systemName: isSelected ? "checkmark.square.fill" : "square")
@@ -142,8 +168,8 @@ struct NotSecretSelectionSheet: View {
                         }
                         if summary.categories.count > 1 {
                             Text(
-                                summary.categories.dropFirst()
-                                    .map(\.title)
+                                verbatim: summary.categories.dropFirst()
+                                    .map { String(localized: String.LocalizationValue($0.title)) }
                                     .joined(separator: ", ")
                             )
                             .panelFont(.caption2)
@@ -167,6 +193,9 @@ struct NotSecretSelectionSheet: View {
                     lineWidth: GanchoTokens.Stroke.hairline))
         }
         .buttonStyle(.plain)
+        .disabled(isDisabled)
+        .opacity(isDisabled ? 0.5 : 1)
+        .help(isDisabled ? "Full-text-only matches require allowing all findings." : "")
         .accessibilityAddTraits(isSelected ? .isSelected : [])
         .accessibilityIdentifier("not-secret-finding-\(index)")
     }
@@ -187,17 +216,19 @@ struct NotSecretSelectionSheet: View {
         let chosen = selectedIDs
         Task { @MainActor in
             let outcome = await onConfirm(chosen)
-            isSubmitting = false
             switch outcome {
             case .requiresFullClipSelection:
+                isSubmitting = false
                 inlineError = "Full-text-only matches require allowing all findings."
             case .keyUnavailableForPartialAllow:
+                isSubmitting = false
                 inlineError =
                     "Exception key is unavailable. Allow all findings or unlock Keychain."
             case .noSelection:
-                break
+                isSubmitting = false
             case .demoted, .partiallyAllowed, .findingsChanged, .alreadyNotSensitive,
                 .clipUnavailable, .failed:
+                // Keep disabled while the sheet dismisses or reloads.
                 break
             }
         }

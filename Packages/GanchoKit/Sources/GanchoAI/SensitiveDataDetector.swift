@@ -460,7 +460,9 @@ extension SensitiveDataDetector {
         let urls = Self.credentialURLs(in: text)
         let combined =
             contextMatches
-            + urls.filter { url in !contextMatches.contains { $0.fragment.contains(url.fragment) } }
+            + urls.filter { url in
+                !contextMatches.contains { Self.spansOverlap($0.range, url.range) }
+            }
         if !combined.isEmpty { return combined }
 
         let trimmed = Self.trimmingSubrange(text[...], in: .whitespacesAndNewlines)

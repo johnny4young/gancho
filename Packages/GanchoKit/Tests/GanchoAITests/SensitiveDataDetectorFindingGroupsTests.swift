@@ -123,4 +123,51 @@ struct SensitiveDataDetectorFindingGroupsTests {
         #expect(groups[1].primaryCategory == .awsAccessKey)
         #expect(groups[1].allowsFragmentException)
     }
+
+    @Test(
+        "Context password assignment does not deduplicate an identical credential URL on another line"
+    )
+    func contextPasswordAndIdenticalCredentialURLStayDistinct() {
+        let detector = SensitiveDataDetector()
+        let scheme = "https" + "://"
+        let userPass = "user:" + "s3cr3t" + "p4ss"
+        let url = "\(scheme)\(userPass)@db.example.com"
+        let text = "password=\(url)\nendpoint=\(url)"
+        let groups = detector.findingGroups(text)
+        #expect(groups.count == 2)
+        guard groups.count == 2 else { return }
+        #expect(groups[0].lines == [1])
+        #expect(groups[1].lines == [2])
+        #expect(groups[0].fragments == ["password=\(url)"])
+        #expect(groups[1].fragments == [url])
+
+        let key = SecretExceptionKey(
+            bytes: Data(repeating: 9, count: SecretExceptionKey.byteCount))
+        var policy = SecretDetectionPolicy(exceptionKey: key)
+        if let exception = policy.makeException(
+            fullText: text,
+            matchedFragments: groups[0].fragments,
+            clipID: UUID(),
+            allowsFullText: false)
+        {
+            policy.allow(exception)
+        }
+        #expect(detector.shouldConceal("endpoint=\(url)", policy: policy))
+    }
+
+    @Test("Ten thousand disjoint findings group well under one second")
+    func largeDisjointInputGroupsQuickly() {
+        let detector = SensitiveDataDetector()
+        let prefix = "AK" + "IA"
+        let lines = (0..<10_000).map { "\(prefix)\(String(format: "%016d", $0))" }
+        let text = lines.joined(separator: "\n")
+
+        let clock = ContinuousClock()
+        let start = clock.now
+        let groups = detector.findingGroups(text)
+        let elapsed = clock.now - start
+
+        #expect(groups.count == 10_000)
+        #expect(elapsed < .seconds(1))
+    }
 }
