@@ -306,9 +306,13 @@ final class AppModel {
         get { captureLifecycle.preferences }
         set {
             let shelfChanged = newValue.notchShelf != captureLifecycle.preferences.notchShelf
+            let autoClearDisabled =
+                captureLifecycle.preferences.autoClearExternalSecrets
+                && !newValue.autoClearExternalSecrets
             captureLifecycle.preferences = newValue
             if newValue.isPrivateModePaused { copyMerger.reset() }
             if shelfChanged { notchShelf.setEnabled(newValue.notchShelf) }
+            if autoClearDisabled { copier.cancelExternalSecretClear() }
         }
     }
 
@@ -912,9 +916,27 @@ final class AppModel {
         return captureSaves.enqueue(afterPrevious: preferences.mergeDoubleCopies) {
             if await self.mergeDoubleCopyIfNeeded(capture) { return }
             guard let outcome = await self.saveCapture(capture) else { return }
+            self.scheduleExternalSecretClearIfNeeded(for: outcome, capture: capture)
             self.noteIngestedForMerge(capture, outcome: outcome)
             self.offerCopyActions(for: outcome, capture: capture)
             self.enrich(outcome)
+        }
+    }
+
+    /// Schedules a 60-second `changeCount`-safe pasteboard clear when an
+    /// unflagged secret or masked kind is captured from another app on macOS.
+    private func scheduleExternalSecretClearIfNeeded(
+        for outcome: ClipIngestionCoordinator.Outcome, capture: PasteboardCapture
+    ) {
+        guard preferences.autoClearExternalSecrets,
+            !capture.isFromUniversalClipboard,
+            let changeCount = capture.change?.count,
+            ClipSafePresentation.requiresMasking(outcome.item)
+        else { return }
+        copier.scheduleExternalSecretClear(
+            at: changeCount, after: PasteBackService.defaultConcealedLifetime
+        ) { [weak self] in
+            self?.toasts.show(GanchoToast(message: "Secret cleared from clipboard"))
         }
     }
 

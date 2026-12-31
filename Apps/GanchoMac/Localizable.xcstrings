@@ -776,6 +776,16 @@
         }
       }
     },
+    "Secret cleared from clipboard": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Secreto eliminado del portapapeles"
+          }
+        }
+      }
+    },
     "Secrets": {
       "localizations": {
         "es": {
@@ -1318,6 +1328,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Centrado"
+          }
+        }
+      }
+    },
+    "Clear copied secrets from the clipboard": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Limpiar secretos copiados del portapapeles"
           }
         }
       }
@@ -4053,6 +4073,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Quitar de la pila"
+          }
+        }
+      }
+    },
+    "Removes detected secrets after 60 s unless you copy something else.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Elimina los secretos detectados tras 60 s si no copias nada nuevo."
           }
         }
       }

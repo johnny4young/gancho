@@ -152,7 +152,7 @@ already delivered to the provider cannot be recalled by the app.
 | Threat | Mitigation | Verified by |
 | --- | --- | --- |
 | Password-manager copies entering history | `org.nspasteboard` veto BEFORE any read + preloaded bundle denylist | unit tests (manager type shapes), opt-in real-pasteboard test |
-| Secrets copied by accident | on-device detector → masked stored preview + 10-min expiry (never syncs) | 28-pattern suite, `SyncLocalSecretsTests` |
+| Secrets copied by accident | on-device detector → masked stored preview + 10-min expiry (never syncs); on macOS, externally copied unflagged secrets are also cleared from `NSPasteboard.general` after 60 s if the pasteboard `changeCount` has not advanced (on by default, configurable in Settings › Privacy; quitting Gancho does not wipe another app's copy) | 28-pattern suite, `SyncLocalSecretsTests`, `ExternalSecretAutoClearTests` |
 | Bare JWTs copied for inspection | classifier masks preview + 30-min default expiry while keeping Decode JWT usable; a clip classified as a JWT never syncs to iCloud, and exports leave it out by default | `ClipItemFactoryTests`, `SyncLocalSecretsTests`, `RecopyPolicyTests`, `OutboundPrivacyTests` |
 | Screen sharing exposing the panel | private mode + share auto-pause (no `NSWindow.sharingType` — breaks DisplayPort, Maccy #1136) | unit tests on the pause path |
 | The copy-time action HUD showing a copy on screen | off by default; never in Private Mode, while the screen is shared, or for a sensitive or masked clip; a one-time code is always shown masked; it shows only a color's value or a link's host | `CopyActionPolicyTests`, `CopyActionsUITests` |

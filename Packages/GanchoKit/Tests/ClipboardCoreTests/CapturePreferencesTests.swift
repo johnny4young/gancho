@@ -75,6 +75,12 @@ struct CapturePreferencesTests {
         #expect(decoded.copyActions == CopyActionSwitches())
         #expect(!decoded.notchShelf)
         #expect(!CapturePreferences().notchShelf)
+        #expect(decoded.autoClearExternalSecrets)
+        #expect(CapturePreferences().autoClearExternalSecrets)
+        let disabled = CapturePreferences(autoClearExternalSecrets: false)
+        let encoded = try JSONEncoder().encode(disabled)
+        let reloaded = try JSONDecoder().decode(CapturePreferences.self, from: encoded)
+        #expect(!reloaded.autoClearExternalSecrets)
     }
 
     @Test("Copy actions start off with every kind on, and keep a saved choice")

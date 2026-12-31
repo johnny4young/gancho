@@ -31,6 +31,9 @@ public struct CapturePreferences: Sendable, Equatable, Codable {
     public var copyActions: CopyActionSwitches
     /// A drop shelf at the notch (top center without one). Off by default.
     public var notchShelf: Bool
+    /// Clears externally copied secrets from the system pasteboard after 60 s
+    /// unless something else is copied first. On by default.
+    public var autoClearExternalSecrets: Bool
 
     public init(
         captureImages: Bool = true,
@@ -43,7 +46,8 @@ public struct CapturePreferences: Sendable, Equatable, Codable {
         mergeDoubleCopies: Bool = false,
         playsMergeSound: Bool = true,
         copyActions: CopyActionSwitches = CopyActionSwitches(),
-        notchShelf: Bool = false
+        notchShelf: Bool = false,
+        autoClearExternalSecrets: Bool = true
     ) {
         self.captureImages = captureImages
         self.captureFileReferences = captureFileReferences
@@ -56,6 +60,7 @@ public struct CapturePreferences: Sendable, Equatable, Codable {
         self.playsMergeSound = playsMergeSound
         self.copyActions = copyActions
         self.notchShelf = notchShelf
+        self.autoClearExternalSecrets = autoClearExternalSecrets
     }
 
     /// Blobs saved before the Private Mode timer, the merge switches, the
@@ -79,6 +84,8 @@ public struct CapturePreferences: Sendable, Equatable, Codable {
             try container.decodeIfPresent(CopyActionSwitches.self, forKey: .copyActions)
             ?? CopyActionSwitches()
         notchShelf = try container.decodeIfPresent(Bool.self, forKey: .notchShelf) ?? false
+        autoClearExternalSecrets =
+            try container.decodeIfPresent(Bool.self, forKey: .autoClearExternalSecrets) ?? true
     }
 
     /// Imported settings with this value's Private Mode session kept. A
