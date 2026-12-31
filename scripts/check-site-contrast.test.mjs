@@ -292,7 +292,7 @@ test('privacy page small-text pairs meet 4.5:1 across all themes', () => {
     ['.toc-link', '--text-secondary', '--surface-card', false],
     ['.policy-section p', '--text-secondary', '--surface-card', false],
     ['.policy-section li', '--text-secondary', '--surface-card', false],
-    ['.policy-note', '--text-secondary', '--surface-app', true],
+    ['.policy-note', '--text-secondary', '--surface-card', true],
     ['.policy-table th', '--text-tertiary', '--surface-card', true],
     ['.policy-table td', '--text-secondary', '--surface-card', false],
     ['.policy-table .field-name', '--text-primary', '--surface-card', false],

@@ -442,11 +442,11 @@
 
     <section class="policy-section" id="analytics">
       <h2 data-i18n="s6.title">6. Sin analítica, contadores solo locales y diagnósticos</h2>
-      <p data-i18n="s6.p1"><strong>No analytics / Sin analítica:</strong> gancho no enlaza ningún SDK de analítica ni registra o envía eventos de uso. Los cinco manifiestos de privacidad (<code>GanchoMac</code>, <code>GanchoiOS</code>, <code>GanchoKeyboard</code>, <code>GanchoShare</code> y <code>GanchoWidgets</code>) declaran <code>NSPrivacyTracking = false</code> y <code>NSPrivacyCollectedDataTypes = []</code>.</p>
+      <p data-i18n="s6.p1"><strong>Sin analítica:</strong> gancho no enlaza ningún SDK de analítica ni registra o envía eventos de uso. Los cinco manifiestos de privacidad (<code>GanchoMac</code>, <code>GanchoiOS</code>, <code>GanchoKeyboard</code>, <code>GanchoShare</code> y <code>GanchoWidgets</code>) declaran <code>NSPrivacyTracking = false</code> y <code>NSPrivacyCollectedDataTypes = []</code>.</p>
       <ul>
         <li data-i18n="s6.l1"><strong>Limpieza de analítica heredada (<code>LegacyAnalyticsCleanup</code>):</strong> las versiones hasta <code>v0.15.0</code> incluyeron TelemetryDeck para diagnósticos sin contenido (activo por defecto hasta <code>v0.5.0</code> y desactivado hasta consentimiento explícito desde <code>v0.6.0</code>). Desde <code>v0.16.0</code> fue eliminado por completo; al arrancar, <code>LegacyAnalyticsCleanup</code> borra las preferencias guardadas, la suite del SDK y las señales pendientes de gancho en <code>telemetrysignalcache</code>. Los eventos ya entregados al proveedor no pueden retirarse desde la app.</li>
         <li data-i18n="s6.l2"><strong>Recibo privado de actividad (<code>clip_app_stats</code>):</strong> guarda solo un identificador de bundle acotado, día UTC y contadores enteros de captura, reutilización, omisión, protección y expiración. Permanece 13 meses en el dispositivo, nunca se sincroniza ni exporta y se borra de forma independiente en el Centro de Privacidad.</li>
-        <li data-i18n="s6.l3"><strong>A continuación / Up next (<code>paste_event</code>):</strong> desactivado por defecto. Guarda únicamente ID del clip, app destino y marca de tiempo durante 30 días en el dispositivo; omite secretos y tipos enmascarados, nunca se sincroniza ni exporta y se borra al desactivar la función.</li>
+        <li data-i18n="s6.l3"><strong>Siguiente (<code>paste_event</code>):</strong> desactivado por defecto. Guarda únicamente ID del clip, app destino y marca de tiempo durante 30 días en el dispositivo; omite secretos y tipos enmascarados, nunca se sincroniza ni exporta y se borra al desactivar la función.</li>
         <li data-i18n="s6.l4"><strong>Registro de diagnóstico en memoria (<code>DiagnosticLog</code>):</strong> conserva categoría, mensaje operativo fijo y hora — nunca texto del portapapeles. Tiene tope en memoria, no se persiste ni se sube automáticamente.</li>
       </ul>
     </section>
@@ -473,7 +473,7 @@
       <h2 data-i18n="s9.title">9. Tus controles y contacto</h2>
       <ul>
         <li data-i18n="s9.l1"><strong>Historial y almacén local:</strong> borra clips individuales, elimina todo el historial o exporta y elimina tu base de datos local en cualquier momento.</li>
-        <li data-i18n="s9.l2"><strong>Contadores y funciones opcionales:</strong> borra el recibo privado de actividad sin tocar tus clips, desactiva Up next (elimina <code>paste_event</code>) o desactiva Spotlight (elimina el dominio indexado).</li>
+        <li data-i18n="s9.l2"><strong>Contadores y funciones opcionales:</strong> borra el recibo privado de actividad sin tocar tus clips, desactiva Siguiente (elimina <code>paste_event</code>) o desactiva Spotlight (elimina el dominio indexado).</li>
         <li data-i18n="s9.l3"><strong>iCloud y agentes locales:</strong> apaga la sincronización iCloud por dispositivo, elimina los datos de gancho en tu iCloud desde Ajustes del sistema y revoca permisos MCP en Ajustes › Integraciones.</li>
         <li data-i18n="s9.l4"><strong>Contacto de privacidad y seguridad:</strong> escribe a <a class="inline-link" href="mailto:asesordeprogramacion@gmail.com">asesordeprogramacion@gmail.com</a>. Confirmamos recepción de reportes de seguridad en un plazo de 72 horas (<a class="inline-link" href="https://github.com/johnny4young/gancho/blob/main/SECURITY.md">SECURITY.md</a>).</li>
       </ul>
