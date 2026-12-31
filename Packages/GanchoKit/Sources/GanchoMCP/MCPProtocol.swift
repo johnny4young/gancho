@@ -50,6 +50,21 @@ public struct JSONRPCError: Codable, Equatable, Sendable, Error {
     public static func invalidParams(_ detail: String) -> JSONRPCError {
         JSONRPCError(code: -32602, message: "Invalid params: \(detail)")
     }
+    public static func unsupportedProtocolVersion(
+        requested: String, supported: [String]
+    )
+        -> JSONRPCError
+    {
+        // Cap reflected version string so malformed clients cannot echo unbounded payloads.
+        let bounded = requested.count > 64 ? String(requested.prefix(64)) : requested
+        return JSONRPCError(
+            code: -32022,
+            message: "Unsupported protocol version",
+            data: .object([
+                "supported": .array(supported.map(JSONValue.string)),
+                "requested": .string(bounded)
+            ]))
+    }
 }
 
 /// JSON-RPC 2.0 response. Encodes `jsonrpc` plus exactly one of `result` /
