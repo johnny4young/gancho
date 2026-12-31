@@ -18324,7 +18324,7 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "macOS 27.3+ muestra cinco avisos de confirmación para Invalidar protecciones del sistema (todas las apps), o usa Elegir apps para algunas. Un indicador de Actividad en vivo queda en la barra de menús mientras esté activo. Gancho solo envía ⌘V — nunca lee pulsaciones ni ventanas."
+            "value": "macOS 27.3+ muestra cinco avisos de confirmación para Invalidar protecciones del sistema (todas las apps), o usa Elegir apps para algunas. Un indicador de Actividad en vivo queda en la barra de menús mientras esté activo. Gancho solo envía ⌘V — nunca lee pulsaciones ni ventanas en segundo plano."
           }
         }
       }
