@@ -32,7 +32,9 @@ struct PinClipIntent: AppIntent {
     var action: PinClipActionAppEnum
 
     func perform() async throws -> some IntentResult & ProvidesDialog {
-        let store = try IntentStore.open()
+        let store = try await IntentStore.openDraining(
+            maxDeliveries: nil, retryContention: true
+        ).store
         let tier = await StoreKitEntitlement.currentTier()
         switch try await ClipPinning.perform(
             action.action, clipID: clip.id, tier: tier, store: store)

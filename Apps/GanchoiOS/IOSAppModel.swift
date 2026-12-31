@@ -5,6 +5,7 @@ import GanchoDesign
 import GanchoKit
 import GanchoSync
 import SwiftUI
+import Synchronization
 import UIKit
 import UniformTypeIdentifiers
 import WidgetKit
@@ -1114,6 +1115,8 @@ final class IOSAppModel {
 
     private let source = IntentionalPasteboardSource()
     private let inboxDrainer = SharedInboxDrainer()
+    @ObservationIgnored private let inboxLockSignal = DrainLockSignal()
+    @ObservationIgnored private var activeInboxDrainCancelers: [UUID: () -> Void] = [:]
     private let curationController = ClipCurationController()
     private let deletionWorkflow = ClipDeletionWorkflow()
     private let secretDemotionController = ClipSecretDemotionController()
@@ -1343,12 +1346,6 @@ final class IOSAppModel {
         }
     }
 
-    private enum InboxDrainEvent {
-        case insertedNew
-        case insertedExisting
-        case skippedOversized
-    }
-
     private enum PersistResult {
         case saved(ClipIngestionCoordinator.Outcome)
         case oversized
@@ -1361,7 +1358,7 @@ final class IOSAppModel {
         var sawExisting = false
         var sawOversized = false
 
-        func record(_ event: InboxDrainEvent) {
+        func record(_ event: InboxDrainCoordinator.Event) {
             switch event {
             case .insertedNew: sawNew = true
             case .insertedExisting: sawExisting = true
@@ -1370,38 +1367,156 @@ final class IOSAppModel {
         }
     }
 
+    func cancelInboxDrain() {
+        let cancelers = activeInboxDrainCancelers.values
+        activeInboxDrainCancelers.removeAll()
+        for cancel in cancelers { cancel() }
+    }
+
+    func awaitInboxDrainLockRelease() async {
+        await inboxLockSignal.waitUntilReleased()
+    }
+
     /// Captures handed over by the share extension through the App Group.
-    /// The extension already classified (tier 0); reuse its verdict.
+    /// Foreground mode commits under `.drain.lock`, releases the lock, enriches
+    /// (OCR/titles), and only then acknowledges the sealed file.
     func drainSharedInbox() async {
-        // No key or App Group means no reachable inbox, not a failed share.
-        guard store.isDurable, let inboxStore = store as? any InboxClipIngesting,
+        guard store.isDurable, let inboxStore = store as? InboxDrainCoordinator.Store,
             let key = try? StoreContentKey.load(
                 keychainAccessGroup: KeychainPassphraseStore.iosSharedAccessGroup),
             let inbox = SharedInbox.inAppGroup(key: key)
         else { return }
-        let flags = InboxDrainFlags()
-        do {
-            let summary = try await inboxDrainer.drain(inbox) { [weak self] delivery in
-                guard let self else { throw CancellationError() }
-                try await self.ingestInbox(delivery, store: inboxStore, flags: flags)
+        let coordinator = foregroundInboxCoordinator(inbox: inbox, store: inboxStore)
+        let taskID = UUID()
+        let task = Task { [weak self] in
+            do {
+                let summary = try await coordinator.drainRetryingContention()
+                await self?.reportInboxDrain(summary)
+            } catch is CancellationError {
+                // No acknowledgement: the next foreground activation retries.
+            } catch {
+                await MainActor.run {
+                    self?.diagnostics.record(
+                        String(localized: "Sharing"),
+                        String(
+                            localized: "Shared items could not be saved and were kept for later."))
+                }
             }
-            reportInboxDrain(summary)
-            if !summary.isBusy, (try? inbox.hasPendingFiles()) == false {
-                _ = try? await inboxStore.pruneInboxReceipts(
-                    committedBefore: Date(timeIntervalSinceNow: -InboxReceiptRetention.lifetime))
-            }
-        } catch is CancellationError {
-            // No acknowledgement: the next foreground activation retries.
-        } catch {
-            diagnostics.record(
-                String(localized: "Sharing"),
-                String(localized: "Shared items could not be saved and were kept for later."))
         }
+        activeInboxDrainCancelers[taskID] = { task.cancel() }
+        await task.value
+        activeInboxDrainCancelers.removeValue(forKey: taskID)
+    }
+
+    private func foregroundInboxCoordinator(
+        inbox: SharedInbox, store inboxStore: InboxDrainCoordinator.Store
+    ) -> InboxDrainCoordinator {
+        let flags = InboxDrainFlags()
+        return InboxDrainCoordinator(
+            inbox: inbox,
+            drainer: inboxDrainer,
+            store: inboxStore,
+            syncEngine: syncController.engine,
+            ingestionCoordinator: ingestionCoordinator,
+            configurationProvider: { [weak self] prepared in
+                guard let self else {
+                    return ClipIngestionCoordinator.Configuration(
+                        precomputedKind: prepared.kind, tier: .free, intelligence: .init())
+                }
+                return await MainActor.run {
+                    self.ingestionConfiguration(precomputedKind: prepared.kind)
+                }
+            },
+            resolveConfirmedTier: { await Self.confirmedTier() },
+            deferHostEnrichment: false,
+            postLockEnrich: { [weak self] outcome in
+                await self?.enrichInbox(outcome)
+            },
+            hooks: foregroundInboxHooks(flags: flags))
+    }
+
+    private func foregroundInboxHooks(flags: InboxDrainFlags) -> InboxDrainCoordinator.Hooks {
+        InboxDrainCoordinator.Hooks(
+            onEvent: { [weak self] event in
+                await self?.noteInboxDrain(event, flags: flags)
+            },
+            onInserted: { [weak self] outcome, capture in
+                await self?.presentIngestion(
+                    outcome, capture: capture, scheduleEnrichment: false)
+            },
+            onOversized: { [weak self] capture in
+                guard let self else { return }
+                try? await self.full?.recordPrivateSkippedCapture(
+                    isProtected: false, count: 1, at: capture.capturedAt)
+                await MainActor.run {
+                    self.diagnostics.record(
+                        String(localized: "Sharing"),
+                        String(localized: "Skipped a shared item larger than the capture limit."))
+                }
+            },
+            onLimitNote: { [weak self] note in
+                await MainActor.run {
+                    guard let self else { return }
+                    switch note {
+                    case .pinLimitReached:
+                        self.proGateTick += 1
+                    case .boardLimitReached:
+                        self.flashNote(
+                            String(localized: "Upgrade to Pro for more boards"), kind: .limit)
+                    }
+                }
+            },
+            onLockChange: { [inboxLockSignal] held in
+                inboxLockSignal.setHeld(held)
+            },
+            prunesReceipts: true)
+    }
+
+    /// Background-safe drain for `BGAppRefreshTask`: no enrichment, no UI
+    /// notes, no Live Activity, no list refreshes. Returns landed count so the
+    /// caller can run a second retention pass for newly drained secrets.
+    func drainSharedInboxForBackground() async -> Int {
+        guard store.isDurable, let inboxStore = store as? InboxDrainCoordinator.Store,
+            let key = try? StoreContentKey.loadExisting(
+                keychainAccessGroup: KeychainPassphraseStore.iosSharedAccessGroup),
+            let inbox = SharedInbox.inAppGroup(key: key)
+        else { return 0 }
+        let coordinator = InboxDrainCoordinator(
+            inbox: inbox,
+            drainer: SharedInboxDrainer(
+                batchSize: 1, maxDeliveries: 16, maxFailedCommits: 4, order: .newestFirst),
+            store: inboxStore,
+            syncEngine: syncController.engine,
+            ingestionCoordinator: ingestionCoordinator,
+            configurationProvider: { [weak self] prepared in
+                guard let self else {
+                    return ClipIngestionCoordinator.Configuration(
+                        precomputedKind: prepared.kind, tier: .free, intelligence: .init())
+                }
+                return await MainActor.run {
+                    self.ingestionConfiguration(precomputedKind: prepared.kind)
+                }
+            },
+            resolveConfirmedTier: { await Self.confirmedTier() },
+            deferHostEnrichment: true,
+            hooks: .init(
+                onLockChange: { [inboxLockSignal] held in
+                    inboxLockSignal.setHeld(held)
+                },
+                prunesReceipts: false))
+        let taskID = UUID()
+        let task = Task<Int, Never> {
+            (try? await coordinator.drain().acknowledged) ?? 0
+        }
+        activeInboxDrainCancelers[taskID] = { task.cancel() }
+        let landed = await task.value
+        activeInboxDrainCancelers.removeValue(forKey: taskID)
+        return landed
     }
 
     /// Flashes as each item lands, not after its enrichment; the flags only
     /// keep a later "Saved" from replacing "Too large to save".
-    private func noteInboxDrain(_ event: InboxDrainEvent, flags: InboxDrainFlags) {
+    private func noteInboxDrain(_ event: InboxDrainCoordinator.Event, flags: InboxDrainFlags) {
         flags.record(event)
         if flags.sawOversized {
             flashNote(String(localized: "Too large to save"), kind: .limit)
@@ -1433,50 +1548,6 @@ final class IOSAppModel {
                 String(localized: "Sharing"),
                 String(localized: "A shared item couldn’t be cleared and may arrive again."))
         }
-    }
-
-    private func ingestInbox(
-        _ delivery: SharedInbox.Delivery, store: any InboxClipIngesting, flags: InboxDrainFlags
-    ) async throws {
-        let configuration = ingestionConfiguration(precomputedKind: delivery.prepared.kind)
-        let result = try await ingestionCoordinator.ingestInbox(
-            delivery, configuration: configuration, store: store,
-            syncEngine: syncController.engine)
-        switch result {
-        case .inserted(let outcome):
-            await presentIngestion(
-                outcome, capture: delivery.prepared.capture, scheduleEnrichment: false)
-            if let choices = delivery.prepared.choices {
-                await applyShareChoices(choices, to: outcome.item, isNew: outcome.isNew)
-            }
-            noteInboxDrain(outcome.isNew ? .insertedNew : .insertedExisting, flags: flags)
-            await enrichInbox(outcome)
-        case .replayed(let outcome):
-            if let outcome, let choices = delivery.prepared.choices {
-                await applyShareChoices(choices, to: outcome.item, isNew: outcome.isNew)
-            }
-            if let outcome { await enrichInbox(outcome) }
-        case .skippedOversized:
-            try? await full?.recordPrivateSkippedCapture(
-                isProtected: false, count: 1, at: delivery.prepared.capture.capturedAt)
-            diagnostics.record(
-                String(localized: "Sharing"),
-                String(localized: "Skipped a shared item larger than the capture limit."))
-            noteInboxDrain(.skippedOversized, flags: flags)
-        }
-    }
-
-    /// The share sheet's title, boards and pin, through the same paths as the
-    /// app's own controls (membership and pins sync), and safe to repeat.
-    private func applyShareChoices(
-        _ choices: SharedInbox.ShareChoices, to item: ClipItem, isNew: Bool
-    ) async {
-        await refreshBoards()
-        let plan = ShareChoicesPlan(choices, existing: boards, item: item, isNew: isNew)
-        if let title = plan.title { _ = await updateClipTitle(item, title: title) }
-        if plan.pins { await togglePin(item) }
-        if let name = plan.newBoardName { _ = await createBoard(named: name, filing: item) }
-        for board in plan.boards { await setBoardMembership(item, board: board, member: true) }
     }
 
     /// Keep the inbox file until post-commit work has run. A crash before this
@@ -1688,4 +1759,35 @@ struct CaptureStatusNote: Equatable {
 
     let text: String
     let kind: Kind
+}
+
+nonisolated private final class DrainLockSignal: Sendable {
+    private struct State {
+        var held = false
+        var waiters: [CheckedContinuation<Void, Never>] = []
+    }
+
+    private let state = Mutex(State())
+
+    func setHeld(_ held: Bool) {
+        let waiters = state.withLock { current -> [CheckedContinuation<Void, Never>] in
+            current.held = held
+            guard !held else { return [] }
+            let pending = current.waiters
+            current.waiters.removeAll()
+            return pending
+        }
+        for waiter in waiters { waiter.resume() }
+    }
+
+    func waitUntilReleased() async {
+        await withCheckedContinuation { continuation in
+            let resumeNow = state.withLock { current -> Bool in
+                guard current.held else { return true }
+                current.waiters.append(continuation)
+                return false
+            }
+            if resumeNow { continuation.resume() }
+        }
+    }
 }

@@ -2,18 +2,51 @@ import CryptoKit
 import Foundation
 import GanchoKit
 
-/// File-based capture handoff between the share extension and the host app.
+#if canImport(Darwin)
+    import Darwin
+#elseif canImport(Glibc)
+    import Glibc
+#endif
+
+/// File-based capture handoff between the share extension and the host app,
+/// drained safely by the app and its extensions under a cross-process `flock`.
 ///
-/// The extension cannot talk to the app process directly; it drops one JSON
-/// file per capture into the shared App Group container and the app drains
-/// the folder on activation. Files (not a shared database) on purpose: the
-/// extension lives ~seconds and must never contend for the store's locks —
-/// GRDB stays single-owner in the app process.
+/// The share extension lives ~seconds and drops one JSON file per capture into
+/// the shared App Group container. The host app, keyboard, widgets, App Intents,
+/// and background refresh coordinate drains via `<inbox>/.drain.lock` and
+/// SQLite `inbox_receipt` rows so concurrent drains never duplicate or drop a
+/// delivery.
 ///
 /// With a `key`, deposits are sealed via `SealedEnvelope` so queued captures
 /// never sit as plaintext in the container between the extension's write and
-/// the app's next drain.
+/// the next drain.
 public struct SharedInbox: Sendable {
+    public enum ScanOrder: Sendable {
+        case oldestFirst
+        case newestFirst
+    }
+
+    enum DrainLockError: Error, Sendable {
+        case contended
+        case unavailable(Int32)
+    }
+
+    /// Exclusive non-blocking POSIX lock on `<directory>/.drain.lock`.
+    /// `deinit` is the sole unlock and close site to prevent double-close and
+    /// guarantee release on every throw or cancellation path.
+    struct DrainLock: ~Copyable {
+        private let fd: Int32
+
+        fileprivate init(fd: Int32) {
+            self.fd = fd
+        }
+
+        deinit {
+            _ = flock(fd, LOCK_UN)
+            _ = close(fd)
+        }
+    }
+
     /// App Group shared by the iOS app and its extensions. Must match the
     /// `com.apple.security.application-groups` entitlement on every target.
     public static let appGroupID = "group.com.johnny4young.gancho"
@@ -148,13 +181,16 @@ public struct SharedInbox: Sendable {
     }
 
     /// Reads at most `limit` candidates without removing good deliveries.
-    /// Authentication failures are deferred: wrong keys and damaged sealed
-    /// bytes cannot be distinguished safely, regardless of age. Only confirmed
-    /// invalid plaintext or successfully authenticated malformed JSON is poison.
+    /// Authentication failures and files over `maxFileBytes` are deferred
+    /// without loading oversized bytes into memory. Only confirmed invalid
+    /// plaintext or successfully authenticated malformed JSON is poison.
     public func readPending(
-        after cursor: Cursor? = nil, limit: Int = 64
+        after cursor: Cursor? = nil,
+        limit: Int = 64,
+        order: ScanOrder = .oldestFirst,
+        maxFileBytes: Int? = nil
     ) throws -> ReadSummary {
-        let candidates = try orderedCandidates(after: cursor)
+        let candidates = try orderedCandidates(after: cursor, order: order)
         let batch = Array(candidates.prefix(max(1, min(limit, 256))))
         var deliveries: [Delivery] = []
         var poisoned = 0
@@ -167,7 +203,7 @@ public struct SharedInbox: Sendable {
             } catch { undeletable += 1 }
         }
         for (file, _) in batch {
-            switch read(file) {
+            switch read(file, maxFileBytes: maxFileBytes) {
             case .delivery(let delivery): deliveries.append(delivery)
             case .malformed: discard(file)
             case .unreadable: deferred += 1
@@ -179,15 +215,64 @@ public struct SharedInbox: Sendable {
             nextCursor: candidates.count > batch.count ? batch.last?.1 : nil)
     }
 
+    /// Number of queued `.json` delivery files; returns 0 when absent without
+    /// creating the directory. Non-JSON files (including `.drain.lock`) are ignored.
+    public func pendingFileCount() throws -> Int {
+        do {
+            return try FileManager.default.contentsOfDirectory(atPath: directory.path)
+                .filter { URL(fileURLWithPath: $0).pathExtension == "json" }
+                .count
+        } catch CocoaError.fileReadNoSuchFile {
+            return 0
+        }
+    }
+
+    /// Fast App Group pending count that avoids touching the Keychain or lock.
+    public static func pendingFileCountInAppGroup() -> Int {
+        guard
+            let container = FileManager.default.containerURL(
+                forSecurityApplicationGroupIdentifier: appGroupID)
+        else { return 0 }
+        let directory = container.appendingPathComponent("inbox", isDirectory: true)
+        return (try? SharedInbox(directory: directory, key: nil).pendingFileCount()) ?? 0
+    }
+
+    func directoryExists() -> Bool {
+        var isDirectory: ObjCBool = false
+        return FileManager.default.fileExists(atPath: directory.path, isDirectory: &isDirectory)
+            && isDirectory.boolValue
+    }
+
+    func acquireDrainLock() throws(DrainLockError) -> DrainLock {
+        let lockPath = directory.appendingPathComponent(".drain.lock").path
+        let fd = open(lockPath, O_CREAT | O_RDWR | O_NOFOLLOW | O_CLOEXEC, 0o600)
+        guard fd >= 0 else {
+            throw .unavailable(errno)
+        }
+        #if os(iOS)
+            // Class C (completeUntilFirstUserAuthentication) matches deposit()
+            // so background refresh drains never hit EPERM while locked.
+            if fcntl(fd, F_SETPROTECTIONCLASS, Int32(3)) == -1 {
+                let code = errno
+                _ = close(fd)
+                throw .unavailable(code)
+            }
+        #endif
+        if flock(fd, LOCK_EX | LOCK_NB) != 0 {
+            let code = errno
+            _ = close(fd)
+            if code == EWOULDBLOCK || code == EAGAIN {
+                throw .contended
+            }
+            throw .unavailable(code)
+        }
+        return DrainLock(fd: fd)
+    }
+
     /// Pruning receipts is safe only once every delivery file is gone. A failed
     /// directory read must throw rather than silently authorize pruning.
     public func hasPendingFiles() throws -> Bool {
-        do {
-            return try FileManager.default.contentsOfDirectory(atPath: directory.path)
-                .contains { URL(fileURLWithPath: $0).pathExtension == "json" }
-        } catch CocoaError.fileReadNoSuchFile {
-            return false
-        }
+        try pendingFileCount() > 0
     }
 
     private enum FileRead {
@@ -198,11 +283,16 @@ public struct SharedInbox: Sendable {
         case unreadable
     }
 
-    private func read(_ file: URL) -> FileRead {
-        let values = try? file.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
-        guard values?.isRegularFile == true, values?.isSymbolicLink != true,
-            let raw = try? Data(contentsOf: file)
-        else { return .unreadable }
+    private func read(_ file: URL, maxFileBytes: Int?) -> FileRead {
+        let values = try? file.resourceValues(
+            forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
+        guard values?.isRegularFile == true, values?.isSymbolicLink != true else {
+            return .unreadable
+        }
+        if let maxFileBytes, let fileSize = values?.fileSize, fileSize > maxFileBytes {
+            return .unreadable
+        }
+        guard let raw = try? Data(contentsOf: file) else { return .unreadable }
         let data: Data
         if SealedEnvelope.isSealed(raw) {
             guard let key, let opened = try? SealedEnvelope.open(raw, key: key) else {
@@ -247,13 +337,15 @@ public struct SharedInbox: Sendable {
         }
     }
 
-    private func orderedCandidates(after cursor: Cursor?) throws -> [(URL, Cursor)] {
+    private func orderedCandidates(
+        after cursor: Cursor?, order: ScanOrder
+    ) throws -> [(URL, Cursor)] {
         let files: [URL]
         do {
             files = try FileManager.default.contentsOfDirectory(
                 at: directory,
                 includingPropertiesForKeys: [
-                    .creationDateKey, .isRegularFileKey, .isSymbolicLinkKey
+                    .creationDateKey, .isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey
                 ])
         } catch CocoaError.fileReadNoSuchFile {
             return []
@@ -266,12 +358,16 @@ public struct SharedInbox: Sendable {
                         ?? .distantPast,
                     name: file.lastPathComponent)
             )
-        }.sorted { Self.precedes($0.1, $1.1) }.filter { entry in
-            cursor.map { Self.precedes($0, entry.1) } ?? true
+        }.sorted { Self.precedes($0.1, $1.1, order: order) }.filter { entry in
+            cursor.map { Self.precedes($0, entry.1, order: order) } ?? true
         }
     }
 
-    private static func precedes(_ lhs: Cursor, _ rhs: Cursor) -> Bool {
-        lhs.date == rhs.date ? lhs.name < rhs.name : lhs.date < rhs.date
+    private static func precedes(_ lhs: Cursor, _ rhs: Cursor, order: ScanOrder) -> Bool {
+        if lhs.date == rhs.date {
+            if lhs.name == rhs.name { return false }
+            return order == .oldestFirst ? lhs.name < rhs.name : lhs.name > rhs.name
+        }
+        return order == .oldestFirst ? lhs.date < rhs.date : lhs.date > rhs.date
     }
 }

@@ -52,7 +52,9 @@ struct SearchClipIntent: AppIntent {
     var maxResults: Int
 
     func perform() async throws -> some IntentResult & ReturnsValue<[ClipEntity]> {
-        let store = try IntentStore.open()
+        let store = try await IntentStore.openDraining(
+            maxDeliveries: nil, retryContention: true
+        ).store
         // Clamp so a shortcut can't ask for a runaway or empty result set.
         let limit = min(max(maxResults, 1), 100)
         let hits = try await store.search(
@@ -71,7 +73,9 @@ struct CopyLastURLIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
-        let store = try IntentStore.open()
+        let store = try await IntentStore.openDraining(
+            maxDeliveries: nil, retryContention: true
+        ).store
         // A filter-only search reaches every non-sensitive URL, not just a recent window.
         let item = try await store.search(
             ClipSearchQuery(text: "", kinds: [.url], excludesSensitive: true), limit: 1
@@ -97,9 +101,21 @@ struct ClearSensitiveIntent: AppIntent {
         "Deletes every clip Gancho marked as sensitive (keys, cards, passwords).")
 
     func perform() async throws -> some IntentResult & ProvidesDialog {
-        let store = try IntentStore.open()
-        let removed = try await store.deleteAllSensitive()
+        let opened = try await IntentStore.openDraining(
+            maxDeliveries: nil, retryContention: true)
+        let removed = try await opened.store.deleteAllSensitive()
         if removed > 0 { WidgetCenter.shared.reloadAllTimelines() }
+        let drainBlocked: Bool =
+            switch opened.drainOutcome {
+            case .busy, .unavailable: true
+            case .noPending, .drained: false
+            }
+        if drainBlocked || SharedInbox.pendingFileCountInAppGroup() > 0 {
+            return .result(
+                dialog:
+                    "Removed \(removed) sensitive clips. Shared items are still waiting — open Gancho to finish clearing them."
+            )
+        }
         return .result(dialog: "Removed \(removed) sensitive clips.")
     }
 }
@@ -124,7 +140,9 @@ struct AskClipboardIntent: AppIntent {
         guard ClipboardQA.isAvailable else {
             return .result(dialog: "Ask needs Apple Intelligence on this device.")
         }
-        let store = try IntentStore.open()
+        let store = try await IntentStore.openDraining(
+            maxDeliveries: nil, retryContention: true
+        ).store
         // The same device-local toggle the app's Ask uses.
         let useSemantic = await MainActor.run {
             IntelligencePreferences.load(from: SharedCapture.preferences).semanticSearch
@@ -170,12 +188,16 @@ struct ClipEntity: AppEntity, Identifiable {
 
 struct ClipEntityQuery: EntityQuery {
     func entities(for identifiers: [UUID]) async throws -> [ClipEntity] {
-        let store = try IntentStore.open()
+        let store = try await IntentStore.openDraining(
+            maxDeliveries: nil, retryContention: true
+        ).store
         return try await store.items(ids: identifiers).map(ClipEntity.init)
     }
 
     func suggestedEntities() async throws -> [ClipEntity] {
-        let store = try IntentStore.open()
+        let store = try await IntentStore.openDraining(
+            maxDeliveries: nil, retryContention: true
+        ).store
         return try await store.items(offset: 0, limit: 10).map(ClipEntity.init)
     }
 }

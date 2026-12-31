@@ -64,12 +64,16 @@ remain distinct user-controlled operations. Synthetic export, CoreTransferable
 and asynchronous-delivery tests exercise these boundaries; they do not certify
 every third-party destination or replace device/VoiceOver acceptance.
 
-The inbox is the short-lived handoff from the share extension to the app. That
-extension uses the inbox rather than opening the store; it seals captures with the
-same content key (`StoreContentKey` → `SealedEnvelope`) and the app unseals it
-on the next drain. Without that key the extension refuses to deposit rather
-than writing plaintext. Everything else —
-ignore events, purge logs, and private activity totals — is counters and
+The inbox is the short-lived handoff from the share extension to the app and
+other iOS surfaces. The share extension uses the inbox rather than opening the
+store; it seals captures with the same content key (`StoreContentKey` →
+`SealedEnvelope`) and any eligible surface (host app foreground, background
+refresh, App Intents, keyboard, and widgets) unseals and drains under a
+cross-process `flock` (`<inbox>/.drain.lock`, Class C data protection on iOS).
+Without that key the extension refuses to deposit rather than writing plaintext,
+and auxiliary extensions read only existing keys (`StoreContentKey.loadExisting`)
+so a locked keychain fails closed instead of minting a competing key. Everything
+else — ignore events, purge logs, and private activity totals — is counters and
 timestamps by construction (the types carry no content field).
 
 The private activity receipt's
@@ -148,7 +152,7 @@ already delivered to the provider cannot be recalled by the app.
 | The copy-time action HUD showing a copy on screen | off by default; never in Private Mode, while the screen is shared, or for a sensitive or masked clip; a one-time code is always shown masked; it shows only a color's value or a link's host | `CopyActionPolicyTests`, `CopyActionsUITests` |
 | The notch shelf reading a drag the user didn't drop | hover decides from the drag's type list only; content is read once, at the drop, and re-checked against the capture veto; no global event monitor; refused in Private Mode, while the screen is shared or with a denylisted app in front, re-checked before every save or copy; secrets never filed on a board, recognized secrets never copied | `NotchShelfTests`, `NotchShelfUITests` |
 | Content leaking into logs/crashes | NO logging APIs in engine modules; debug prints content-free | automated source sweep (`NoContentLoggingTests`) |
-| Extensions corrupting/duplicating the store | the share extension uses a sealed inbox; keyboard and App Intent entry points can open the shared encrypted store through `IntentStore`. Cross-process database coordination and app-side dedupe remain required | inbox unit tests, WAL cross-process test |
+| Extensions corrupting/duplicating the store | the share extension uses a sealed inbox; keyboard, widget, App Intent, and background-refresh entry points open the shared encrypted store through `IntentStore` (`.auxiliary` fail-closed key loading) and drain the inbox under a non-blocking cross-process `flock` (`.drain.lock`, Class C on iOS) with SQLite `inbox_receipt` dedupe | inbox unit tests, cross-process `flock` test, receipt idempotency test |
 | Sync conflicts duplicating or resurrecting clips | hash+device dedupe key, last-writer-wins, tombstones | store tests; on-device verification checklist for the live path |
 | External AI seeing clips | tier 0/1 are fully on-device; tier 2 (PCC/external) is per-action opt-in, off by default | architecture boundary (`ClipAnnotating`) |
 | Exports grabbed by other software | exports are explicit user actions to user-chosen paths; no auto-export | settings/export code path |
@@ -191,19 +195,33 @@ extensions read one copy; this is not cross-device preference synchronization.
 
 ### Durable share handoff
 
-Reading an App Group inbox file no longer removes it. The host commits the clip
-and a content-free local delivery receipt in one SQLite transaction, then
-acknowledges the exact file bytes only after post-commit work. A replayed receipt
-performs no second insert or recency bump; it can retry sync scheduling and
-best-effort enrichment before acknowledgment. A deleted clip stays deleted.
-Receipts are not linked by cascading deletion and never sync to CloudKit.
+Reading an App Group inbox file no longer removes it. Draining surfaces commit
+the clip and a content-free local delivery receipt in one SQLite transaction
+under an exclusive non-blocking POSIX lock (`<inbox>/.drain.lock`, created with
+`O_NOFOLLOW | O_CLOEXEC` and Class C protection on iOS). The lock is released
+before host foreground enrichment (Vision OCR, titles) runs, and the file is
+acknowledged only after enrichment completes; cancelling before acknowledgment
+leaves the file queued so `inbox_receipt` replays enrichment without duplicating
+the clip or bumping recency. A deleted clip stays deleted. Receipts are not
+linked by cascading deletion and never sync to CloudKit.
 
-Drains serialize across asynchronous commits; each drain sweeps the whole inbox in
-small batches, and a request that arrives mid-drain triggers another sweep.
-Unreadable files and sealed files that cannot authenticate stay queued regardless
-of age: a wrong key is not evidence of corruption. Confirmed malformed plaintext
-and authenticated malformed JSON are discarded as poison. Receipts older than
-90 days are pruned only when no delivery file remains in the inbox; an unreadable
-directory blocks pruning. An in-memory fallback cannot acknowledge durable shares.
-The receipt migration is additive; a behavior rollback must retain the registered
-migration and receipts rather than erase delivery history.
+Keyboard, widget, App Intent, and background-refresh drains never run heavy
+host enrichment: image deliveries and files exceeding the extension size cap
+are deferred (without loading oversized bytes into extension memory) so the
+host app preserves OCR and titles on its next foreground open. Those drains
+scan newest-first with bounded delivery, failure, and time budgets, wrapped in
+`performExpiringActivity` assertions so iOS does not suspend a locked process
+(`0xDEAD10CC`). The host cancels any in-flight drain before suspension and waits
+only for `.drain.lock` release before running retention maintenance.
+
+Drains serialize both in-process across asynchronous commits and across
+processes via `.drain.lock`; each drain sweeps the inbox in small batches
+(one file at a time in extensions), and an in-process request arriving
+mid-drain triggers another sweep. Unreadable files and sealed files that cannot
+authenticate stay queued regardless of age: a wrong key is not evidence of
+corruption. Confirmed malformed plaintext and authenticated malformed JSON are
+discarded as poison. Receipts older than 90 days are pruned only by the host
+app when no delivery file remains in the inbox and no lock contention occurred;
+an unreadable directory blocks pruning. An in-memory fallback cannot acknowledge
+durable shares. The receipt migration is additive; a behavior rollback must
+retain the registered migration and receipts rather than erase delivery history.

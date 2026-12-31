@@ -6501,6 +6501,23 @@
           }
         }
       }
+    },
+    "Removed %lld sensitive clips. Shared items are still waiting — open Gancho to finish clearing them.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Removed %lld sensitive clips. Shared items are still waiting — open Gancho to finish clearing them."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se borraron %lld clips sensibles. Todavía hay elementos compartidos pendientes — abre Gancho para terminar de borrarlos."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

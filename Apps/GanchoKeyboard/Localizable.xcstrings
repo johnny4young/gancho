@@ -402,6 +402,26 @@
           }
         }
       }
+    },
+    "1 item waiting — open Gancho": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 elemento pendiente — abre Gancho"
+          }
+        }
+      }
+    },
+    "%lld items waiting — open Gancho": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld elementos pendientes — abre Gancho"
+          }
+        }
+      }
     }
   },
   "version": "1.0"
