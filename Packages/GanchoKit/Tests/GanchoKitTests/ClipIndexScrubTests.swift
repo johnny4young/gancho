@@ -263,6 +263,24 @@ struct ClipIndexScrubTests {
         }
     }
 
+    @Test("A gate that closes while the checkpoint reads its count still holds it")
+    func gateClosesBeforeTheCheckpoint() async throws {
+        try await withStore { store, _ in
+            try await importClips(3, sharing: Self.sentinel, into: store)
+            try await deleteClips(sharing: Self.sentinel, from: store)
+            var pass = try await advance(nil, in: store)
+            while pass != nil { pass = try await advance(pass, in: store) }
+            let gate = ClipIndexScrubGate(isOpen: true)
+            try await store.writer.writeWithoutTransaction { db in
+                db.trace { if "\($0)".hasPrefix("SELECT merged") { gate.close() } }
+            }
+
+            try await ClipIndexScrub.checkpoint(store.writer, through: gate)
+            #expect(!gate.isOpen)
+            #expect(try await isPending(store))
+        }
+    }
+
     @Test("A checkpoint a reader holds back leaves the scrub pending")
     func partialCheckpoint() async throws {
         try await withStore { store, _ in

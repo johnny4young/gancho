@@ -61,5 +61,18 @@ struct DatabaseSuspensionTests {
         let wal = try await pool.writeWithoutTransaction { try $0.checkpoint(.passive) }
         #expect(wal.checkpointedFrameCount > 0)
         #expect(wal.checkpointedFrameCount == wal.walFrameCount)
+
+        // An interrupt sent just before a checkpoint aborts it, unless a statement
+        // starts in between and clears it.
+        DatabaseSuspension.resume()
+        try await pool.write { try $0.execute(sql: "INSERT INTO t VALUES (1)") }
+        try await pool.writeWithoutTransaction { db in
+            pool.interrupt()
+            let error = #expect(throws: DatabaseError.self) { try db.checkpoint(.passive) }
+            #expect(error?.resultCode == .SQLITE_INTERRUPT)
+            pool.interrupt()
+            _ = try Int.fetchOne(db, sql: "SELECT 1")
+            #expect(try db.checkpoint(.passive).checkpointedFrameCount > 0)
+        }
     }
 }

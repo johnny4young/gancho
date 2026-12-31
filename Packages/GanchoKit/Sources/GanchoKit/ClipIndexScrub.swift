@@ -88,14 +88,16 @@ enum ClipIndexScrub {
     /// back, and suspending the store interrupts it; both throw, to be tried again.
     ///
     /// GRDB lets a checkpoint start on a suspended database, so this checks the gate,
-    /// which closes first.
+    /// which closes before the interrupt is sent. No statement may run in between:
+    /// starting one clears a pending interrupt.
     static func checkpoint(
         _ writer: any DatabaseWriter, through gate: ClipIndexScrubGate
     ) async throws {
         try await writer.writeWithoutTransaction { db in
-            guard gate.isOpen,
+            guard
                 let merged = try Int.fetchOne(
-                    db, sql: "SELECT merged FROM clip_fts_scrub WHERE merged > scrubbed")
+                    db, sql: "SELECT merged FROM clip_fts_scrub WHERE merged > scrubbed"),
+                gate.isOpen
             else { return }
             let wal = try db.checkpoint(.passive)
             guard wal.checkpointedFrameCount == wal.walFrameCount else {
