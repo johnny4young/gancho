@@ -82,6 +82,10 @@ def _parse_otool(output: str) -> Tuple[Optional[str], List[Tuple[str, str]], Lis
         line = raw_line.rstrip("\r") if raw_line.endswith("\r") else raw_line
         m = _LOAD_CMD_RE.match(line)
         if m:
+            if current_cmd in DYLIB_LOAD_CMDS:
+                parse_errors.append(f"{current_cmd} missing valid name line")
+            elif current_cmd == "LC_RPATH":
+                parse_errors.append("LC_RPATH missing valid path line")
             current_cmd = m.group(1)
             continue
         if current_cmd == "LC_BUILD_VERSION":
@@ -101,6 +105,9 @@ def _parse_otool(output: str) -> Tuple[Optional[str], List[Tuple[str, str]], Lis
                 else:
                     dylibs.append((current_cmd, name))
                 current_cmd = None
+            elif line.lstrip().startswith("name "):
+                parse_errors.append(f"{current_cmd} has malformed or multiline name line: {line.strip()!r}")
+                current_cmd = None
         elif current_cmd == "LC_RPATH":
             mp = _PATH_RE.match(line)
             if mp:
@@ -110,6 +117,14 @@ def _parse_otool(output: str) -> Tuple[Optional[str], List[Tuple[str, str]], Lis
                 else:
                     rpaths.append(rp)
                 current_cmd = None
+            elif line.lstrip().startswith("path "):
+                parse_errors.append(f"LC_RPATH has malformed or multiline path line: {line.strip()!r}")
+                current_cmd = None
+
+    if current_cmd in DYLIB_LOAD_CMDS:
+        parse_errors.append(f"{current_cmd} missing valid name line")
+    elif current_cmd == "LC_RPATH":
+        parse_errors.append("LC_RPATH missing valid path line")
 
     return (minos if minos is not None else fallback_version), dylibs, rpaths, parse_errors
 
@@ -199,7 +214,7 @@ def _is_nested_code_file(path: Path, fw_root: Path) -> bool:
         if path.name == parts[-2][:-len(".framework")]:
             return True
     if len(parts) >= 4 and parts[-4].endswith(".framework") and parts[-3] == "Versions":
-        if path.is_file() and os.access(path, os.X_OK):
+        if (path.is_symlink() and not path.exists()) or (path.is_file() and os.access(path, os.X_OK)):
             return True
     return False
 
@@ -650,6 +665,37 @@ def _self_test() -> int:
         errs = check_app(edge_app, run=_make_mock_runner({edge_exe: ("arm64", bad_ctrl_otool)}))
         expect(any("control characters" in e for e in errs),
                f"control characters in install name must fail, got: {errs}")
+
+        bad_nl_otool = (
+            "Load command 0\n      cmd LC_BUILD_VERSION\n    minos 15.0\n"
+            "Load command 1\n          cmd LC_LOAD_DYLIB\n         name /tmp/a\nb.dylib (offset 24)\n"
+        )
+        errs = check_app(edge_app, run=_make_mock_runner({edge_exe: ("arm64", bad_nl_otool)}))
+        expect(any("malformed or multiline name line" in e for e in errs),
+               f"embedded newline in install name must fail, got: {errs}")
+
+        eof_rpath_otool = (
+            "Load command 0\n      cmd LC_BUILD_VERSION\n    minos 15.0\n"
+            "Load command 1\n          cmd LC_RPATH\n"
+        )
+        errs = check_app(edge_app, run=_make_mock_runner({edge_exe: ("arm64", eof_rpath_otool)}))
+        expect(any("LC_RPATH missing valid path line" in e for e in errs),
+               f"truncated LC_RPATH must fail, got: {errs}")
+
+        broken_fw_app = _create_mock_app(tmp / "broken-fw", with_fw=False)
+        bfw_ver = broken_fw_app / "Contents" / "Frameworks" / "Sparkle.framework" / "Versions" / "B"
+        bfw_ver.mkdir(parents=True)
+        (bfw_ver / "Sparkle").write_bytes(b"")
+        os.symlink("/nonexistent/Autoupdate", str(bfw_ver / "Autoupdate"))
+        os.symlink("B", str(broken_fw_app / "Contents" / "Frameworks" / "Sparkle.framework" / "Versions" / "Current"))
+        os.symlink("Versions/Current/Sparkle", str(broken_fw_app / "Contents" / "Frameworks" / "Sparkle.framework" / "Sparkle"))
+        bfw_table = {
+            str(broken_fw_app / "Contents/MacOS/Gancho"): ("arm64", _make_fake_otool("15.0", [], [])),
+            str(bfw_ver / "Sparkle"): ("arm64", _make_fake_otool("12.0", [], [])),
+        }
+        errs = check_app(broken_fw_app, run=_make_mock_runner(bfw_table))
+        expect(any("broken symlink" in e and "Autoupdate" in e for e in errs),
+               f"broken symlink in Versions/<V>/ must fail, got: {errs}")
 
         def _raising_run(*args, **kwargs):
             raise UnicodeDecodeError("utf-8", b"\xff", 0, 1, "invalid")
