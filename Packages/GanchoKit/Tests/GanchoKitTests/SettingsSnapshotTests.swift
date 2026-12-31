@@ -63,6 +63,21 @@ struct SettingsSnapshotTests {
         #expect(!RetentionPolicy.isAutoAssignedDefault(in: defaults))
     }
 
+    @Test("An untouched default exports 1 year, for versions that ignore the flag")
+    func defaultExportsOneYear() throws {
+        let snapshot = try exported(
+            RetentionPolicy(global: .month, perKind: [.image: .week], sensitiveLifetime: 300),
+            isDefault: true)
+        #expect(
+            snapshot.retention
+                == RetentionPolicy(
+                    global: .year, perKind: [.image: .week], sensitiveLifetime: 300))
+        #expect(snapshot.retentionIsDefault == true)
+        #expect(
+            try exported(RetentionPolicy(global: .month), isDefault: false).retention.global
+                == .month)
+    }
+
     @Test("Importing a chosen window applies it, also from files without the default flag")
     func importedChoiceApplies() throws {
         let suite = "com.johnny4young.gancho.tests.snapshot.\(UUID().uuidString)"

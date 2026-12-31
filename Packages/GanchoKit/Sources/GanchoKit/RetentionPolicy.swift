@@ -111,8 +111,8 @@ public struct RetentionPolicy: Sendable, Equatable, Codable {
 
     private static let defaultsKey = "retention-policy"
     static let autoAssignedDefaultKey = "retention-policy-auto-assigned-default"
-    /// Names the restore that last set the policy; any other save clears it.
-    private static let restoreClaimKey = "retention-policy-restore-claim"
+    /// True while the policy is the one a restore set; any other save clears it.
+    private static let setByRestoreKey = "retention-policy-set-by-restore"
 
     private static func hasSavedPolicy(in defaults: UserDefaults) -> Bool {
         defaults.data(forKey: defaultsKey) != nil
@@ -173,7 +173,7 @@ public struct RetentionPolicy: Sendable, Equatable, Codable {
         guard let data = try? JSONEncoder().encode(self) else { return }
         defaults.set(data, forKey: Self.defaultsKey)
         defaults.set(autoAssigned, forKey: Self.autoAssignedDefaultKey)
-        defaults.removeObject(forKey: Self.restoreClaimKey)
+        defaults.removeObject(forKey: Self.setByRestoreKey)
     }
 
     /// Runs at launch BEFORE the store database file is created. macOS only: iOS
@@ -245,8 +245,8 @@ public struct RetentionPolicy: Sendable, Equatable, Codable {
     /// `keepingForever`. `didChange` mirrors each change for a shell that holds
     /// the policy in memory.
     ///
-    /// A failure brings the previous policy back unless another restore or any
-    /// save touched it meanwhile. The promotion stays when `syncIsOn`: the 30-day
+    /// A failure brings the previous policy back unless it was saved meanwhile.
+    /// Callers run one restore at a time. The promotion stays when `syncIsOn`: the 30-day
     /// default would delete the older history sync brought in, on every device.
     public static func withRestorePolicy<T>(
         in defaults: UserDefaults,
@@ -262,15 +262,12 @@ public struct RetentionPolicy: Sendable, Equatable, Codable {
         if policy != previous {
             didChange(policy)
             policy.save(to: defaults)
+            defaults.set(true, forKey: setByRestoreKey)
         }
-        // Claimed even when nothing changed, so an overlapping restore that fails
-        // does not bring back a limit this one relies on.
-        let claim = UUID().uuidString
-        defaults.set(claim, forKey: restoreClaimKey)
         do {
             return try await work(policy)
         } catch {
-            if policy != previous, defaults.string(forKey: restoreClaimKey) == claim {
+            if policy != previous, defaults.bool(forKey: setByRestoreKey) {
                 let rollback = syncIsOn() ? promoted : previous
                 didChange(rollback)
                 // After `didChange`, whose own save clears the marker.

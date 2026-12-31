@@ -11,20 +11,30 @@ extension AppModel {
     func withRestorePolicy<T>(
         keepingForever: Bool = false, _ work: (RetentionPolicy) async throws -> T
     ) async rethrows -> T {
-        try await RetentionPolicy.withRestorePolicy(
-            in: defaults, keepingForever: keepingForever,
-            syncIsOn: { syncOptIn.allowsSync },
-            didChange: { retentionPolicy = $0 }, work)
+        try await restoreQueue.run {
+            try await RetentionPolicy.withRestorePolicy(
+                in: defaults, keepingForever: keepingForever,
+                syncIsOn: { syncOptIn.allowsSync },
+                didChange: { retentionPolicy = $0 }, work)
+        }
+    }
+
+    /// Checks a restore or an import against the policy it would run under, once
+    /// no other one is holding a temporary policy.
+    func planningRestore<T>(_ plan: (RetentionPolicy) async throws -> T) async rethrows -> T {
+        try await restoreQueue.run {
+            try await plan(RetentionPolicy.effectivePolicyForRestore(in: defaults))
+        }
     }
 
     func restoreBackup(from url: URL) {
         guard !backupRestore.isBusy else { return }
         let store = grdbForEngines
-        let inspectionPolicy = RetentionPolicy.effectivePolicyForRestore(in: defaults)
         Task {
             await backupRestore.begin(url, in: store) { store in
-                try await GanchoArchive.inspectRestore(
-                    from: url, into: store, policy: inspectionPolicy)
+                try await self.planningRestore { policy in
+                    try await GanchoArchive.inspectRestore(from: url, into: store, policy: policy)
+                }
             } restore: { store in
                 try await self.withRestorePolicy { policy in
                     try await GanchoArchive.restore(

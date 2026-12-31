@@ -8,7 +8,7 @@ public struct SettingsSnapshot: Sendable, Equatable, Codable {
 
     public var version: Int
     public var retention: RetentionPolicy
-    /// True when `retention.global` is the untouched fresh-install default, not a
+    /// True when the global window is the untouched fresh-install default, not a
     /// choice. Omitted otherwise, as in files from older versions.
     public var retentionIsDefault: Bool?
     /// App-level extras (panel position, dock visibility…) as a flat string
@@ -28,6 +28,9 @@ public struct SettingsSnapshot: Sendable, Equatable, Codable {
         self.version = version
         self.retention = retention
         self.retentionIsDefault = retentionIsDefault ? true : nil
+        // Older versions ignore the flag and apply `global`, so it carries the
+        // 1 year they expect instead of a window that would delete history.
+        if retentionIsDefault { self.retention.global = .year }
         self.capturePreferencesJSON = capturePreferencesJSON
         self.appSettings = appSettings
     }

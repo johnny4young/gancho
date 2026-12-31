@@ -270,7 +270,7 @@ struct RetentionBootstrapTests {
     /// the way the Mac model does. Returns the mirrored policy.
     private func failRestore(
         in defaults: UserDefaults, keepingForever: Bool = false, syncIsOn: Bool = false,
-        during: () async -> Void = {}
+        during: () -> Void = {}
     ) async -> RetentionPolicy {
         var mirrored = RetentionPolicy.load(from: defaults)
         await #expect(throws: RestoreFailed.self) {
@@ -283,7 +283,7 @@ struct RetentionBootstrapTests {
                 { policy in
                     #expect(RetentionPolicy.load(from: defaults) == policy)
                     #expect(policy.global == (keepingForever ? .never : .year))
-                    await during()
+                    during()
                     throw RestoreFailed()
                 })
         }
@@ -329,22 +329,6 @@ struct RetentionBootstrapTests {
             RetentionPolicy(global: window).save(to: defaults)
         }
         #expect(RetentionPolicy.load(from: defaults).global == window)
-        #expect(!RetentionPolicy.isAutoAssignedDefault(in: defaults))
-    }
-
-    @Test("A failed restore keeps the promotion an overlapping restore used")
-    func overlappingRestoreKeepsPromotion() async throws {
-        let (defaults, suite) = try makeDefaults()
-        defer { defaults.removePersistentDomain(forName: suite) }
-        RetentionPolicy.bootstrapIfNeeded(in: defaults, storeDirectory: nil)
-
-        let mirrored = await failRestore(in: defaults) {
-            let used = await RetentionPolicy.withRestorePolicy(
-                in: defaults, syncIsOn: { false }, { $0.global })
-            #expect(used == .year)
-        }
-        #expect(mirrored.global == .year)
-        #expect(RetentionPolicy.load(from: defaults).global == .year)
         #expect(!RetentionPolicy.isAutoAssignedDefault(in: defaults))
     }
 

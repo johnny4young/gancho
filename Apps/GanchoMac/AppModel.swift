@@ -186,6 +186,7 @@ final class AppModel {
     let settingsWindow = SettingsWindowController()
     let backupRestore = BackupRestoreSession()
     let archiveMerge = BackupRestoreSession()
+    let restoreQueue = RestoreQueue()
     let mcpAccessWindow = MCPAccessWindowController()
     let intelligenceWindow = IntelligenceWindowController()
     let purchases: any PurchaseHandling = AppModel.makePurchaseHandler()
