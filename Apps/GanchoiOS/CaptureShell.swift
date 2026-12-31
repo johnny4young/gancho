@@ -141,20 +141,20 @@ private struct CaptureSheetContent: View {
     }
 }
 
-/// The capture toolbar for both layouts. The iPhone keeps search and the
-/// paste control in the bottom bar, within thumb reach; the iPad docks the
-/// paste control under its sidebar and brings it here only while the
-/// sidebar is hidden.
+/// The capture toolbar for both layouts. Compact layouts keep search and the
+/// paste control in the bottom bar, within thumb reach; split layouts dock the
+/// paste control under the sidebar and bring it here only while the sidebar is
+/// hidden.
 struct CaptureToolbar: ToolbarContent {
-    enum Layout { case phone, pad }
+    enum Layout { case compact, split }
 
     let layout: Layout
     let model: IOSAppModel
     @Binding var activeSheet: CaptureSheet?
-    var padShowsPaste = true
+    var splitShowsPaste = true
 
     var body: some ToolbarContent {
-        if layout == .phone {
+        if layout == .compact {
             DefaultToolbarItem(kind: .search, placement: .bottomBar)
             // The control's own filled capsule would double the shared glass.
             ToolbarItem(placement: .bottomBar) { pasteControl }
@@ -165,7 +165,7 @@ struct CaptureToolbar: ToolbarContent {
                     selectedSourceAppBundleID: Bindable(model).selectedSourceAppBundleID,
                     sourceApps: model.sourceApps)
             }
-        } else if padShowsPaste {
+        } else if splitShowsPaste {
             ToolbarItem(placement: .topBarTrailing) { pasteControl }
                 .sharedBackgroundVisibility(.hidden)
         }
@@ -178,7 +178,7 @@ struct CaptureToolbar: ToolbarContent {
             .accessibilityLabel(Text("Boards"))
             .accessibilityIdentifier("boards-home-open")
         }
-        ToolbarItem(placement: layout == .phone ? .topBarLeading : .topBarTrailing) {
+        ToolbarItem(placement: layout == .compact ? .topBarLeading : .topBarTrailing) {
             Button {
                 activeSheet = .settings
             } label: {

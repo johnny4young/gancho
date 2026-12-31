@@ -11,15 +11,15 @@ import WidgetKit
 struct CaptureView: View {
     @Environment(IOSAppModel.self) var model
     /// One sheet at a time; see `CaptureShell`.
-    @State private var activeSheet: CaptureSheet?
+    @Binding var activeSheet: CaptureSheet?
     @State private var showNewBoard = false
     @State private var newBoardName = ""
     @State private var renameTarget: Pinboard?
     @State private var renameField = ""
-    @State private var path: [UUID] = []
+    @Binding var path: [UUID]
     /// Deep-linked clips by id, so the pushed detail survives a list refresh
     /// that no longer contains them.
-    @State private var deepLinkedClips: [UUID: ClipItem] = [:]
+    @Binding var deepLinkedClips: [UUID: ClipItem]
     @State private var boardPendingDeletion: Pinboard?
     @State private var answer: IOSAppModel.ClipboardAnswer?
     @State private var isAsking = false
@@ -58,7 +58,7 @@ struct CaptureView: View {
                         ClipDetailDestination(id: id, fallback: deepLinkedClips[id])
                     }
                     .toolbar {
-                        CaptureToolbar(layout: .phone, model: model, activeSheet: $activeSheet)
+                        CaptureToolbar(layout: .compact, model: model, activeSheet: $activeSheet)
                     }
                     .alert("New board", isPresented: $showNewBoard) {
                         TextField("Board name", text: $newBoardName)
@@ -440,6 +440,7 @@ private struct ClipDetailDestination: View {
     var body: some View {
         if let item = model.captures.first(where: { $0.id == id }) ?? fallback {
             ClipDetailView(item: item)
+                .id(item.id)
         } else {
             ContentUnavailableView("This clip is no longer available", systemImage: "tray")
         }

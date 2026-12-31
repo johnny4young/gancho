@@ -38,4 +38,37 @@ final class MarketingScreensiOSUITests: XCTestCase {
         attachment.lifetime = .keepAlways
         add(attachment)
     }
+
+    @MainActor
+    func testViewportShowcaseCapture() throws {
+        try XCTSkipUnless(
+            ProcessInfo.processInfo.environment["GANCHO_MARKETING_SCREENS"] == "1",
+            "marketing captures run only when GANCHO_MARKETING_SCREENS=1")
+        let app = XCUIApplication()
+        app.launchArguments = [
+            "-skip-welcome-on-launch", "-use-temp-durable-store",
+            "-seed-marketing-showcase", "-ui-test-pasteboard-hints", "link",
+            "-force-free-tier", "-AppleLanguages", "(en)"
+        ]
+        app.launch()
+        defer { app.terminate() }
+
+        let rows = app.descendants(matching: .any).matching(identifier: "clip-row")
+        XCTAssertTrue(
+            rows.element(boundBy: 4).appears(within: 12),
+            "populated iOS showcase clips must load before capture")
+
+        let screenshot = app.screenshot()
+        let pixelWidth =
+            screenshot.image.cgImage?.width
+            ?? Int((screenshot.image.size.width * screenshot.image.scale).rounded())
+        let pixelHeight =
+            screenshot.image.cgImage?.height
+            ?? Int((screenshot.image.size.height * screenshot.image.scale).rounded())
+        let layout = app.hasSplitSidebar ? "split" : "compact"
+        let attachment = XCTAttachment(screenshot: screenshot)
+        attachment.name = "screen-ios-\(layout)-\(pixelWidth)x\(pixelHeight)"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
 }
