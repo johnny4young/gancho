@@ -69,7 +69,7 @@ enum ClipFixtures {
     }
 }
 
-private struct LatencySummary {
+struct LatencySummary {
     let median: Duration
     let p95: Duration
     let maximum: Duration
@@ -144,7 +144,7 @@ struct PerformanceHarnessTests {
         "branch stag", "credentials", "review", "json name"
     ]
 
-    private func makeSeededStore(upTo migration: String? = nil) async throws -> GRDBClipboardStore {
+    func makeSeededStore(upTo migration: String? = nil) async throws -> GRDBClipboardStore {
         let store = GRDBClipboardStore(
             writer: try DatabaseQueue(),
             blobs: BlobStore(
@@ -632,7 +632,8 @@ struct ListContentIsolationTests {
         _ = try await store.readForMCP(
             id: item.id, grant: MCPClientGrant(clientName: "Metadata", scope: .metadata),
             requiresContextPack: false, now: .now)
-        _ = try await store.search(ClipSearchQuery(text: "Title"), limit: 50)
+        _ = try await store.search(ClipSearchQuery(text: "Title"), limit: 1)
+        _ = try await store.search(ClipSearchQuery(text: "Title", metadataOnly: true), limit: 50)
         _ = try await store.items(inBoard: board.id, offset: 0, limit: 50)
         _ = try await store.snippets()
         // The four the first version of this guard missed, which is how a
@@ -680,6 +681,28 @@ struct ListContentIsolationTests {
         // columns in the trace.
         #expect(found.map(\.id) == [item.id])
         #expect(recorder.drain().contains { $0.contains("clip.*") })
+    }
+
+    @Test("Fuzzy fallback respects metadataOnly and uses bounded substr for body")
+    func fuzzyFallbackRespectsMetadataOnlyAndScanCeiling() async throws {
+        let (store, recorder) = try makeTracedStore()
+        let item = ClipItem(kind: .text, title: "Title", preview: "Preview", contentHash: "h")
+        try await store.insert(item, content: .text("contains midBodyNeedle"))
+        _ = recorder.drain()
+
+        let metaOnly = try await store.search(
+            ClipSearchQuery(text: "BodyNeedle", metadataOnly: true), limit: 50)
+        #expect(metaOnly.isEmpty)
+        let metaOffenders = recorder.drain().filter { sql in
+            sql.contains("contentText") || sql.contains("SELECT *")
+                || sql.contains("SELECT clip.*") || sql.contains(#"SELECT "clip".*"#)
+        }
+        #expect(metaOffenders.isEmpty, "metadataOnly fallback touched body: \(metaOffenders)")
+
+        let found = try await store.search(ClipSearchQuery(text: "BodyNeedle"), limit: 50)
+        #expect(found.map(\.id) == [item.id])
+        let trace = recorder.drain()
+        #expect(trace.contains { $0.contains("substr(clip.contentText") })
     }
 }
 

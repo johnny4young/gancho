@@ -266,6 +266,25 @@ struct MCPRecognizedTextToolTests {
             #expect(hits.first?["title"]?.stringValue == "Deploy note")
         }
     }
+
+    @Test("Mid-word fallback respects metadata and reviewed bodyOnly MCP scopes")
+    func midWordFallbackRespectsScopes() async throws {
+        let fixture = try await makeFixture()
+        func ids(_ query: String, scope: MCPAccessScope) async throws -> [String?] {
+            let result = await runner(fixture, scope: scope).call(
+                tool: "search_clips", arguments: searchArguments(query, mode: .fuzzy))
+            #expect(!result.isError)
+            return try resultJSON(result)["clips"]?.arrayValue?.map { $0["id"]?.stringValue } ?? []
+        }
+
+        // Metadata scope matches mid-word title/preview ("Deploy") but never body ("body").
+        #expect(try await ids("eploy", scope: .metadata) == [fixture.note.id.uuidString])
+        #expect(try await ids("ody", scope: .metadata).isEmpty)
+
+        // Reviewed bodyOnly scope matches mid-word OCR text ("workers") but never title ("roadmap").
+        #expect(try await ids("orkers", scope: .all) == [fixture.image.id.uuidString])
+        #expect(try await ids("oadmap", scope: .all).isEmpty)
+    }
 }
 
 /// Rewrites the image's recognized text after the runner's preliminary checks

@@ -119,7 +119,13 @@ extension GRDBClipboardStore: LibraryBrowsing {
             }
             sql += " clip.isArchived = 0"
             Self.appendFilters(for: query, to: &sql, arguments: &arguments)
-            return try Int.fetchOne(db, sql: sql, arguments: StatementArguments(arguments)) ?? 0
+            let ftsCount =
+                try Int.fetchOne(db, sql: sql, arguments: StatementArguments(arguments)) ?? 0
+            if let match, query.mode == .fuzzy, query.allowsSubstringFallback {
+                return ftsCount
+                    + (try Self.substringFallbackCount(for: query, ftsMatch: match, in: db))
+            }
+            return ftsCount
         }
     }
 

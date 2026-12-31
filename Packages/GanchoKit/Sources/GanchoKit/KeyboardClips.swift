@@ -13,7 +13,8 @@ public enum KeyboardClips {
     public static func query(text: String = "", boardID: UUID? = nil) -> ClipSearchQuery {
         ClipSearchQuery(
             text: text,
-            kinds: ClipContentKind.unmaskedKinds, boardID: boardID, excludesSensitive: true)
+            kinds: ClipContentKind.unmaskedKinds, boardID: boardID, excludesSensitive: true,
+            allowsSubstringFallback: false)
     }
 
     public static func ordered(

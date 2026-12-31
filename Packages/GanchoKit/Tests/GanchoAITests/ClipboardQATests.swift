@@ -49,4 +49,21 @@ struct ClipboardQATests {
         let hits = await ClipboardQA.retrieve(question: "   ", store: store, useSemantic: false)
         #expect(hits.isEmpty)
     }
+
+    @Test("retrieve() disables substring fallback for short question words")
+    func retrieveSkipsSubstringFallback() async throws {
+        let (store, dir) = try makeStore()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        try await store.insert(
+            ClipItem(preview: "this note has nothing", contentHash: "sub1"),
+            content: .text("this note has nothing"))
+        try await store.insert(
+            ClipItem(preview: "useState(false)", contentHash: "sub2"),
+            content: .text("useState(false)"))
+
+        #expect(
+            await ClipboardQA.retrieve(question: "is", store: store, useSemantic: false).isEmpty)
+        #expect(
+            await ClipboardQA.retrieve(question: "state", store: store, useSemantic: false).isEmpty)
+    }
 }

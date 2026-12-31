@@ -44,7 +44,10 @@ public struct ClipboardQA: Sendable {
                 .filter { !$0.isSensitive }
         }
         if clips.isEmpty {
-            clips = ((try? await store.search(ClipSearchQuery(text: trimmed), limit: 6)) ?? [])
+            clips =
+                ((try? await store.search(
+                    ClipSearchQuery(text: trimmed, allowsSubstringFallback: false), limit: 6))
+                ?? [])
                 .filter { !$0.isSensitive }
         }
         return clips

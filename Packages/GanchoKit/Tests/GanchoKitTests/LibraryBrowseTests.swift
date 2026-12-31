@@ -178,4 +178,21 @@ struct LibraryBrowseTests {
             _ = try await store.count(matching: SmartCollectionRule(name: "gone", boardID: UUID()))
         }
     }
+
+    @Test("A fuzzy saved filter counts mid-word fallback hits and skips single-char Latin")
+    func fuzzyRuleCountMatchesList() async throws {
+        let store = try makeStore()
+        try await insert(
+            [clip("statement", minutesAgo: 1), clip("useState(false)", minutesAgo: 2)], into: store)
+
+        let midWord = SmartCollectionRule(name: "state", textContains: "state")
+        let midWordItems = try await store.items(matching: midWord, limit: 100)
+        #expect(midWordItems.count == 2)
+        #expect(try await store.count(matching: midWord) == midWordItems.count)
+
+        let shortLatin = SmartCollectionRule(name: "s", textContains: "s")
+        let shortItems = try await store.items(matching: shortLatin, limit: 100)
+        #expect(shortItems.count == 1)
+        #expect(try await store.count(matching: shortLatin) == shortItems.count)
+    }
 }

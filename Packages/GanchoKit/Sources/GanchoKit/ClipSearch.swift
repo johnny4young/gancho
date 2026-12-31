@@ -7,7 +7,8 @@ public struct ClipSearchQuery: Sendable, Equatable {
     public enum Mode: String, Sendable, Equatable, Codable, CaseIterable {
         /// Whole input as one phrase, in order.
         case exact
-        /// Every token prefix-matches (type-to-search from the 1st key).
+        /// Every token prefix-matches in FTS5; sparse results fall back to a
+        /// bounded substring scan over the newest matching clips.
         case fuzzy
         /// Regular expression over content/preview (scan, not FTS).
         case regex
@@ -42,6 +43,10 @@ public struct ClipSearchQuery: Sendable, Equatable {
     /// Match only the stored body, never title or preview. Combined with
     /// `metadataOnly`, no field can match.
     public var bodyOnly: Bool
+    /// Allows fuzzy searches to fall back to a bounded substring scan when FTS5
+    /// returns fewer rows than requested. Callers with tight memory limits or
+    /// strict word-prefix grounding disable this.
+    public var allowsSubstringFallback: Bool
 
     public init(
         text: String,
@@ -57,7 +62,8 @@ public struct ClipSearchQuery: Sendable, Equatable {
         includedIDs: Set<UUID>? = nil,
         excludesSensitive: Bool = false,
         metadataOnly: Bool = false,
-        bodyOnly: Bool = false
+        bodyOnly: Bool = false,
+        allowsSubstringFallback: Bool = true
     ) {
         self.text = text
         self.mode = mode
@@ -73,6 +79,7 @@ public struct ClipSearchQuery: Sendable, Equatable {
         self.excludesSensitive = excludesSensitive
         self.metadataOnly = metadataOnly
         self.bodyOnly = bodyOnly
+        self.allowsSubstringFallback = allowsSubstringFallback
     }
 
     /// Builds the FTS5 MATCH expression. Every token is double-quoted (with
@@ -86,8 +93,25 @@ public struct ClipSearchQuery: Sendable, Equatable {
         return metadataOnly ? "{title preview} : (\(expression))" : expression
     }
 
+    func searchTokens() -> [String] {
+        text.split(whereSeparator: \.isWhitespace).map(String.init)
+    }
+
+    func shouldRunSubstringFallback(tokens: [String]) -> Bool {
+        tokens.contains { token in
+            let hasAlphanumeric = token.unicodeScalars.contains {
+                CharacterSet.alphanumerics.contains($0)
+            }
+            guard hasAlphanumeric else { return false }
+            return token.count >= 2
+                || token.unicodeScalars.contains {
+                    !$0.isASCII && CharacterSet.letters.contains($0)
+                }
+        }
+    }
+
     private func unscopedMatchExpression() -> String? {
-        let tokens = text.split(whereSeparator: \.isWhitespace)
+        let tokens = searchTokens()
         guard !tokens.isEmpty else { return nil }
 
         switch mode {
