@@ -94,12 +94,14 @@ enum SQLiteHygiene {
         try db.execute(sql: "PRAGMA secure_delete = ON")
     }
 
-    /// About where merging a 100k-clip index gets cheaper than scrubbing row by row.
+    /// About where merging a 100k-clip index gets cheaper than scrubbing row by row,
+    /// for clips of a few words. Smaller indexes and longer clips cross over sooner.
     static let bulkDeletionThreshold = 250
 
     /// Deletes the clips matching `predicate` and returns how many. FTS5
-    /// `secure-delete` costs about a millisecond per row, so a large batch merges
-    /// the index once instead, which drops the deleted terms in this transaction too.
+    /// `secure-delete` pays per indexed term, so a large batch merges the index once
+    /// instead, which drops the deleted terms in this transaction too. That cost
+    /// follows the size of the surviving index, not of the batch.
     static func deleteClips(
         where predicate: String, arguments: StatementArguments = [], in db: Database
     ) throws -> Int {

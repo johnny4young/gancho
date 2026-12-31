@@ -432,15 +432,7 @@ extension StorageHygieneTests {
         let kept = ClipItem(kind: .text, preview: "survivor", contentHash: "kept")
         try await store.insert(kept, content: .text("survivor"))
         let count = SQLiteHygiene.bulkDeletionThreshold
-        try await store.importBatch(
-            (0..<count).map { index in
-                let text = "\(sentinel) \(index)"
-                return (
-                    ClipItem(
-                        kind: .text, preview: text, contentHash: "bulk-\(index)", isSensitive: true),
-                    .text(text)
-                )
-            })
+        try await importSensitive(count, sharing: sentinel, into: store)
         // A small buffer flushes delete markers mid-batch, as a real purge does.
         try await store.writer.write { db in
             try db.execute(sql: "INSERT INTO clip_fts(clip_fts, rank) VALUES('hashsize', 8000)")
@@ -462,13 +454,44 @@ extension StorageHygieneTests {
         #expect(secureDelete == 1)
     }
 
+    @Test("A failed bulk deletion keeps the rows and secure-delete on, even if the caller commits")
+    func failedBulkDeletionRollsBack() async throws {
+        let dir = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = try GRDBClipboardStore(directory: dir, passphrase: nil)
+        let sentinel = "z9q4x7m2k8p1v5n3"
+        let count = SQLiteHygiene.bulkDeletionThreshold
+        try await importSensitive(count, sharing: sentinel, into: store)
+        try await store.writer.write { db in
+            try db.execute(
+                sql: """
+                    CREATE TRIGGER refuse BEFORE DELETE ON clip
+                    WHEN old.contentHash = 'bulk-\(count - 1)'
+                    BEGIN SELECT RAISE(ABORT, 'refused'); END
+                    """)
+            #expect(throws: DatabaseError.self) {
+                try SQLiteHygiene.deleteClips(where: "isSensitive = 1", in: db)
+            }
+        }
+        #expect(try await store.sensitiveCount() == count)
+
+        // The connection has to honor the option again, not just store it.
+        try await store.writer.write { db in
+            let option = "SELECT v FROM clip_fts_config WHERE k = 'secure-delete'"
+            #expect(try Int.fetchOne(db, sql: option) == 1)
+            try db.execute(sql: "DROP TRIGGER refuse")
+            try db.execute(sql: "INSERT INTO clip_fts(clip_fts, rank) VALUES('hashsize', 8000)")
+            try db.execute(sql: "DELETE FROM clip WHERE isSensitive = 1")
+        }
+        #expect(try await indexBlocks(containing: sentinel, in: store) == 0)
+    }
+
     @Test("Only updates that change indexed text rewrite the FTS index")
     func updatesReindexOnlyChangedText() async throws {
         let dir = try makeTempDirectory()
         defer { try? FileManager.default.removeItem(at: dir) }
         let store = try GRDBClipboardStore(directory: dir, passphrase: nil)
-        let item = ClipItem(kind: .text, preview: "body", contentHash: "reindex")
-        try await store.insert(item, content: .text("body"))
+        try await importSensitive(50, sharing: "body", into: store)
         let index = "SELECT group_concat(id || hex(block)) FROM clip_fts_data"
         let before = try await store.writer.read { try String.fetchOne($0, sql: index) }
 
@@ -478,12 +501,25 @@ extension StorageHygieneTests {
         #expect(try await store.writer.read { try String.fetchOne($0, sql: index) } == before)
 
         try await store.writer.write { db in
-            try db.execute(sql: "UPDATE clip SET title = 'headline'")
+            try db.execute(sql: "UPDATE clip SET title = 'headline' WHERE contentHash = 'bulk-7'")
         }
         #expect(
-            try await store.search(ClipSearchQuery(text: "headline"), limit: 10).map(\.id) == [
-                item.id
-            ])
+            try await store.search(ClipSearchQuery(text: "headline"), limit: 10).map(\.contentHash)
+                == ["bulk-7"])
+    }
+
+    private func importSensitive(
+        _ count: Int, sharing term: String, into store: GRDBClipboardStore
+    ) async throws {
+        try await store.importBatch(
+            (0..<count).map { index in
+                let text = "\(term) \(index)"
+                return (
+                    ClipItem(
+                        kind: .text, preview: text, contentHash: "bulk-\(index)", isSensitive: true),
+                    .text(text)
+                )
+            })
     }
 
     /// Skips the first characters: FTS5 omits what a term shares with its neighbor.
