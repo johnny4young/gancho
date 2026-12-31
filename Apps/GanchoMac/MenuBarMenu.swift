@@ -314,22 +314,27 @@ final class MenuBarMenu: NSObject, NSMenuDelegate {
 }
 
 extension GanchoMenuBarCommand {
+    private static let byPlan: [MenuBarMenuPlan.Command: GanchoMenuBarCommand] = [
+        .openPanel: .openPanel,
+        .library: .library,
+        .copyScreenText: .copyScreenText,
+        .toggleCapture: .toggleCapture,
+        .togglePrivateMode: .togglePrivateMode,
+        .ignoreNextCopy: .ignoreNextCopy,
+        .settings: .settings,
+        .privacyCenter: .privacyCenter,
+        .welcome: .welcome,
+        .wrapped: .wrapped,
+        .keyboardShortcuts: .keyboardShortcuts,
+        .fixClipboardAccess: .fixClipboardAccess,
+        .quit: .quit
+    ]
+
     init(_ command: MenuBarMenuPlan.Command) {
-        self =
-            switch command {
-            case .openPanel: .openPanel
-            case .library: .library
-            case .copyScreenText: .copyScreenText
-            case .toggleCapture: .toggleCapture
-            case .togglePrivateMode: .togglePrivateMode
-            case .ignoreNextCopy: .ignoreNextCopy
-            case .settings: .settings
-            case .privacyCenter: .privacyCenter
-            case .welcome: .welcome
-            case .wrapped: .wrapped
-            case .fixClipboardAccess: .fixClipboardAccess
-            case .quit: .quit
-            }
+        guard let mapped = Self.byPlan[command] else {
+            preconditionFailure("Unmapped menu-bar command: \(command)")
+        }
+        self = mapped
     }
 }
 

@@ -15,6 +15,7 @@ enum GanchoMenuBarCommand: String, CaseIterable {
     case welcome
     case privacyCenter
     case wrapped
+    case keyboardShortcuts
     case fixClipboardAccess
     case quit
 
@@ -47,6 +48,7 @@ enum GanchoMenuBarCommand: String, CaseIterable {
         case .welcome: AppLanguage.localizedString("Welcome to Gancho")
         case .privacyCenter: AppLanguage.localizedString("Privacy Center")
         case .wrapped: AppLanguage.localizedString("My Clipboard, Wrapped…")
+        case .keyboardShortcuts: AppLanguage.localizedString("Keyboard shortcuts")
         case .fixClipboardAccess: AppLanguage.localizedString("Fix clipboard access…")
         case .quit: AppLanguage.localizedString("Quit Gancho")
         }
@@ -65,6 +67,7 @@ enum GanchoMenuBarCommand: String, CaseIterable {
         case .welcome: "hand.wave"
         case .privacyCenter: "lock.shield"
         case .wrapped: "gift"
+        case .keyboardShortcuts: "keyboard"
         case .fixClipboardAccess: "exclamationmark.triangle"
         case .quit: "power"
         }
@@ -84,6 +87,7 @@ enum GanchoMenuBarCommand: String, CaseIterable {
         case .welcome: AppLanguage.localizedString("Open welcome")
         case .privacyCenter: AppLanguage.localizedString("Open privacy center")
         case .wrapped: AppLanguage.localizedString("Export clipboard wrapped")
+        case .keyboardShortcuts: AppLanguage.localizedString("Open keyboard shortcuts")
         case .fixClipboardAccess: AppLanguage.localizedString("Open clipboard access settings")
         case .quit: AppLanguage.localizedString("Quit Gancho")
         }
@@ -95,7 +99,8 @@ enum GanchoMenuBarCommand: String, CaseIterable {
         case .settings: ","
         case .quit: "q"
         case .openPanel, .copyScreenText, .library, .toggleCapture, .togglePrivateMode,
-            .ignoreNextCopy, .welcome, .privacyCenter, .wrapped, .fixClipboardAccess:
+            .ignoreNextCopy, .welcome, .privacyCenter, .wrapped, .keyboardShortcuts,
+            .fixClipboardAccess:
             ""
         }
     }
@@ -104,7 +109,8 @@ enum GanchoMenuBarCommand: String, CaseIterable {
         switch self {
         case .settings, .quit: [.command]
         case .openPanel, .copyScreenText, .library, .toggleCapture, .togglePrivateMode,
-            .ignoreNextCopy, .welcome, .privacyCenter, .wrapped, .fixClipboardAccess:
+            .ignoreNextCopy, .welcome, .privacyCenter, .wrapped, .keyboardShortcuts,
+            .fixClipboardAccess:
             []
         }
     }

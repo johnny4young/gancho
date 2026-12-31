@@ -1,4 +1,6 @@
+import GanchoAppCore
 import GanchoDesign
+import KeyboardShortcuts
 import SwiftUI
 
 /// Modal keyboard reference for the panel. It is intentionally a standalone
@@ -6,21 +8,41 @@ import SwiftUI
 /// not the reference card's layout or dismissal affordances.
 struct PanelShortcutsOverlay: View {
     @Binding var isPresented: Bool
+    var onDismiss: (() -> Void)?
+
+    @Environment(\.panelTypeScale) private var typeScale
+    @State private var globalShortcuts = Self.loadGlobalShortcuts()
 
     var body: some View {
         if isPresented {
-            ZStack {
-                Color.black.opacity(0.18)
-                    .contentShape(Rectangle())
-                    .onTapGesture { isPresented = false }
-                shortcutsCard
+            GeometryReader { proxy in
+                ZStack {
+                    Color.black.opacity(0.18)
+                        .contentShape(Rectangle())
+                        .onTapGesture { dismiss() }
+                    shortcutsCard(
+                        maxWidth: max(320, proxy.size.width - GanchoTokens.Spacing.xl * 2))
+                }
+                .frame(width: proxy.size.width, height: proxy.size.height)
             }
             .transition(.opacity)
+            .onReceive(
+                NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)
+                    .receive(on: DispatchQueue.main)
+            ) { _ in
+                globalShortcuts = Self.loadGlobalShortcuts()
+            }
         }
     }
 
-    private var shortcutsCard: some View {
-        VStack(alignment: .leading, spacing: GanchoTokens.Spacing.xs) {
+    private func dismiss() {
+        isPresented = false
+        onDismiss?()
+    }
+
+    private func shortcutsCard(maxWidth: CGFloat) -> some View {
+        let cardWidth = min(maxWidth, max(400, 400 * typeScale))
+        return VStack(alignment: .leading, spacing: GanchoTokens.Spacing.xs) {
             HStack {
                 Text("Keyboard shortcuts").panelFont(.headline)
                 Spacer()
@@ -28,18 +50,18 @@ struct PanelShortcutsOverlay: View {
                     "Close", systemImage: "xmark.circle.fill",
                     identifier: "panel-shortcuts-close-button"
                 ) {
-                    isPresented = false
+                    dismiss()
                 }
                 .foregroundStyle(.secondary)
             }
             // A short panel scrolls the list; the header and its Close stay put.
             ViewThatFits(in: .vertical) {
-                shortcutRows
-                ScrollView { shortcutRows }.scrollBounceBehavior(.basedOnSize)
+                shortcutSections
+                ScrollView { shortcutSections }.scrollBounceBehavior(.basedOnSize)
             }
         }
         .padding(GanchoTokens.Spacing.md)
-        .frame(width: 320)
+        .frame(width: cardWidth)
         .ganchoSurface(radius: GanchoTokens.Radius.lg)
         .overlay(
             RoundedRectangle(cornerRadius: GanchoTokens.Radius.lg, style: .continuous)
@@ -52,52 +74,107 @@ struct PanelShortcutsOverlay: View {
         .padding(.vertical, GanchoTokens.Spacing.md)
     }
 
-    private var shortcutRows: some View {
-        VStack(alignment: .leading, spacing: GanchoTokens.Spacing.xs) {
-            shortcutLine(["↑", "↓"], "Move selection")
-            shortcutLine(["⇧", "↑", "↓"], "Extend selection")
-            shortcutLine(["⌘"], "Click to select several clips")
-            shortcutLine(["→"], "Open actions")
-            shortcutLine(["⌘", "K"], "All actions")
-            shortcutLine(["←"], "Back to list")
-            shortcutLine(["↩"], "Paste")
-            shortcutLine(["⌥", "↩"], "Paste without formatting")
-            shortcutLine(["⌘", "1–9"], "Paste that numbered clip")
-            shortcutLine(["⌘", "P"], "Pin or unpin")
-            shortcutLine(["⌘", "S"], "Save as snippet")
-            shortcutLine(["⇧", "⌘", "S"], "Save search as a filter")
-            shortcutLine(["⇧", "⌘", "F"], "Cycle type filter")
-            shortcutLine(["⇧", "⌘", "M"], "Cycle search mode")
-            shortcutLine(["⇥"], "Complete a filter")
-            shortcutLine(["⌫"], "Delete (in actions)")
-            shortcutLine(["⌘", "B"], "Add to board")
-            shortcutLine(["⇧", "⌘", "B"], "Add to last board")
-            shortcutLine(["⌥", "⌘", "↩"], "Add to paste stack")
-            shortcutLine(["⌘", "J"], "Show the clips copied around it")
-            shortcutLine(["⌘", "Y"], "Preview")
-            shortcutLine(["⌘", "O"], "Pop out peek window")
-            shortcutLine(["⇧", "⌘", "O"], "Open in browser")
-            shortcutLine(["⇧", "⌘", "R"], "Reveal in Finder")
-            shortcutLine(["⌘", "R"], "Reveal a secret for 10 s")
-            shortcutLine(["⌘", "G"], "List or gallery")
-            shortcutLine(["⌘", "D"], "Compact or standard list")
-            shortcutLine(["⌘", "+/−"], "Resize text")
-            shortcutLine(["⌘", "0"], "Reset text size")
-            shortcutLine(["⇧", "⌘", "C"], "Copy text from image")
-            shortcutLine(["⌘", "↑"], "Recall recent searches")
-            shortcutLine(["⌘", "A"], "Select all in search")
-            shortcutLine(["⌘", ","], "Settings")
-            shortcutLine(["esc"], "Close")
-            shortcutLine(["⌘", "/"], "Show this list")
+    private var shortcutSections: some View {
+        let sections = PanelShortcutsCatalog.sections(globalShortcuts: globalShortcuts)
+        let keyColumnWidth = max(88, 88 * typeScale)
+        return VStack(alignment: .leading, spacing: GanchoTokens.Spacing.md) {
+            ForEach(sections) { section in
+                VStack(alignment: .leading, spacing: GanchoTokens.Spacing.xs) {
+                    Text(LocalizedStringKey(section.titleKey))
+                        .peekCaps()
+                        .accessibilityAddTraits(.isHeader)
+                    ForEach(section.rows) { row in
+                        shortcutLine(row, keyColumnWidth: keyColumnWidth)
+                    }
+                }
+            }
         }
     }
 
-    private func shortcutLine(_ caps: [String], _ label: LocalizedStringKey) -> some View {
-        HStack(spacing: GanchoTokens.Spacing.xs) {
-            HStack(spacing: 3) { ForEach(caps, id: \.self) { KeyCap($0) } }
-                .frame(width: 86, alignment: .leading)
-            Text(label).panelFont(.callout)
+    private func shortcutLine(
+        _ row: PanelShortcutRow, keyColumnWidth: CGFloat
+    ) -> some View {
+        let label = AppLanguage.localizedString(row.labelKey)
+        let spokenValue =
+            row.isConfigured
+            ? PanelShortcutsCatalog.localizedSpoken(row.keycaps)
+            : AppLanguage.localizedString("Not set")
+        return HStack(spacing: GanchoTokens.Spacing.xs) {
+            Group {
+                if row.isConfigured {
+                    HStack(spacing: 3) {
+                        ForEach(Array(row.keycaps.enumerated()), id: \.offset) { _, cap in
+                            KeyCap(cap)
+                        }
+                    }
+                } else {
+                    Text("Not set")
+                        .panelFont(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .frame(minWidth: keyColumnWidth, alignment: .leading)
+            .accessibilityHidden(true)
+
+            Text(LocalizedStringKey(row.labelKey))
+                .panelFont(.callout)
             Spacer(minLength: 0)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(verbatim: label))
+        .accessibilityValue(Text(verbatim: spokenValue))
+    }
+
+    private static func loadGlobalShortcuts() -> [GlobalShortcutSlot: String] {
+        var result: [GlobalShortcutSlot: String] = [:]
+        for slot in GlobalShortcutSlot.allCases {
+            if let description = KeyboardShortcuts.getShortcut(for: shortcutName(for: slot))?
+                .description
+            {
+                result[slot] = description
+            }
+        }
+        return result
+    }
+
+    private static func shortcutName(for slot: GlobalShortcutSlot) -> KeyboardShortcuts.Name {
+        switch slot {
+        case .togglePanel: .togglePanel
+        case .togglePrivateMode: .togglePrivateMode
+        case .quickPaste: .quickPaste
+        case .cyclicPaste: .cyclicPaste
+        case .pasteFromStack: .pasteFromStack
+        case .pasteStackSkip: .pasteStackSkip
+        case .pasteStackBack: .pasteStackBack
+        case .pasteWithLastTransform: .pasteWithLastTransform
+        case .copyScreenText: .copyScreenText
+        }
+    }
+}
+
+extension PanelShortcutsCatalog {
+    private static let spokenTokenKeys: [SpokenKeyToken: String] = [
+        .control: "Control",
+        .option: "Option",
+        .shift: "Shift",
+        .command: "Command",
+        .returnKey: "Return",
+        .escape: "Escape",
+        .tab: "Tab",
+        .delete: "Delete",
+        .upArrow: "Up Arrow",
+        .downArrow: "Down Arrow",
+        .leftArrow: "Left Arrow",
+        .rightArrow: "Right Arrow",
+        .space: "Space"
+    ]
+
+    /// Localized VoiceOver description for a keycap sequence (e.g. "Shift-Command-V").
+    static func localizedSpoken(_ caps: [String]) -> String {
+        spokenDescription(for: caps) { token in
+            if case .literal(let value) = token { return value }
+            guard let key = spokenTokenKeys[token] else { return "" }
+            return AppLanguage.localizedString(key)
         }
     }
 }

@@ -28,7 +28,8 @@ struct MenuBarMenuPlanTests {
         #expect(
             commands(plan) == [
                 .openPanel, .library, .copyScreenText, .toggleCapture, .togglePrivateMode,
-                .ignoreNextCopy, .settings, .privacyCenter, .welcome, .wrapped, .quit
+                .ignoreNextCopy, .settings, .privacyCenter, .welcome, .wrapped,
+                .keyboardShortcuts, .quit
             ])
         #expect(plan.entries.last == .command(.quit))
     }

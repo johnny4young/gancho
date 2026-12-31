@@ -64,6 +64,7 @@ final class PanelController: NSObject, NSWindowDelegate {
     var freshOpen = PanelFreshOpen()
     /// Counts each time the panel goes from hidden to shown.
     private(set) var presentationCount = 0
+    fileprivate var pendingShortcutsOnShow = false
 
     func noteCompletedAction(dismissesPanel: Bool) {
         freshOpen.noteCompletedAction(panelVisible: isVisible, dismissesPanel: dismissesPanel)
@@ -74,13 +75,6 @@ final class PanelController: NSObject, NSWindowDelegate {
     }
 
     func isPanelWindow(_ window: NSWindow) -> Bool { window === panel }
-
-    /// Asks the visible panel to toggle its shortcuts card; the key window is
-    /// unreliable here, since the panel never activates the app.
-    func requestShortcutsToggle() {
-        guard let panel else { return }
-        NotificationCenter.default.post(name: .ganchoToggleShortcuts, object: panel)
-    }
 
     var position: PanelPosition {
         get {
@@ -239,6 +233,7 @@ final class PanelController: NSObject, NSWindowDelegate {
     }
 
     func hide() {
+        pendingShortcutsOnShow = false
         closeLargePreview()
         panel?.orderOut(nil)
     }
@@ -537,6 +532,32 @@ final class PanelController: NSObject, NSWindowDelegate {
     }
 
     private static var targetScreen: NSScreen? { NSScreen.underPointer }
+}
+
+extension PanelController {
+    /// Asks the visible panel to toggle its shortcuts card; the key window is
+    /// unreliable here, since the panel never activates the app.
+    func requestShortcutsToggle() {
+        guard let panel else { return }
+        NotificationCenter.default.post(name: .ganchoToggleShortcuts, object: panel)
+    }
+
+    /// Opens the panel first when hidden so Help and menu-bar commands always
+    /// surface the shortcuts card instead of posting to an arbitrary key window.
+    func showShortcuts(model: AppModel) {
+        if isVisible {
+            requestShortcutsToggle()
+            return
+        }
+        pendingShortcutsOnShow = true
+        show(model: model)
+    }
+
+    func consumePendingShortcutsOnShow() -> Bool {
+        guard pendingShortcutsOnShow else { return false }
+        pendingShortcutsOnShow = false
+        return true
+    }
 }
 
 /// Retained only for the lifetime of one AppKit drag. The source owns no app

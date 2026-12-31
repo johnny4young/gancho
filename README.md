@@ -393,6 +393,7 @@ platform strategy.
 
 ## More docs
 
+- [Keyboard shortcuts and gestures](docs/SHORTCUTS.md)
 - [Selected context for AI](docs/SELECTED-CONTEXT.md)
 - [Text recipes](docs/TEXT-RECIPES.md)
 - [Scoped hybrid retrieval](docs/HYBRID-RETRIEVAL.md)

@@ -62,7 +62,8 @@ final class MenuBarUITests: XCTestCase {
         XCTAssertTrue(stack.title.contains("2 waiting"), stack.title)
         for command in [
             "openPanel", "library", "copyScreenText", "toggleCapture", "togglePrivateMode",
-            "ignoreNextCopy", "settings", "privacyCenter", "welcome", "wrapped", "quit"
+            "ignoreNextCopy", "settings", "privacyCenter", "welcome", "wrapped",
+            "keyboardShortcuts", "quit"
         ] {
             XCTAssertTrue(app.menuItems["menu-bar-command-\(command)"].firstMatch.exists, command)
         }

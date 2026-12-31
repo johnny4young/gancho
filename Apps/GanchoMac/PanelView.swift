@@ -308,6 +308,9 @@ struct PanelView: View {
                 model.panel.notePanelDidAppear()
                 model.refreshPasteTarget()
                 search.followNewestClip()
+                if model.panel.consumePendingShortcutsOnShow() {
+                    openKeyboardShortcutsIfAllowed()
+                }
                 // Defer one runloop: on the FIRST open the field editor isn't
                 // ready when onAppear fires, so an immediate focus is dropped
                 // (arrow keys beep). The notification below re-grabs it on every
@@ -380,6 +383,9 @@ struct PanelView: View {
                 railFocus = nil
                 focus = model.isSyncOptInPromptPresented ? nil : .search
                 search.followNewestClip()
+                if model.panel.consumePendingShortcutsOnShow() {
+                    openKeyboardShortcutsIfAllowed()
+                }
                 Task {
                     if refreshesStore {
                         await search.refreshAfterStoreChange()
@@ -486,7 +492,9 @@ struct PanelView: View {
         // drawn INSIDE the glass and clipped to it. Applied outside, their dim
         // would paint the window's transparent shell — title-bar band and all
         // — and reveal an outline the panel never shows otherwise.
-        .overlay { PanelShortcutsOverlay(isPresented: $showShortcuts) }
+        .overlay {
+            PanelShortcutsOverlay(isPresented: $showShortcuts, onDismiss: restoreFocusToSearch)
+        }
         .overlay { boardPickerOverlay }
         .overlay { SyncOptInPrompt(openGeneration: panelOpenCount) }
         .overlay(alignment: .top) { uiTestMultiFileDropTarget }
@@ -1869,7 +1877,7 @@ struct PanelView: View {
         }
         switch search.nextEscapeAction(showShortcuts: showShortcuts, stackIsShown: stackIsShown) {
         case .dismissShortcuts:
-            showShortcuts = false
+            dismissKeyboardShortcuts()
         case .closeStack:
             closeStack()
         case .exitContext:
@@ -1929,9 +1937,31 @@ struct PanelView: View {
         Task { await search.refresh() }
     }
 
+    private func openKeyboardShortcutsIfAllowed() {
+        guard !peekIsEditingInline, !showBoardPicker, !model.isSyncOptInPromptPresented,
+            presentedSheet == nil, boardSheet == nil, boardPendingDeletion == nil,
+            !showShortcuts
+        else { return }
+        cancelPendingPaste()
+        showShortcuts = true
+    }
+
     private func toggleKeyboardShortcuts() {
-        if !showShortcuts { cancelPendingPaste() }
-        showShortcuts.toggle()
+        if showShortcuts {
+            dismissKeyboardShortcuts()
+        } else {
+            cancelPendingPaste()
+            showShortcuts = true
+        }
+    }
+
+    private func dismissKeyboardShortcuts() {
+        showShortcuts = false
+        restoreFocusToSearch()
+    }
+
+    private func restoreFocusToSearch() {
+        DispatchQueue.main.async { focus = .search }
     }
 
     /// Abandon both the captured key action and the read resolving it.

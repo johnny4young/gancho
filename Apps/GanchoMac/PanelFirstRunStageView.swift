@@ -98,15 +98,7 @@ struct PanelFirstRunStageView: View {
 
     /// "⇧⌘V" read aloud as "Shift-Command-V".
     private static func spoken(_ caps: [String]) -> String {
-        caps.map { cap in
-            switch cap {
-            case "⌃": String(localized: "Control")
-            case "⌥": String(localized: "Option")
-            case "⇧": String(localized: "Shift")
-            case "⌘": String(localized: "Command")
-            default: cap
-            }
-        }.joined(separator: "-")
+        PanelShortcutsCatalog.localizedSpoken(caps)
     }
 }
 
