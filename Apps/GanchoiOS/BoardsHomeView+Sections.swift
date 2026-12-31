@@ -56,7 +56,7 @@ extension BoardsHomeView {
         Section("Snippets") {
             ForEach(snippets) { snippet in
                 NavigationLink {
-                    ClipDetailView(item: snippet)
+                    ClipDetailView(item: snippet, onDelete: onDeleteClip)
                 } label: {
                     HStack(spacing: GanchoTokens.Spacing.sm) {
                         Image(systemName: "textformat")

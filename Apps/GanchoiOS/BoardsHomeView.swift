@@ -116,6 +116,7 @@ struct MoveToBoardSheet: View {
 struct BoardsHomeView: View {
     @Environment(IOSAppModel.self) var model
     @Environment(\.dismiss) private var dismiss
+    var onDeleteClip: ((UUID) -> Void)?
     @State private var totalCount = 0
     @State private var counts: [UUID: Int] = [:]
     @State private var showNewBoard = false

@@ -123,7 +123,7 @@ private struct CaptureSheetContent: View {
     var body: some View {
         switch sheet {
         case .settings: IOSSettingsView()
-        case .boards: BoardsHomeView()
+        case .boards: BoardsHomeView(onDeleteClip: onDeleteClip)
         case .boardAppearance(let board):
             BoardIdentityEditor(board: board) { colorHex, emoji in
                 await model.updateBoardIdentity(board, colorHex: colorHex, emoji: emoji)
