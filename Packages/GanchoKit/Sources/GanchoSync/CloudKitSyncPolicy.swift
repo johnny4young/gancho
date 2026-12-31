@@ -51,6 +51,18 @@ enum CloudKitSyncPolicy {
         }
     }
 
+    /// Fail closed: prefer `.pauseForPurge` whenever a zone appears more than
+    /// once in a database-change page with conflicting deletion reasons.
+    static func mergeZoneDeletions(
+        _ deletions: [(String, ZoneDeletionReason)]
+    ) -> [String: ZoneDeletionReason] {
+        Dictionary(
+            deletions,
+            uniquingKeysWith: { first, second in
+                zoneDeletionAction(for: first) == .pauseForPurge ? first : second
+            })
+    }
+
     static func missingZoneKind(for error: Error) -> MissingZoneKind {
         guard let ckError = error as? CKError else { return .none }
         switch ckError.code {
@@ -62,16 +74,19 @@ enum CloudKitSyncPolicy {
             guard let partial = ckError.partialErrorsByItemID?.values, !partial.isEmpty else {
                 return .none
             }
-            var sawUserDeleted = false
+            var sawNonMissing = false
             for child in partial {
-                guard let childError = child as? CKError else { return .none }
+                guard let childError = child as? CKError else {
+                    sawNonMissing = true
+                    continue
+                }
                 switch childError.code {
                 case .zoneNotFound: continue
-                case .userDeletedZone: sawUserDeleted = true
-                default: return .none
+                case .userDeletedZone: return .userDeleted
+                default: sawNonMissing = true
                 }
             }
-            return sawUserDeleted ? .userDeleted : .missing
+            return sawNonMissing ? .none : .missing
         default:
             return .none
         }

@@ -14,7 +14,7 @@ struct CKSyncEngineAdapterPurgeTests {
     private let boardZone = CKRecordZone.ID(
         zoneName: BoardRecordMapper.zoneName, ownerName: CKCurrentUserDefaultName)
 
-    private struct FakeBridgeState {
+    struct FakeBridgeState {
         var databaseChanges: [CKSyncEngine.PendingDatabaseChange] = []
         var recordZoneChanges: [CKSyncEngine.PendingRecordZoneChange] = []
         var clearedCount = 0
@@ -23,7 +23,7 @@ struct CKSyncEngineAdapterPurgeTests {
         var events: [String] = []
     }
 
-    private final class Fixture: Sendable {
+    final class Fixture: Sendable {
         let writer: DatabaseQueue
         let store: GRDBClipboardStore
         let directory: URL
@@ -200,6 +200,8 @@ struct CKSyncEngineAdapterPurgeTests {
 
         await #expect(throws: (any Error).self) { try await adapter.start() }
         #expect(fixture.bridgeState.withLock { $0.databaseChanges.isEmpty })
+        #expect(await adapter.hasReceiveRetryScheduled)
+        await adapter.stop()
     }
 
     @Test("enqueue clips and boards never queue saveZone")
@@ -376,4 +378,5 @@ struct CKSyncEngineAdapterPurgeTests {
         await adapter.emitCurrentStatus()
         #expect(fixture.statuses.withLock { $0 } == [.paused(.iCloudDataDeleted)])
     }
+
 }

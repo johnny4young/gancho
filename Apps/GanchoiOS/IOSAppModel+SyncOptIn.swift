@@ -10,11 +10,17 @@ extension IOSAppModel {
                 reconcileSyncStatus()
                 return
             }
-            syncOptIn = .enabled
-            syncOptIn.save(to: .standard)
             isSyncOptInPromptPresented = false
-            resetSyncStatusForResume()
-            syncController.resumeAfterPurge(tier: tier, optIn: .enabled)
+            syncController.resumeAfterPurge(tier: tier, optIn: .enabled) { [weak self] ready in
+                guard let self else { return }
+                if ready {
+                    self.syncOptIn = .enabled
+                    self.syncOptIn.save(to: self.defaults)
+                    self.resetSyncStatusForResume()
+                } else {
+                    self.reconcileSyncStatus()
+                }
+            }
             return
         }
         syncOptIn = optIn

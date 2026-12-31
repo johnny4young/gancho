@@ -294,7 +294,7 @@ struct SyncPullDriverTests {
     @Test("ignorePurge lets a resumed nil-token fetch skip historical purges and preserves marker")
     func ignorePurgeOnResume() async throws {
         let resuming = SyncPollTokens(
-            database: Data([1]), zones: ["clips": Data([2])], resumingFromPurge: true)
+            database: nil, zones: [:], resumingFromPurge: true)
         let script = PullScript(
             database: [
                 .failure(CKError(.changeTokenExpired)),
@@ -307,6 +307,23 @@ struct SyncPullDriverTests {
         #expect(result.zones.isEmpty)
         #expect(result.resumingFromPurge == true)
         #expect(await script.resets.isEmpty)
+    }
+
+    @Test("changeTokenExpired clears resumingFromPurge when database token is non-nil")
+    func changeTokenExpiredClearsResumingMarkerWithDatabaseToken() async throws {
+        let resuming = SyncPollTokens(
+            database: Data([1]), zones: ["clips": Data([2])], resumingFromPurge: true)
+        let script = PullScript(
+            database: [
+                .failure(CKError(.changeTokenExpired)),
+                .success(
+                    .init(changedZones: [], deletedZones: [:], token: Data([5])))
+            ], zones: [])
+        let result = try await script.driver.pull(
+            from: resuming, zones: ["clips"], ignorePurge: false)
+        #expect(result.database == Data([5]))
+        #expect(result.zones.isEmpty)
+        #expect(result.resumingFromPurge == nil)
     }
 
     @Test("An unrelated purged zone is ignored")

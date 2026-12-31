@@ -17,11 +17,17 @@ extension AppModel {
                 reconcileSyncStatus()
                 return
             }
-            syncOptIn = .enabled
-            syncOptIn.save(to: defaults)
-            resetSyncStatusForResume()
-            syncController.resumeAfterPurge(tier: tier, optIn: .enabled)
-            isSyncOptInPromptPresented = shouldAskAboutSync
+            syncController.resumeAfterPurge(tier: tier, optIn: .enabled) { [weak self] ready in
+                guard let self else { return }
+                if ready {
+                    self.syncOptIn = .enabled
+                    self.syncOptIn.save(to: self.defaults)
+                    self.resetSyncStatusForResume()
+                    self.isSyncOptInPromptPresented = self.shouldAskAboutSync
+                } else {
+                    self.reconcileSyncStatus()
+                }
+            }
             return
         }
         syncOptIn = optIn

@@ -348,7 +348,13 @@ struct SyncControllerTests {
     @Test("resumeAfterPurge aborts start and surfaces failure when journal preparation throws")
     func resumeAfterPurgeFailureDisarms() async {
         struct JournalError: Error {}
+        let stopEntered = Mutex(false)
+        let stopRelease = AsyncStream<Void>.makeStream()
+        let first = SuspendedStopEngine(
+            onStop: { stopEntered.withLock { $0 = true } },
+            release: stopRelease.stream)
         let fake = FakeSyncEngine()
+        var built = 0
         var statuses: [SyncStatus] = []
         let controller = SyncController(
             store: FakeSyncLocalStore(),
@@ -357,15 +363,34 @@ struct SyncControllerTests {
             hasCloudKitEntitlement: { true },
             onStatus: { statuses.append($0) },
             prepareResumeAfterPurge: { _, _ in throw JournalError() },
-            makeEngine: { _, _, _, _, _, _, _, _ in fake })
+            makeEngine: { _, _, _, _, _, _, _, _ in
+                built += 1
+                return built == 1 ? first : fake
+            })
 
-        controller.resumeAfterPurge(tier: .pro, optIn: .enabled)
+        controller.configure(tier: .pro, optIn: .enabled)
         await controller.settle()
-        await Self.until { !statuses.isEmpty }
+
+        var preparedResults: [Bool] = []
+        var optIn: SyncOptIn = .pausedAfterPurge
+        controller.resumeAfterPurge(tier: .pro, optIn: .enabled) { ready in
+            preparedResults.append(ready)
+            if ready { optIn = .enabled }
+        }
+        await Self.until { stopEntered.withLock { $0 } }
+        let forced = Task { await controller.forceSync() }
+        await Task.yield()
+        stopRelease.continuation.finish()
+        await forced.value
+        await controller.settle()
+        await Self.until { !statuses.isEmpty && !preparedResults.isEmpty }
 
         #expect(!controller.isEnabled)
         #expect(controller.engine is NoopSyncEngine)
         #expect(await fake.startCount == 0)
+        #expect(await fake.stopCount == 1)
+        #expect(preparedResults == [false])
+        #expect(optIn == .pausedAfterPurge)
         #expect(statuses == [.failed(.unknown)])
     }
 
@@ -394,6 +419,26 @@ private actor FakeSyncEngine: SyncEngine {
 
     func start() async throws { startCount += 1 }
     func stop() async { stopCount += 1 }
+    func enqueue(_ items: [ClipItem]) async {}
+    func enqueueDeletion(ids: [UUID]) async {}
+    func enqueue(boards: [Pinboard]) async {}
+    func enqueueBoardDeletion(ids: [UUID]) async {}
+}
+
+private actor SuspendedStopEngine: SyncEngine {
+    let onStop: @Sendable () -> Void
+    let release: AsyncStream<Void>
+
+    init(onStop: @escaping @Sendable () -> Void, release: AsyncStream<Void>) {
+        self.onStop = onStop
+        self.release = release
+    }
+
+    func start() async throws {}
+    func stop() async {
+        onStop()
+        for await _ in release { break }
+    }
     func enqueue(_ items: [ClipItem]) async {}
     func enqueueDeletion(ids: [UUID]) async {}
     func enqueue(boards: [Pinboard]) async {}

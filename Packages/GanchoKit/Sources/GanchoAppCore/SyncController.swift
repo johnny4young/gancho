@@ -123,8 +123,20 @@ public final class SyncController {
 
     /// Re-arms sync after CloudKit purged its zones, running the transport's
     /// resume journal preparation after stopping the previous engine.
-    public func resumeAfterPurge(tier: UserTier, optIn: SyncOptIn) {
-        reconfigure(tier: tier, optIn: optIn, removingState: false, resumingFromPurge: true)
+    public func resumeAfterPurge(
+        tier: UserTier,
+        optIn: SyncOptIn,
+        onPrepared: (@MainActor (Bool) -> Void)? = nil
+    ) {
+        reconfigure(
+            tier: tier, optIn: optIn, removingState: false, resumingFromPurge: true,
+            onPrepared: onPrepared)
+    }
+
+    private enum HandoffResult {
+        case ready
+        case failed(Int)
+        case superseded
     }
 
     /// Serializes engine handoffs: the previous engine stops and persisted state
@@ -140,7 +152,8 @@ public final class SyncController {
     }
 
     private func reconfigure(
-        tier: UserTier, optIn: SyncOptIn, removingState: Bool, resumingFromPurge: Bool
+        tier: UserTier, optIn: SyncOptIn, removingState: Bool, resumingFromPurge: Bool,
+        onPrepared: (@MainActor (Bool) -> Void)? = nil
     ) {
         guard let store else {
             if removingState { Self.removeStateFiles(at: stateStoreURL) }
@@ -193,8 +206,11 @@ public final class SyncController {
             pollStateStore: pollStateStore,
             prepare: prepare)
         if enable {
-            startEngine(next, after: prepared, generation: currentGeneration)
+            let outcome = startEngine(
+                next, after: prepared, generation: currentGeneration, onPrepared: onPrepared)
+            lifecycle = Task { _ = await outcome.value }
         } else {
+            lifecycle = Task { _ = await prepared.value }
             onIdle?()
         }
     }
@@ -208,7 +224,7 @@ public final class SyncController {
     ) -> Task<Bool, Never> {
         let prior = lifecycle
         let stateStoreURL = stateStoreURL
-        let prepared = Task<Bool, Never> {
+        return Task<Bool, Never> {
             await prior?.value
             await previous.stop()
             if removingState { Self.removeStateFiles(at: stateStoreURL) }
@@ -220,26 +236,42 @@ public final class SyncController {
                 return false
             }
         }
-        lifecycle = Task { _ = await prepared.value }
-        return prepared
     }
 
     private func startEngine(
         _ next: any SyncEngine,
         after prepared: Task<Bool, Never>,
-        generation currentGeneration: Int
-    ) {
-        Task {
+        generation currentGeneration: Int,
+        onPrepared: (@MainActor (Bool) -> Void)?
+    ) -> Task<HandoffResult, Never> {
+        let outcome = Task<HandoffResult, Never> { @MainActor in
             let ready = await prepared.value
-            guard self.generation == currentGeneration else { return }
+            guard self.generation == currentGeneration else { return .superseded }
             guard ready else {
                 self.enabled = false
+                self.generation += 1
                 self.engine = NoopSyncEngine()
-                await self.onStatus?(.failed(.unknown))
-                return
+                await next.stop()
+                return .failed(self.generation)
             }
-            try? await next.start()
+            return .ready
         }
+        Task { @MainActor in
+            switch await outcome.value {
+            case .ready:
+                guard self.generation == currentGeneration else { return }
+                onPrepared?(true)
+                try? await next.start()
+            case .failed(let failedGeneration):
+                guard self.generation == failedGeneration else { return }
+                await self.onStatus?(.failed(.unknown))
+                guard self.generation == failedGeneration else { return }
+                onPrepared?(false)
+            case .superseded:
+                break
+            }
+        }
+        return outcome
     }
 
     nonisolated private static func removeStateFiles(at url: URL) {
@@ -269,8 +301,12 @@ public final class SyncController {
     /// after it, exactly as before; the macOS shell wraps it in a fire-and-forget
     /// `Task` to keep its synchronous call site.
     public func forceSync() async {
+        guard enabled else { return }
         let engine = engine
-        await lifecycle?.value
+        let currentGeneration = generation
+        let prior = lifecycle
+        await prior?.value
+        guard generation == currentGeneration, enabled else { return }
         try? await engine.start()
     }
 

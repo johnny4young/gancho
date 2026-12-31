@@ -172,7 +172,7 @@ final class IOSAppModel {
             refreshSpotlight()
         }
     }
-    private let defaults = UserDefaults.standard
+    let defaults = UserDefaults.standard
     @ObservationIgnored var uiTestPrivateActivityReceiptSeedTask: Task<Void, Never>?
     @ObservationIgnored private let keyboardUpNextWrites = OrderedWrites()
 

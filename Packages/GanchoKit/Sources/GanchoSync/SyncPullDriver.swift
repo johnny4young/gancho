@@ -66,7 +66,9 @@ struct SyncPullDriver: Sendable {
             } catch let error as CKError where error.code == .changeTokenExpired && !resetDatabase {
                 // Recover now, once. Returning after a reset would let the
                 // caller claim up-to-date without checking the server again.
-                candidate = SyncPollTokens(resumingFromPurge: checkpoint.resumingFromPurge)
+                candidate = SyncPollTokens(
+                    resumingFromPurge: checkpoint.database == nil
+                        ? checkpoint.resumingFromPurge : nil)
                 changed = []
                 zonesToReset = []
                 resetDatabase = true

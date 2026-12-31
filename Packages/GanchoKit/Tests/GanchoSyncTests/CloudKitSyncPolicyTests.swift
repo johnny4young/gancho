@@ -73,6 +73,35 @@ struct CloudKitSyncPolicyTests {
         #expect(CloudKitSyncPolicy.missingZoneKind(for: partial) == .none)
     }
 
+    @Test("Deletion reason mapping handles known CloudKit cases")
+    func zoneDeletionReasons() {
+        #expect(CloudKitSyncPolicy.zoneDeletionReason(from: .deleted) == .deleted)
+        #expect(CloudKitSyncPolicy.zoneDeletionReason(from: .purged) == .purged)
+        #expect(
+            CloudKitSyncPolicy.zoneDeletionReason(from: .encryptedDataReset) == .encryptedDataReset)
+    }
+
+    @Test("Duplicate zone deletions fail closed toward pauseForPurge without trapping")
+    func mergeZoneDeletionsPrefersPurge() {
+        let deletedFirst = CloudKitSyncPolicy.mergeZoneDeletions([
+            ("clips", .deleted),
+            ("clips", .purged)
+        ])
+        #expect(deletedFirst["clips"] == .purged)
+
+        let purgedFirst = CloudKitSyncPolicy.mergeZoneDeletions([
+            ("clips", .purged),
+            ("clips", .deleted)
+        ])
+        #expect(purgedFirst["clips"] == .purged)
+
+        let resetOnly = CloudKitSyncPolicy.mergeZoneDeletions([
+            ("clips", .deleted),
+            ("clips", .encryptedDataReset)
+        ])
+        #expect(resetOnly["clips"] == .encryptedDataReset)
+    }
+
     @Test("Deletion reason policy fails closed for purged and unknown reasons")
     func zoneDeletionActions() {
         #expect(CloudKitSyncPolicy.zoneDeletionAction(for: .deleted) == .resetAndRecreate)
@@ -111,7 +140,18 @@ struct CloudKitSyncPolicyTests {
                     "a": error(.userDeletedZone), "b": error(.networkFailure)
                 ]
             ])
-        #expect(CloudKitSyncPolicy.missingZoneKind(for: purgeWithNetwork) == .none)
+        #expect(CloudKitSyncPolicy.missingZoneKind(for: purgeWithNetwork) == .userDeleted)
+        #expect(!CloudKitSyncPolicy.isMissingZone(purgeWithNetwork))
+
+        let purgeWithForeign = error(
+            .partialFailure,
+            userInfo: [
+                CKPartialErrorsByItemIDKey: [
+                    "a": error(.userDeletedZone), "b": TestFailure()
+                ]
+            ])
+        #expect(CloudKitSyncPolicy.missingZoneKind(for: purgeWithForeign) == .userDeleted)
+        #expect(!CloudKitSyncPolicy.isMissingZone(purgeWithForeign))
     }
 
     @Test("Only userDeletedZone marks a failed delete as a purge")

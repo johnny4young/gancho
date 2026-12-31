@@ -491,7 +491,7 @@ extension CKSyncEngineAdapter {
             let candidate = try await driver.pull(
                 from: tokens,
                 zones: [zoneID.zoneName, boardZoneID.zoneName],
-                ignorePurge: tokens.resumingFromPurge == true)
+                ignorePurge: tokens.resumingFromPurge == true && tokens.database == nil)
             guard !isStopped, generation == receiveGeneration else { throw CancellationError() }
             try savePollTokens(candidate)
             applyFailureStreak = 0
@@ -522,8 +522,8 @@ extension CKSyncEngineAdapter {
             databasePage = { token in
                 let page = try await database.databaseChanges(
                     since: SyncPollTokens.unarchive(token))
-                let deleted = Dictionary(
-                    uniqueKeysWithValues: page.deletions.map {
+                let deleted = CloudKitSyncPolicy.mergeZoneDeletions(
+                    page.deletions.map {
                         ($0.zoneID.zoneName, CloudKitSyncPolicy.zoneDeletionReason(from: $0.reason))
                     })
                 return .init(
@@ -559,6 +559,8 @@ extension CKSyncEngineAdapter {
             },
             skipped: { [weak self] count in await self?.recordSkippedRecords(count) })
     }
+
+    var hasReceiveRetryScheduled: Bool { receiveRetryTask != nil }
 
     private func scheduleReceiveRecovery(after error: any Error) {
         guard hasActiveEngine, receiveRetryTask == nil, SyncReceiveRecovery.shouldRetry(error)
@@ -1109,7 +1111,8 @@ extension CKSyncEngineAdapter: CKSyncEngineDelegate {
                     ? $0.zoneName : nil
             })
         if !purged.isEmpty {
-            if loadPollTokens().resumingFromPurge != true {
+            let tokens = loadPollTokens()
+            if !(tokens.resumingFromPurge == true && tokens.database == nil) {
                 await handlePurgedZones(purged)
                 return
             }
@@ -1245,11 +1248,13 @@ extension CKSyncEngineAdapter: CKSyncEngineDelegate {
         var acknowledged: Set<CKRecord.ID> = []
         for record in event.savedRecords {
             let operation = OutboundOperation.acknowledgement(record.recordID)
-            do {
-                try await outbound.acknowledge(record)
+            defer {
                 if let asset = record["contentAsset"] as? CKAsset, let url = asset.fileURL {
                     stagedAssetURLs.remove(url)
                 }
+            }
+            do {
+                try await outbound.acknowledge(record)
                 acknowledged.insert(record.recordID)
                 outboundFailures.remove(operation)
             } catch {
@@ -1305,9 +1310,10 @@ extension CKSyncEngineAdapter: CKSyncEngineDelegate {
         return true
     }
 
-    private func handleFailedSave(record: CKRecord, error: CKError) async {
+    func handleFailedSave(record: CKRecord, error: CKError) async {
         // CloudKit has finished this save attempt; remove any staged asset file.
         defer { removeStagedAsset(for: record) }
+        guard !isStopped else { return }
         let recordID = record.recordID
         switch CloudKitSyncPolicy.failedSaveRecovery(for: error.code) {
         case .resolveConflict:
