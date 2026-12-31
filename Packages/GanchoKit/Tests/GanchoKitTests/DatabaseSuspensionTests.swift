@@ -31,4 +31,13 @@ struct DatabaseSuspensionTests {
             DatabaseSuspension.resume()
         }
     }
+
+    @Test("The search index scrub may write only between resume() and suspend()")
+    func suspensionMovesTheScrubGate() {
+        defer { DatabaseSuspension.resume() }
+        DatabaseSuspension.suspend()
+        #expect(!ClipIndexScrubGate.shared.isOpen)
+        DatabaseSuspension.resume()
+        #expect(ClipIndexScrubGate.shared.isOpen)
+    }
 }

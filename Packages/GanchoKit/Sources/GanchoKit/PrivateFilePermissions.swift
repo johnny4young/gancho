@@ -40,7 +40,7 @@ enum PrivateFilePermissions {
 
     /// Makes the database `0600` before SQLite opens it, creating it when missing:
     /// SQLite gives new WAL/SHM files the database's mode. Also tightens existing
-    /// sidecars and sync-state files.
+    /// sidecars and sync-state files, and removes staged ones a killed process left.
     static func prepareStoreFiles(in directory: URL, dbPath: String) throws {
         do {
             try createEmptyPrivateFile(at: URL(fileURLWithPath: dbPath))
@@ -52,6 +52,7 @@ enum PrivateFilePermissions {
         for name in [SyncStateStore.filename, SyncStateStore.pollFilename] {
             tightenPrivateFileIfPresent(directory.appendingPathComponent(name))
         }
+        removeAbandonedStagedFiles(in: directory)
     }
 
     /// Tightens an existing directory (`0700`) and all regular files directly

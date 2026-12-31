@@ -367,6 +367,22 @@ struct StorageHygieneTests {
         #expect(try blobs.read(hash: hash) == Self.tinyPNG)
     }
 
+    @Test("Opening the store removes abandoned staged files beside it and keeps fresh ones")
+    func openRemovesAbandonedStagedFiles() throws {
+        let dir = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let abandoned = dir.appendingPathComponent(".\(SyncStateStore.filename).\(UUID()).tmp")
+        let fresh = dir.appendingPathComponent(".\(SyncStateStore.filename).\(UUID()).tmp")
+        for file in [abandoned, fresh] { try Data("state".utf8).write(to: file) }
+        try FileManager.default.setAttributes(
+            [.modificationDate: Date(timeIntervalSinceNow: -7200)], ofItemAtPath: abandoned.path)
+
+        _ = try GRDBClipboardStore(directory: dir, passphrase: nil)
+
+        #expect(!FileManager.default.fileExists(atPath: abandoned.path))
+        #expect(FileManager.default.fileExists(atPath: fresh.path))
+    }
+
     @Test("Permission tightening skips symlinks without altering target modes")
     func tighteningSkipsSymlinksWithoutModifyingTargets() throws {
         let root = try makeTempDirectory()

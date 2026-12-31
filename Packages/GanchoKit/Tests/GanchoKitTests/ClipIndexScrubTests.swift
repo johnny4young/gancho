@@ -127,6 +127,129 @@ struct ClipIndexScrubTests {
         }
     }
 
+    /// Every step loses the pass, as when no session outlasts one.
+    @Test("A scrub interrupted at every step still finishes, and the index stays bounded")
+    func repeatedInterruptions() async throws {
+        try await withStore { store, dir in
+            try await importClips(300, sharing: Self.sentinel, into: store)
+            try await deleteClips(sharing: Self.sentinel, from: store)
+            let initial = try await indexBytes(store)
+            var largest = initial
+            var steps = 0
+            while try await isPending(store), steps < 500 {
+                let reopened = try GRDBClipboardStore(directory: dir, passphrase: nil)
+                _ = try await advance(nil, in: reopened)
+                largest = max(largest, try await indexBytes(reopened))
+                steps += 1
+            }
+            #expect(steps > 5)
+            #expect(try await !isPending(store))
+            #expect(try await residue(in: store) == 0)
+            // Fully read input stays until the merge ends, beside its output.
+            #expect(largest < initial * 2)
+            try await checkIntegrity(store)
+        }
+    }
+
+    @Test("Interrupted scrubs in two stores catch up with deletes that keep arriving")
+    func interruptionsWithNewDeletes() async throws {
+        try await withStore { store, dir in
+            let other = try GRDBClipboardStore(directory: dir, passphrase: nil)
+            try await importClips(300, sharing: Self.sentinel, into: store)
+            let late = (0..<10).map { "w3m8v2r6k9p4n1q7\($0)" }
+            for term in late { try await importClips(1, sharing: term, into: store) }
+            try await deleteClips(sharing: Self.sentinel, from: store)
+            let initial = try await indexBytes(store)
+            var largest = initial
+            for term in late {
+                for session in [store, other] {
+                    var pass = try await advance(nil, in: session)
+                    for _ in 0..<2 { pass = try await advance(pass, in: session) }
+                }
+                try await deleteClips(sharing: term, from: other)
+                largest = max(largest, try await indexBytes(store))
+            }
+            var steps = 0
+            while try await isPending(store), steps < 1_000 {
+                _ = try await advance(nil, in: steps.isMultiple(of: 2) ? store : other)
+                largest = max(largest, try await indexBytes(store))
+                steps += 1
+            }
+            #expect(try await !isPending(store))
+            for term in late + [Self.sentinel] {
+                #expect(try await residue(of: term, in: store) == 0)
+            }
+            #expect(largest < initial * 2)
+            try await checkIntegrity(store)
+        }
+    }
+
+    @Test("A closed gate keeps the scrub from writing, and closing it stops a running one")
+    func closedGate() async throws {
+        try await withStore { store, _ in
+            try await importClips(300, sharing: Self.sentinel, into: store)
+            try await deleteClips(sharing: Self.sentinel, from: store)
+            let writer = store.writer
+            let gate = ClipIndexScrubGate(isOpen: false)
+
+            let before = try await indexBytes(store)
+            await ClipIndexScrubber.drain({ writer }, through: gate, reindexLimit: -1)
+            #expect(try await indexBytes(store) == before)
+
+            gate.open()
+            store.writer.add(transactionObserver: ClosesGate(gate), extent: .databaseLifetime)
+            await ClipIndexScrubber.drain({ writer }, through: gate, reindexLimit: -1)
+            #expect(try await indexBytes(store) != before)
+            #expect(try await isPending(store))
+        }
+    }
+
+    @Test("Opening the gate starts the scrub a background launch left pending")
+    func openingTheGateWakes() async throws {
+        try await withStore { store, _ in
+            let gate = ClipIndexScrubGate(isOpen: false)
+            store.startScrubbingDeletedText(through: gate)
+            try await importClips(3, sharing: Self.sentinel, into: store)
+            try await deleteClips(sharing: Self.sentinel, from: store)
+            // Past the start delay, so the commit's own wake is spent.
+            try await Task.sleep(for: .seconds(3))
+            #expect(try await isPending(store))
+
+            gate.open()
+            let unrelated = ClipIndexScrubGate(isOpen: true)
+            #expect(await store.waitForDeletedTextScrub(waking: unrelated))
+        }
+    }
+
+    @Test("Waiting for the scrub picks up a delete from another store")
+    func waitWakesTheScrub() async throws {
+        try await withStore { store, dir in
+            let gate = ClipIndexScrubGate(isOpen: true)
+            let app = try GRDBClipboardStore(directory: dir, passphrase: nil)
+            app.startScrubbingDeletedText(through: gate)
+            try await Task.sleep(for: .seconds(3))
+            try await importClips(3, sharing: Self.sentinel, into: store)
+            try await deleteClips(sharing: Self.sentinel, from: store)
+            #expect(await app.waitForDeletedTextScrub(waking: gate))
+            #expect(try await residue(in: app) == 0)
+        }
+    }
+
+    private final class ClosesGate: TransactionObserver {
+        private let gate: ClipIndexScrubGate
+        init(_ gate: ClipIndexScrubGate) { self.gate = gate }
+        func observes(eventsOfKind eventKind: DatabaseEventKind) -> Bool { false }
+        func databaseDidChange(with event: DatabaseEvent) {}
+        func databaseDidCommit(_ db: Database) { gate.close() }
+        func databaseDidRollback(_ db: Database) {}
+    }
+
+    private func indexBytes(_ store: GRDBClipboardStore) async throws -> Int {
+        try await store.writer.read { db in
+            try Int.fetchOne(db, sql: "SELECT SUM(LENGTH(block)) FROM clip_fts_data") ?? 0
+        }
+    }
+
     @Test("A delete during a scrub stays pending until its own text is gone")
     func deleteDuringScrub() async throws {
         try await withStore { store, _ in
@@ -139,9 +262,14 @@ struct ClipIndexScrubTests {
 
             // Finish only the first pass.
             try await store.writer.write { db in
-                while try ClipIndexScrub.step(pass, reindexLimit: -1, in: db) == pass {}
+                let scrubbed = "SELECT scrubbed FROM clip_fts_scrub"
+                let before = try Int.fetchOne(db, sql: scrubbed)
+                while try Int.fetchOne(db, sql: scrubbed) == before {
+                    _ = try ClipIndexScrub.step(pass, reindexLimit: -1, in: db)
+                }
             }
             #expect(try await isPending(store))
+            #expect(try await residue(of: late, in: store) > 0)
 
             try await scrub(store)
             #expect(try await residue(in: store) == 0)
