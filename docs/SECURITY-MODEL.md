@@ -95,6 +95,13 @@ and what is already in iCloud. A device that was syncing before the question
 existed keeps syncing and is asked whether to continue. The answer is stored per
 device: it does not sync and is not part of a settings export.
 
+Fresh local installs default to a 30-day global retention window (existing
+installs keep their 1-year window or saved choice). If a fresh device still has
+that untouched 30-day default when iCloud sync is enabled or a backup is
+restored, the app promotes its retention window to 1 year first so the first
+purge pass does not prune or tombstone older history from other devices. Explicit
+retention choices saved by the user are never overwritten.
+
 ## Sync record: encrypted vs plain, field by field
 
 `ClipRecordMapper` is the only code that knows the CloudKit record shape. The

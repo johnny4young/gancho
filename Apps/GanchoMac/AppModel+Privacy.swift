@@ -305,6 +305,7 @@ extension AppModel {
         guard !archiveActionInFlight, !archiveMerge.isBusy else { return }
         archiveActionInFlight = true
         defer { archiveActionInFlight = false }
+        promoteAutoAssignedRetentionIfNeeded()
         let directory = mcpConfigDirectory
         let policy = retentionPolicy
         await archiveMerge.begin(archive.url, in: grdbForEngines) { store in

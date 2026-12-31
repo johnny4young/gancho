@@ -22,7 +22,7 @@ enum SharedCapture {
         let shared = preferences
         guard shared !== legacy, !shared.bool(forKey: adoptedLegacyPreferencesKey) else { return }
         IntelligencePreferences.load(from: legacy).save(to: shared)
-        RetentionPolicy.load(from: legacy).save(to: shared)
+        RetentionPolicy.adoptLegacyIfPresent(from: legacy, to: shared)
         shared.set(true, forKey: adoptedLegacyPreferencesKey)
     }
 

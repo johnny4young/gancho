@@ -6,6 +6,9 @@ extension AppModel {
     /// Matches the engine to the plan and to this Mac's answer, and asks for one
     /// where sync could run.
     func configureSync() {
+        if syncOptIn.allowsSync {
+            promoteAutoAssignedRetentionIfNeeded()
+        }
         syncController.configure(tier: tier, optIn: syncOptIn)
         isSyncOptInPromptPresented = shouldAskAboutSync
     }
@@ -13,7 +16,19 @@ extension AppModel {
     func setSyncOptIn(_ optIn: SyncOptIn) {
         syncOptIn = optIn
         syncOptIn.save(to: defaults)
+        if optIn.allowsSync {
+            promoteAutoAssignedRetentionIfNeeded()
+        }
         configureSync()
+    }
+
+    /// Promotes an untouched fresh-install 30-day default to 1 year in both
+    /// memory and `defaults` before iCloud Sync or a backup restore pulls older
+    /// history that the first retention pass would otherwise prune.
+    func promoteAutoAssignedRetentionIfNeeded() {
+        if let promoted = RetentionPolicy.promoteAutoAssignedDefaultIfNeeded(in: defaults) {
+            retentionPolicy = promoted
+        }
     }
 
     private var shouldAskAboutSync: Bool {

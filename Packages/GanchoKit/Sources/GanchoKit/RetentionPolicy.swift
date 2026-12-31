@@ -106,7 +106,21 @@ public struct RetentionPolicy: Sendable, Equatable, Codable {
             sensitiveLifetime: sensitiveLifetime)
     }
 
+    /// Default global retention window for a brand-new local installation.
+    public static let freshInstallGlobalWindow: Window = .month
+
     private static let defaultsKey = "retention-policy"
+    static let autoAssignedDefaultKey = "retention-policy-auto-assigned-default"
+
+    public static func hasSavedPolicy(in defaults: UserDefaults) -> Bool {
+        defaults.data(forKey: defaultsKey) != nil
+    }
+
+    /// True when the stored policy was assigned automatically on a fresh
+    /// install and has not yet been customized or promoted for sync/restore.
+    public static func isAutoAssignedDefault(in defaults: UserDefaults) -> Bool {
+        defaults.bool(forKey: autoAssignedDefaultKey)
+    }
 
     public static func load(from defaults: UserDefaults) -> RetentionPolicy {
         guard let data = defaults.data(forKey: defaultsKey),
@@ -116,8 +130,75 @@ public struct RetentionPolicy: Sendable, Equatable, Codable {
     }
 
     public func save(to defaults: UserDefaults) {
+        save(to: defaults, autoAssigned: false)
+    }
+
+    private func save(to defaults: UserDefaults, autoAssigned: Bool) {
         guard let data = try? JSONEncoder().encode(self) else { return }
         defaults.set(data, forKey: Self.defaultsKey)
+        defaults.set(autoAssigned, forKey: Self.autoAssignedDefaultKey)
+    }
+
+    /// Copies a persisted policy from `legacy` to `shared` only when `legacy`
+    /// holds one and `shared` does not. Never writes the fallback `.year` onto
+    /// a fresh install.
+    @discardableResult
+    public static func adoptLegacyIfPresent(
+        from legacy: UserDefaults, to shared: UserDefaults
+    ) -> Bool {
+        guard shared !== legacy, !hasSavedPolicy(in: shared),
+            let data = legacy.data(forKey: defaultsKey),
+            let policy = try? JSONDecoder().decode(RetentionPolicy.self, from: data)
+        else { return false }
+        policy.save(to: shared)
+        return true
+    }
+
+    /// Runs at launch BEFORE the store database file is created.
+    /// - Keeps any already-saved policy untouched.
+    /// - Pins `.year` for existing installs (`gancho.sqlite` already on disk).
+    /// - Assigns `.month` for brand-new local installs, flagged as auto-assigned
+    ///   so enabling iCloud sync or restoring a backup promotes it to `.year`
+    ///   before older history can be purged or tombstoned.
+    @discardableResult
+    public static func bootstrapIfNeeded(
+        in defaults: UserDefaults,
+        storeDirectory: URL?,
+        fileManager: FileManager = .default
+    ) -> RetentionPolicy {
+        if hasSavedPolicy(in: defaults) {
+            return load(from: defaults)
+        }
+        let hasExistingStore =
+            storeDirectory.map {
+                fileManager.fileExists(atPath: $0.appendingPathComponent("gancho.sqlite").path)
+            } ?? false
+        if hasExistingStore {
+            let existing = RetentionPolicy(global: .year)
+            existing.save(to: defaults)
+            return existing
+        }
+        let fresh = RetentionPolicy(global: freshInstallGlobalWindow)
+        fresh.save(to: defaults, autoAssigned: true)
+        return fresh
+    }
+
+    /// Promotes an untouched fresh-install default (`.month`) to `.year` before
+    /// the first iCloud fetch or backup restore so older history is not pruned.
+    /// Returns the promoted policy when changed, or `nil` when unchanged.
+    @discardableResult
+    public static func promoteAutoAssignedDefaultIfNeeded(
+        in defaults: UserDefaults
+    ) -> RetentionPolicy? {
+        guard isAutoAssignedDefault(in: defaults) else { return nil }
+        var policy = load(from: defaults)
+        guard policy.global == freshInstallGlobalWindow else {
+            defaults.set(false, forKey: autoAssignedDefaultKey)
+            return nil
+        }
+        policy.global = .year
+        policy.save(to: defaults)
+        return policy
     }
 }
 

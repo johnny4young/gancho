@@ -8,6 +8,7 @@ import GanchoKit
 extension AppModel {
     func restoreBackup(from url: URL) {
         guard !backupRestore.isBusy else { return }
+        promoteAutoAssignedRetentionIfNeeded()
         let store = grdbForEngines
         let policy = retentionPolicy
         Task {

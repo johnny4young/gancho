@@ -400,6 +400,11 @@ final class AppModel {
         // "history isn't being saved" warning drivable). The throwaway store is
         // encrypted here so the Mac UI tests exercise the real open path.
         let storeRequest = StoreBootstrap.request()
+        // Decide fresh-install vs existing-store retention BEFORE opening the
+        // store, which creates `gancho.sqlite` on a fresh launch.
+        let bootstrappedRetention = RetentionPolicy.bootstrapIfNeeded(
+            in: appDefaults,
+            storeDirectory: storeRequest == .production ? directory : nil)
         let opened = StoreBootstrap.open(
             storeRequest,
             configuration: StoreBootstrap.Configuration(
@@ -499,7 +504,7 @@ final class AppModel {
         intelligence = loadedIntelligence
         spotlightIndexing = appDefaults.object(forKey: "spotlightIndexing") as? Bool ?? true
         privateModeAutoOff = PrivateModeAutoOff.load(from: appDefaults)
-        retentionPolicy = RetentionPolicy.load(from: appDefaults)
+        retentionPolicy = bootstrappedRetention
         appearance =
             AppearancePreference(rawValue: appDefaults.string(forKey: "appearance") ?? "")
             ?? .auto

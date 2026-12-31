@@ -193,11 +193,20 @@ final class IOSAppModel {
 
     // swiftlint:disable:next function_body_length
     init() {
+        let storeRequest = StoreBootstrap.request()
+        // Adopt real legacy preferences first, then bootstrap fresh-install
+        // retention BEFORE `openStore()` creates `gancho.sqlite`.
+        SharedCapture.adoptLegacyPreferences(from: defaults)
+        let bootstrapDirectory =
+            storeRequest == .production
+            ? SharedStorageLocation.storeDirectory(appGroupID: SharedInbox.appGroupID)
+            : nil
+        RetentionPolicy.bootstrapIfNeeded(
+            in: SharedCapture.preferences, storeDirectory: bootstrapDirectory)
         let opened = Self.openStore()
         store = opened.durable ?? InMemoryClipboardStore()
         storeDirectory = opened.durable == nil ? nil : opened.directory
         let forceFreeTier = CommandLine.arguments.contains("-force-free-tier")
-        SharedCapture.adoptLegacyPreferences(from: defaults)
         LegacyAnalyticsCleanup.run(defaults: defaults)
         var loadedIntelligence = IntelligencePreferences.load(from: SharedCapture.preferences)
         secretExceptionKeyLoad = Self.loadSecretExceptionKey()
@@ -309,6 +318,9 @@ final class IOSAppModel {
     /// to Pro immediately releases archived clips.
     private func applyTier(_ newTier: UserTier) async {
         tier = newTier
+        if syncOptIn.allowsSync {
+            RetentionPolicy.promoteAutoAssignedDefaultIfNeeded(in: SharedCapture.preferences)
+        }
         syncController.configure(tier: tier, optIn: syncOptIn)
         guard let grdb = grdbForEngines else { return }
         let previous = tierEnforcementTask
@@ -1231,6 +1243,7 @@ final class IOSAppModel {
     /// after Settings closes.
     func restoreBackup(from url: URL) {
         guard !backupRestore.isBusy else { return }
+        RetentionPolicy.promoteAutoAssignedDefaultIfNeeded(in: SharedCapture.preferences)
         let store = grdbForEngines
         let policy = RetentionPolicy.load(from: SharedCapture.preferences)
         Task {

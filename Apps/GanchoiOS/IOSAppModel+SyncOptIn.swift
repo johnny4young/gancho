@@ -8,6 +8,9 @@ extension IOSAppModel {
         syncOptIn = optIn
         syncOptIn.save(to: .standard)
         isSyncOptInPromptPresented = false
+        if optIn.allowsSync {
+            RetentionPolicy.promoteAutoAssignedDefaultIfNeeded(in: SharedCapture.preferences)
+        }
         syncController.configure(tier: tier, optIn: syncOptIn)
     }
 
