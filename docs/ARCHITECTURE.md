@@ -672,13 +672,27 @@ Account/zone identity resets use an additive optional `identityResetZones` field
 in the local poll checkpoint file. The reset intent is saved before identity
 writes, and cleared only after all writes succeed. A restart, or the next poll,
 resumes an incomplete reset before polling/sending. Independent polling uses the same reset
-journal for deleted/missing owned zones, without cancelling its own receive
-cycle; it re-registers durable pending work before sending. A local reset failure
-cannot acknowledge the new database token, even without a push callback.
-Original checkpoint files decode with
-no reset pending; no cloud schema or database migration is required. A rollback
-must finish or retain any pending identity-reset journal before using an older
-binary that does not understand it. Live account switching and multi-device
+journal for `.deleted` and `.encryptedDataReset` zone deletions (and missing zones,
+`.zoneNotFound`), without cancelling its own receive cycle; it defers those resets until
+the database-change page loop finishes and re-registers durable pending work before sending.
+A local reset failure cannot acknowledge the new database token, even without a push callback.
+
+Zone purges (`.purged`, unknown future deletion reasons failing closed, and `.userDeletedZone`
+on pulls, failed saves, or failed deletes) do not reset identities or recreate zones.
+`CKSyncEngineAdapter.start()` polls before creating `CKSyncEngine` or queuing `.saveZone`,
+and `enqueue` never queues `.saveZone`. On purge, the adapter clears pending in-memory
+changes, removes tracked staged plaintext `CKAsset` files, keeps both checkpoint files
+untouched on disk, stops with `.paused(.iCloudDataDeleted)`, and keeps all local clips and
+boards intact. Both shells persist `SyncOptIn.pausedAfterPurge` (`allowsSync == false`,
+`needsAnswer == false`). Explicit resume calls
+`CKSyncEngineAdapter.prepareResumeAfterPurge(stateStore:pollStateStore:)`, which writes
+`identityResetZones` plus a one-shot `resumingFromPurge` marker to the poll checkpoint before
+removing `sync-state.plist`, ignores a historical purge on the first nil-token fetch, and
+clears `resumingFromPurge` once the recreated zones are saved.
+
+Original checkpoint files decode with no reset or resume pending; no cloud schema or database
+migration is required. A rollback must finish or retain any pending identity-reset journal
+before using an older binary that does not understand it. Live account switching and multi-device
 CloudKit acceptance remain separate from deterministic local fault injection.
 
 

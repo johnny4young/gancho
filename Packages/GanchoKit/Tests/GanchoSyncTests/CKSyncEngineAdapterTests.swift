@@ -281,7 +281,8 @@ struct CKSyncEngineAdapterTests {
             NSError(domain: CKError.errorDomain, code: code.rawValue, userInfo: userInfo)
         }
         #expect(CloudKitSyncPolicy.isMissingZone(ck(.zoneNotFound)))
-        #expect(CloudKitSyncPolicy.isMissingZone(ck(.userDeletedZone)))
+        #expect(!CloudKitSyncPolicy.isMissingZone(ck(.userDeletedZone)))
+        #expect(CloudKitSyncPolicy.missingZoneKind(for: ck(.userDeletedZone)) == .userDeleted)
         #expect(
             CloudKitSyncPolicy.isMissingZone(
                 ck(

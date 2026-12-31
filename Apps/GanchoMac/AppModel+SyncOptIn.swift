@@ -7,10 +7,23 @@ extension AppModel {
     /// where sync could run.
     func configureSync() {
         syncController.configure(tier: tier, optIn: syncOptIn)
+        reconcileSyncStatus()
         isSyncOptInPromptPresented = shouldAskAboutSync
     }
 
     func setSyncOptIn(_ optIn: SyncOptIn) {
+        if syncOptIn == .pausedAfterPurge, optIn == .enabled {
+            guard syncController.canSync(tier: tier) else {
+                reconcileSyncStatus()
+                return
+            }
+            syncOptIn = .enabled
+            syncOptIn.save(to: defaults)
+            resetSyncStatusForResume()
+            syncController.resumeAfterPurge(tier: tier, optIn: .enabled)
+            isSyncOptInPromptPresented = shouldAskAboutSync
+            return
+        }
         syncOptIn = optIn
         syncOptIn.save(to: defaults)
         configureSync()

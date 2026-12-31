@@ -5,10 +5,23 @@ import GanchoKit
 /// a launch then asks once, and the Privacy Center keeps the switch.
 extension IOSAppModel {
     func setSyncOptIn(_ optIn: SyncOptIn) {
+        if syncOptIn == .pausedAfterPurge, optIn == .enabled {
+            guard syncController.canSync(tier: tier) else {
+                reconcileSyncStatus()
+                return
+            }
+            syncOptIn = .enabled
+            syncOptIn.save(to: .standard)
+            isSyncOptInPromptPresented = false
+            resetSyncStatusForResume()
+            syncController.resumeAfterPurge(tier: tier, optIn: .enabled)
+            return
+        }
         syncOptIn = optIn
         syncOptIn.save(to: .standard)
         isSyncOptInPromptPresented = false
         syncController.configure(tier: tier, optIn: syncOptIn)
+        reconcileSyncStatus()
     }
 
     /// Called at launch only: after a purchase is restored, the Pro screen on

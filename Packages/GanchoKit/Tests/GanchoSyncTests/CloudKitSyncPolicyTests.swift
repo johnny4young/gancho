@@ -13,6 +13,7 @@ struct CloudKitSyncPolicyTests {
             (.networkUnavailable, .offline),
             (.networkFailure, .offline),
             (.quotaExceeded, .iCloudFull),
+            (.userDeletedZone, .iCloudDataDeleted),
             (.serverRejectedRequest, .unknown)
         ])
     func interruptions(code: CKError.Code, expected: SyncInterruption) {
@@ -39,7 +40,7 @@ struct CloudKitSyncPolicyTests {
                 CloudKitSyncPolicy.FailedSaveRecovery.resolveConflict
             ),
             (.zoneNotFound, .recreateZone),
-            (.userDeletedZone, .recreateZone),
+            (.userDeletedZone, .pauseForPurge),
             (.quotaExceeded, .pauseForQuota),
             (.networkFailure, .deferToEngine),
             (.requestRateLimited, .deferToEngine)
@@ -55,6 +56,7 @@ struct CloudKitSyncPolicyTests {
     func emptyPartialFailure() {
         let partial = error(.partialFailure, userInfo: [CKPartialErrorsByItemIDKey: [:]])
         #expect(!CloudKitSyncPolicy.isMissingZone(partial))
+        #expect(CloudKitSyncPolicy.missingZoneKind(for: partial) == .none)
     }
 
     @Test("A non-CloudKit partial child prevents missing-zone classification")
@@ -68,6 +70,55 @@ struct CloudKitSyncPolicyTests {
                 ]
             ])
         #expect(!CloudKitSyncPolicy.isMissingZone(partial))
+        #expect(CloudKitSyncPolicy.missingZoneKind(for: partial) == .none)
+    }
+
+    @Test("Deletion reason policy fails closed for purged and unknown reasons")
+    func zoneDeletionActions() {
+        #expect(CloudKitSyncPolicy.zoneDeletionAction(for: .deleted) == .resetAndRecreate)
+        #expect(
+            CloudKitSyncPolicy.zoneDeletionAction(for: .encryptedDataReset) == .resetAndRecreate)
+        #expect(CloudKitSyncPolicy.zoneDeletionAction(for: .purged) == .pauseForPurge)
+        #expect(CloudKitSyncPolicy.zoneDeletionAction(for: .unknown) == .pauseForPurge)
+    }
+
+    @Test("Missing-zone classification distinguishes zoneNotFound from userDeletedZone")
+    func missingZoneKinds() {
+        #expect(CloudKitSyncPolicy.missingZoneKind(for: error(.zoneNotFound)) == .missing)
+        #expect(CloudKitSyncPolicy.isMissingZone(error(.zoneNotFound)))
+        #expect(CloudKitSyncPolicy.missingZoneKind(for: error(.userDeletedZone)) == .userDeleted)
+        #expect(!CloudKitSyncPolicy.isMissingZone(error(.userDeletedZone)))
+
+        let allMissing = error(
+            .partialFailure,
+            userInfo: [CKPartialErrorsByItemIDKey: ["a": error(.zoneNotFound)]])
+        #expect(CloudKitSyncPolicy.missingZoneKind(for: allMissing) == .missing)
+
+        let mixedPurge = error(
+            .partialFailure,
+            userInfo: [
+                CKPartialErrorsByItemIDKey: [
+                    "a": error(.zoneNotFound), "b": error(.userDeletedZone)
+                ]
+            ])
+        #expect(CloudKitSyncPolicy.missingZoneKind(for: mixedPurge) == .userDeleted)
+        #expect(!CloudKitSyncPolicy.isMissingZone(mixedPurge))
+
+        let purgeWithNetwork = error(
+            .partialFailure,
+            userInfo: [
+                CKPartialErrorsByItemIDKey: [
+                    "a": error(.userDeletedZone), "b": error(.networkFailure)
+                ]
+            ])
+        #expect(CloudKitSyncPolicy.missingZoneKind(for: purgeWithNetwork) == .none)
+    }
+
+    @Test("Only userDeletedZone marks a failed delete as a purge")
+    func failedDeletePurgeClassification() {
+        #expect(CloudKitSyncPolicy.failedDeleteIndicatesPurge(for: .userDeletedZone))
+        #expect(!CloudKitSyncPolicy.failedDeleteIndicatesPurge(for: .unknownItem))
+        #expect(!CloudKitSyncPolicy.failedDeleteIndicatesPurge(for: .networkFailure))
     }
 
     private func error(_ code: CKError.Code, userInfo: [String: Any] = [:]) -> Error {

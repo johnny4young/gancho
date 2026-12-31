@@ -440,13 +440,22 @@ final class AppModel {
             })
         // Beside the store, so a test store's reset can't remove a real state file.
         let syncStateURL = mcpConfigDirectory.appendingPathComponent(SyncStateStore.filename)
-        self.syncOptIn = SyncOptIn.load(from: appDefaults, syncStateURL: syncStateURL)
+        #if DEBUG
+            if CommandLine.arguments.contains("-ui-test-sync-paused-purge") {
+                self.syncOptIn = .pausedAfterPurge
+            } else {
+                self.syncOptIn = SyncOptIn.load(from: appDefaults, syncStateURL: syncStateURL)
+            }
+        #else
+            self.syncOptIn = SyncOptIn.load(from: appDefaults, syncStateURL: syncStateURL)
+        #endif
         self.syncController = SyncController(
             store: grdb,
             stateStoreURL: syncStateURL,
             hasCloudKitEntitlement: {
                 storeRequest.allowsCloudSync && CloudKitEntitlements.currentTaskAllowsSync()
             },
+            prepareResumeAfterPurge: CKSyncEngineAdapter.prepareResumeAfterPurge,
             makeEngine: Self.syncEngineFactory)
         let resolvedStore = self.store
         self.thumbnails = ClipThumbnailStore(imageData: { id in
@@ -666,7 +675,9 @@ final class AppModel {
         // Sync status/idle mapping stays here (the views observe `syncStatus`);
         // the controller only drives the engine lifecycle and calls back.
         syncController.onStatus = { [weak self] status in self?.applySyncStatus(status) }
-        syncController.onIdle = { [weak self] in self?.syncStatus = .idle }
+        syncController.onIdle = { [weak self] in
+            self?.reconcileSyncStatus(resettingToIdle: true)
+        }
         #if DEBUG
             // A forced free tier never starts sync, so nothing replaces this state.
             if forceFreeTier, CommandLine.arguments.contains("-ui-test-sync-up-to-date") {
@@ -1948,11 +1959,48 @@ final class AppModel {
         syncController.reset(tier: tier, optIn: syncOptIn)
     }
 
+    var showsPurgePause: Bool {
+        #if DEBUG
+            if CommandLine.arguments.contains("-ui-test-sync-paused-purge") {
+                return syncOptIn == .pausedAfterPurge
+            }
+        #endif
+        return syncOptIn == .pausedAfterPurge && syncController.canSync(tier: tier)
+    }
+
+    func reconcileSyncStatus(resettingToIdle: Bool = false) {
+        guard !syncController.isEnabled else { return }
+        if showsPurgePause {
+            syncStatus = .paused(.iCloudDataDeleted)
+        } else if resettingToIdle || syncStatus == .paused(.iCloudDataDeleted) {
+            syncStatus = .idle
+        }
+    }
+
+    func resetSyncStatusForResume() {
+        syncStatus = .idle
+    }
+
     /// Applies a status from the engine: updates the indicator and logs a
     /// metadata-only milestone (synced/paused/failed) to the Privacy Center.
     private func applySyncStatus(_ status: SyncStatus) {
         let wasSyncing = syncStatus == .syncing
+        let wasPurgePaused = syncStatus == .paused(.iCloudDataDeleted)
         let wasFailed: Bool = { if case .failed = syncStatus { true } else { false } }()
+        if case .paused(.iCloudDataDeleted) = status {
+            syncOptIn = .pausedAfterPurge
+            syncOptIn.save(to: defaults)
+            syncController.configure(tier: tier, optIn: .pausedAfterPurge)
+            reconcileSyncStatus()
+            if !wasPurgePaused {
+                privacyEvents.record(
+                    sync: SyncActivityEvent(kind: .paused, cause: .iCloudDataDeleted))
+            }
+            if wasSyncing {
+                refreshAfterSyncSettled()
+            }
+            return
+        }
         syncStatus = status
         if let event = Self.syncEvent(for: status) {
             privacyEvents.record(sync: event)
@@ -1968,11 +2016,15 @@ final class AppModel {
         // A finished fetch may have pulled new clips/boards from iCloud — refresh
         // so the panel and Library reflect them without a manual reopen.
         if wasSyncing, status != .syncing {
-            Task {
-                await refreshRecents()
-                await refreshBoards()
-                storeChanges.post(Set(StoreChange.allCases))
-            }
+            refreshAfterSyncSettled()
+        }
+    }
+
+    private func refreshAfterSyncSettled() {
+        Task {
+            await refreshRecents()
+            await refreshBoards()
+            storeChanges.post(Set(StoreChange.allCases))
         }
     }
 

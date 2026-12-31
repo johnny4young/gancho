@@ -261,6 +261,10 @@ public enum ClipRecordMapper {
         guard let asset = record["contentAsset"] as? CKAsset, let url = asset.fileURL else {
             return
         }
+        removeStagedAsset(at: url)
+    }
+
+    static func removeStagedAsset(at url: URL) {
         // Resolve symlinks before comparing: temporaryDirectory routes through
         // /var → /private/var on Darwin, and the CKAsset may hand back either
         // form. Only files strictly inside the staging directory are deleted.

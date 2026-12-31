@@ -291,6 +291,84 @@ struct SyncControllerTests {
         #expect(received == [.upToDate(at: nil)])
     }
 
+    @Test("pausedAfterPurge keeps sync disabled with a NoopSyncEngine")
+    func pausedAfterPurgeStaysDisabled() async {
+        let fake = FakeSyncEngine()
+        let controller = SyncController(
+            store: FakeSyncLocalStore(),
+            stateStoreURL: Self.tempURL(),
+            iCloudAvailable: { true },
+            hasCloudKitEntitlement: { true },
+            makeEngine: { _, _, _, _, _, _, _, _ in fake })
+
+        controller.configure(tier: .pro, optIn: .pausedAfterPurge)
+        #expect(!controller.isEnabled)
+        #expect(controller.engine is NoopSyncEngine)
+        #expect(await fake.startCount == 0)
+    }
+
+    @Test("resumeAfterPurge prepares the journal after stopping and before starting")
+    func resumeAfterPurgeOrdering() async {
+        let stateURL = Self.tempURL()
+        defer { try? FileManager.default.removeItem(at: stateURL) }
+        let events = EventLog()
+        let preparedWithExistingState = Mutex<Bool?>(nil)
+        var built = 0
+        let controller = SyncController(
+            store: FakeSyncLocalStore(),
+            stateStoreURL: stateURL,
+            iCloudAvailable: { true },
+            hasCloudKitEntitlement: { true },
+            prepareResumeAfterPurge: { state, _ in
+                preparedWithExistingState.withLock { $0 = state.load() != nil }
+                state.remove()
+            },
+            makeEngine: { _, _, _, _, _, _, _, _ in
+                built += 1
+                return OrderedFakeEngine(name: "e\(built)", stateURL: stateURL, events: events)
+            })
+
+        controller.configure(tier: .pro, optIn: .enabled)
+        await controller.settle()
+        await Self.until { await events.entries.count == 1 }
+
+        controller.resumeAfterPurge(tier: .pro, optIn: .enabled)
+        await controller.settle()
+        await Self.until { await events.entries.count == 3 }
+
+        #expect(preparedWithExistingState.withLock { $0 } == true)
+        #expect(
+            await events.entries == [
+                "e1 start (state: false)",
+                "e1 stop",
+                "e2 start (state: false)"
+            ])
+    }
+
+    @Test("resumeAfterPurge aborts start and surfaces failure when journal preparation throws")
+    func resumeAfterPurgeFailureDisarms() async {
+        struct JournalError: Error {}
+        let fake = FakeSyncEngine()
+        var statuses: [SyncStatus] = []
+        let controller = SyncController(
+            store: FakeSyncLocalStore(),
+            stateStoreURL: Self.tempURL(),
+            iCloudAvailable: { true },
+            hasCloudKitEntitlement: { true },
+            onStatus: { statuses.append($0) },
+            prepareResumeAfterPurge: { _, _ in throw JournalError() },
+            makeEngine: { _, _, _, _, _, _, _, _ in fake })
+
+        controller.resumeAfterPurge(tier: .pro, optIn: .enabled)
+        await controller.settle()
+        await Self.until { !statuses.isEmpty }
+
+        #expect(!controller.isEnabled)
+        #expect(controller.engine is NoopSyncEngine)
+        #expect(await fake.startCount == 0)
+        #expect(statuses == [.failed(.unknown)])
+    }
+
     /// A unique, unused temp path for the injected state store.
     private static func tempURL() -> URL {
         FileManager.default.temporaryDirectory

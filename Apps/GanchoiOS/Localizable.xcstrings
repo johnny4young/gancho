@@ -6501,6 +6501,46 @@
           }
         }
       }
+    },
+    "iCloud data deleted · local clips kept": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Datos de iCloud eliminados · clips locales conservados"
+          }
+        }
+      }
+    },
+    "iCloud data was deleted": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se eliminaron los datos de iCloud"
+          }
+        }
+      }
+    },
+    "Local clips stay on this device.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Los clips locales se quedan en este dispositivo."
+          }
+        }
+      }
+    },
+    "Resume": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reanudar"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

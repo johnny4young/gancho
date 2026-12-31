@@ -18268,6 +18268,54 @@
           }
         }
       }
+    },
+    "iCloud data was deleted": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iCloud data was deleted"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se eliminaron los datos de iCloud"
+          }
+        }
+      }
+    },
+    "Resume sync": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Resume sync"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reanudar sincronización"
+          }
+        }
+      }
+    },
+    "Sync is off. Your local clips stay on this Mac. Resume sync to upload again.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sync is off. Your local clips stay on this Mac. Resume sync to upload again."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La sincronización está desactivada. Tus clips locales se quedan en esta Mac. Reanuda la sincronización para volver a subirlos."
+          }
+        }
+      }
     }
   },
   "version": "1.1"

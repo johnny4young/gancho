@@ -223,7 +223,15 @@ final class IOSAppModel {
         let syncStateURL = SharedStorageLocation.storeDirectory(
             appGroupID: SharedInbox.appGroupID
         ).appendingPathComponent(SyncStateStore.filename)
-        syncOptIn = SyncOptIn.load(from: defaults, syncStateURL: syncStateURL)
+        #if DEBUG
+            if CommandLine.arguments.contains("-ui-test-sync-paused-purge") {
+                syncOptIn = .pausedAfterPurge
+            } else {
+                syncOptIn = SyncOptIn.load(from: defaults, syncStateURL: syncStateURL)
+            }
+        #else
+            syncOptIn = SyncOptIn.load(from: defaults, syncStateURL: syncStateURL)
+        #endif
         syncController = SyncController(
             store: store as? any SyncLocalStore,
             stateStoreURL: syncStateURL,
@@ -231,12 +239,26 @@ final class IOSAppModel {
                 StoreBootstrap.request().allowsCloudSync
                     && CloudKitEntitlements.currentTaskAllowsSync()
             },
+            prepareResumeAfterPurge: CKSyncEngineAdapter.prepareResumeAfterPurge,
             makeEngine: Self.syncEngineFactory)
         // Sync status/idle mapping stays here (the views observe `syncStatus`);
         // the controller only drives the engine lifecycle and calls back.
         syncController.onStatus = { [weak self] status in
             guard let self else { return }
             let wasSyncing = self.syncStatus == .syncing
+            if case .paused(.iCloudDataDeleted) = status {
+                self.syncOptIn = .pausedAfterPurge
+                self.syncOptIn.save(to: self.defaults)
+                self.syncController.configure(tier: self.tier, optIn: .pausedAfterPurge)
+                WidgetState.syncedAt = nil
+                self.reconcileSyncStatus()
+                if wasSyncing {
+                    await self.refreshBoards()
+                    await self.search()
+                    self.reloadWidgets()
+                }
+                return
+            }
             self.syncStatus = status
             if case .upToDate(let at) = status { WidgetState.syncedAt = at ?? .now }
             // A finished cycle may have pulled new boards/clips from iCloud.
@@ -249,8 +271,8 @@ final class IOSAppModel {
             }
         }
         syncController.onIdle = { [weak self] in
-            self?.syncStatus = .idle
             WidgetState.syncedAt = nil
+            self?.reconcileSyncStatus(resettingToIdle: true)
         }
         // Content-free sync-trouble trail → the Privacy Center's "Recent issues"
         // (fetched records that fail to decode/apply, non-transient save errors).
@@ -305,11 +327,34 @@ final class IOSAppModel {
         }
     }
 
+    var showsPurgePause: Bool {
+        #if DEBUG
+            if CommandLine.arguments.contains("-ui-test-sync-paused-purge") {
+                return syncOptIn == .pausedAfterPurge
+            }
+        #endif
+        return syncOptIn == .pausedAfterPurge && syncController.canSync(tier: tier)
+    }
+
+    func reconcileSyncStatus(resettingToIdle: Bool = false) {
+        guard !syncController.isEnabled else { return }
+        if showsPurgePause {
+            syncStatus = .paused(.iCloudDataDeleted)
+        } else if resettingToIdle || syncStatus == .paused(.iCloudDataDeleted) {
+            syncStatus = .idle
+        }
+    }
+
+    func resetSyncStatusForResume() {
+        syncStatus = .idle
+    }
+
     /// Applies a tier change and enforces free/Pro archiving rules so upgrading
     /// to Pro immediately releases archived clips.
     private func applyTier(_ newTier: UserTier) async {
         tier = newTier
         syncController.configure(tier: tier, optIn: syncOptIn)
+        reconcileSyncStatus()
         guard let grdb = grdbForEngines else { return }
         let previous = tierEnforcementTask
         let task = Task { @MainActor [weak self] in
