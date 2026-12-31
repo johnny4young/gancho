@@ -8,6 +8,7 @@ import vm from 'node:vm';
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
 const CSS = read('site/styles.css');
 const HTML = read('site/index.html');
+const PRIVACY_HTML = read('site/privacy/index.html');
 
 function block(source, pattern, name) {
   const match = source.match(pattern);
@@ -78,9 +79,9 @@ function contrast(foreground, background) {
   return (Math.max(...values) + 0.05) / (Math.min(...values) + 0.05);
 }
 
-function style(selector) {
+function style(selector, source = HTML) {
   const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  return block(HTML, new RegExp(`^\\s*${escaped}\\s*\\{([^{}]+)\\}`, 'm'), `style for ${selector}`);
+  return block(source, new RegExp(`^\\s*${escaped}\\s*\\{([^{}]+)\\}`, 'm'), `style for ${selector}`);
 }
 
 // Share of --accent mixed into a pill's own background, e.g. 10 for a 10% tint.
@@ -278,5 +279,60 @@ test('hero panel theme is resolved before first paint', () => {
     });
     assert.equal(attrs['data-panel-theme'], expected, `stored=${stored} osDark=${osDark}`);
     assert.deepEqual(pressed.find(([, x]) => x === 'true')?.[0], expected);
+  }
+});
+
+test('privacy page small-text pairs meet 4.5:1 across all themes', () => {
+  const privacyPairs = [
+    ['.policy-meta', '--text-tertiary', '--surface-app', false],
+    ['.policy-meta strong', '--text-primary', '--surface-app', false],
+    ['.policy-kicker', '--accent-text', '--surface-app', false],
+    ['.summary-card p', '--text-secondary', '--surface-card', false],
+    ['.summary-label', '--text-tertiary', '--surface-card', false],
+    ['.toc-link', '--text-secondary', '--surface-card', false],
+    ['.policy-section p', '--text-secondary', '--surface-card', false],
+    ['.policy-section li', '--text-secondary', '--surface-card', false],
+    ['.policy-note', '--text-secondary', '--surface-app', true],
+    ['.policy-table th', '--text-tertiary', '--surface-card', true],
+    ['.policy-table td', '--text-secondary', '--surface-card', false],
+    ['.policy-table .field-name', '--text-primary', '--surface-card', false],
+    ['.badge-enc', '--accent-text', '--surface-card', false],
+    ['.badge-plain', '--text-secondary', '--surface-card', true],
+    ['.inline-link', '--accent-text', '--surface-card', false],
+    ['.foot-note', '--text-tertiary', '--surface-app', false],
+    ['.foot-links a', '--text-secondary', '--surface-app', false],
+    ['.nav-links a', '--text-secondary', '--surface-card', false],
+  ];
+
+  for (const [selector, foreground, , selected] of privacyPairs) {
+    const body = style(selector, PRIVACY_HTML);
+    assert.ok(body.includes(`color: var(${foreground})`), `privacy ${selector} color`);
+    if (selected) assert.ok(body.includes('background: var(--surface-selection)'), `privacy ${selector} selection bg`);
+  }
+
+  for (const [selector, background] of [
+    ['body', '--surface-app'],
+    ['.summary-card', '--surface-card'],
+    ['.policy-section', '--surface-card'],
+    ['.toc-link', '--surface-card'],
+  ]) {
+    assert.ok(style(selector, PRIVACY_HTML).includes(`background: var(${background})`), `privacy ${selector} bg`);
+  }
+
+  for (const [theme, palette] of Object.entries(themeTokens())) {
+    const appBg = color(palette['--surface-app'], palette);
+    const segBg = over(color(palette['--surface-selection'], palette), appBg);
+    const inactiveRatio = contrast(color(palette['--text-secondary'], palette), segBg);
+    assert.ok(inactiveRatio >= 4.5, `privacy ${theme} .seg button: ${inactiveRatio.toFixed(6)}:1`);
+    const activeBg = color(palette['--surface-card'], palette);
+    const activeRatio = contrast(color(palette['--text-primary'], palette), activeBg);
+    assert.ok(activeRatio >= 4.5, `privacy ${theme} .seg button[aria-pressed=true]: ${activeRatio.toFixed(6)}:1`);
+
+    for (const [selector, foreground, background, selected] of privacyPairs) {
+      let surface = color(palette[background], palette);
+      if (selected) surface = over(color(palette['--surface-selection'], palette), surface);
+      const ratio = contrast(color(palette[foreground], palette), surface);
+      assert.ok(ratio >= 4.5, `privacy ${theme} ${selector}: ${ratio.toFixed(6)}:1`);
+    }
   }
 });

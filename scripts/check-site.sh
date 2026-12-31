@@ -11,6 +11,7 @@ fail() {
 }
 
 [ -f site/index.html ] || fail "site/index.html is missing"
+[ -f site/privacy/index.html ] || fail "site/privacy/index.html is missing"
 [ -f site/styles.css ] || fail "site/styles.css is missing"
 [ -f site/assets/gancho-mark.svg ] || fail "site/assets/gancho-mark.svg is missing"
 marketing_version="$(sed -nE 's/^[[:space:]]*MARKETING_VERSION:[[:space:]]*"?([^"[:space:]]+)"?.*/\1/p' project.yml | head -1)"
@@ -34,6 +35,16 @@ node scripts/generate-rss.mjs --include-untagged --output "$rss_tmp" >/dev/null 
 grep -q '<item>' "$rss_tmp" || fail "generated RSS feed has no items"
 grep -Fq 'type="application/rss+xml"' site/index.html || fail "site/index.html must declare the RSS alternate feed link"
 grep -Fq 'href="/rss.xml"' site/index.html || fail "site/index.html must link /rss.xml"
+grep -Fq 'href="/privacy"' site/index.html || fail "site/index.html must link /privacy"
+grep -qE '<html lang="(es|en)"' site/privacy/index.html || fail "site/privacy/index.html must declare a lang"
+grep -q 'data-lang=' site/privacy/index.html || fail "site/privacy/index.html must carry the bilingual data-lang marker"
+grep -qi '<title>gancho' site/privacy/index.html || fail "site/privacy/index.html must set a gancho title"
+grep -Fq 'SECURITY-MODEL.md' site/privacy/index.html || fail "site/privacy/index.html must link docs/SECURITY-MODEL.md"
+grep -Fq 'href="/"' site/privacy/index.html || fail "site/privacy/index.html must link back to /"
+! grep -Eiq '<script[^>]+polar' site/privacy/index.html \
+	|| fail "site/privacy/index.html must not embed a Polar script"
+! grep -Eiq '<script[^>]+src="https://challenges\.cloudflare\.com/turnstile' site/privacy/index.html \
+	|| fail "site/privacy/index.html must not eagerly load Turnstile"
 grep -Fq 'data-turnstile-site-key="__TURNSTILE_SITE_KEY__"' site/index.html \
 	|| fail "site/index.html must include the Turnstile site-key placeholder"
 grep -Fq '<div class="updates-card" id="updates">' site/index.html \
@@ -106,6 +117,28 @@ while IFS= read -r key; do
 done < <(grep -oE 'data-i18n-placeholder="[^"]+"' site/index.html \
 	| sed -E 's/data-i18n-placeholder="([^"]+)"/\1/' \
 	| sort -u)
+# Validate local asset/stylesheet references in site/privacy/index.html,
+# accepting both root-absolute (/styles.css, /assets/...) and parent-relative (../...) paths.
+while IFS= read -r ref; do
+	case "$ref" in
+		/*) resolved="site${ref}" ;;
+		../*) resolved="site/${ref#../}" ;;
+		*) resolved="site/privacy/${ref}" ;;
+	esac
+	[ -f "$resolved" ] || fail "site/privacy/index.html references missing ${ref} (${resolved})"
+done < <(
+	grep -oE '(src|href)="((/|\.\./)?(assets/[^"?]+|styles\.css))"' site/privacy/index.html \
+		| sed -E 's/^[^"]+"([^"]+)"$/\1/' \
+		| sort -u
+)
+for attr in data-i18n data-i18n-aria data-i18n-title data-i18n-placeholder; do
+	while IFS= read -r key; do
+		grep -Fq "\"${key}\":" site/privacy/index.html \
+			|| fail "site/privacy/index.html is missing the English translation for ${key} (${attr})"
+	done < <(grep -oE "${attr}=\"[^\"]+\"" site/privacy/index.html \
+		| sed -E "s/${attr}=\"([^\"]+)\"/\1/" \
+		| sort -u)
+done
 # XML feeds declare standard XML namespace URIs using http:// (Sparkle in
 # site/appcast.xml, Atom in site/rss.xml) — namespace identifiers, not network
 # fetches. Allow those two; reject any other http:// URL outside SVG namespaces.

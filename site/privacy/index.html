@@ -1,0 +1,695 @@
+<!DOCTYPE html>
+<html lang="es" data-theme="auto" data-lang="es">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>gancho — política de privacidad · privado por diseño</title>
+<meta name="description" content="Política de privacidad de gancho: almacenamiento local cifrado, vetos antes de leer el portapapeles, iCloud privado opcional, sin analítica y controles del usuario." />
+<meta name="theme-color" content="#f5f5f7" media="(prefers-color-scheme: light)" />
+<meta name="theme-color" content="#1c1c1e" media="(prefers-color-scheme: dark)" />
+<link rel="canonical" href="https://gancho.app/privacy" />
+<meta property="og:type" content="article" />
+<meta property="og:title" content="gancho — Privacy Policy" />
+<meta property="og:description" content="Local-first encrypted storage, capture vetoes before reading, optional private iCloud sync, zero analytics, and user controls." />
+<meta property="og:url" content="https://gancho.app/privacy" />
+<meta property="og:image" content="https://gancho.app/assets/v0.16.0-release.png" />
+<meta property="og:image:alt" content="Gancho v0.16.0 on macOS" />
+<meta name="twitter:card" content="summary_large_image" />
+<meta name="twitter:image" content="https://gancho.app/assets/v0.16.0-release.png" />
+<link rel="icon" href="/assets/gancho-mark.svg" type="image/svg+xml" />
+<link rel="alternate" type="application/rss+xml" title="Gancho Releases" href="/rss.xml" />
+<link rel="preload" href="/assets/fonts/instrument-serif-latin.woff2" as="font" type="font/woff2" crossorigin />
+<link rel="preload" href="/assets/fonts/geist-latin.woff2" as="font" type="font/woff2" crossorigin />
+<link rel="stylesheet" href="/styles.css" />
+<script data-theme-boot>
+(() => {
+  try {
+    const t = localStorage.getItem("gancho.site.theme");
+    if (t === "light" || t === "dark") document.documentElement.setAttribute("data-theme", t);
+  } catch (e) {}
+})();
+</script>
+<style>
+  *, *::before, *::after { box-sizing: border-box; }
+  html, body { margin: 0; }
+  html { scroll-behavior: smooth; scroll-padding-top: 96px; }
+  body {
+    font-family: var(--font-sans);
+    font-size-adjust: var(--xheight-sans);
+    color: var(--text-primary);
+    background: var(--surface-app);
+    -webkit-font-smoothing: antialiased;
+    line-height: 1.6;
+    transition: background var(--dur-normal) var(--ease-standard), color var(--dur-normal) var(--ease-standard);
+  }
+  a { color: inherit; text-decoration: none; }
+  ::selection { background: color-mix(in srgb, var(--accent) 28%, transparent); }
+  :focus-visible { outline: 2.5px solid var(--accent-text); outline-offset: 3px; border-radius: 6px; }
+
+  .skip-link {
+    position: fixed; top: 12px; left: 12px; z-index: 200; padding: 10px 16px; border-radius: var(--radius-md);
+    background: var(--accent); color: var(--text-on-accent); font-size: var(--text-title); font-weight: var(--weight-semibold);
+    box-shadow: var(--shadow-pop); transform: translateY(-140%); transition: transform var(--dur-fast) var(--ease-standard);
+  }
+  .skip-link:focus { transform: translateY(0); }
+
+  .wrap { max-width: 980px; margin: 0 auto; padding: 0 24px; }
+  .nav-wrap { max-width: 1160px; margin: 0 auto; padding: 0 24px; }
+
+  /* ---- NAV ---- */
+  header.nav { position: sticky; top: 0; z-index: 100; padding-top: 10px; }
+  .nav-inner {
+    margin: 0 auto; width: min(1160px, calc(100% - 48px)); padding: 9px 12px 9px 16px;
+    display: flex; align-items: center; gap: 12px;
+    background: var(--glass-tint); border: 1px solid var(--glass-stroke); border-radius: var(--radius-lg);
+    backdrop-filter: blur(var(--glass-blur)) saturate(180%); -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(180%);
+    box-shadow: var(--shadow-pop);
+  }
+  .brand { display: flex; align-items: center; gap: 9px; font-weight: var(--weight-bold); font-size: 18px; letter-spacing: -0.02em; color: var(--text-primary); flex: none; }
+  .brand .mark { width: 26px; height: 26px; color: var(--accent-text); flex: none; }
+  .nav-links { display: flex; align-items: center; gap: 4px; margin-left: 8px; }
+  .nav-links a {
+    padding: 7px 11px; border-radius: var(--radius-sm); font-size: var(--text-title); font-weight: var(--weight-medium);
+    color: var(--text-secondary); white-space: nowrap; transition: background var(--dur-fast), color var(--dur-fast);
+  }
+  .nav-links a:hover, .nav-links a[aria-current="page"] { color: var(--text-primary); background: var(--surface-selection); }
+  .nav-right { margin-left: auto; display: flex; align-items: center; gap: 10px; }
+  .nav-menu { display: contents; }
+  .nav-burger {
+    display: none; margin-left: auto; align-items: center; justify-content: center; width: 44px; height: 44px; flex: none;
+    border-radius: var(--radius-sm); border: 1px solid var(--hairline); background: var(--surface-card);
+    color: var(--text-primary); cursor: pointer; box-shadow: var(--shadow-card);
+  }
+  .nav-burger .burger-close { display: none; }
+
+  .seg { display: inline-flex; background: var(--surface-selection); border-radius: var(--radius-pill); padding: 3px; gap: 2px; }
+  .seg button {
+    border: none; background: transparent; font-family: inherit; font-size: var(--text-footnote); font-weight: var(--weight-semibold);
+    color: var(--text-secondary); height: 30px; min-width: 32px; padding: 0 9px; border-radius: var(--radius-pill);
+    cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+    transition: color var(--dur-fast), background var(--dur-fast);
+  }
+  .seg button:hover { color: var(--text-primary); }
+  .seg button[aria-pressed="true"] { background: var(--surface-card); color: var(--text-primary); box-shadow: var(--shadow-card); }
+  .seg button:focus-visible { outline-offset: 2px; border-radius: var(--radius-pill); }
+  .seg .ico { width: 15px; height: 15px; }
+
+  .btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 40px; padding: 0 18px;
+    border-radius: var(--radius-md); font-size: var(--text-title); font-weight: var(--weight-semibold);
+    cursor: pointer; border: 1px solid transparent; white-space: nowrap;
+    transition: transform var(--dur-fast) var(--ease-standard), background var(--dur-fast) var(--ease-standard), border-color var(--dur-fast);
+  }
+  .btn-sm { height: 36px; padding: 0 14px; font-size: var(--text-title); }
+  .btn-accent { background: var(--accent); color: var(--text-on-accent); box-shadow: 0 1px 0 rgba(0,0,0,0.06), 0 6px 18px color-mix(in srgb, var(--accent) 30%, transparent); }
+  .btn-accent:hover { background: var(--green-hover); }
+  .btn-ghost { background: var(--surface-card); color: var(--text-primary); border-color: var(--hairline); box-shadow: var(--shadow-card); }
+  .btn-ghost:hover { background: var(--surface-selection); }
+
+  /* ---- HERO ---- */
+  .policy-hero {
+    padding: 56px 0 32px;
+    background:
+      radial-gradient(75% 70% at 14% -10%, color-mix(in srgb, var(--accent) 14%, transparent) 0%, transparent 56%),
+      radial-gradient(65% 60% at 96% 0%, color-mix(in srgb, var(--kind-file) 10%, transparent) 0%, transparent 56%);
+  }
+  .policy-kicker {
+    display: inline-block; font-size: var(--text-footnote); font-weight: var(--weight-semibold);
+    letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent-text); margin: 0 0 12px;
+  }
+  .display {
+    font-family: var(--font-display); font-size-adjust: var(--xheight-display); font-weight: var(--weight-regular);
+    font-synthesis: none; text-wrap: balance; font-size: clamp(40px, 5.4vw, 66px); line-height: 1.02;
+    letter-spacing: -0.02em; margin: 0 0 16px;
+  }
+  .lede { font-size: clamp(16px, 1.7vw, 19px); line-height: 1.55; color: var(--text-secondary); margin: 0 0 22px; max-width: 64ch; }
+  .policy-meta {
+    display: flex; flex-wrap: wrap; gap: 10px 20px; align-items: center;
+    font-size: var(--text-footnote); color: var(--text-tertiary); margin-bottom: 22px;
+  }
+  .policy-meta strong { color: var(--text-primary); font-weight: var(--weight-semibold); }
+  .hero-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+
+  /* ---- SUMMARY STRIP ---- */
+  .summary-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin: 28px 0 24px; }
+  .summary-card {
+    background: var(--surface-card); border: 1px solid var(--hairline); border-radius: var(--radius-lg);
+    padding: 18px 20px; box-shadow: var(--shadow-card); min-width: 0;
+  }
+  .summary-label {
+    font-size: var(--text-footnote); font-weight: var(--weight-semibold); letter-spacing: 0.06em;
+    text-transform: uppercase; color: var(--text-tertiary); margin: 0 0 6px;
+  }
+  .summary-card h2 { font-size: var(--text-headline); font-weight: var(--weight-semibold); margin: 0 0 6px; color: var(--text-primary); }
+  .summary-card p { font-size: var(--text-body); line-height: 1.5; color: var(--text-secondary); margin: 0; }
+
+  /* ---- TOC ---- */
+  .toc { margin: 0 0 32px; }
+  .toc-list { display: flex; flex-wrap: wrap; gap: 8px; list-style: none; padding: 0; margin: 0; }
+  .toc-link {
+    display: inline-flex; align-items: center; padding: 7px 12px; border-radius: var(--radius-pill);
+    background: var(--surface-card); border: 1px solid var(--hairline); box-shadow: var(--shadow-card);
+    font-size: var(--text-footnote); font-weight: var(--weight-medium); color: var(--text-secondary);
+    transition: background var(--dur-fast), color var(--dur-fast), border-color var(--dur-fast);
+  }
+  .toc-link:hover { background: var(--surface-selection); color: var(--text-primary); }
+
+  /* ---- CONTENT ---- */
+  main { padding-bottom: 64px; }
+  .policy-stack { display: grid; gap: 18px; }
+  .policy-section {
+    background: var(--surface-card); border: 1px solid var(--hairline); border-radius: var(--radius-xl);
+    padding: 28px 30px; box-shadow: var(--shadow-card); scroll-margin-top: 92px; min-width: 0;
+  }
+  .policy-section h2 {
+    font-family: var(--font-display); font-size-adjust: var(--xheight-display); font-weight: var(--weight-regular);
+    font-size: clamp(26px, 3vw, 34px); line-height: 1.1; letter-spacing: -0.015em; margin: 0 0 14px; color: var(--text-primary);
+  }
+  .policy-section h3 {
+    font-size: var(--text-title); font-weight: var(--weight-semibold); margin: 20px 0 8px; color: var(--text-primary);
+  }
+  .policy-section p { font-size: var(--text-title); line-height: 1.62; color: var(--text-secondary); margin: 0 0 12px; max-width: 72ch; }
+  .policy-section p:last-child { margin-bottom: 0; }
+  .policy-section ul { margin: 0 0 12px; padding-left: 20px; display: grid; gap: 8px; max-width: 72ch; }
+  .policy-section ul:last-child { margin-bottom: 0; }
+  .policy-section li { font-size: var(--text-title); line-height: 1.58; color: var(--text-secondary); }
+  .policy-section li strong { color: var(--text-primary); font-weight: var(--weight-semibold); }
+  .policy-section code {
+    font-family: var(--font-mono); font-size: 0.9em; padding: 1px 6px; border-radius: 5px;
+    background: var(--surface-selection); color: var(--text-primary); overflow-wrap: anywhere;
+  }
+  .inline-link { color: var(--accent-text); text-decoration: underline; text-underline-offset: 3px; text-decoration-thickness: 1px; }
+  .inline-link:hover { text-decoration-thickness: 2px; }
+  .policy-note {
+    margin: 16px 0 0; padding: 14px 16px; border-radius: var(--radius-md);
+    background: var(--surface-selection); border: 1px solid var(--hairline);
+    font-size: var(--text-body); line-height: 1.55; color: var(--text-secondary);
+  }
+  .policy-note strong { color: var(--text-primary); font-weight: var(--weight-semibold); }
+
+  /* ---- TABLES ---- */
+  .table-wrap {
+    margin: 16px 0 14px; overflow-x: auto; -webkit-overflow-scrolling: touch;
+    border: 1px solid var(--hairline); border-radius: var(--radius-md); background: var(--surface-card);
+  }
+  .policy-table { width: 100%; border-collapse: collapse; min-width: 540px; font-size: var(--text-body); }
+  .policy-table th {
+    text-align: left; padding: 10px 14px; background: var(--surface-selection);
+    color: var(--text-tertiary); font-weight: var(--weight-semibold); font-size: var(--text-footnote);
+    letter-spacing: 0.04em; text-transform: uppercase; border-bottom: 1px solid var(--hairline);
+  }
+  .policy-table td {
+    padding: 11px 14px; border-bottom: 1px solid var(--hairline); color: var(--text-secondary);
+    vertical-align: top; line-height: 1.48;
+  }
+  .policy-table tbody tr:last-child td { border-bottom: 0; }
+  .policy-table .field-name { font-family: var(--font-mono); font-size: 12px; color: var(--text-primary); overflow-wrap: anywhere; }
+  .badge-enc, .badge-plain {
+    display: inline-flex; align-items: center; padding: 2px 8px; border-radius: var(--radius-pill);
+    font-size: var(--text-caption); font-weight: var(--weight-semibold); white-space: nowrap;
+  }
+  .badge-enc {
+    background: var(--surface-card); color: var(--accent-text);
+    border: 1px solid color-mix(in srgb, var(--accent-text) 38%, var(--hairline));
+  }
+  .badge-plain { background: var(--surface-selection); color: var(--text-secondary); border: 1px solid var(--hairline); }
+
+  /* ---- FOOTER ---- */
+  footer { border-top: 1px solid var(--hairline); padding: 40px 0 56px; }
+  .foot-grid { display: flex; flex-wrap: wrap; gap: 24px; justify-content: space-between; align-items: flex-start; }
+  .foot-note { font-size: var(--text-footnote); color: var(--text-tertiary); max-width: 34em; margin: 12px 0 0; line-height: 1.5; }
+  .foot-links { display: flex; flex-wrap: wrap; gap: 8px 22px; }
+  .foot-links a { font-size: var(--text-title); color: var(--text-secondary); transition: color var(--dur-fast); }
+  .foot-links a:hover { color: var(--text-primary); }
+
+  /* ---- RESPONSIVE ---- */
+  @media (max-width: 1040px) {
+    .nav-inner { position: relative; }
+    .nav-burger { display: inline-grid; place-items: center; }
+    .nav-burger svg { grid-area: 1 / 1; transition: opacity var(--dur-fast) var(--ease-standard), rotate var(--dur-normal) var(--ease-out); }
+    .nav-burger .burger-close { display: block; opacity: 0; rotate: -45deg; }
+    .nav-inner.open .nav-burger .burger-open { opacity: 0; rotate: 45deg; }
+    .nav-inner.open .nav-burger .burger-close { opacity: 1; rotate: 0deg; }
+    .nav-menu {
+      display: flex; visibility: hidden; opacity: 0; translate: 0 -8px; scale: 0.98; transform-origin: top center; pointer-events: none;
+      transition: opacity var(--dur-normal) var(--ease-standard), translate var(--dur-normal) var(--ease-out), scale var(--dur-normal) var(--ease-out), visibility 0s linear var(--dur-normal);
+      position: absolute; top: calc(100% + 9px); left: 0; right: 0;
+      flex-direction: column; align-items: stretch; gap: 7px; padding: 12px;
+      background: var(--surface-card); border: 1px solid var(--hairline); border-radius: var(--radius-lg);
+      box-shadow: var(--shadow-pop);
+    }
+    .nav-inner.open .nav-menu { visibility: visible; opacity: 1; translate: 0 0; scale: 1; pointer-events: auto; transition-delay: 0s; }
+    .nav-menu .nav-links { display: flex; flex-direction: column; align-items: stretch; gap: 1px; margin: 0; }
+    .nav-menu .nav-links a { padding: 11px 12px; font-size: var(--text-headline); border-radius: var(--radius-sm); min-height: 44px; display: flex; align-items: center; }
+    .nav-menu .nav-right { margin: 7px 0 0; flex-wrap: wrap; justify-content: space-between; gap: 10px; }
+    .nav-menu .nav-right .seg button { min-height: 40px; min-width: 40px; }
+    .nav-menu .nav-right .btn { flex: 1; justify-content: center; min-width: 140px; min-height: 44px; }
+  }
+  @media (max-width: 780px) {
+    .summary-grid { grid-template-columns: 1fr; }
+    .policy-hero { padding: 40px 0 24px; }
+    .policy-section { padding: 22px 20px; border-radius: var(--radius-lg); }
+  }
+  @media (max-width: 480px) {
+    .wrap, .nav-wrap { padding: 0 16px; }
+    .nav-inner { width: calc(100% - 32px); }
+    .hero-actions .btn { width: 100%; white-space: normal; height: auto; min-height: 44px; padding: 10px 14px; text-align: center; }
+    .policy-section { padding: 20px 16px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+    *, *::before, *::after { transition: none !important; animation: none !important; }
+  }
+  @media (forced-colors: active) {
+    .seg { border: 1px solid ButtonBorder; }
+    .seg button[aria-pressed="true"] { background: SelectedItem; color: SelectedItemText; }
+    .seg button:focus-visible { outline: 2px solid Highlight; outline-offset: 2px; }
+  }
+</style>
+</head>
+<body>
+<a class="skip-link" href="#main" data-i18n="skip">Saltar al contenido</a>
+
+<!-- ============ NAV ============ -->
+<header class="nav">
+  <div class="nav-inner" id="nav-inner">
+    <a class="brand" href="/">
+      <svg class="mark" viewBox="0 0 96 96" fill="none" aria-hidden="true"><circle cx="50" cy="24" r="8" stroke="currentColor" stroke-width="7"/><path d="M50 32 L50 57 A15 15 0 1 1 35 57 L31.5 47.5" stroke="currentColor" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      gancho
+    </a>
+    <button class="nav-burger" id="nav-burger" type="button" aria-label="Menú" data-i18n-aria="nav.menu" aria-controls="nav-menu" aria-expanded="false">
+      <svg class="burger-open" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+      <svg class="burger-close" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+    </button>
+    <div class="nav-menu" id="nav-menu">
+      <nav class="nav-links" aria-label="Principal" data-i18n-aria="nav.aria">
+        <a href="/privacy" aria-current="page" data-i18n="nav.privacy">Privacidad</a>
+        <a href="/#features" data-i18n="nav.features">Funciones</a>
+        <a href="/#pricing" data-i18n="nav.pricing">Precios</a>
+        <a href="/#changelog" data-i18n="nav.changelog">Novedades</a>
+      </nav>
+      <div class="nav-right">
+        <div class="seg" id="seg-theme" role="group" aria-label="Tema" data-i18n-aria="theme.aria">
+          <button type="button" data-theme-val="auto" title="Automático" data-i18n-title="theme.auto" aria-label="Tema automático" data-i18n-aria="theme.auto" aria-pressed="true"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 3v18"/><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor" stroke="none"/></svg></button>
+          <button type="button" data-theme-val="light" title="Claro" data-i18n-title="theme.light" aria-label="Tema claro" data-i18n-aria="theme.light" aria-pressed="false"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.4M12 19.1v2.4M2.5 12h2.4M19.1 12h2.4M5.4 5.4l1.7 1.7M16.9 16.9l1.7 1.7M18.6 5.4l-1.7 1.7M7.1 16.9l-1.7 1.7"/></svg></button>
+          <button type="button" data-theme-val="dark" title="Oscuro" data-i18n-title="theme.dark" aria-label="Tema oscuro" data-i18n-aria="theme.dark" aria-pressed="false"><svg class="ico" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4 7 7 0 1 0 20 14.5Z"/></svg></button>
+        </div>
+        <div class="seg" id="seg-lang" role="group" aria-label="Idioma" data-i18n-aria="lang.aria">
+          <button type="button" data-lang-val="es" aria-pressed="true">ES</button>
+          <button type="button" data-lang-val="en" aria-pressed="false">EN</button>
+        </div>
+        <a class="btn btn-accent btn-sm" href="https://github.com/johnny4young/gancho/releases/latest" data-i18n="nav.download">Descargar</a>
+      </div>
+    </div>
+  </div>
+</header>
+
+<!-- ============ HERO ============ -->
+<section class="policy-hero" id="top">
+  <div class="wrap">
+    <p class="policy-kicker" data-i18n="hero.kicker">Política de privacidad</p>
+    <h1 class="display" data-i18n="hero.title">Tu portapapeles es local. Sin analítica.</h1>
+    <p class="lede" data-i18n="hero.lede">Esta página explica qué lee gancho, cómo cifra y retiene tu historial, qué sale del dispositivo cuando activas una función opcional y cómo borrar o revocar todo.</p>
+    <div class="policy-meta">
+      <span><strong data-i18n="meta.updatedLabel">Última actualización:</strong> <span data-i18n="meta.updatedValue">31 de diciembre de 2026</span></span>
+      <span><strong data-i18n="meta.appliesLabel">Aplica a:</strong> <span data-i18n="meta.appliesValue">gancho (macOS, iOS, iPadOS) y gancho.app</span></span>
+      <span><strong data-i18n="meta.contactLabel">Contacto:</strong> <a class="inline-link" href="mailto:asesordeprogramacion@gmail.com">asesordeprogramacion@gmail.com</a></span>
+    </div>
+    <div class="hero-actions">
+      <a class="btn btn-accent" href="https://github.com/johnny4young/gancho/blob/main/docs/SECURITY-MODEL.md" data-i18n="hero.specCta">Leer especificación técnica</a>
+      <a class="btn btn-ghost" href="/" data-i18n="hero.homeCta">Volver a gancho.app</a>
+    </div>
+
+    <div class="summary-grid" aria-label="Resumen rápido" data-i18n-aria="summary.aria">
+      <div class="summary-card">
+        <p class="summary-label" data-i18n="sum1.label">Almacenamiento</p>
+        <h2 data-i18n="sum1.title">Cifrado local primero</h2>
+        <p data-i18n="sum1.body">SQLCipher 4, permisos <code>0700</code>/<code>0600</code> y archivos binarios sellados en tu propia cuenta del sistema operativo.</p>
+      </div>
+      <div class="summary-card">
+        <p class="summary-label" data-i18n="sum2.label">Analítica</p>
+        <h2 data-i18n="sum2.title">Sin analítica</h2>
+        <p data-i18n="sum2.body">No incluimos SDK de analítica ni enviamos eventos de uso. Los cinco manifiestos declaran cero datos recopilados.</p>
+      </div>
+      <div class="summary-card">
+        <p class="summary-label" data-i18n="sum3.label">Sincronización</p>
+        <h2 data-i18n="sum3.title">Solo iCloud privado opcional</h2>
+        <p data-i18n="sum3.body">Sin servidor intermediario de gancho. La sincronización requiere tu permiso por dispositivo y excluye secretos.</p>
+      </div>
+    </div>
+
+    <nav class="toc" aria-label="Contenido de la política" data-i18n-aria="toc.aria">
+      <ul class="toc-list">
+        <li><a class="toc-link" href="#summary" data-i18n="toc.summary">1. Alcance</a></li>
+        <li><a class="toc-link" href="#vetoes" data-i18n="toc.vetoes">2. Vetos de captura</a></li>
+        <li><a class="toc-link" href="#storage" data-i18n="toc.storage">3. Cifrado y retención</a></li>
+        <li><a class="toc-link" href="#icloud" data-i18n="toc.icloud">4. iCloud privado</a></li>
+        <li><a class="toc-link" href="#ai-mcp" data-i18n="toc.ai">5. IA, CLI/MCP y exportación</a></li>
+        <li><a class="toc-link" href="#analytics" data-i18n="toc.analytics">6. Sin analítica</a></li>
+        <li><a class="toc-link" href="#licensing" data-i18n="toc.licensing">7. Polar y Sparkle</a></li>
+        <li><a class="toc-link" href="#website" data-i18n="toc.website">8. Sitio web</a></li>
+        <li><a class="toc-link" href="#controls" data-i18n="toc.controls">9. Controles y contacto</a></li>
+      </ul>
+    </nav>
+  </div>
+</section>
+
+<!-- ============ BODY ============ -->
+<main id="main">
+  <div class="wrap policy-stack">
+
+    <section class="policy-section" id="summary">
+      <h2 data-i18n="s1.title">1. Resumen y alcance</h2>
+      <p data-i18n="s1.p1">gancho mantiene la captura y el reconocimiento en tu dispositivo, con sincronización opcional en tu base de datos privada de iCloud. No operamos un servidor intermediario de sincronización ni vendemos datos.</p>
+      <p data-i18n="s1.p2">No afirmamos que la app nunca use la red: la sincronización opcional de iCloud, la activación de licencias de descarga directa (Polar), las actualizaciones Sparkle (solo descarga directa), las exportaciones explícitas, el pegado de vuelta y los clientes MCP locales autorizados tienen límites claros que se detallan abajo. Los destinos autorizados aplican sus propias políticas de retención y red.</p>
+      <p data-i18n="s1.p3">La versión técnica completa para auditoría vive en <a class="inline-link" href="https://github.com/johnny4young/gancho/blob/main/docs/SECURITY-MODEL.md">docs/SECURITY-MODEL.md</a> en GitHub. Para reportar vulnerabilidades sin abrir un issue público, consulta <a class="inline-link" href="https://github.com/johnny4young/gancho/blob/main/SECURITY.md">SECURITY.md</a> o escribe a <a class="inline-link" href="mailto:asesordeprogramacion@gmail.com">asesordeprogramacion@gmail.com</a>.</p>
+    </section>
+
+    <section class="policy-section" id="vetoes">
+      <h2 data-i18n="s2.title">2. Vetos de captura (antes de leer el contenido)</h2>
+      <p data-i18n="s2.p1">Al detectar un cambio en el portapapeles, gancho inspecciona solo metadatos (<code>changeCount</code> y tipos declarados) antes de leer cualquier contenido.</p>
+      <ul>
+        <li data-i18n="s2.l1"><strong>Marcadores reservados:</strong> cualquier copia marcada con <code>org.nspasteboard.ConcealedType</code>, <code>org.nspasteboard.TransientType</code> u <code>org.nspasteboard.AutoGeneratedType</code> se descarta antes de leerse.</li>
+        <li data-i18n="s2.l2"><strong>Apps excluidas:</strong> una lista precargada de gestores de contraseñas y apps bancarias, más tu propia lista editable, bloquea la captura desde esas apps.</li>
+        <li data-i18n="s2.l3"><strong>Modo Privado y pantalla compartida:</strong> el Modo Privado oculta vistas previas en el panel y en el menú de la barra de menú en macOS, y pausa la captura. Al compartir pantalla la captura se pausa automáticamente.</li>
+        <li data-i18n="s2.l4"><strong>Estante del notch (macOS):</strong> desactivado por defecto. Al arrastrar, evalúa solo los tipos del arrastre sin monitor global de eventos; el contenido se lee únicamente al soltar, pasa los mismos vetos y vuelve a validarse tras cada espera antes de guardar o copiar. Los secretos nunca se archivan en un tablero y el texto reconocido con secretos nunca se copia.</li>
+        <li data-i18n="s2.l5"><strong>HUD de acciones al copiar (macOS):</strong> desactivado por defecto. Nunca aparece en Modo Privado, al compartir pantalla ni para clips sensibles o enmascarados; los códigos de un solo uso se muestran enmascarados con la acción Olvidar ahora.</li>
+        <li data-i18n="s2.l6"><strong>Pegado intencional en iOS:</strong> un gesto de pegado autoriza la lectura, pero mantiene intacto el veto sobre los marcadores reservados y omite elementos protegidos o ilegibles en pegados múltiples.</li>
+      </ul>
+    </section>
+
+    <section class="policy-section" id="storage">
+      <h2 data-i18n="s3.title">3. Almacenamiento cifrado local y retención</h2>
+      <ul>
+        <li data-i18n="s3.l1"><strong>Base de datos y archivos binarios:</strong> el historial se cifra localmente con SQLCipher 4 y los blobs binarios usan un sobre sellado compartido (<code>StoreContentKey</code> → <code>SealedEnvelope</code>). Los directorios del almacén aplican permisos <code>0700</code>; los archivos de base de datos (<code>gancho.sqlite</code>, <code>-wal</code>, <code>-shm</code>), blobs, miniaturas y estado de sincronización aplican <code>0600</code>.</li>
+        <li data-i18n="s3.l2"><strong>Borrado seguro en SQLite:</strong> las conexiones de escritura activan <code>PRAGMA secure_delete = ON</code> para sobrescribir los bytes de clips eliminados en lugar de dejarlos en páginas libres.</li>
+        <li data-i18n="s3.l3"><strong>Limpieza diferida del índice FTS5 y checkpoint:</strong> al borrar o editar un clip, sus palabras se marcan y el índice de búsqueda se fusiona en transacciones breves (uno o dos segundos en historiales típicos; unos 20 s para un índice de 138 MB en un Mac ocupado). Hasta que termina y se ejecuta el checkpoint, los bytes anteriores pueden seguir en el archivo principal o en tramas antiguas de <code>-wal</code> accesibles con la clave de la base de datos, aunque la búsqueda ya no devuelva el clip.</li>
+        <li data-i18n="s3.l4"><strong>Bandeja sellada de compartir en iOS:</strong> la extensión de compartir no abre la base de datos directamente; sella cada captura con <code>StoreContentKey</code> → <code>SealedEnvelope</code> y se niega a escribir en texto plano si la clave no está disponible. La app confirma cada archivo mediante un recibo durable sin contenido y solo poda recibos de más de 90 días cuando la bandeja está vacía.</li>
+        <li data-i18n="s3.l5"><strong>Expiración automática:</strong> los secretos detectados reciben vista previa enmascarada y expiran en 10 minutos. Los JWT sueltos sin fijar reciben 30 minutos por defecto (manteniendo <code>isSensitive = false</code> para permitir su decodificación local) y se extienden mientras estén fijados, en un tablero o como snippet. En macOS la purga corre cada 5 minutos; en iOS, al salir de la app y en actualizaciones en segundo plano según criterio del sistema. Entre purgas, las vistas y búsquedas ya ocultan filas vencidas.</li>
+      </ul>
+    </section>
+
+    <section class="policy-section" id="icloud">
+      <h2 data-i18n="s4.title">4. Sincronización opcional con iCloud privado</h2>
+      <p data-i18n="s4.p1">Pro habilita la sincronización, pero nunca la inicia por sí sola. Cada dispositivo requiere una respuesta explícita (<code>SyncOptIn</code>) en Ajustes › Privacidad (Mac) o en el Centro de Privacidad (iOS). Esa preferencia es local: no se sincroniza ni se exporta. Desactivarla detiene el motor y conserva tanto el historial local como lo que ya estaba en iCloud.</p>
+      <p data-i18n="s4.p2">La sincronización usa tu propia base de datos privada de CloudKit, sin ningún servidor intermediario de gancho. Las imágenes sincronizan su archivo de imagen, no el texto reconocido por OCR. Los secretos y los tipos enmascarados (<code>.secret</code>, <code>.creditCard</code>, <code>.jwt</code>) nunca se suben; cualquier copia enviada por una versión anterior se retira mediante una lápida (<em>tombstone</em>).</p>
+      <div class="table-wrap">
+        <table class="policy-table">
+          <thead>
+            <tr>
+              <th data-i18n="t.field">Campos</th>
+              <th data-i18n="t.place">Ubicación</th>
+              <th data-i18n="t.why">Propósito</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td class="field-name">contentText, title, preview, parts</td>
+              <td><span class="badge-enc" data-i18n="t.enc">Cifrado</span></td>
+              <td data-i18n="t.r1">Cuerpo del clip, título, vista previa y estructura de partes fusionadas (<code>encryptedValues</code>).</td>
+            </tr>
+            <tr>
+              <td class="field-name">encryptedContentHash, encryptedSourceDeviceName</td>
+              <td><span class="badge-enc" data-i18n="t.enc">Cifrado</span></td>
+              <td data-i18n="t.r2">Clave de deduplicación y nombre del dispositivo de origen; las versiones anteriores en texto plano ya no se escriben.</td>
+            </tr>
+            <tr>
+              <td class="field-name">contentAsset</td>
+              <td><span class="badge-enc" data-i18n="t.asset">CKAsset cifrado</span></td>
+              <td data-i18n="t.r3">Cargas binarias y texto mayor de 700 KB; CloudKit cifra el asset por defecto.</td>
+            </tr>
+            <tr>
+              <td class="field-name">kind, createdAt, updatedAt, lastUsedAt, expiresAt, sourceAppBundleID, isPinned, isSensitive, tags, boardIDs, contentTypeIdentifier</td>
+              <td><span class="badge-plain" data-i18n="t.plain">Metadatos</span></td>
+              <td data-i18n="t.r4">Ordenamiento, resolución de conflictos, pertenencia por UUID y tipos acotados; los nombres y emojis de tableros viajan cifrados en el registro <code>Board</code>.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="policy-note" data-i18n="s4.note"><strong>Detalle completo campo por campo:</strong> consulta la tabla canónica de <code>ClipRecordMapper</code> en <a class="inline-link" href="https://github.com/johnny4young/gancho/blob/main/docs/SECURITY-MODEL.md#sync-record-encrypted-vs-plain-field-by-field">docs/SECURITY-MODEL.md</a>.</p>
+    </section>
+
+    <section class="policy-section" id="ai-mcp">
+      <h2 data-i18n="s5.title">5. Inteligencia en el dispositivo, CLI/MCP local y exportaciones</h2>
+      <ul>
+        <li data-i18n="s5.l1"><strong>Clasificación, OCR y redacción:</strong> los niveles 0 y 1 (clasificación determinista, OCR, embeddings y redacción mediante <code>ModelInputSanitizer</code>) se ejecutan en el dispositivo. La IA externa o Private Cloud Compute (nivel 2) es opcional por acción y viene desactivada por defecto.</li>
+        <li data-i18n="s5.l2"><strong>Traducción local:</strong> usa Apple Translation si el par de idiomas ya está instalado o el modelo local en caso contrario; ambos reciben texto con secretos redactados y gancho nunca descarga paquetes de idiomas por su cuenta.</li>
+        <li data-i18n="s5.l3"><strong>Índice curado de Spotlight:</strong> solo indexa snippets y clips fijados (nunca historial sin curar, secretos, tipos enmascarados ni clips con expiración). Desactivar el ajuste elimina el dominio de gancho.</li>
+        <li data-i18n="s5.l4"><strong>Acceso local por CLI/MCP:</strong> cada cliente autorizado requiere un permiso explícito, acotado por tablero/tiempo, con expiración y revocable desde Ajustes › Integraciones. Los clips sensibles quedan excluidos y el registro de auditoría no guarda contenido ni IDs de clips. Cada lectura que devuelve clips o pines enciende un punto en la barra de menú y un HUD con Revocar; los bytes ya entregados a un cliente autorizado no pueden retirarse.</li>
+        <li data-i18n="s5.l5"><strong>Exportaciones y pegado de vuelta:</strong> JSON, CSV, archivos de respaldo y pegado hacia otras apps son acciones iniciadas por ti. Por defecto excluyen clips sensibles y tipos enmascarados; una exportación completa explícita queda bajo tu control.</li>
+      </ul>
+    </section>
+
+    <section class="policy-section" id="analytics">
+      <h2 data-i18n="s6.title">6. Sin analítica, contadores solo locales y diagnósticos</h2>
+      <p data-i18n="s6.p1"><strong>No analytics / Sin analítica:</strong> gancho no enlaza ningún SDK de analítica ni registra o envía eventos de uso. Los cinco manifiestos de privacidad (<code>GanchoMac</code>, <code>GanchoiOS</code>, <code>GanchoKeyboard</code>, <code>GanchoShare</code> y <code>GanchoWidgets</code>) declaran <code>NSPrivacyTracking = false</code> y <code>NSPrivacyCollectedDataTypes = []</code>.</p>
+      <ul>
+        <li data-i18n="s6.l1"><strong>Limpieza de analítica heredada (<code>LegacyAnalyticsCleanup</code>):</strong> las versiones hasta <code>v0.15.0</code> incluyeron TelemetryDeck para diagnósticos sin contenido (activo por defecto hasta <code>v0.5.0</code> y desactivado hasta consentimiento explícito desde <code>v0.6.0</code>). Desde <code>v0.16.0</code> fue eliminado por completo; al arrancar, <code>LegacyAnalyticsCleanup</code> borra las preferencias guardadas, la suite del SDK y las señales pendientes de gancho en <code>telemetrysignalcache</code>. Los eventos ya entregados al proveedor no pueden retirarse desde la app.</li>
+        <li data-i18n="s6.l2"><strong>Recibo privado de actividad (<code>clip_app_stats</code>):</strong> guarda solo un identificador de bundle acotado, día UTC y contadores enteros de captura, reutilización, omisión, protección y expiración. Permanece 13 meses en el dispositivo, nunca se sincroniza ni exporta y se borra de forma independiente en el Centro de Privacidad.</li>
+        <li data-i18n="s6.l3"><strong>A continuación / Up next (<code>paste_event</code>):</strong> desactivado por defecto. Guarda únicamente ID del clip, app destino y marca de tiempo durante 30 días en el dispositivo; omite secretos y tipos enmascarados, nunca se sincroniza ni exporta y se borra al desactivar la función.</li>
+        <li data-i18n="s6.l4"><strong>Registro de diagnóstico en memoria (<code>DiagnosticLog</code>):</strong> conserva categoría, mensaje operativo fijo y hora — nunca texto del portapapeles. Tiene tope en memoria, no se persiste ni se sube automáticamente.</li>
+      </ul>
+    </section>
+
+    <section class="policy-section" id="licensing">
+      <h2 data-i18n="s7.title">7. Licencias Polar y actualizaciones Sparkle (solo descarga directa)</h2>
+      <ul>
+        <li data-i18n="s7.l1"><strong>Activación en Polar:</strong> <code>/activate</code> envía únicamente la clave de licencia y una etiqueta anónima aleatoria (<code>"Gancho Mac · XXXX"</code>) guardada junto al registro del Llavero; nunca envía <code>Host.current().localizedName</code> en activaciones nuevas.</li>
+        <li data-i18n="s7.l2"><strong>Validación y desactivación:</strong> <code>/validate</code> y <code>/deactivate</code> envían solo la clave y el <code>instance_id</code>. No hay secretos de pagos incrustados en la app.</li>
+        <li data-i18n="s7.l3"><strong>Sparkle:</strong> solo las compilaciones de descarga directa enlazan Sparkle para consultar el appcast firmado. Las compilaciones de App Store nunca incluyen Sparkle.</li>
+      </ul>
+    </section>
+
+    <section class="policy-section" id="website">
+      <h2 data-i18n="s8.title">8. Sitio web (gancho.app), avisos por correo y Turnstile</h2>
+      <ul>
+        <li data-i18n="s8.l1"><strong>Sin rastreadores web:</strong> <code>gancho.app</code> no carga analítica, píxeles publicitarios ni fuentes externas. El tema y el idioma se guardan únicamente en el navegador mediante <code>localStorage</code> (<code>gancho.site.theme</code> y <code>gancho.site.lang</code>).</li>
+        <li data-i18n="s8.l2"><strong>Avisos de lanzamiento:</strong> si te suscribes, tu correo se envía exclusivamente a <code>updates.johnny4young.dev</code> (operado por el mantenedor) para avisos de lanzamiento. Cada correo incluye un enlace para cancelar la suscripción.</li>
+        <li data-i18n="s8.l3"><strong>Cloudflare Turnstile:</strong> se carga de forma diferida solo al interactuar con el formulario de suscripción para evitar spam; nunca se ejecuta al cargar la página.</li>
+      </ul>
+    </section>
+
+    <section class="policy-section" id="controls">
+      <h2 data-i18n="s9.title">9. Tus controles y contacto</h2>
+      <ul>
+        <li data-i18n="s9.l1"><strong>Historial y almacén local:</strong> borra clips individuales, elimina todo el historial o exporta y elimina tu base de datos local en cualquier momento.</li>
+        <li data-i18n="s9.l2"><strong>Contadores y funciones opcionales:</strong> borra el recibo privado de actividad sin tocar tus clips, desactiva Up next (elimina <code>paste_event</code>) o desactiva Spotlight (elimina el dominio indexado).</li>
+        <li data-i18n="s9.l3"><strong>iCloud y agentes locales:</strong> apaga la sincronización iCloud por dispositivo, elimina los datos de gancho en tu iCloud desde Ajustes del sistema y revoca permisos MCP en Ajustes › Integraciones.</li>
+        <li data-i18n="s9.l4"><strong>Contacto de privacidad y seguridad:</strong> escribe a <a class="inline-link" href="mailto:asesordeprogramacion@gmail.com">asesordeprogramacion@gmail.com</a>. Confirmamos recepción de reportes de seguridad en un plazo de 72 horas (<a class="inline-link" href="https://github.com/johnny4young/gancho/blob/main/SECURITY.md">SECURITY.md</a>).</li>
+      </ul>
+    </section>
+
+  </div>
+</main>
+
+<!-- ============ FOOTER ============ -->
+<footer>
+  <div class="nav-wrap foot-grid">
+    <div>
+      <a class="brand" href="/">
+        <svg class="mark" viewBox="0 0 96 96" fill="none" aria-hidden="true"><circle cx="50" cy="24" r="8" stroke="currentColor" stroke-width="7"/><path d="M50 32 L50 57 A15 15 0 1 1 35 57 L31.5 47.5" stroke="currentColor" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        gancho
+      </a>
+      <p class="foot-note" data-i18n="foot.note">Código fuente disponible bajo FSL-1.1-MIT · versión pública 0.16. Sin analítica ni rastreadores publicitarios.</p>
+    </div>
+    <div class="foot-links">
+      <a href="/#privacy" data-i18n="foot.overview">Resumen de privacidad</a>
+      <a href="/privacy" aria-current="page" data-i18n="foot.privacy">Política de privacidad</a>
+      <a href="https://github.com/johnny4young/gancho/blob/main/docs/SECURITY-MODEL.md">SECURITY-MODEL.md</a>
+      <a href="https://github.com/johnny4young/gancho/blob/main/SECURITY.md">SECURITY.md</a>
+      <a href="https://github.com/johnny4young/gancho">GitHub</a>
+      <a href="/rss.xml">RSS</a>
+    </div>
+  </div>
+</footer>
+
+<script>
+  const I18N = {
+    en: {
+      "skip": "Skip to content",
+      "nav.aria": "Main navigation",
+      "nav.menu": "Menu",
+      "nav.privacy": "Privacy",
+      "nav.features": "Features",
+      "nav.pricing": "Pricing",
+      "nav.changelog": "Changelog",
+      "nav.download": "Download",
+      "theme.aria": "Theme",
+      "theme.auto": "Auto theme",
+      "theme.light": "Light theme",
+      "theme.dark": "Dark theme",
+      "lang.aria": "Language",
+      "hero.kicker": "Privacy policy",
+      "hero.title": "Your clipboard stays local. No analytics.",
+      "hero.lede": "This page explains what gancho reads, how it encrypts and retains your history, what leaves your device when you enable an optional feature, and how to delete or revoke everything.",
+      "meta.updatedLabel": "Last updated:",
+      "meta.updatedValue": "December 31, 2026",
+      "meta.appliesLabel": "Applies to:",
+      "meta.appliesValue": "gancho (macOS, iOS, iPadOS) and gancho.app",
+      "meta.contactLabel": "Contact:",
+      "hero.specCta": "Read technical spec",
+      "hero.homeCta": "Back to gancho.app",
+      "summary.aria": "Quick summary",
+      "sum1.label": "Storage",
+      "sum1.title": "Encrypted locally first",
+      "sum1.body": "SQLCipher 4, <code>0700</code>/<code>0600</code> file permissions, and sealed binary blobs inside your own OS user account.",
+      "sum2.label": "Analytics",
+      "sum2.title": "No analytics",
+      "sum2.body": "No analytics SDK is linked and no usage events are sent. All five privacy manifests declare zero collected data.",
+      "sum3.label": "Sync",
+      "sum3.title": "Optional private iCloud only",
+      "sum3.body": "No gancho intermediary server. Sync requires your per-device opt-in and excludes secrets.",
+      "toc.aria": "Policy sections",
+      "toc.summary": "1. Scope",
+      "toc.vetoes": "2. Capture vetoes",
+      "toc.storage": "3. Encryption & retention",
+      "toc.icloud": "4. Private iCloud",
+      "toc.ai": "5. AI, CLI/MCP & export",
+      "toc.analytics": "6. No analytics",
+      "toc.licensing": "7. Polar & Sparkle",
+      "toc.website": "8. Website",
+      "toc.controls": "9. Controls & contact",
+      "s1.title": "1. Summary and scope",
+      "s1.p1": "gancho keeps capture and recognition on your device, with optional sync to your private iCloud database. We operate no intermediary sync server and do not sell data.",
+      "s1.p2": "We do not claim the app never uses the network: optional iCloud sync, direct-download licensing (Polar), Sparkle updates (direct download only), explicit exports, paste-back, and authorized local MCP clients all have defined boundaries detailed below. Authorized destinations apply their own retention and network behavior.",
+      "s1.p3": "The full technical specification for auditing lives in <a class=\"inline-link\" href=\"https://github.com/johnny4young/gancho/blob/main/docs/SECURITY-MODEL.md\">docs/SECURITY-MODEL.md</a> on GitHub. To report a vulnerability without opening a public issue, see <a class=\"inline-link\" href=\"https://github.com/johnny4young/gancho/blob/main/SECURITY.md\">SECURITY.md</a> or email <a class=\"inline-link\" href=\"mailto:asesordeprogramacion@gmail.com\">asesordeprogramacion@gmail.com</a>.",
+      "s2.title": "2. Capture vetoes (before content is read)",
+      "s2.p1": "When the pasteboard changes, gancho inspects metadata only (<code>changeCount</code> and declared types) before reading any content.",
+      "s2.l1": "<strong>Reserved markers:</strong> any copy carrying <code>org.nspasteboard.ConcealedType</code>, <code>org.nspasteboard.TransientType</code>, or <code>org.nspasteboard.AutoGeneratedType</code> is dropped before being read.",
+      "s2.l2": "<strong>Excluded apps:</strong> a preloaded denylist of password managers and banking apps, plus your own editable list, blocks capture from those apps.",
+      "s2.l3": "<strong>Private Mode and screen sharing:</strong> Private Mode hides previews in the panel and macOS menu-bar menu and pauses capture. Screen sharing automatically pauses capture.",
+      "s2.l4": "<strong>Notch shelf (macOS):</strong> off by default. While dragging, it inspects drag type metadata only with no global event monitor; content is read only on drop, runs through the same vetoes, and is re-checked after every await before saving or copying. Secrets are never filed on a board, and recognized secret text is never copied.",
+      "s2.l5": "<strong>Copy-time action HUD (macOS):</strong> off by default. Never appears in Private Mode, while sharing the screen, or for sensitive or masked clips; one-time codes appear masked with Forget now.",
+      "s2.l6": "<strong>Intentional iOS paste gestures:</strong> a paste gesture authorizes a read, not an exception to reserved markers, and skips protected or unreadable items in multi-item pastes.",
+      "s3.title": "3. Local encrypted storage and retention",
+      "s3.l1": "<strong>Database and binary blobs:</strong> history is encrypted locally with SQLCipher 4 and binary blobs use the shared sealed envelope (<code>StoreContentKey</code> → <code>SealedEnvelope</code>). Store directories enforce <code>0700</code> permissions; database (<code>gancho.sqlite</code>, <code>-wal</code>, <code>-shm</code>), blob, thumbnail, and sync-state files enforce <code>0600</code>.",
+      "s3.l2": "<strong>SQLite secure delete:</strong> writable SQLite connections enable <code>PRAGMA secure_delete = ON</code> so deleted clip bytes are overwritten instead of lingering in freelist pages.",
+      "s3.l3": "<strong>Deferred FTS5 scrub and checkpoint:</strong> deleting or editing a clip marks its words and merges the search index in short transactions (a second or two for typical histories; about 20 s for a 138 MB index on a busy Mac). Until the merge and checkpoint finish, earlier bytes may remain in the main file or older <code>-wal</code> frames readable with the database key, although search no longer returns the clip.",
+      "s3.l4": "<strong>Sealed iOS share inbox:</strong> the share extension does not open the store directly; it seals captures with <code>StoreContentKey</code> → <code>SealedEnvelope</code> and refuses to write plaintext if the key is unavailable. The app acknowledges each file with a content-free durable receipt and prunes receipts older than 90 days only when the inbox is empty.",
+      "s3.l5": "<strong>Automatic expiry:</strong> detected secrets receive a masked preview and expire after 10 minutes. Unpinned bare JWTs default to 30 minutes (keeping <code>isSensitive = false</code> so local Decode JWT stays usable) and are retained while pinned, on a board, or promoted to a snippet. macOS purges every 5 minutes; iOS purges on leaving the app and opportunistic background refresh granted at the OS's discretion. Between purges, views and searches already hide expired rows.",
+      "s4.title": "4. Optional private iCloud sync",
+      "s4.p1": "Pro makes sync available; it never starts it automatically. Each device requires an explicit opt-in (<code>SyncOptIn</code>) in Settings › Privacy (Mac) or the Privacy Center (iOS). That answer stays local: it does not sync or export. Turning it off stops the engine and keeps both local history and data already in iCloud.",
+      "s4.p2": "Sync uses your own CloudKit private database with no gancho intermediary server. Image clips sync their image, not OCR text recognized from it. Secrets and masked kinds (<code>.secret</code>, <code>.creditCard</code>, <code>.jwt</code>) never upload; legacy copies sent by older versions are retracted via tombstone.",
+      "t.field": "Fields",
+      "t.place": "Placement",
+      "t.why": "Purpose",
+      "t.enc": "Encrypted",
+      "t.asset": "Encrypted CKAsset",
+      "t.plain": "Metadata",
+      "t.r1": "Clip body, title, preview, and merged-part layout (<code>encryptedValues</code>).",
+      "t.r2": "Deduplication key and source device name; legacy plain fields are no longer written.",
+      "t.r3": "Binary payloads and text over 700 KB; CloudKit encrypts assets by default.",
+      "t.r4": "Ordering, conflict resolution, UUID membership, and bounded type tokens; board names and emoji ride encrypted on the <code>Board</code> record.",
+      "s4.note": "<strong>Full field-by-field table:</strong> see the canonical <code>ClipRecordMapper</code> table in <a class=\"inline-link\" href=\"https://github.com/johnny4young/gancho/blob/main/docs/SECURITY-MODEL.md#sync-record-encrypted-vs-plain-field-by-field\">docs/SECURITY-MODEL.md</a>.",
+      "s5.title": "5. On-device intelligence, local CLI/MCP, and exports",
+      "s5.l1": "<strong>Classification, OCR, and redaction:</strong> tiers 0 and 1 (deterministic classification, OCR, embeddings, and PII redaction via <code>ModelInputSanitizer</code>) run on-device. External AI or Private Cloud Compute (tier 2) is per-action opt-in and off by default.",
+      "s5.l2": "<strong>Local translation:</strong> uses Apple Translation when the language pair is already installed, or the on-device model otherwise; both receive secret-redacted text and gancho never downloads language assets itself.",
+      "s5.l3": "<strong>Curated Spotlight index:</strong> indexes snippets and pinned clips only (never raw history, secrets, masked kinds, or expiring clips). Disabling the setting removes gancho's domain.",
+      "s5.l4": "<strong>Local CLI/MCP access:</strong> every client requires an explicit, board/time-scoped, expiring, revocable grant in Settings › Integrations. Sensitive clips stay excluded and the ledger stores no clip IDs or content. Each read returning clips or pins lights a menu-bar dot and shows a HUD with Revoke; bytes already delivered to an authorized client cannot be retracted.",
+      "s5.l5": "<strong>Exports and paste-back:</strong> JSON, CSV, backup archives, and paste-back to other apps are user-initiated actions. Sensitive and masked kinds are excluded by default; an explicit full export remains under your control.",
+      "s6.title": "6. No analytics, local-only counters, and diagnostics",
+      "s6.p1": "<strong>No analytics:</strong> gancho links no analytics SDK and records or sends no usage events. All five privacy manifests (<code>GanchoMac</code>, <code>GanchoiOS</code>, <code>GanchoKeyboard</code>, <code>GanchoShare</code>, and <code>GanchoWidgets</code>) declare <code>NSPrivacyTracking = false</code> and <code>NSPrivacyCollectedDataTypes = []</code>.",
+      "s6.l1": "<strong>Legacy analytics cleanup (<code>LegacyAnalyticsCleanup</code>):</strong> versions up to <code>v0.15.0</code> bundled TelemetryDeck for content-free diagnostics (on by default through <code>v0.5.0</code>, off until explicit consent from <code>v0.6.0</code>). It was completely removed in <code>v0.16.0</code>; on launch, <code>LegacyAnalyticsCleanup</code> deletes leftover preferences, the SDK defaults suite, and unsent gancho signals in <code>telemetrysignalcache</code>. Events already delivered to the provider cannot be recalled by the app.",
+      "s6.l2": "<strong>Private activity receipt (<code>clip_app_stats</code>):</strong> stores a bounded bundle ID, UTC day, and integer capture, reuse, skip, protection, and expiry counters only. Kept for a rolling 13 months on the device, never synced or exported, and clearable independently in the Privacy Center.",
+      "s6.l3": "<strong>Up next (<code>paste_event</code>):</strong> off by default. Stores clip ID, target app bundle ID, and timestamp for a rolling 30 days on the device; skips secrets and masked kinds, never syncs or exports, and is erased when turned off.",
+      "s6.l4": "<strong>In-memory diagnostic log (<code>DiagnosticLog</code>):</strong> stores category, fixed operational message, and timestamp only — never clipboard text. Capped in memory, never persisted or uploaded automatically.",
+      "s7.title": "7. Polar licensing and Sparkle updates (direct download only)",
+      "s7.l1": "<strong>Polar activation:</strong> <code>/activate</code> sends only the license key and a random anonymous label (<code>\"Gancho Mac · XXXX\"</code>) stored beside the Keychain entry; <code>Host.current().localizedName</code> is never sent for new activations.",
+      "s7.l2": "<strong>Validation and deactivation:</strong> <code>/validate</code> and <code>/deactivate</code> send only the license key and <code>instance_id</code>. No payments secret is embedded in the app.",
+      "s7.l3": "<strong>Sparkle:</strong> only direct-download builds link Sparkle to check the signed appcast. App Store builds never include Sparkle.",
+      "s8.title": "8. Website (gancho.app), email signup, and Turnstile",
+      "s8.l1": "<strong>No site trackers:</strong> <code>gancho.app</code> loads no analytics, ad pixels, or external fonts. Theme and language choices stay in your browser via <code>localStorage</code> (<code>gancho.site.theme</code> and <code>gancho.site.lang</code>).",
+      "s8.l2": "<strong>Release updates:</strong> if you subscribe, your email goes solely to <code>updates.johnny4young.dev</code> (run by the maintainer) for release notifications. Every email includes an unsubscribe link.",
+      "s8.l3": "<strong>Cloudflare Turnstile:</strong> loads lazily only when you interact with the signup form to prevent spam; it never runs on page load.",
+      "s9.title": "9. Your controls and contact",
+      "s9.l1": "<strong>History and local store:</strong> delete individual clips, clear all history, or export and remove your local database at any time.",
+      "s9.l2": "<strong>Counters and optional features:</strong> clear the private activity receipt without touching clips, turn off Up next (erases <code>paste_event</code>), or disable Spotlight (removes the indexed domain).",
+      "s9.l3": "<strong>iCloud and local agents:</strong> turn off iCloud sync per device, delete gancho's iCloud data from system Settings, and revoke MCP grants in Settings › Integrations.",
+      "s9.l4": "<strong>Privacy and security contact:</strong> email <a class=\"inline-link\" href=\"mailto:asesordeprogramacion@gmail.com\">asesordeprogramacion@gmail.com</a>. Security reports are acknowledged within 72 hours (<a class=\"inline-link\" href=\"https://github.com/johnny4young/gancho/blob/main/SECURITY.md\">SECURITY.md</a>).",
+      "foot.note": "Source-available under FSL-1.1-MIT · public v0.16. No analytics or ad trackers.",
+      "foot.overview": "Privacy overview",
+      "foot.privacy": "Privacy policy"
+    }
+  };
+
+  const PAGE_META = {
+    es: {
+      title: document.title,
+      desc: document.querySelector('meta[name="description"]')?.getAttribute("content") || ""
+    },
+    en: {
+      title: "gancho — privacy policy · private by design",
+      desc: "gancho privacy policy: local encrypted storage, capture vetoes before reading, optional private iCloud sync, zero analytics, and user controls."
+    }
+  };
+
+  const html = document.documentElement;
+  const LS_THEME = "gancho.site.theme", LS_LANG = "gancho.site.lang";
+  const ES = {};
+  document.querySelectorAll("[data-i18n]").forEach(el => { ES[el.getAttribute("data-i18n")] = el.innerHTML; });
+
+  function applyLang(lang) {
+    const next = lang === "en" ? "en" : "es";
+    document.querySelectorAll("[data-i18n]").forEach(el => {
+      const k = el.getAttribute("data-i18n");
+      const v = next === "en" ? (I18N.en[k] ?? ES[k]) : ES[k];
+      if (v != null) el.innerHTML = v;
+    });
+    document.querySelectorAll("[data-i18n-aria]").forEach(el => {
+      const k = el.getAttribute("data-i18n-aria");
+      if (!el.dataset.esAria) el.dataset.esAria = el.getAttribute("aria-label") || "";
+      el.setAttribute("aria-label", next === "en" ? (I18N.en[k] || el.dataset.esAria) : el.dataset.esAria);
+    });
+    document.querySelectorAll("[data-i18n-title]").forEach(el => {
+      const k = el.getAttribute("data-i18n-title");
+      if (!el.dataset.esTitle) el.dataset.esTitle = el.getAttribute("title") || "";
+      el.setAttribute("title", next === "en" ? (I18N.en[k] || el.dataset.esTitle) : el.dataset.esTitle);
+    });
+    const meta = PAGE_META[next] || PAGE_META.es;
+    document.title = meta.title;
+    document.querySelector('meta[name="description"]')?.setAttribute("content", meta.desc);
+    html.setAttribute("lang", next);
+    html.setAttribute("data-lang", next);
+    document.querySelectorAll("#seg-lang button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.langVal === next)));
+    try { localStorage.setItem(LS_LANG, next); } catch (e) {}
+  }
+
+  function applyTheme(theme) {
+    const next = (theme === "light" || theme === "dark") ? theme : "auto";
+    if (next === "auto") html.removeAttribute("data-theme"); else html.setAttribute("data-theme", next);
+    const dark = next === "dark" || (next === "auto" && window.matchMedia("(prefers-color-scheme: dark)").matches);
+    document.querySelectorAll('meta[name="theme-color"]').forEach(tc => { tc.content = dark ? "#1c1c1e" : "#f5f5f7"; });
+    document.querySelectorAll("#seg-theme button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.themeVal === next)));
+    try { localStorage.setItem(LS_THEME, next); } catch (e) {}
+  }
+
+  document.getElementById("seg-theme").addEventListener("click", e => {
+    const b = e.target.closest("button");
+    if (b) applyTheme(b.dataset.themeVal);
+  });
+  document.getElementById("seg-lang").addEventListener("click", e => {
+    const b = e.target.closest("button");
+    if (b) applyLang(b.dataset.langVal);
+  });
+  window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
+    if (!html.hasAttribute("data-theme")) applyTheme("auto");
+  });
+
+  const navInner = document.getElementById("nav-inner");
+  const navBurger = document.getElementById("nav-burger");
+  navBurger?.addEventListener("click", () => {
+    const open = navInner.classList.toggle("open");
+    navBurger.setAttribute("aria-expanded", String(open));
+  });
+  document.querySelectorAll(".nav-links a").forEach(a => a.addEventListener("click", () => {
+    navInner.classList.remove("open");
+    navBurger?.setAttribute("aria-expanded", "false");
+  }));
+
+  let t = "auto", l = "es";
+  try { t = localStorage.getItem(LS_THEME) || "auto"; l = localStorage.getItem(LS_LANG) || "es"; } catch (e) {}
+  applyTheme(t);
+  applyLang(l);
+</script>
+</body>
+</html>
