@@ -21,14 +21,12 @@ struct LicenseActivationTests {
     private static func makeValidator(
         transport: @escaping PolarValidator.Transport,
         organizationID: String? = testOrgID,
-        expectedBenefitID: String? = testBenefitID,
-        now: @escaping @Sendable () -> Date = { Date(timeIntervalSince1970: 1_770_000_000) }
+        expectedBenefitID: String? = testBenefitID
     ) -> PolarValidator {
         PolarValidator(
             organizationID: organizationID,
             expectedBenefitID: expectedBenefitID,
-            transport: transport,
-            now: now)
+            transport: transport)
     }
 
     private static let activatedJSON =
@@ -69,7 +67,7 @@ struct LicenseActivationTests {
     func activated() async {
         let validator = Self.makeValidator(transport: Self.transport(Self.activatedJSON))
         let result = await validator.activate(licenseKey: "K-1", instanceName: "Mac")
-        #expect(result == .confirmed(instanceID: "inst-42"))
+        #expect(result == .confirmed(instanceID: "inst-42", updatesUntil: .set(nil)))
     }
 
     @Test("Missing Polar org or benefit pins fail closed on activation and keep grace on validate")
@@ -277,17 +275,27 @@ struct LicenseActivationTests {
         }
     }
 
-    @Test("Revoked, disabled, or expired keys reject on validate")
-    func explicitRevokedOrExpiredRejects() async {
+    @Test("Revoked and disabled keys reject on validate and activate")
+    func explicitRevokedOrDisabledRejects() async {
         for json in [
             #"{"id":"lk-1","organization_id":"\#(Self.testOrgID)","benefit_id":"\#(Self.testBenefitID)","status":"revoked"}"#,
-            #"{"id":"lk-1","organization_id":"\#(Self.testOrgID)","benefit_id":"\#(Self.testBenefitID)","status":"disabled"}"#,
-            #"{"id":"lk-1","organization_id":"\#(Self.testOrgID)","benefit_id":"\#(Self.testBenefitID)","status":"granted","expires_at":"2020-01-01T00:00:00Z"}"#
+            #"{"id":"lk-1","organization_id":"\#(Self.testOrgID)","benefit_id":"\#(Self.testBenefitID)","status":"disabled"}"#
         ] {
             let validator = Self.makeValidator(transport: Self.transport(json))
             guard case .rejected = await validator.validate(licenseKey: "K", instanceID: "i-1")
             else {
-                Issue.record("revoked/disabled/expired payload \(json) must reject")
+                Issue.record("revoked/disabled payload \(json) must reject on validate")
+                return
+            }
+        }
+        for json in [
+            #"{"id":"inst-42","license_key_id":"lk-1","license_key":{"id":"lk-1","organization_id":"\#(Self.testOrgID)","benefit_id":"\#(Self.testBenefitID)","status":"revoked"}}"#,
+            #"{"id":"inst-42","license_key_id":"lk-1","license_key":{"id":"lk-1","organization_id":"\#(Self.testOrgID)","benefit_id":"\#(Self.testBenefitID)","status":"disabled"}}"#
+        ] {
+            let validator = Self.makeValidator(transport: Self.transport(json))
+            guard case .rejected = await validator.activate(licenseKey: "K", instanceName: "Mac")
+            else {
+                Issue.record("revoked/disabled payload \(json) must reject on activate")
                 return
             }
         }
@@ -524,7 +532,7 @@ struct PolarValidatorHardeningTests {
             transport: Self.transport(Self.activatedJSON))
         #expect(
             await upperValidator.activate(licenseKey: "K-1", instanceName: "Mac")
-                == .confirmed(instanceID: "inst-42"))
+                == .confirmed(instanceID: "inst-42", updatesUntil: .set(nil)))
 
         final class Box: @unchecked Sendable { var paths: [String] = [] }
         let box = Box()

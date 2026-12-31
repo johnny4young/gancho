@@ -21,6 +21,7 @@ on:
       - "site/**"
       - "CHANGELOG.md"
       - "scripts/generate-rss.mjs"
+      - "scripts/inject-site-polar-checkout.py"
       - ".github/workflows/pages.yml"
   workflow_dispatch:
 
@@ -75,27 +76,19 @@ jobs:
 
       # Stage the landing WITHOUT the appcast: the appcast lives on GitHub Pages
       # (published by the Release workflow), not on the marketing domain.
+      # Guarded by CLOUDFLARE_API_TOKEN so forks without secrets skip cleanly
+      # while real deploys fail loudly if PUBLIC_POLAR_CHECKOUT_PRO is missing.
       - name: Stage landing
-        if: ${{ steps.gate.outputs.deploy == 'true' }}
+        if: ${{ steps.gate.outputs.deploy == 'true' && env.CLOUDFLARE_API_TOKEN != '' }}
         env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           PUBLIC_POLAR_CHECKOUT_PRO: ${{ vars.PUBLIC_POLAR_CHECKOUT_PRO }}
           PUBLIC_POLAR_CHECKOUT_MAC_BUNDLE: ${{ vars.PUBLIC_POLAR_CHECKOUT_MAC_BUNDLE }}
           PUBLIC_TURNSTILE_SITE_KEY: ${{ vars.PUBLIC_TURNSTILE_SITE_KEY }}
         run: |
           mkdir -p dist-web
           rsync -a --exclude appcast.xml site/ dist-web/
-          if [[ "${PUBLIC_POLAR_CHECKOUT_PRO:-}" == https://* ]]; then
-          python3 - <<'PY'
-          import html, os, pathlib, sys
-          p = pathlib.Path("dist-web/index.html")
-          src = p.read_text(encoding="utf-8")
-          old = 'data-polar-checkout href="https://github.com/johnny4young/gancho/releases/latest"'
-          if old not in src:
-              sys.exit("Expected Polar checkout placeholder not found in dist-web/index.html")
-          url = html.escape(os.environ["PUBLIC_POLAR_CHECKOUT_PRO"].strip(), quote=True)
-          p.write_text(src.replace(old, f'data-polar-checkout href="{url}"', 1), encoding="utf-8")
-          PY
-          fi
+          python3 scripts/inject-site-polar-checkout.py dist-web/index.html
           python3 - <<'PY'
           import html, os, pathlib, sys, urllib.parse
           p = pathlib.Path("dist-web/index.html")

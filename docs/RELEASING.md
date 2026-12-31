@@ -600,7 +600,7 @@ are configured.
 | `GANCHO_POLAR_ORGANIZATION_ID` | Polar organization ID injected into `Info.plist` during release DMG builds (`release.yml`) |
 | `GANCHO_POLAR_BENEFIT_ID` | Polar benefit ID injected into `Info.plist` during release DMG builds (`release.yml`) |
 | `GANCHO_POLAR_CHECKOUT_URL` | Polar checkout URL injected into `Info.plist` during release DMG builds (`release.yml`) |
-| `PUBLIC_POLAR_CHECKOUT_PRO` | Polar checkout link injected into `site/index.html` by `pages.yml` |
+| `PUBLIC_POLAR_CHECKOUT_PRO` | Required Polar checkout link injected into `site/index.html` by `pages.yml` (`pages.yml` fails Cloudflare Pages deploys when missing or not a valid `https://` URL) |
 | `PUBLIC_POLAR_CHECKOUT_MAC_BUNDLE` | Polar checkout link for the 3-app Mac bundle injected by `pages.yml` |
 | `PUBLIC_TURNSTILE_SITE_KEY` | Cloudflare Turnstile site key for the opt-in release-updates form (`pages.yml`) |
 
@@ -638,6 +638,16 @@ The lifecycle, all through the Polar Customer Portal License Keys API:
 Refunds and revocations therefore reach an install on its next due launch
 check. There is no Gancho-operated server: Polar, which already takes the
 money, is also the authority on who is entitled.
+
+The Polar license-key benefit **must** be configured with **no expiry** (verify
+both the live benefit and any already-issued keys in the Polar dashboard before
+releasing). Polar refuses new activations (`403 NotPermitted`) for expired keys,
+so a buyer reinstalling or moving Macs after expiry would be blocked. Gancho
+still treats Polar's `404` `"License key has expired."` validation response and
+any 2xx `expires_at` timestamp on a `granted` key as non-revoking (storing
+`updatesUntil` when provided), while refunds continue to revoke via
+`revoked`/`disabled`, HTTP `403`, or other Polar `ResourceNotFound` `404`
+responses (such as `"License key is no longer active."`).
 
 The accepted trade-off: with no signing key there is no cryptographic barrier
 against a user editing their own Keychain record to postpone the next check.

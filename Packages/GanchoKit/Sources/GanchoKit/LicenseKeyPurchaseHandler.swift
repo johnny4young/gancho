@@ -13,6 +13,8 @@ public final class LicenseKeyPurchaseHandler: PurchaseHandling {
     private let makeInstanceName: @Sendable () -> String
     private var cachedInstanceName: String?
     private let now: @Sendable () -> Date
+    private let diagnostics: DiagnosticLog?
+    private var recordedUnconfiguredDiagnostic = false
     /// Set when Polar revoked this license during this run. The record
     /// is cleared too, but a Keychain write can fail — and a revocation that
     /// only half-applied must still drop Pro, so the decision sticks for the
@@ -27,22 +29,26 @@ public final class LicenseKeyPurchaseHandler: PurchaseHandling {
         store: any LicenseTokenStore,
         activation: LicenseActivationService,
         makeInstanceName: @escaping @Sendable () -> String = { LicenseInstanceName.generate() },
-        now: @escaping @Sendable () -> Date = { Date() }
+        now: @escaping @Sendable () -> Date = { Date() },
+        diagnostics: DiagnosticLog? = nil
     ) {
         self.store = store
         self.activation = activation
         self.makeInstanceName = makeInstanceName
         self.now = now
+        self.diagnostics = diagnostics
     }
 
     convenience init(
         store: any LicenseTokenStore,
         activation: LicenseActivationService,
         instanceName: String,
-        now: @escaping @Sendable () -> Date = { Date() }
+        now: @escaping @Sendable () -> Date = { Date() },
+        diagnostics: DiagnosticLog? = nil
     ) {
         self.init(
-            store: store, activation: activation, makeInstanceName: { instanceName }, now: now)
+            store: store, activation: activation, makeInstanceName: { instanceName }, now: now,
+            diagnostics: diagnostics)
     }
 
     /// Anonymous instance label persisted for this Mac's active license, if
@@ -56,13 +62,15 @@ public final class LicenseKeyPurchaseHandler: PurchaseHandling {
         store: any LicenseTokenStore,
         authority: any LicenseAuthority,
         instanceName: String,
-        now: @escaping @Sendable () -> Date = { Date() }
+        now: @escaping @Sendable () -> Date = { Date() },
+        diagnostics: DiagnosticLog? = nil
     ) {
         self.init(
             store: store,
             activation: LicenseActivationService(authority: authority, now: now),
             instanceName: instanceName,
-            now: now)
+            now: now,
+            diagnostics: diagnostics)
     }
 
     /// Best-effort release of the slot a re-activation replaced.
@@ -92,7 +100,8 @@ public final class LicenseKeyPurchaseHandler: PurchaseHandling {
     /// "bought, but we haven't been able to confirm it lately".
     public var entitlement: LicenseEntitlement {
         LicenseEntitlementPolicy.entitlement(
-            for: storedRecord(), now: now(), activeProvider: activation.provider)
+            for: storedRecord(), now: now(), activeProvider: activation.provider,
+            isAuthorityConfigured: activation.isConfiguredForActivation)
     }
 
     /// Launch is never gated on the licensing service being reachable.
@@ -109,9 +118,17 @@ public final class LicenseKeyPurchaseHandler: PurchaseHandling {
     /// Safe to call on every launch — it no-ops until the record is due.
     @discardableResult
     public func refreshIfNeeded() async -> UserTier {
-        guard let record = storedRecord(),
+        guard let record = storedRecord(), record.provider == activation.provider else {
+            return await currentTier()
+        }
+        guard activation.isConfiguredForActivation else {
+            recordUnconfiguredDiagnostic()
+            return await currentTier()
+        }
+        guard
             LicenseEntitlementPolicy.needsRevalidation(
-                record, now: now(), activeProvider: activation.provider)
+                record, now: now(), activeProvider: activation.provider,
+                isAuthorityConfigured: activation.isConfiguredForActivation)
         else { return await currentTier() }
         return await refresh(record)
     }
@@ -123,7 +140,20 @@ public final class LicenseKeyPurchaseHandler: PurchaseHandling {
         guard let record = storedRecord(), record.provider == activation.provider else {
             return await currentTier()
         }
+        guard activation.isConfiguredForActivation else {
+            recordUnconfiguredDiagnostic()
+            return await currentTier()
+        }
         return await refresh(record)
+    }
+
+    private func recordUnconfiguredDiagnostic() {
+        guard !recordedUnconfiguredDiagnostic else { return }
+        recordedUnconfiguredDiagnostic = true
+        diagnostics?.record(
+            "License",
+            "Polar identifiers are missing in this build; skipping revalidation and keeping Pro.",
+            at: now())
     }
 
     /// The single place a refresh verdict changes local state, so the scheduled

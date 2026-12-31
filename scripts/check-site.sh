@@ -116,6 +116,7 @@ fi
 ! grep -RIn 'TODO' site >/dev/null || fail "site/ contains TODO markers"
 
 ./scripts/check-product-truth.sh
+python3 scripts/inject-site-polar-checkout.py --self-test >&2
 node --test scripts/check-site-contrast.test.mjs >&2
 node --test scripts/generate-rss.test.mjs >&2
 

@@ -188,7 +188,7 @@ final class AppModel {
     let archiveMerge = BackupRestoreSession()
     let mcpAccessWindow = MCPAccessWindowController()
     let intelligenceWindow = IntelligenceWindowController()
-    let purchases: any PurchaseHandling = AppModel.makePurchaseHandler()
+    let purchases: any PurchaseHandling
     #if GANCHO_DIRECT_DOWNLOAD
         // Sparkle auto-updater, started at launch (direct-download channel only).
         let updater = SparkleUpdater()
@@ -390,6 +390,7 @@ final class AppModel {
         LegacyAnalyticsCleanup.run(defaults: appDefaults)
         PanelTextSize.migrateLegacyLarge(in: appDefaults)
         defaults = appDefaults
+        purchases = Self.makePurchaseHandler(diagnostics: diagnostics)
         panel = PanelController(defaults: appDefaults)
         quickPaste = QuickPasteController(defaults: appDefaults)
         detachedPeekWindows = DetachedPeekWindowController(defaults: appDefaults)
@@ -2223,13 +2224,14 @@ final class AppModel {
     }
 
     @MainActor
-    private static func makePurchaseHandler() -> any PurchaseHandling {
+    private static func makePurchaseHandler(diagnostics: DiagnosticLog) -> any PurchaseHandling {
         #if GANCHO_DIRECT_DOWNLOAD
             return LicenseKeyPurchaseHandler(
                 store: KeychainLicenseTokenStore(),
                 activation: LicenseActivationService(
                     validator: PolarValidator(
-                        transport: { try await licenseURLSession.data(for: $0) })))
+                        transport: { try await licenseURLSession.data(for: $0) })),
+                diagnostics: diagnostics)
         #else
             return StoreKitPurchaseHandler()
         #endif
