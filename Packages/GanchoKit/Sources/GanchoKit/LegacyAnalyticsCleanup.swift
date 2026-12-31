@@ -61,7 +61,7 @@ public enum LegacyAnalyticsCleanup {
                 recordFailure(in: defaults)
             }
         } catch CocoaError.fileNoSuchFile, CocoaError.fileReadNoSuchFile {
-            if FileManager.default.fileExists(atPath: url.path) {
+            if (try? FileManager.default.attributesOfItem(atPath: url.path)) != nil {
                 recordFailure(in: defaults)
             } else {
                 markDone(in: defaults)

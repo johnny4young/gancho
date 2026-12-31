@@ -406,3 +406,28 @@ struct LegacyAnalyticsCleanupTests {
         }
     }
 }
+
+extension LegacyAnalyticsCleanupTests {
+    @Test("A broken symlink retries until the attempt cap instead of marking missing")
+    func brokenSymlinkCapsRetries() throws {
+        let folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent("signals-broken-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let missingTarget = folder.appendingPathComponent("missing")
+        let link = folder.appendingPathComponent("link")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: missingTarget)
+
+        try withDefaults { defaults, _ in
+            for attempt in 1..<LegacyAnalyticsCleanup.maxAttempts {
+                LegacyAnalyticsCleanup.cleanSignalCache(at: link, defaults: defaults)
+                #expect(!defaults.bool(forKey: LegacyAnalyticsCleanup.signalsDoneKey))
+                #expect(
+                    defaults.integer(forKey: LegacyAnalyticsCleanup.signalsAttemptsKey) == attempt)
+            }
+            LegacyAnalyticsCleanup.cleanSignalCache(at: link, defaults: defaults)
+            #expect(defaults.bool(forKey: LegacyAnalyticsCleanup.signalsDoneKey))
+            #expect(defaults.object(forKey: LegacyAnalyticsCleanup.signalsAttemptsKey) == nil)
+        }
+    }
+}
