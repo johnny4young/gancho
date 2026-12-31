@@ -126,3 +126,38 @@ public enum PurchaseOutcome: Sendable, Equatable {
     /// an outcome this build does not recognize.
     case failed
 }
+
+/// What a restore attempt actually did.
+public enum RestoreOutcome: Sendable, Equatable {
+    /// Prior entitlement confirmed; Pro is active.
+    case restored
+    /// Sync succeeded with no active Pro entitlement on this Apple ID.
+    case nothingToRestore
+    /// Sync failed before entitlements could be checked.
+    case failed
+}
+
+/// User-facing status copy for StoreKit purchase and restore outcomes.
+public enum StorePurchaseFeedback {
+    public static func message(for outcome: PurchaseOutcome) -> String? {
+        switch outcome {
+        case .entitled, .cancelled:
+            nil
+        case .pending:
+            "Your purchase is waiting for approval."
+        case .failed:
+            "Couldn’t complete the purchase."
+        }
+    }
+
+    public static func message(for outcome: RestoreOutcome) -> String {
+        switch outcome {
+        case .restored:
+            "Pro restored — enjoy."
+        case .nothingToRestore:
+            "No purchase to restore on this Apple ID."
+        case .failed:
+            "Couldn’t restore purchases."
+        }
+    }
+}
