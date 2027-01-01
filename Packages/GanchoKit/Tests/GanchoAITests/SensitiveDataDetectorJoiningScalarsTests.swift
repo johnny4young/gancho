@@ -96,6 +96,8 @@ struct SensitiveDataDetectorJoiningScalarsTests {
         arguments: [
             "Access key AKIAIOSFODNN7EXAMPLE\u{200B}Copy and save it",
             "Access key\u{200B}AKIAIOSFODNN7EXAMPLE saved",
+            "Access key 1\u{FE0F}\u{20E3}AKIAIOSFODNN7EXAMPLE saved",
+            "Access key\u{200B}\u{20E3}AKIAIOSFODNN7EXAMPLE saved",
             "Access key\u{200B}AKIA\u{200B}IOSFODNN7EXAMPLE saved",
             "Access key AKIA\u{200B}IOSFODNN7EXAMPLE\u{200B}Copy and save it"
         ])
@@ -172,6 +174,50 @@ struct SensitiveDataDetectorJoiningScalarsTests {
         ])
     func splitCardNextToDigits(text: String) {
         #expect(detector.detect(text) == .creditCard)
+    }
+
+    @Test(
+        "Finds the whole card after other digits",
+        arguments: [
+            ("Ref A1 41111111 11111111 ok", "4111111111111111"),
+            ("Card 1 41111111-11111111 ok", "4111111111111111"),
+            ("Ref A-1 41111111 11111111 ok", "4111111111111111"),
+            ("Ref A1 2 41111111 11111111 ok", "4111111111111111"),
+            ("Ref A1 30 4111 1111 1111 1111 ok", "4111111111111111"),
+            ("Ref A1 38 5555 5555 5555 4444 ok", "5555555555554444"),
+            ("Ref A1 57 4012 8888 8888 1881 ok", "4012888888881881")
+        ])
+    func cardAfterDigits(text: String, card: String) {
+        let finding = detector.detectFinding(text)
+        #expect(finding?.category == .creditCard)
+        #expect(finding?.matchedFragment == card)
+    }
+
+    @Test("A card after a keycap is found; a UUID and a date range are not cards")
+    func cardLookalikes() {
+        #expect(
+            detector.detect("Card 1\u{FE0F}\u{20E3}4111\u{200B} 1111 1111 1111") == .creditCard)
+        #expect(detector.detect("id 550e8400-e29b-4a12-8123-446655440006 ok") == nil)
+        #expect(detector.detect("from 1 20260101 20261231 ok") == nil)
+    }
+
+    @Test(
+        "A pair inside a list of 8-digit numbers is not a card",
+        arguments: [
+            "10000001 41111111 11111111 10000002",
+            "10000001 10000003 41111111 11111111",
+            "1 41111111 11111111 10000002"
+        ])
+    func eightDigitList(text: String) {
+        #expect(detector.detect(text) == nil)
+        #expect(ModelInputSanitizer.sanitized(text) == text)
+    }
+
+    @Test("A run of keycap emoji is not a card")
+    func keycapRun() {
+        let keycaps = "12345678910111213".map { "\($0)\u{FE0F}\u{20E3}" }.joined()
+        #expect(detector.detect(keycaps) == nil)
+        #expect(ModelInputSanitizer.sanitized(keycaps) == keycaps)
     }
 
     @Test(
