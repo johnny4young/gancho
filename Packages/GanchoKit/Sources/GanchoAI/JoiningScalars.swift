@@ -35,6 +35,18 @@ enum JoiningScalars {
         /// True where a dropped invisible scalar stood between two kept ones.
         func isGap(_ offset: Int) -> Bool { gaps.contains(offset) }
 
+        /// True between two adjacent keycap emoji, such as `1️⃣2️⃣`.
+        func isBetweenKeycaps(_ offset: Int) -> Bool {
+            guard let rawOffsets, offset > 0, offset < rawOffsets.count else { return false }
+            let source = raw as NSString
+            let first = rawOffsets[offset - 1]
+            let second = rawOffsets[offset]
+            return second == first + 3 && second + 2 < source.length
+                && [first, second].allSatisfy {
+                    source.character(at: $0 + 1) == 0xFE0F && source.character(at: $0 + 2) == 0x20E3
+                }
+        }
+
         /// Ordered, non-overlapping matches that `accept` approves. Stripping glues a
         /// secret to the text past an invisible scalar, so a gap is a token edge too.
         func matches(
