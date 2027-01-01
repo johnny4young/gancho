@@ -357,6 +357,21 @@ struct PanelView: View {
                 focus = .search
             }
             .onReceive(
+                NotificationCenter.default.publisher(for: NSWindow.didEndSheetNotification)
+            ) { notification in
+                guard let window = notification.object as? NSWindow,
+                    model.panel.isPanelWindow(window)
+                else { return }
+                // Return in a prompt's field takes the shared field editor back after
+                // the panel is already key, so focus the search again a turn later.
+                DispatchQueue.main.async {
+                    guard window.isKeyWindow, !showBoardPicker, !showFilterPopover,
+                        !peekIsEditingInline, !model.isSyncOptInPromptPresented
+                    else { return }
+                    focus = .search
+                }
+            }
+            .onReceive(
                 NSWorkspace.shared.notificationCenter.publisher(
                     for: NSWorkspace.didActivateApplicationNotification)
             ) { _ in model.refreshPasteTarget() }

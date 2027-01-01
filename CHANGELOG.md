@@ -50,6 +50,8 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Typing after naming a board** (macOS): pressing Return in the panel's board
+  name prompt, to create or rename a board, returns the keyboard to search.
 - **Panel keyboard focus** (macOS): clearing the search with the keyboard puts
   the cursor back in the field, and Shift-Tab no longer leaves the board or
   filter ring behind.
