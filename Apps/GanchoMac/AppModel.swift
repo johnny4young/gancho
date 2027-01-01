@@ -258,7 +258,6 @@ final class AppModel {
         let item: ClipItem
         let summaries: [ClipSecretDemotionController.FindingSummary]
         let contentHash: String
-        let requestID: UUID
     }
 
     private let secretDemotionController = ClipSecretDemotionController()
@@ -2396,8 +2395,7 @@ final class AppModel {
                 pendingNotSecret = PendingNotSecret(
                     item: item,
                     summaries: summaries,
-                    contentHash: contentHash,
-                    requestID: requestID)
+                    contentHash: contentHash)
             case .unavailable:
                 cancelPendingNotSecret()
                 diagnostics.record(

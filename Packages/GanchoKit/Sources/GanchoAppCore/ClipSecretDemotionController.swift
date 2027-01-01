@@ -14,30 +14,11 @@ public struct ClipSecretDemotionController: Sendable {
         public let categories: [SensitiveDataDetector.Category]
         public let lines: [Int]
         public let allowsFragmentException: Bool
-
-        public init(
-            id: String,
-            primaryCategory: SensitiveDataDetector.Category,
-            categories: [SensitiveDataDetector.Category],
-            lines: [Int],
-            allowsFragmentException: Bool
-        ) {
-            self.id = id
-            self.primaryCategory = primaryCategory
-            self.categories = categories
-            self.lines = lines
-            self.allowsFragmentException = allowsFragmentException
-        }
     }
 
     public struct DetectedSummary: Sendable, Equatable {
         public let primaryCategory: SensitiveDataDetector.Category
         public let additionalCount: Int
-
-        public init(primaryCategory: SensitiveDataDetector.Category, additionalCount: Int) {
-            self.primaryCategory = primaryCategory
-            self.additionalCount = additionalCount
-        }
     }
 
     public enum FindingsLoadResult: Sendable, Equatable {
@@ -85,16 +66,6 @@ public struct ClipSecretDemotionController: Sendable {
     ) {
         self.classifier = classifier
         self.detector = detector
-    }
-
-    /// Identifies the first detector category that currently matches a sensitive
-    /// clip, without exposing any clip content.
-    public func detectedCategory(
-        for item: ClipItem,
-        policy: SecretDetectionPolicy,
-        store: any ClipReading
-    ) async -> SensitiveDataDetector.Category? {
-        await detectedSummary(for: item, policy: policy, store: store)?.primaryCategory
     }
 
     /// Identifies the first detector category and how many additional finding

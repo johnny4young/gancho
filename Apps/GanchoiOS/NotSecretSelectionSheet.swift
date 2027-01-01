@@ -11,46 +11,9 @@ struct NotSecretSelectionSheet: View {
     let onConfirm: @MainActor (Set<String>) async -> IOSAppModel.NotSecretResult
     let onCancel: () -> Void
 
-    @State private var selectedIDs: Set<String> = []
+    @State private var selection = FindingSelection()
     @State private var inlineError: LocalizedStringKey?
     @State private var isSubmitting = false
-
-    private var isFullSelection: Bool {
-        !pending.summaries.isEmpty && selectedIDs.count == pending.summaries.count
-    }
-
-    private var hasFragmentAllowableSelection: Bool {
-        pending.summaries.contains {
-            selectedIDs.contains($0.id) && $0.allowsFragmentException
-        }
-    }
-
-    private var showsFullClipOnlyHint: Bool {
-        !selectedIDs.isEmpty && !isFullSelection && !hasFragmentAllowableSelection
-    }
-
-    private var canConfirm: Bool {
-        isFullSelection || hasFragmentAllowableSelection
-    }
-
-    private var fragmentAllowableIDs: Set<String> {
-        Set(pending.summaries.filter(\.allowsFragmentException).map(\.id))
-    }
-
-    private var allFragmentAllowableSelected: Bool {
-        fragmentAllowableIDs.isSubset(of: selectedIDs)
-    }
-
-    private var remainingCount: Int {
-        if isFullSelection { return 0 }
-        return pending.summaries.filter {
-            !($0.allowsFragmentException && selectedIDs.contains($0.id))
-        }.count
-    }
-
-    private func isRowDisabled(_ summary: ClipSecretDemotionController.FindingSummary) -> Bool {
-        !summary.allowsFragmentException && !allFragmentAllowableSelected
-    }
 
     var body: some View {
         NavigationStack {
@@ -74,7 +37,7 @@ struct NotSecretSelectionSheet: View {
                     }
                 }
 
-                if showsFullClipOnlyHint {
+                if selection.needsEveryFinding(of: pending.summaries) {
                     Section {
                         Text("Full-text-only matches require allowing all findings.")
                             .font(.footnote)
@@ -88,18 +51,6 @@ struct NotSecretSelectionSheet: View {
                             .foregroundStyle(GanchoTokens.Palette.danger)
                             .accessibilityIdentifier("detail-not-secret-inline-error")
                     }
-                } else if canConfirm && !isFullSelection {
-                    Section {
-                        Text(
-                            remainingCount == 1
-                                ? LocalizedStringKey("1 finding will stay protected.")
-                                : LocalizedStringKey(
-                                    "\(remainingCount) findings will stay protected.")
-                        )
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                        .accessibilityIdentifier("detail-not-secret-remaining-count")
-                    }
                 }
             }
             .navigationTitle("Choose findings")
@@ -110,17 +61,18 @@ struct NotSecretSelectionSheet: View {
                         .accessibilityIdentifier("detail-not-secret-cancel")
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(isFullSelection ? "Allow all" : "Allow selected") {
+                    Button(selection.isFull(of: pending.summaries) ? "Allow all" : "Allow selected")
+                    {
                         submit()
                     }
-                    .disabled(!canConfirm || isSubmitting)
+                    .disabled(!selection.canConfirm(pending.summaries) || isSubmitting)
                     .accessibilityIdentifier("detail-not-secret-confirm")
                 }
             }
         }
         .presentationDetents([.medium, .large])
         .onChange(of: pending.id) { _, _ in
-            selectedIDs = []
+            selection = FindingSelection()
             inlineError = nil
             isSubmitting = false
         }
@@ -128,28 +80,14 @@ struct NotSecretSelectionSheet: View {
         .accessibilityIdentifier("detail-not-secret-sheet")
     }
 
-    private func toggleSelection(for summary: ClipSecretDemotionController.FindingSummary) {
-        guard !isRowDisabled(summary) else { return }
-        inlineError = nil
-        if selectedIDs.contains(summary.id) {
-            selectedIDs.remove(summary.id)
-            if summary.allowsFragmentException {
-                let fullOnlyIDs = Set(
-                    pending.summaries.filter { !$0.allowsFragmentException }.map(\.id))
-                selectedIDs.subtract(fullOnlyIDs)
-            }
-        } else {
-            selectedIDs.insert(summary.id)
-        }
-    }
-
     private func findingRow(
         _ summary: ClipSecretDemotionController.FindingSummary, index: Int
     ) -> some View {
-        let isSelected = selectedIDs.contains(summary.id)
-        let isDisabled = isRowDisabled(summary)
+        let isSelected = selection.ids.contains(summary.id)
+        let isDisabled = !selection.canSelect(summary, among: pending.summaries)
         return Button {
-            toggleSelection(for: summary)
+            inlineError = nil
+            selection.toggle(summary, among: pending.summaries)
         } label: {
             HStack(alignment: .top, spacing: GanchoTokens.Spacing.sm) {
                 Image(systemName: isSelected ? "checkmark.square.fill" : "square")
@@ -205,21 +143,18 @@ struct NotSecretSelectionSheet: View {
     }
 
     private func submit() {
-        guard canConfirm, !isSubmitting else { return }
+        guard selection.canConfirm(pending.summaries), !isSubmitting else { return }
         isSubmitting = true
         inlineError = nil
-        let chosen = selectedIDs
+        let chosen = selection.ids
         Task { @MainActor in
             let result = await onConfirm(chosen)
             switch result {
-            case .requiresFullClipSelection:
-                isSubmitting = false
-                inlineError = "Full-text-only matches require allowing all findings."
             case .keyUnavailableForPartialAllow:
                 isSubmitting = false
                 inlineError =
                     "Exception key is unavailable. Allow all findings or unlock Keychain."
-            case .noSelection:
+            case .requiresFullClipSelection, .noSelection:
                 isSubmitting = false
             case .demoted, .partiallyAllowed, .findingsChanged, .unavailable, .failed:
                 // Keep disabled while the sheet dismisses or reloads.

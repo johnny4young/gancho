@@ -6612,38 +6612,6 @@
         }
       }
     },
-    "1 finding will stay protected.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "1 finding will stay protected."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "1 hallazgo seguirá protegido."
-          }
-        }
-      }
-    },
-    "%lld findings will stay protected.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld findings will stay protected."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld hallazgos seguirán protegidos."
-          }
-        }
-      }
-    },
     "Allowed — 1 finding still protects this clip.": {
       "localizations": {
         "en": {

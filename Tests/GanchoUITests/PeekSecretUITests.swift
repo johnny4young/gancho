@@ -215,9 +215,6 @@ final class PeekSecretUITests: XCTestCase {
         XCTAssertTrue(first.appears(within: 3))
         first.click()
         XCTAssertTrue(confirm.isEnabled)
-        XCTAssertTrue(
-            app.descendants(matching: .any)["not-secret-remaining-count"].firstMatch
-                .appears(within: 3))
         confirm.click()
         XCTAssertTrue(sheet.waitForNonexistence(timeout: 5))
         XCTAssertTrue(hero.exists, "partial allow must keep the clip protected")

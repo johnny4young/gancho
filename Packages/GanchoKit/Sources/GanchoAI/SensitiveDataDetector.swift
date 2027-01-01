@@ -477,7 +477,7 @@ extension SensitiveDataDetector {
         let combined =
             contextMatches
             + urls.filter { url in
-                !contextMatches.contains { Self.spansOverlap($0.range, url.range) }
+                !contextMatches.contains { $0.range.overlaps(url.range) }
             }
         if !combined.isEmpty { return combined }
 

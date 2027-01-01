@@ -186,6 +186,13 @@ struct SecretExceptionKeyTests {
         #expect(!policy.isAllowed(fragment: secondFrag))
         #expect(!policy.wasDemoted(clipID: clip))
 
+        // Saving and loading keeps it partial.
+        var reloaded = try JSONDecoder().decode(
+            SecretDetectionPolicy.self, from: JSONEncoder().encode(policy))
+        reloaded.exceptionKey = key
+        #expect(!reloaded.wasDemoted(clipID: clip) && !reloaded.isAllowed(fullText: fullText))
+        #expect(reloaded.isAllowed(fragment: firstFrag))
+
         // Partial -> full merges into one promoted entry without duplicating.
         let promotion = try #require(
             policy.makeException(

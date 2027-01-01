@@ -23,29 +23,6 @@ extension SensitiveDataDetector {
         public let spanOffsets: [Range<Int>]
         public let fragments: [String]
         public let allowsFragmentException: Bool
-
-        public init(
-            primaryCategory: Category,
-            categories: [Category],
-            lines: [Int],
-            spanOffsets: [Range<Int>],
-            fragments: [String],
-            allowsFragmentException: Bool
-        ) {
-            self.primaryCategory = primaryCategory
-            self.categories = categories
-            self.lines = lines
-            self.spanOffsets = spanOffsets
-            self.fragments = fragments
-            self.allowsFragmentException = allowsFragmentException
-        }
-    }
-
-    /// Returns all un-allowed findings with their exact source spans.
-    func locatedFindings(
-        _ text: String, policy: SecretDetectionPolicy = .default
-    ) -> [LocatedFinding] {
-        scan(text, policy: policy, stopAfterFirst: false)
     }
 
     /// Groups un-allowed findings into transitive connected components:
@@ -54,7 +31,7 @@ extension SensitiveDataDetector {
     public func findingGroups(
         _ text: String, policy: SecretDetectionPolicy = .default
     ) -> [FindingGroup] {
-        let located = locatedFindings(text, policy: policy)
+        let located = scan(text, policy: policy, stopAfterFirst: false)
         guard !located.isEmpty else { return [] }
 
         var unionFind = UnionFind(count: located.count)
@@ -112,30 +89,13 @@ extension SensitiveDataDetector {
     }
 
     static func trimmingSubrange(_ substring: Substring, in set: CharacterSet) -> Substring {
-        var start = substring.startIndex
-        let endLimit = substring.endIndex
-        while start < endLimit, let scalar = substring[start].unicodeScalars.first,
-            substring[start].unicodeScalars.allSatisfy({ set.contains($0) })
-                && set.contains(scalar)
-        {
-            start = substring.index(after: start)
+        func isKept(_ character: Character) -> Bool {
+            !character.unicodeScalars.allSatisfy(set.contains)
         }
-        var end = endLimit
-        while end > start {
-            let prev = substring.index(before: end)
-            if substring[prev].unicodeScalars.allSatisfy({ set.contains($0) }) {
-                end = prev
-            } else {
-                break
-            }
-        }
-        return substring[start..<end]
-    }
-
-    static func spansOverlap(
-        _ lhs: Range<String.Index>, _ rhs: Range<String.Index>
-    ) -> Bool {
-        lhs.lowerBound < rhs.upperBound && rhs.lowerBound < lhs.upperBound
+        guard let first = substring.firstIndex(where: isKept),
+            let last = substring.lastIndex(where: isKept)
+        else { return substring.prefix(0) }
+        return substring[first...last]
     }
 
     private static func makeGroup(
@@ -223,38 +183,21 @@ extension SensitiveDataDetector {
 
 private struct UnionFind {
     private var parent: [Int]
-    private var rank: [Int]
 
     init(count: Int) {
         parent = Array(0..<count)
-        rank = Array(repeating: 0, count: count)
     }
 
     mutating func find(_ index: Int) -> Int {
-        var root = index
-        while parent[root] != root {
-            root = parent[root]
-        }
         var node = index
-        while parent[node] != root {
-            let next = parent[node]
-            parent[node] = root
-            node = next
+        while parent[node] != node {
+            parent[node] = parent[parent[node]]
+            node = parent[node]
         }
-        return root
+        return node
     }
 
-    mutating func union(_ a: Int, _ b: Int) {
-        let rootA = find(a)
-        let rootB = find(b)
-        guard rootA != rootB else { return }
-        if rank[rootA] < rank[rootB] {
-            parent[rootA] = rootB
-        } else if rank[rootA] > rank[rootB] {
-            parent[rootB] = rootA
-        } else {
-            parent[rootB] = rootA
-            rank[rootA] += 1
-        }
+    mutating func union(_ lhs: Int, _ rhs: Int) {
+        parent[find(rhs)] = find(lhs)
     }
 }

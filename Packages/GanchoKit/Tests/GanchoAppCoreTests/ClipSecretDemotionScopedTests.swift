@@ -99,8 +99,8 @@ struct ClipSecretDemotionScopedTests {
         #expect(detector.shouldConceal("note \(githubTok) done", policy: updatedPolicy))
         #expect(detector.shouldConceal(text, policy: updatedPolicy))
         #expect(
-            await controller.detectedCategory(for: item, policy: updatedPolicy, store: store)
-                == .githubToken)
+            await controller.detectedSummary(for: item, policy: updatedPolicy, store: store)
+                == .init(primaryCategory: .githubToken, additionalCount: 0))
 
         let (remaining, hash2) = try await loadSummaries(item, policy: updatedPolicy, store: store)
         #expect(remaining.count == 1)

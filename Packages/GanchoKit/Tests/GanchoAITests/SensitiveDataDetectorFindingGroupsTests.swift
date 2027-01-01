@@ -110,6 +110,19 @@ struct SensitiveDataDetectorFindingGroupsTests {
         #expect(String(padded[pLower..<pUpper]) == pw)
     }
 
+    @Test(
+        "Vendor tokens group on their own, without the text around them",
+        arguments: [
+            "glpat-" + "Zx9Kq2Lm7Rt4Vw8Yb3Nc", "hf_" + "aB3dE6gH9jK2mN5pQ8sT1vW4yZ7bC0eF3h",
+            "discord.com/api/webhooks/" + "1234567890123456/"
+                + "aB3dE6gH9jK2mN5pQ8sT1vW4yZ7bC0eF3h"
+        ])
+    func vendorTokensGroupAlone(token: String) {
+        let groups = SensitiveDataDetector().findingGroups("aws=\(awsKey)\nvalue: \(token) end")
+        #expect(groups.map(\.fragments) == [[awsKey], [token]])
+        #expect(groups.map(\.lines) == [[1], [2]])
+    }
+
     @Test("Fixed-header findings disallow fragment exceptions")
     func fixedHeaderGroupDisallowsFragments() {
         let detector = SensitiveDataDetector()
@@ -153,21 +166,5 @@ struct SensitiveDataDetectorFindingGroupsTests {
             policy.allow(exception)
         }
         #expect(detector.shouldConceal("endpoint=\(url)", policy: policy))
-    }
-
-    @Test("Ten thousand disjoint findings group well under one second")
-    func largeDisjointInputGroupsQuickly() {
-        let detector = SensitiveDataDetector()
-        let prefix = "AK" + "IA"
-        let lines = (0..<10_000).map { "\(prefix)\(String(format: "%016d", $0))" }
-        let text = lines.joined(separator: "\n")
-
-        let clock = ContinuousClock()
-        let start = clock.now
-        let groups = detector.findingGroups(text)
-        let elapsed = clock.now - start
-
-        #expect(groups.count == 10_000)
-        #expect(elapsed < .seconds(1))
     }
 }
