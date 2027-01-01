@@ -28,16 +28,11 @@ public enum PIIRedactor {
 
         // Structured numbers first, so an SSN/card label wins an exact-overlap
         // tie against NSDataDetector's looser phone match.
-        spans.append(
-            contentsOf: regexSpans(#"\b\d{3}-\d{2}-\d{4}\b"#, in: text, full: full, as: "[ssn]"))
-        for range in regexRanges(#"\b\d(?:[ -]?\d){12,18}\b"#, in: text, full: full) {
-            let digits = ns.substring(with: range).filter(\.isNumber)
-            if (13...19).contains(digits.count), Luhn.validates(digits) {
-                spans.append(Span(range: range, placeholder: "[card]"))
-            }
-        }
+        spans += structuredNumbers(in: text)
         if let stripped = JoiningScalars.strip(from: text) {
-            appendStrippedStructuredSpans(from: stripped, into: text, spans: &spans)
+            spans += structuredNumbers(in: stripped.text).map {
+                Span(range: stripped.rawRange(for: $0.range), placeholder: $0.placeholder)
+            }
         }
 
         // Emails (mailto links), phone numbers, postal addresses.
@@ -73,8 +68,8 @@ public enum PIIRedactor {
         return apply(spans, to: ns)
     }
 
-    /// Replace accepted spans left-to-right, skipping any that overlap one
-    /// already taken. Earlier-inserted spans win an exact-position tie, which
+    /// Replace accepted spans left-to-right; one that overlaps a span
+    /// already taken adds no placeholder. Earlier-inserted spans win an exact-position tie, which
     /// is why the structured-number detectors run first.
     private static func apply(_ spans: [Span], to ns: NSString) -> String {
         guard !spans.isEmpty else { return ns as String }
@@ -92,9 +87,10 @@ public enum PIIRedactor {
         var result = ""
         var cursor = 0
         for span in ordered {
-            let spanEnd = span.range.location + span.range.length
-            if span.range.location < cursor {
-                if spanEnd > cursor { cursor = spanEnd }
+            let end = NSMaxRange(span.range)
+            guard span.range.location >= cursor else {
+                // The tail of an overlapping span is personal data too.
+                cursor = max(cursor, end)
                 continue
             }
             if span.range.location > cursor {
@@ -102,46 +98,27 @@ public enum PIIRedactor {
                     with: NSRange(location: cursor, length: span.range.location - cursor))
             }
             result += span.placeholder
-            cursor = spanEnd
+            cursor = end
         }
         if cursor < ns.length { result += ns.substring(from: cursor) }
         return result
     }
 
-    private static func appendStrippedStructuredSpans(
-        from stripped: JoiningScalars.StrippedText,
-        into raw: String,
-        spans: inout [Span]
-    ) {
-        let strippedNS = stripped.text as NSString
-        let strippedFull = NSRange(location: 0, length: strippedNS.length)
-        for nsRange in regexRanges(#"\b\d{3}-\d{2}-\d{4}\b"#, in: stripped.text, full: strippedFull)
-        {
-            if let rawRange = stripped.rawRange(for: nsRange) {
-                spans.append(Span(range: NSRange(rawRange, in: raw), placeholder: "[ssn]"))
-            }
-        }
-        for nsRange in regexRanges(
-            #"\b\d(?:[ -]?\d){12,18}\b"#, in: stripped.text, full: strippedFull)
-        {
-            let digits = strippedNS.substring(with: nsRange).filter(\.isNumber)
-            if (13...19).contains(digits.count), Luhn.validates(digits),
-                let rawRange = stripped.rawRange(for: nsRange)
-            {
-                spans.append(Span(range: NSRange(rawRange, in: raw), placeholder: "[card]"))
-            }
-        }
+    /// SSNs and Luhn-valid card runs.
+    private static func structuredNumbers(in text: String) -> [Span] {
+        let source = text as NSString
+        let ssns = regexRanges(#"\b\d{3}-\d{2}-\d{4}\b"#, in: source)
+            .map { Span(range: $0, placeholder: "[ssn]") }
+        let cards = regexRanges(#"\b\d(?:[ -]?\d){12,18}\b"#, in: source)
+            .filter { Luhn.validates(source.substring(with: $0).filter(\.isNumber)) }
+            .map { Span(range: $0, placeholder: "[card]") }
+        return ssns + cards
     }
 
-    private static func regexRanges(_ pattern: String, in text: String, full: NSRange) -> [NSRange]
-    {
+    private static func regexRanges(_ pattern: String, in text: NSString) -> [NSRange] {
         guard let regex = try? NSRegularExpression(pattern: pattern) else { return [] }
-        return regex.matches(in: text, range: full).map(\.range)
-    }
-
-    private static func regexSpans(
-        _ pattern: String, in text: String, full: NSRange, as placeholder: String
-    ) -> [Span] {
-        regexRanges(pattern, in: text, full: full).map { Span(range: $0, placeholder: placeholder) }
+        return regex.matches(
+            in: text as String, range: NSRange(location: 0, length: text.length)
+        ).map(\.range)
     }
 }

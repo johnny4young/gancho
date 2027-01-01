@@ -18,42 +18,66 @@ public enum ModelInputSanitizer {
 
     /// Replaces every secret-shaped span with `[redacted]` (assignments keep
     /// their variable name so the surrounding text still reads). Idempotent.
-    /// Runs stripped-before-raw per pattern so partial raw prefixes never
-    /// strand a secret tail.
     public static func sanitized(_ text: String) -> String {
-        var output = text
-        var stripped = JoiningScalars.strip(from: output)
-
-        func refreshIfChanged(_ next: String) {
-            guard next != output else { return }
-            output = next
-            if stripped != nil { stripped = JoiningScalars.strip(from: output) }
-        }
-
+        var redaction = Redaction(text)
         for pattern in Self.spanPatterns {
-            if let current = stripped,
-                let next = replaceWholeSpans(pattern, in: output, using: current)
-            {
-                refreshIfChanged(next)
+            redaction.replace(pattern) { match, _ in (match.range, placeholder) }
+        }
+        redaction.replace(Self.assignmentPattern) { match, _ in
+            let valueStart = NSMaxRange(match.range(at: 1))
+            let value = NSRange(
+                location: valueStart, length: NSMaxRange(match.range) - valueStart)
+            return (value, " \(placeholder)")
+        }
+        redaction.replace(Self.digitRunPattern) { match, text in
+            let digits = text.substring(with: match.range).filter(\.isNumber)
+            return CardNumberValidator.isValid(digits) ? (match.range, placeholder) : nil
+        }
+        return redaction.text
+    }
+
+    /// Text being redacted, with its stripped reading kept in step.
+    private struct Redaction {
+        private(set) var text: String
+        private var stripped: JoiningScalars.StrippedText?
+
+        init(_ text: String) {
+            self.text = text
+            stripped = JoiningScalars.strip(from: text)
+        }
+
+        /// Reads the stripped text first, so a raw match on the head of a split
+        /// secret never strands its tail, then the raw text.
+        mutating func replace(
+            _ pattern: NSRegularExpression,
+            edit: (NSTextCheckingResult, NSString) -> (range: NSRange, text: String)?
+        ) {
+            if let stripped {
+                let edits = Self.edits(pattern, in: stripped.text, edit: edit)
+                apply(edits.map { (stripped.rawRange(for: $0.range), $0.text) })
             }
-            let afterRaw = pattern.stringByReplacingMatches(
-                in: output, range: NSRange(output.startIndex..., in: output),
-                withTemplate: placeholder)
-            refreshIfChanged(afterRaw)
+            apply(Self.edits(pattern, in: text, edit: edit))
         }
 
-        if let current = stripped, let next = replaceAssignments(in: output, using: current) {
-            refreshIfChanged(next)
+        private static func edits(
+            _ pattern: NSRegularExpression, in text: String,
+            edit: (NSTextCheckingResult, NSString) -> (range: NSRange, text: String)?
+        ) -> [(range: NSRange, text: String)] {
+            let source = text as NSString
+            return pattern.matches(in: text, range: NSRange(location: 0, length: source.length))
+                .compactMap { edit($0, source) }
         }
-        let afterAssignment = Self.assignmentPattern.stringByReplacingMatches(
-            in: output, range: NSRange(output.startIndex..., in: output),
-            withTemplate: "$1 \(placeholder)")
-        refreshIfChanged(afterAssignment)
 
-        if let current = stripped, let next = redactingLuhnRuns(in: output, using: current) {
-            output = next
+        private mutating func apply(_ edits: [(range: NSRange, text: String)]) {
+            guard !edits.isEmpty else { return }
+            let output = NSMutableString(string: text)
+            // Back to front so earlier ranges stay valid.
+            for edit in edits.reversed() {
+                output.replaceCharacters(in: edit.range, with: edit.text)
+            }
+            text = output as String
+            if stripped != nil { stripped = JoiningScalars.strip(from: text) }
         }
-        return redactingLuhnRuns(in: output)
     }
 
     // MARK: - Patterns
@@ -99,86 +123,4 @@ public enum ModelInputSanitizer {
         // swiftlint:disable:next force_try
         try! NSRegularExpression(pattern: "\\b\\d(?:[ -]?\\d){12,18}\\b")
     }()
-
-    private static func redactingLuhnRuns(in text: String) -> String {
-        let matches = digitRunPattern.matches(
-            in: text, range: NSRange(text.startIndex..., in: text))
-        var output = text
-        // Replace back-to-front so earlier ranges stay valid.
-        for match in matches.reversed() {
-            guard let range = Range(match.range, in: output) else { continue }
-            let digits = output[range].filter(\.isNumber)
-            guard CardNumberValidator.isValid(String(digits)) else { continue }
-            output.replaceSubrange(range, with: placeholder)
-        }
-        return output
-    }
-
-    private static func replaceWholeSpans(
-        _ pattern: NSRegularExpression,
-        in raw: String,
-        using stripped: JoiningScalars.StrippedText
-    ) -> String? {
-        let full = NSRange(stripped.text.startIndex..., in: stripped.text)
-        let replacements = pattern.matches(in: stripped.text, range: full).compactMap {
-            match -> (Range<String.Index>, String)? in
-            stripped.rawRange(for: match.range).map { ($0, placeholder) }
-        }
-        return applyReplacements(replacements, to: raw)
-    }
-
-    private static func replaceAssignments(
-        in raw: String,
-        using stripped: JoiningScalars.StrippedText
-    ) -> String? {
-        let full = NSRange(stripped.text.startIndex..., in: stripped.text)
-        let replacements = Self.assignmentPattern.matches(in: stripped.text, range: full)
-            .compactMap { match -> (Range<String.Index>, String)? in
-                guard let rawGroup1 = stripped.rawRange(for: match.range(at: 1)),
-                    let rawWhole = stripped.rawRange(for: match.range),
-                    rawGroup1.upperBound <= rawWhole.upperBound
-                else { return nil }
-                return (rawGroup1.upperBound..<rawWhole.upperBound, " \(placeholder)")
-            }
-        return applyReplacements(replacements, to: raw)
-    }
-
-    private static func redactingLuhnRuns(
-        in raw: String,
-        using stripped: JoiningScalars.StrippedText
-    ) -> String? {
-        let full = NSRange(stripped.text.startIndex..., in: stripped.text)
-        let replacements = digitRunPattern.matches(in: stripped.text, range: full).compactMap {
-            match -> (Range<String.Index>, String)? in
-            guard let strippedRange = Range(match.range, in: stripped.text),
-                let rawRange = stripped.rawRange(for: match.range)
-            else { return nil }
-            let digits = stripped.text[strippedRange].filter(\.isNumber)
-            guard CardNumberValidator.isValid(String(digits)) else { return nil }
-            return (rawRange, placeholder)
-        }
-        return applyReplacements(replacements, to: raw)
-    }
-
-    private static func applyReplacements(
-        _ replacements: [(range: Range<String.Index>, replacement: String)],
-        to raw: String
-    ) -> String? {
-        guard !replacements.isEmpty else { return nil }
-        var result = ""
-        var cursor = raw.startIndex
-        for item in replacements {
-            let lower = max(item.range.lowerBound, cursor)
-            guard item.range.upperBound > lower else { continue }
-            if lower > cursor {
-                result += JoiningScalars.slice(raw, range: cursor..<lower)
-            }
-            result += item.replacement
-            cursor = item.range.upperBound
-        }
-        if cursor < raw.endIndex {
-            result += JoiningScalars.slice(raw, range: cursor..<raw.endIndex)
-        }
-        return result == raw ? nil : result
-    }
 }

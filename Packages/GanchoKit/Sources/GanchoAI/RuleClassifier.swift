@@ -40,10 +40,8 @@ public struct RuleClassifier: Sendable {
     /// The header requirement keeps version strings like "1.2.3" out.
     private func isJWT(_ text: String) -> Bool {
         if isJWTRaw(text) { return true }
-        let dotCount = text.utf8.count { $0 == 0x2E }
-        guard dotCount == 2, let stripped = JoiningScalars.strip(from: text) else { return false }
-        let trimmed = stripped.text.trimmingCharacters(in: .whitespacesAndNewlines)
-        return isJWTRaw(trimmed)
+        guard let stripped = JoiningScalars.strip(from: text) else { return false }
+        return isJWTRaw(stripped.text.trimmingCharacters(in: .whitespacesAndNewlines))
     }
 
     private func isJWTRaw(_ text: String) -> Bool {
