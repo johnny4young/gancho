@@ -29,6 +29,8 @@ public typealias HistoryListSource = ClipListSource
     public var hiddenIDs: Set<UUID> = [] {
         didSet { if hiddenIDs != oldValue { rebuildSections() } }
     }
+    /// Deleted while the current search was running: its answers may predate them.
+    @ObservationIgnored private var removedIDs: Set<UUID> = []
     public var query = "" {
         didSet { if query != oldValue { requestChanged() } }
     }
@@ -163,6 +165,16 @@ public typealias HistoryListSource = ClipListSource
         searchGeneration += 1
         pageRequest = nil
         isLoadingMore = false
+        removedIDs = []
+    }
+
+    /// Takes deleted clips out of the loaded rows, so the list keeps its pages
+    /// and its scroll position instead of reloading.
+    public func remove(_ ids: Set<UUID>) {
+        removedIDs.formUnion(ids)
+        relatedResults.removeAll { ids.contains($0.id) }
+        captures.removeAll { ids.contains($0.id) }
+        rebuildSections()
     }
 
     public func search() async {
@@ -188,7 +200,7 @@ public typealias HistoryListSource = ClipListSource
             rebuildSections()
             return
         }
-        captures = page.items
+        captures = page.items.filter { !removedIDs.contains($0.id) }
         reachedEnd = page.reachedEnd
         rebuildSections()
         startMeaning(generation: generation)
@@ -203,7 +215,9 @@ public typealias HistoryListSource = ClipListSource
             guard let self, generation == searchGeneration else { return [] }
             relatedResults =
                 HybridSearchResult(
-                    conventional: captures, related: items, semanticState: .ready
+                    conventional: captures,
+                    related: items.filter { !self.removedIDs.contains($0.id) },
+                    semanticState: .ready
                 ).related
             return relatedResults
         }
@@ -235,7 +249,7 @@ public typealias HistoryListSource = ClipListSource
         guard generation == searchGeneration, pageRequest == request, !Task.isCancelled,
             isPaginatedView, selectedBoardID == board, captures.count == offset
         else { return }
-        captures.append(contentsOf: page.items)
+        captures.append(contentsOf: page.items.filter { !removedIDs.contains($0.id) })
         if page.reachedEnd { reachedEnd = true }
         rebuildSections()
     }

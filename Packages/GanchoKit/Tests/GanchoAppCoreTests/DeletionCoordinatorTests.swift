@@ -274,15 +274,43 @@ struct DeletionCoordinatorTests {
                     release = $0
                     started = true
                 }
-                finished = true
             },
-            didFinish: { _ in })
+            didFinish: { _ in
+                await Task.yield()
+                finished = true
+            })
         await waitUntil { started }
 
         Task { release?.resume() }
         await coordinator.commitPending()
 
         #expect(finished)
+    }
+
+    @Test("The next launch finishes a delete whose process died in its window")
+    func interruptedDeletionsRunAtTheNextLaunch() async throws {
+        let suite = "pending-deletions-\(UUID())"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let journal = PendingDeletionJournal(defaults: defaults)
+        let killed = DeletionCoordinator(grace: .seconds(60), journal: journal)
+        let deleted = UUID()
+        killed.beginDeletion([deleted], performDelete: { _ in }, didFinish: { _ in })
+        let undone = killed.beginDeletion([UUID()], performDelete: { _ in }, didFinish: { _ in })
+        killed.undo(undone) { _ in }
+        let began = try #require(killed.cutoffs[deleted])
+
+        let relaunched = DeletionCoordinator(grace: .seconds(60), journal: journal)
+        var performed: [UUID] = []
+        var cutoff: Date?
+        await relaunched.commitInterrupted { ids in
+            performed += ids
+            cutoff = relaunched.cutoffs[deleted]
+        }
+        await relaunched.commitInterrupted { performed += $0 }
+
+        #expect(performed == [deleted], "only the open delete runs, and only once")
+        #expect(cutoff == began, "a save made since the delete began still keeps the clip")
     }
 
     @Test("Undo arriving while the delete is in flight is refused, not half-applied")

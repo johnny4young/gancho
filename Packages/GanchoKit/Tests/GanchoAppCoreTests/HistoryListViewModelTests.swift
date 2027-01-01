@@ -714,5 +714,46 @@ extension HistoryListViewModelTests {
         model.hiddenIDs = [related[0].id]
 
         #expect(model.related.map(\.id) == [related[1].id])
+
+        model.remove([related[0].id])
+        model.hiddenIDs = []
+        #expect(model.related.map(\.id) == [related[1].id], "a deleted clip stays out")
+    }
+
+    @Test("Removing a deleted clip keeps the loaded pages")
+    func removedClipsLeaveTheLoadedPages() async {
+        let source = FakeSource()
+        source.recent = items(150)
+        let model = HistoryListViewModel(source: source)
+        await model.search()
+        await model.loadMoreIfNeeded(model.captures[85])
+        let removed = model.captures[120].id
+        model.hiddenIDs = [removed]
+
+        model.remove([removed])
+        model.hiddenIDs = []
+
+        #expect(model.captures.count == 149, "no page may be dropped")
+        #expect(!model.visibleClips.contains { $0.id == removed })
+        #expect(!model.sections.flatMap(\.clips).contains { $0.id == removed })
+    }
+
+    @Test("A search that read the store before the delete cannot bring the clip back")
+    func aLateAnswerDoesNotRestoreARemovedClip() async {
+        let source = FakeSource()
+        source.recent = items(3)
+        let model = HistoryListViewModel(source: source)
+        let gate = SearchGate()
+        source.holdNextRecentBrowse = gate
+        let search = Task { await model.search() }
+        #expect(await gate.waitUntilEntered())
+        let removed = source.recent[1].id
+
+        model.remove([removed])
+        await gate.release()
+        await search.value
+
+        #expect(model.captures.count == 2)
+        #expect(!model.captures.contains { $0.id == removed })
     }
 }

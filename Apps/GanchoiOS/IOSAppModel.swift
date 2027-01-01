@@ -269,6 +269,7 @@ final class IOSAppModel {
             Task { await self.applyTier(tier) }
         }
         Task {
+            await finishInterruptedDeletions()
             let resolved: UserTier
             if forceFreeTier {
                 resolved = .free
@@ -511,12 +512,21 @@ final class IOSAppModel {
         return (try? await full.count(inBoard: board.id)) ?? 0
     }
 
+    /// Every scope's count for the boards home, without the clips being deleted.
+    func visibleScopeCounts() async -> ScopeCountSnapshot? {
+        try? await full?.scopeCounts(excluding: deletions.pendingIDs)
+    }
+
     /// Promote a clip to a reusable snippet — the peek's "Save as snippet".
     /// Honors the shared free-tier gate and only confirms a durable write.
     @discardableResult
     func saveAsSnippet(_ item: ClipItem) async -> Bool {
         guard let full else { return false }
-        switch await curationController.promoteToSnippet(item, tier: tier, store: full) {
+        var outcome = await curationController.promoteToSnippet(item, tier: tier, store: full)
+        if outcome == .freeLimitReached, await releasePendingSlot(where: { await isSnippet($0) }) {
+            outcome = await curationController.promoteToSnippet(item, tier: tier, store: full)
+        }
+        switch outcome {
         case .promoted:
             await search()
             refreshSpotlight()
@@ -1048,7 +1058,8 @@ final class IOSAppModel {
     /// live in the facade; only these strings are iOS's own.
     func askClipboard(_ question: String) async -> ClipboardAnswer? {
         switch await intelligenceFacade.ask(
-            question, store: full, useSemantic: intelligence.semanticSearch)
+            question, store: full, useSemantic: intelligence.semanticSearch,
+            excluding: deletions.pendingIDs)
         {
         case .unavailable:
             return nil
@@ -1065,9 +1076,14 @@ final class IOSAppModel {
 
     func togglePin(_ item: ClipItem) async {
         guard let full else { return }
-        switch await curationController.togglePin(
-            item, tier: tier, store: full, engine: syncController.engine)
-        {
+        let engine = syncController.engine
+        var outcome = await curationController.togglePin(
+            item, tier: tier, store: full, engine: engine)
+        if outcome == .freeLimitReached, await releasePendingSlot(where: \.isPinned) {
+            outcome = await curationController.togglePin(
+                item, tier: tier, store: full, engine: engine)
+        }
+        switch outcome {
         case .pinned, .unpinned:
             Haptic.toggle.play()
             await reloadAfterPinChange()
@@ -1083,6 +1099,17 @@ final class IOSAppModel {
         }
     }
 
+    /// A clip waiting for Undo still holds its free-tier slot. When one of them
+    /// does, commits the deletes and returns true so the caller can try again.
+    private func releasePendingSlot(where holdsSlot: (ClipItem) async -> Bool) async -> Bool {
+        for id in deletions.pendingIDs {
+            guard let item = try? await full?.item(id: id), await holdsSlot(item) else { continue }
+            await commitPendingDeletions()
+            return true
+        }
+        return false
+    }
+
     private func reloadAfterPinChange() async {
         await search()
         refreshSpotlight()
@@ -1095,8 +1122,9 @@ final class IOSAppModel {
     func delete(_ item: ClipItem) {
         let transaction = deletions.beginDeletion(
             (undoableDeletion?.clipIDs ?? []) + [item.id],
+            savedAt: [item.id: item.createdAt],
             performDelete: { [weak self] ids in await self?.commitDeletion(ids) },
-            didFinish: { [weak self] _ in await self?.reconcileAfterDeletion() })
+            didFinish: { [weak self] ids in await self?.reconcileAfterDeletion(ids) })
         // Empty when the clip is already being deleted for good.
         guard !transaction.clipIDs.isEmpty else { return }
         undoableDeletion = transaction
@@ -1128,6 +1156,16 @@ final class IOSAppModel {
         await deletions.commitPending()
     }
 
+    /// Deletes what an earlier launch hid but did not live to delete. Runs
+    /// before sync starts, which then sends the tombstones it finds.
+    private func finishInterruptedDeletions() async {
+        guard store.isDurable else { return }
+        await deletions.commitInterrupted { [weak self] ids in
+            await self?.commitDeletion(ids)
+            await self?.reconcileAfterDeletion(ids)
+        }
+    }
+
     private func commitDeletion(_ ids: [UUID]) async {
         // The window is closed: the banner can't offer an Undo any more.
         if undoableDeletion?.clipIDs == ids { undoableDeletion = nil }
@@ -1136,7 +1174,8 @@ final class IOSAppModel {
             store: store,
             syncStore: full,
             engine: syncController.engine,
-            syncEnabled: syncController.isEnabled)
+            syncEnabled: syncController.isEnabled,
+            cutoffs: deletions.cutoffs)
         // Match on the case, not on `propagated`: with sync on but no durable
         // facet the workflow deletes locally and reports `propagated: false`,
         // which is a success. Anything else means a row survived locally, and
@@ -1151,10 +1190,20 @@ final class IOSAppModel {
         }
     }
 
-    private func reconcileAfterDeletion() async {
-        await search()
-        // After the reload: until then the loaded rows still hold the clip.
+    private func reconcileAfterDeletion(_ ids: [UUID]) async {
+        var removed = Set<UUID>()
+        for id in ids {
+            do {
+                if try await store.item(id: id) == nil { removed.insert(id) }
+            } catch {
+                // A failed read proves nothing: the reload below settles it.
+            }
+        }
+        history.remove(removed)
+        // The delete failed, or the same content was saved again meanwhile.
+        if removed.count < ids.count { await search() }
         history.hiddenIDs = deletions.pendingIDs
+        await refreshCountsAroundDeletion()
         reloadWidgets()
         refreshSpotlight()
     }
@@ -1220,7 +1269,9 @@ final class IOSAppModel {
     func refreshSpotlight() {
         guard let full else { return }
         let enabled = spotlightIndexing
-        Task(priority: .utility) {
+        let previous = spotlightTask
+        spotlightTask = Task(priority: .utility) {
+            await previous?.value
             let landed = await LibrarySpotlightService(index: CoreSpotlightIndexer())
                 .reconcile(store: full, enabled: enabled)
             if !landed {
@@ -1231,12 +1282,17 @@ final class IOSAppModel {
         }
     }
 
+    /// The background path waits for it before the store suspends.
+    func waitForSpotlight() async { await spotlightTask?.value }
+
     private let source = IntentionalPasteboardSource()
     private let inboxDrainer = SharedInboxDrainer()
     private let curationController = ClipCurationController()
     private let deletionWorkflow = ClipDeletionWorkflow()
     /// Deletes inside their undo window: still stored, held out of the lists.
-    private let deletions = DeletionCoordinator(grace: IOSAppModel.undoWindow())
+    private let deletions = DeletionCoordinator(
+        grace: IOSAppModel.undoWindow(), journal: PendingDeletionJournal(defaults: .standard))
+    @ObservationIgnored private var spotlightTask: Task<Void, Never>?
     private let secretDemotionController = ClipSecretDemotionController()
     private let ingestionCoordinator = ClipIngestionCoordinator()
     private let enrichmentScheduler = EnrichmentScheduler()
@@ -1328,6 +1384,7 @@ final class IOSAppModel {
     /// lock-in, never auto-uploaded.
     func makeBackupArchive() async -> URL? {
         guard let grdb = grdbForEngines else { return nil }
+        await commitPendingDeletions()
         // Stage in a per-export directory so a cancelled export can never
         // delete a newer export's archive while keeping the user-visible name.
         let staging = FileManager.default.temporaryDirectory
@@ -1355,6 +1412,8 @@ final class IOSAppModel {
         let store = grdbForEngines
         let policy = RetentionPolicy.load(from: SharedCapture.preferences)
         Task {
+            // A restore skips content the store already holds, hidden rows too.
+            await commitPendingDeletions()
             await backupRestore.begin(url, in: store) { grdb in
                 try await Self.accessing(url) {
                     try await GanchoArchive.inspectRestore(from: url, into: grdb, policy: policy)
@@ -1372,6 +1431,7 @@ final class IOSAppModel {
         let store = grdbForEngines
         let policy = RetentionPolicy.load(from: SharedCapture.preferences)
         Task {
+            await commitPendingDeletions()
             await backupRestore.confirm(in: store) { grdb in
                 try await Self.accessing(url) {
                     try await GanchoArchive.restore(

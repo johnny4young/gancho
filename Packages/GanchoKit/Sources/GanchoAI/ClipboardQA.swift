@@ -25,8 +25,10 @@ public struct ClipboardQA: Sendable {
     /// The grounding set for a question: semantic hits when embeddings are ready,
     /// else FTS, with sensitive clips removed. Pure retrieval (no model), so the
     /// "never ground on a secret" contract is unit-testable on its own.
+    /// `excluded` holds clips the user deleted that are still in the store.
     public static func retrieve(
-        question: String, store: any ClipReading & ClipSearching, useSemantic: Bool
+        question: String, store: any ClipReading & ClipSearching, useSemantic: Bool,
+        excluding excluded: Set<UUID> = []
     ) async -> [ClipItem] {
         let trimmed = question.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return [] }
@@ -41,11 +43,11 @@ public struct ClipboardQA: Sendable {
             clips =
                 ((try? await store.semanticSearch(
                     queryVector: vector, topK: 6, snippetsOnly: false)) ?? [])
-                .filter { !$0.isSensitive }
+                .filter { !$0.isSensitive && !excluded.contains($0.id) }
         }
         if clips.isEmpty {
             clips = ((try? await store.search(ClipSearchQuery(text: trimmed), limit: 6)) ?? [])
-                .filter { !$0.isSensitive }
+                .filter { !$0.isSensitive && !excluded.contains($0.id) }
         }
         return clips
     }
@@ -55,12 +57,14 @@ public struct ClipboardQA: Sendable {
     /// Retrieve, ground, and answer. The caller maps `Outcome` to its own
     /// localized copy (the app's answer card, the intent's dialog).
     public func answer(
-        question: String, store: any ClipReading & ClipSearching, useSemantic: Bool
+        question: String, store: any ClipReading & ClipSearching, useSemantic: Bool,
+        excluding excluded: Set<UUID> = []
     ) async -> Outcome {
         let trimmed = question.trimmingCharacters(in: .whitespacesAndNewlines)
         guard Self.isAvailable, !trimmed.isEmpty else { return .unavailable }
 
-        let safe = await Self.retrieve(question: trimmed, store: store, useSemantic: useSemantic)
+        let safe = await Self.retrieve(
+            question: trimmed, store: store, useSemantic: useSemantic, excluding: excluded)
         guard !safe.isEmpty else { return .noMatch }
 
         var sources: [String] = []

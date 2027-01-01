@@ -23,7 +23,8 @@ public struct DeletionTransaction: Identifiable, Equatable, Hashable, Sendable {
 /// The platform shell keeps the user-facing Undo (a toast on macOS, a banner
 /// on iOS), hides the pending clips from its lists, and supplies the concrete
 /// sync-aware store mutation as a closure. iOS also calls `commitPending` when
-/// it leaves the foreground, because a suspended app runs no timer.
+/// it leaves the foreground, because a suspended app runs no timer, and passes a
+/// journal so a delete the process did not live to commit runs at the next launch.
 ///
 /// The grace is injectable so tests drive the commit deterministically instead
 /// of waiting the real window; production keeps the shell's `.seconds(6)`.
@@ -53,8 +54,14 @@ public final class DeletionCoordinator {
     /// so new delete requests ignore them and concurrent finishes never clear
     /// another active transaction's pending state.
     @ObservationIgnored private var inFlight: [UUID: [UUID]] = [:]
-    /// `commitPending` callers waiting for `inFlight` to empty.
-    @ObservationIgnored private var inFlightWaiters: [CheckedContinuation<Void, Never>] = []
+    /// When each pending clip's delete began; a later save keeps the clip.
+    @ObservationIgnored public private(set) var cutoffs: [UUID: Date] = [:] {
+        didSet { if cutoffs != oldValue { journal?.save(cutoffs) } }
+    }
+    @ObservationIgnored private let journal: PendingDeletionJournal?
+    /// Commits running now, and the `commitPending` callers waiting for them.
+    @ObservationIgnored private var runningCommits = 0
+    @ObservationIgnored private var commitWaiters: [CheckedContinuation<Void, Never>] = []
     /// Creation order per transaction. `transactions` is a Dictionary, whose
     /// iteration order is not stable, so folding overlapping transactions must
     /// sort by this — otherwise the folded `clipIDs` order (and with it the
@@ -67,8 +74,20 @@ public final class DeletionCoordinator {
     /// the default is the shell's production value.
     private let grace: Duration
 
-    public init(grace: Duration = .seconds(6)) {
+    public init(grace: Duration = .seconds(6), journal: PendingDeletionJournal? = nil) {
         self.grace = grace
+        self.journal = journal
+    }
+
+    /// Runs the deletes an earlier process hid but did not live to commit. Call
+    /// it at launch, before the first delete of this one.
+    public func commitInterrupted(
+        performDelete: @escaping @MainActor ([UUID]) async -> Void
+    ) async {
+        guard let interrupted = journal?.load(), !interrupted.isEmpty else { return }
+        cutoffs.merge(interrupted) { current, _ in current }
+        await performDelete(Array(interrupted.keys))
+        for id in interrupted.keys where !pending.contains(id) { cutoffs[id] = nil }
     }
 
     /// Whether `id`'s delete is still in its undo window — drives the reuse
@@ -136,9 +155,13 @@ public final class DeletionCoordinator {
     ///
     /// Folding is deterministic: older pending transactions contribute their
     /// clips first (in their own visible order), then the newly requested ids.
+    ///
+    /// `savedAt` carries each clip's `createdAt`: one from a device with a fast
+    /// clock can lie in the future, which is not a later save.
     @discardableResult
     public func beginDeletion(
         _ ids: [UUID],
+        savedAt: [UUID: Date] = [:],
         performDelete: @escaping @MainActor ([UUID]) async -> Void,
         didFinish: @escaping @MainActor ([UUID]) async -> Void
     ) -> DeletionTransaction {
@@ -168,6 +191,11 @@ public final class DeletionCoordinator {
         sequences[transaction.id] = nextSequence
         nextSequence += 1
         pending.formUnion(clipIDs)
+        let now = Date.now
+        cutoffs.merge(
+            requested.map { ($0, max(now, savedAt[$0] ?? now)) },
+            uniquingKeysWith: { old, _ in old }
+        )
         let grace = grace
         tasks[transaction.id] = Task { [weak self] in
             try? await Task.sleep(for: grace)
@@ -178,7 +206,7 @@ public final class DeletionCoordinator {
     }
 
     /// Commits every open undo window now, oldest first, instead of waiting for
-    /// its timer, and returns once no delete is still running. For a shell about
+    /// its timer, and returns once no commit is still running. For a shell about
     /// to stop, or about to save content that a pending clip may already hold.
     public func commitPending() async {
         let open = transactions.keys.sorted { (sequences[$0] ?? 0) < (sequences[$1] ?? 0) }
@@ -187,8 +215,8 @@ public final class DeletionCoordinator {
             await commit(id)
         }
         // A timer may have closed a window just before, and still be deleting.
-        if !inFlight.isEmpty {
-            await withCheckedContinuation { inFlightWaiters.append($0) }
+        if runningCommits > 0 {
+            await withCheckedContinuation { commitWaiters.append($0) }
         }
     }
 
@@ -201,16 +229,18 @@ public final class DeletionCoordinator {
         commits[id] = nil
         sequences[id] = nil
         inFlight[id] = transaction.clipIDs
+        runningCommits += 1
         await commit.performDelete(transaction.clipIDs)
         inFlight[id] = nil
         let stillHeld = Set(transactions.values.flatMap(\.clipIDs))
             .union(inFlight.values.flatMap { $0 })
-        pending.subtract(Set(transaction.clipIDs).subtracting(stillHeld))
-        if inFlight.isEmpty {
-            for waiter in inFlightWaiters { waiter.resume() }
-            inFlightWaiters = []
-        }
+        release(Set(transaction.clipIDs).subtracting(stillHeld))
         await commit.didFinish(transaction.clipIDs)
+        runningCommits -= 1
+        if runningCommits == 0 {
+            for waiter in commitWaiters { waiter.resume() }
+            commitWaiters = []
+        }
     }
 
     /// Reverses a pending delete before its window closes: cancel and drop the
@@ -236,8 +266,13 @@ public final class DeletionCoordinator {
         transactions[current.id] = nil
         commits[current.id] = nil
         sequences[current.id] = nil
-        pending.subtract(current.clipIDs)
+        release(Set(current.clipIDs))
         Task { await then(current.clipIDs) }
+    }
+
+    private func release(_ ids: Set<UUID>) {
+        pending.subtract(ids)
+        cutoffs = cutoffs.filter { !ids.contains($0.key) }
     }
 
     private struct Commit {

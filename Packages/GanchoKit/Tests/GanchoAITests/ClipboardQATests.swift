@@ -40,6 +40,23 @@ struct ClipboardQATests {
         #expect(hits.contains { $0.preview == "apollo mission notes" })
     }
 
+    @Test("retrieve() leaves out a clip whose delete can still be undone")
+    func retrieveLeavesOutExcludedClips() async throws {
+        let (store, dir) = try makeStore()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let kept = try await store.insert(
+            ClipItem(preview: "apollo mission notes", contentHash: "a1"),
+            content: .text("apollo mission notes"))
+        let deleted = try await store.insert(
+            ClipItem(preview: "apollo launch checklist", contentHash: "a2"),
+            content: .text("apollo launch checklist"))
+
+        let hits = await ClipboardQA.retrieve(
+            question: "apollo", store: store, useSemantic: false, excluding: [deleted.id])
+
+        #expect(hits.map(\.id) == [kept.id])
+    }
+
     @Test("retrieve() is empty for a blank question")
     func retrieveEmptyForBlank() async throws {
         let (store, dir) = try makeStore()

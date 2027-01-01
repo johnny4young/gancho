@@ -51,6 +51,7 @@ enum BackgroundPurge {
             // deleted goes before anything that merely expired.
             await model.commitPendingDeletions()
             await model.runMaintenance(refreshingList: false, ignoringThrottle: true)
+            await model.waitForSpotlight()
             await model.grdbForEngines?.waitForDeletedTextScrub()
             finish(assertion, application: application, token: token)
         }
