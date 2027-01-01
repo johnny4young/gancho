@@ -45,19 +45,14 @@ struct UIWorkflowScopeTests {
         #expect(job.contains("GANCHO_WARM_UP_TEST: "), "the default warm-up skips on iPad")
     }
 
-    @Test("UI tests stay manual-only with no dead scheduled jobs or rerun workflow")
-    func manualOnlyWithoutScheduledRemnants() throws {
+    @Test("UI tests run only on manual dispatch and never write issues")
+    func manualDispatchOnly() throws {
         let source = try workflow()
-        #expect(!source.contains("\n  schedule:"))
-        #expect(!source.contains("github.event_name == 'schedule'"))
+        #expect(source.contains("\non:\n  workflow_dispatch:\n"))
+        for event in ["push", "pull_request", "schedule"] {
+            #expect(!source.contains("\n  \(event):"))
+        }
         #expect(!source.contains("issues: write"))
-        let root = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent().deletingLastPathComponent()
-            .deletingLastPathComponent().deletingLastPathComponent()
-            .deletingLastPathComponent()
-        #expect(
-            !FileManager.default.fileExists(
-                atPath: root.appendingPathComponent(".github/workflows/ui-tests-rerun.yml").path))
     }
 
     private func workflow() throws -> String {

@@ -28,7 +28,6 @@ jobs:
       HOMEBREW_NO_INSTALL_CLEANUP: "1"
       XCODE_PACKAGE_FLAGS: >-
         -disableAutomaticPackageResolution
-        -clonedSourcePackagesDirPath build/xcode-packages
         COMPILER_INDEX_STORE_ENABLE=NO
     steps:
       - uses: actions/checkout@v7
@@ -89,20 +88,6 @@ jobs:
           restore-keys: |
             spm-${{ runner.os }}-
 
-      - name: Cache resolved Swift packages
-        uses: actions/cache@v6
-        with:
-          path: build/xcode-packages
-          key: xcode-spm-${{ runner.os }}-${{ hashFiles('Dependencies/Package.resolved') }}
-          restore-keys: |
-            xcode-spm-${{ runner.os }}-
-
-      - name: Cache Sparkle
-        uses: actions/cache@v6
-        with:
-          path: Vendor
-          key: sparkle-${{ runner.os }}-${{ hashFiles('scripts/fetch-sparkle.sh') }}
-
       - name: Lint
         run: make lint
 
@@ -134,12 +119,6 @@ jobs:
       url: ${{ steps.pages.outputs.page_url }}
     steps:
       - uses: actions/checkout@v7
-
-      - name: Cache Sparkle
-        uses: actions/cache@v6
-        with:
-          path: Vendor
-          key: sparkle-${{ runner.os }}-${{ hashFiles('scripts/fetch-sparkle.sh') }}
 
       - name: Install XcodeGen
         run: brew install xcodegen

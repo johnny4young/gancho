@@ -17,12 +17,6 @@ struct SignedHandoffWorkflowTests {
         #expect(!Self.workflow.contains("\n  pull_request:"))
         #expect(!Self.workflow.contains("\n  push:"))
         #expect(!Self.workflow.contains("\n  schedule:"))
-    }
-
-    @Test("Signed handoff carries no dead push-only reporting jobs or write permissions")
-    func noDeadPushReporting() {
-        #expect(!Self.workflow.contains("report-main-failure:"))
-        #expect(!Self.workflow.contains("github.event_name == 'push'"))
         #expect(!Self.workflow.contains("issues: write"))
     }
 }

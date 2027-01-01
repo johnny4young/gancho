@@ -54,12 +54,6 @@ jobs:
           restore-keys: |
             xcode-spm-${{ runner.os }}-
 
-      - name: Cache Sparkle
-        uses: actions/cache@v6
-        with:
-          path: Vendor
-          key: sparkle-${{ runner.os }}-${{ hashFiles('scripts/fetch-sparkle.sh') }}
-
       - name: Install XcodeGen
         run: brew install xcodegen
         env:
@@ -130,7 +124,6 @@ jobs:
             2>&1 | tee build/macos-ui.log
 
       - name: Collect macOS UI evidence
-        id: evidence
         if: always()
         env:
           # Only the full suite retries a failed test; see the test step.
@@ -197,12 +190,6 @@ jobs:
           key: xcode-spm-${{ runner.os }}-${{ hashFiles('Dependencies/Package.resolved') }}
           restore-keys: |
             xcode-spm-${{ runner.os }}-
-
-      - name: Cache Sparkle
-        uses: actions/cache@v6
-        with:
-          path: Vendor
-          key: sparkle-${{ runner.os }}-${{ hashFiles('scripts/fetch-sparkle.sh') }}
 
       - name: Install XcodeGen
         run: brew install xcodegen
@@ -296,7 +283,6 @@ jobs:
             2>&1 | tee build/ios-ui.log
 
       - name: Collect iOS UI evidence
-        id: evidence
         if: always()
         env:
           # Only the full suites retry a failed test; see the test step.
@@ -335,7 +321,7 @@ jobs:
   # The iPhone job's steps on an iPad: iPhone-only tests skip there, and the
   # split view tests that skip on iPhone run. Only on request: its drag test has
   # failed intermittently on a simulator and has no hosted record yet, so it must
-  # not decide a full or weekly run.
+  # not decide a full run.
   ipad-ui:
     if: ${{ inputs.scope == 'ipad-full' }}
     name: iPad UI tests

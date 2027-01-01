@@ -144,7 +144,6 @@ jobs:
           ./scripts/report-apps-coverage.sh --self-test
 
       - name: Cache SwiftLint
-        if: needs.changes.outputs.swift == 'true'
         id: swiftlint-cache
         uses: actions/cache@v6
         with:
@@ -152,7 +151,7 @@ jobs:
           key: swiftlint-static-linux-amd64-${{ env.SWIFTLINT_VERSION }}
 
       - name: Install SwiftLint
-        if: needs.changes.outputs.swift == 'true' && steps.swiftlint-cache.outputs.cache-hit != 'true'
+        if: steps.swiftlint-cache.outputs.cache-hit != 'true'
         run: |
           mkdir -p ~/.local/swiftlint
           curl -fsSL "https://github.com/realm/SwiftLint/releases/download/${SWIFTLINT_VERSION}/swiftlint_linux_amd64.zip" \
@@ -162,18 +161,15 @@ jobs:
           chmod +x ~/.local/swiftlint/swiftlint
 
       - name: Add SwiftLint to PATH
-        if: needs.changes.outputs.swift == 'true'
         run: echo "$HOME/.local/swiftlint" >> "$GITHUB_PATH"
 
       - name: Lint (swift-format)
-        if: needs.changes.outputs.swift == 'true'
         run: |
           swift format lint --strict --recursive \
             Apps Packages/GanchoKit/Sources Packages/GanchoKit/Tests Tests \
             scripts/check-dependency-resolution.swift
 
       - name: Lint (SwiftLint)
-        if: needs.changes.outputs.swift == 'true'
         run: swiftlint lint --strict --reporter github-actions-logging
 
   test:
@@ -348,12 +344,6 @@ jobs:
           restore-keys: |
             xcode-spm-${{ runner.os }}-
 
-      - name: Cache Sparkle
-        uses: actions/cache@v6
-        with:
-          path: Vendor
-          key: sparkle-${{ runner.os }}-${{ hashFiles('scripts/fetch-sparkle.sh') }}
-
       - name: Generate project
         run: |
           brew install xcodegen
@@ -457,8 +447,8 @@ jobs:
           retention-days: 14
 
   # About 14 minutes of simulator boot, a cold build and a warm-up for one
-  # check, while the iOS app is not distributed yet: it runs weekly and by hand,
-  # not on every merge. The Wednesday UI suite runs the whole iOS target too.
+  # check, while the iOS app is not distributed yet: it runs by hand, not on
+  # every merge. The manual UI suite runs the whole iOS target too.
   ios-ui:
     name: iOS suggestion accessibility and toolbar
     if: github.event_name == 'workflow_dispatch'
@@ -478,12 +468,6 @@ jobs:
           key: xcode-spm-${{ runner.os }}-${{ hashFiles('Dependencies/Package.resolved') }}
           restore-keys: |
             xcode-spm-${{ runner.os }}-
-
-      - name: Cache Sparkle
-        uses: actions/cache@v6
-        with:
-          path: Vendor
-          key: sparkle-${{ runner.os }}-${{ hashFiles('scripts/fetch-sparkle.sh') }}
 
       # Booting takes about two minutes; it overlaps the build instead.
       - name: Start an available iPhone simulator
@@ -577,7 +561,7 @@ jobs:
           retention-days: 14
 
   # Forward-compat canary: build against the NEXT Xcode/SDK when the runner
-  # image carries a beta. Never blocking, never on PRs (weekly + manual only)
+  # image carries a beta. Never blocking, never on PRs (manual only)
   # — betas live exclusively on cloud runners, by repo policy.
   sdk-next-canary:
     name: Xcode beta canary (non-blocking)
@@ -602,33 +586,17 @@ jobs:
           HOMEBREW_NO_AUTO_UPDATE: "1"
           HOMEBREW_NO_INSTALL_CLEANUP: "1"
 
-      - name: Cache resolved packages
-        uses: actions/cache@v6
-        with:
-          path: build/xcode-packages
-          key: xcode-spm-${{ runner.os }}-${{ hashFiles('Dependencies/Package.resolved') }}
-          restore-keys: |
-            xcode-spm-${{ runner.os }}-
-
-      - name: Cache Sparkle
-        uses: actions/cache@v6
-        with:
-          path: Vendor
-          key: sparkle-${{ runner.os }}-${{ hashFiles('scripts/fetch-sparkle.sh') }}
-
       - name: Build everything against the newest SDK
         run: |
           ./scripts/fetch-sparkle.sh
           xcodegen generate
           swift test --disable-automatic-resolution --disable-index-store --package-path Packages/GanchoKit
           xcodebuild -disableAutomaticPackageResolution \
-            -clonedSourcePackagesDirPath build/xcode-packages \
             -project Gancho.xcodeproj -scheme Gancho -configuration Debug \
             COMPILER_INDEX_STORE_ENABLE=NO CODE_SIGNING_ALLOWED=NO build
           # iOS too: "everything" excluded half the product, so an iOS-only
           # SDK regression was invisible to the canary whose whole job is
           # seeing one early.
           xcodebuild -disableAutomaticPackageResolution \
-            -clonedSourcePackagesDirPath build/xcode-packages \
             -project Gancho.xcodeproj -scheme GanchoiOS -configuration Debug \
             -destination 'generic/platform=iOS' COMPILER_INDEX_STORE_ENABLE=NO CODE_SIGNING_ALLOWED=NO build

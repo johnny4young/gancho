@@ -44,12 +44,6 @@ jobs:
           restore-keys: |
             xcode-spm-${{ runner.os }}-
 
-      - name: Cache Sparkle
-        uses: actions/cache@v6
-        with:
-          path: Vendor
-          key: sparkle-${{ runner.os }}-${{ hashFiles('scripts/fetch-sparkle.sh') }}
-
       - name: Generate and check isolated test scheme
         run: |
           brew install xcodegen
