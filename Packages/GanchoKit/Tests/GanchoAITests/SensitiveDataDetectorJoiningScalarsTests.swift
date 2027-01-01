@@ -162,4 +162,33 @@ struct SensitiveDataDetectorJoiningScalarsTests {
             #expect(detector.detect(text) == nil, "false positive for: \(text)")
         }
     }
+
+    @Test(
+        "Finds a card that is both split and next to other digits",
+        arguments: [
+            "Card 4111\u{200B} 1111 1111 1111\u{200B}12/27",
+            "Ref 2026\u{200B}4111 1111\u{200B} 1111 1111 ok",
+            "Card 4111\u{200B}1111 1111 1111\u{200B}_note"
+        ])
+    func splitCardNextToDigits(text: String) {
+        #expect(detector.detect(text) == .creditCard)
+    }
+
+    @Test(
+        "A word ending before sk- is not a key",
+        arguments: [
+            "Trasa Gdańsk-Wrzeszcz-Politechnika o 9:00",
+            "Trasa Gdan\u{0301}sk-Wrzeszcz-Politechnika o 9:00",
+            "Trasa Gdań\u{00AD}sk-Wrzeszcz-Politechnika o 9:00"
+        ])
+    func wordsEndingInAPrefix(text: String) {
+        #expect(detector.detect(text) == nil)
+    }
+
+    @Test("An exception for a clean key holds next to an invisible scalar")
+    func cleanKeyGluedToAWord() throws {
+        var policy = try policyWithKey()
+        policy.allow(fullText: "other", matchedFragments: ["AKIAIOSFODNN7EXAMPLE"])
+        #expect(detector.detect("key AKIAIOSFODNN7EXAMPLE\u{200B}Copy", policy: policy) == nil)
+    }
 }

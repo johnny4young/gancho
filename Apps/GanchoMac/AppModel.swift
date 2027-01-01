@@ -29,7 +29,8 @@ import SwiftUI
         func write(_ content: ClipContent, asPlainText: Bool, policy: PasteboardWritePolicy) -> Int
         { 0 }
         func currentText() -> String? { nil }
-        func clear(ifUnchangedSince changeCount: Int) {}
+        @discardableResult
+        func clear(ifUnchangedSince changeCount: Int) -> Bool { false }
     }
 
     /// UI-test paste sink: posts no ⌘V, so a test can never type into another app.
@@ -186,6 +187,7 @@ final class AppModel {
     let settingsWindow = SettingsWindowController()
     let backupRestore = BackupRestoreSession()
     let archiveMerge = BackupRestoreSession()
+    let restoreQueue = RestoreQueue()
     let mcpAccessWindow = MCPAccessWindowController()
     let intelligenceWindow = IntelligenceWindowController()
     let purchases: any PurchaseHandling = AppModel.makePurchaseHandler()
@@ -308,6 +310,7 @@ final class AppModel {
             captureLifecycle.preferences = newValue
             if newValue.isPrivateModePaused { copyMerger.reset() }
             if shelfChanged { notchShelf.setEnabled(newValue.notchShelf) }
+            if !newValue.autoClearExternalSecrets { copier.cancelExternalSecretClear() }
         }
     }
 
@@ -349,7 +352,10 @@ final class AppModel {
     }
 
     var retentionPolicy: RetentionPolicy {
-        didSet { retentionPolicy.save(to: defaults) }
+        didSet {
+            retentionPolicy.save(
+                to: defaults, preservingAutoAssignedGlobalFrom: oldValue)
+        }
     }
 
     /// App appearance: Auto follows the system, Light/Dark force it.
@@ -400,6 +406,13 @@ final class AppModel {
         // "history isn't being saved" warning drivable). The throwaway store is
         // encrypted here so the Mac UI tests exercise the real open path.
         let storeRequest = StoreBootstrap.request()
+        // Decide fresh-install vs existing-store retention BEFORE opening the
+        // store, which creates `gancho.sqlite` on a fresh launch. Test launches
+        // never write it.
+        let launchRetention =
+            storeRequest == .production
+            ? RetentionPolicy.bootstrapIfNeeded(in: appDefaults, storeDirectory: directory)
+            : RetentionPolicy.load(from: appDefaults)
         let opened = StoreBootstrap.open(
             storeRequest,
             configuration: StoreBootstrap.Configuration(
@@ -499,7 +512,7 @@ final class AppModel {
         intelligence = loadedIntelligence
         spotlightIndexing = appDefaults.object(forKey: "spotlightIndexing") as? Bool ?? true
         privateModeAutoOff = PrivateModeAutoOff.load(from: appDefaults)
-        retentionPolicy = RetentionPolicy.load(from: appDefaults)
+        retentionPolicy = launchRetention
         appearance =
             AppearancePreference(rawValue: appDefaults.string(forKey: "appearance") ?? "")
             ?? .auto
@@ -667,6 +680,9 @@ final class AppModel {
         // the controller only drives the engine lifecycle and calls back.
         syncController.onStatus = { [weak self] status in self?.applySyncStatus(status) }
         syncController.onIdle = { [weak self] in self?.syncStatus = .idle }
+        syncController.onWillEnable = { [weak self] in
+            self?.promoteAutoAssignedRetentionIfNeeded()
+        }
         #if DEBUG
             // A forced free tier never starts sync, so nothing replaces this state.
             if forceFreeTier, CommandLine.arguments.contains("-ui-test-sync-up-to-date") {
@@ -898,9 +914,30 @@ final class AppModel {
         return captureSaves.enqueue(afterPrevious: preferences.mergeDoubleCopies) {
             if await self.mergeDoubleCopyIfNeeded(capture) { return }
             guard let outcome = await self.saveCapture(capture) else { return }
+            self.scheduleExternalSecretClearIfNeeded(for: outcome, capture: capture)
             self.noteIngestedForMerge(capture, outcome: outcome)
             self.offerCopyActions(for: outcome, capture: capture)
             self.enrich(outcome)
+        }
+    }
+
+    /// Empties the clipboard later when another app copied a secret into it.
+    private func scheduleExternalSecretClearIfNeeded(
+        for outcome: ClipIngestionCoordinator.Outcome, capture: PasteboardCapture
+    ) {
+        guard
+            let changeCount = ExternalSecretAutoClearPolicy.changeCountToClear(
+                for: capture, requiresMasking: outcome.copyRequiresMasking,
+                enabled: preferences.autoClearExternalSecrets)
+        else { return }
+        copier.scheduleExternalSecretClear(of: outcome.item.id, at: changeCount) { [weak self] in
+            guard let self,
+                ExternalSecretAutoClearPolicy.shouldShowClearedToast(
+                    privateMode: preferences.isPrivateModePaused,
+                    sharingScreen: sharingAppName != nil,
+                    hasVisibleAction: toasts.visibleAction != nil)
+            else { return }
+            toasts.show(GanchoToast(message: "Secret cleared from clipboard"))
         }
     }
 
@@ -2333,6 +2370,7 @@ final class AppModel {
             case .demoted(let updated, let content, let exception):
                 // The demotion is committed, so an Undo of a delete restores it.
                 if let exception { intelligence.secretDetection.allow(exception) }
+                copier.cancelExternalSecretClear(of: updated.id)
                 await refreshRecents()
                 notifyStoreChanged(for: .clips)
                 guard !pendingDeletionIDs.contains(updated.id) else { return }
@@ -2814,6 +2852,7 @@ final class AppModel {
     func settingsSnapshot() -> SettingsSnapshot {
         SettingsSnapshot(
             retention: retentionPolicy,
+            retentionIsDefault: RetentionPolicy.isAutoAssignedDefault(in: defaults),
             capturePreferencesJSON: (try? JSONEncoder().encode(preferences)) ?? Data(),
             appSettings: panelDisplaySettings.appSettings.merging([
                 "panel-position": panel.position.rawValue,
@@ -2830,11 +2869,9 @@ final class AppModel {
     }
 
     func apply(_ snapshot: SettingsSnapshot) {
-        retentionPolicy = snapshot.retention
-        if let prefs = try? JSONDecoder().decode(
-            CapturePreferences.self, from: snapshot.capturePreferencesJSON)
-        {
-            preferences = preferences.adoptingSettings(from: prefs)
+        retentionPolicy = snapshot.applyRetention(to: defaults)
+        if let adopted = preferences.adoptingSettings(fromJSON: snapshot.capturePreferencesJSON) {
+            preferences = adopted
         }
         if let raw = snapshot.appSettings["panel-position"],
             let position = PanelPosition(rawValue: raw)
@@ -2894,10 +2931,9 @@ final class AppModel {
 
     @discardableResult
     private func runRetention(after seed: Task<Void, Never>? = nil) -> Task<Void, Never> {
-        let policy = retentionPolicy
-        return Task {
+        Task {
             await seed?.value
-            await runRetentionPass(policy: policy)
+            await runRetentionPass(policy: retentionPolicy)
         }
     }
 

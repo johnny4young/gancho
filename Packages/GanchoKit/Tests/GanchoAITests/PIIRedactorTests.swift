@@ -100,4 +100,17 @@ struct PIIRedactorTests {
     func invisibleScalars(text: String, expected: String) {
         #expect(PIIRedactor.redact(text) == expected)
     }
+
+    @Test(
+        "Redacts a card next to other digits and leaves keycap lists alone",
+        arguments: [
+            ("Card 4111\u{200B} 1111 1111 1111\u{200B}12/27", "Card [card]\u{200B}12/27"),
+            ("Ref 2026\u{200B}4111 1111\u{200B} 1111 1111 ok", "Ref 2026\u{200B}[card] ok"),
+            ("1️⃣ 800 2️⃣ 555 3️⃣ 1234", "1️⃣ 800 2️⃣ 555 3️⃣ 1234"),
+            ("Top 3️⃣ 2024 2025 2026", "Top 3️⃣ [phone]"),
+            ("Ref 12\u{200B}9999 9999 9999 9995 ok", "Ref 12\u{200B}[card] ok")
+        ])
+    func cardsAndKeycaps(text: String, expected: String) {
+        #expect(PIIRedactor.redact(text) == expected)
+    }
 }

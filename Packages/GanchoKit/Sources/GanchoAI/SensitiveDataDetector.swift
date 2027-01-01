@@ -12,8 +12,11 @@ public struct SensitiveDataDetector: Sendable {
         case awsSecretKey
         case stripeSecretKey
         case githubToken
+        case gitlabToken
+        case huggingFaceToken
         case slackToken
         case slackWebhookURL
+        case discordWebhookURL
         case googleAPIKey
         case gcpServiceAccount
         case openAIKey
@@ -36,7 +39,8 @@ public struct SensitiveDataDetector: Sendable {
             case .slackToken, .slackWebhookURL:
                 .slackTokens
             case .googleAPIKey, .gcpServiceAccount, .openAIKey, .npmToken,
-                .azureConnectionString, .authorizationHeader:
+                .azureConnectionString, .authorizationHeader,
+                .gitlabToken, .huggingFaceToken, .discordWebhookURL:
                 .otherAPIKeys
             case .pemPrivateKey, .pgpPrivateKey:
                 .privateKeys
@@ -64,8 +68,11 @@ public struct SensitiveDataDetector: Sendable {
             case .awsSecretKey: "AWS secret key"
             case .stripeSecretKey: "Stripe secret key"
             case .githubToken: "GitHub token"
+            case .gitlabToken: "GitLab token"
+            case .huggingFaceToken: "Hugging Face token"
             case .slackToken: "Slack token"
             case .slackWebhookURL: "Slack webhook"
+            case .discordWebhookURL: "Discord webhook"
             case .googleAPIKey: "Google API key"
             case .gcpServiceAccount: "GCP service account"
             case .openAIKey: "OpenAI key"
@@ -152,13 +159,16 @@ public struct SensitiveDataDetector: Sendable {
             if collect(category, matches) { return findings }
             guard readings.count > 1 else { continue }
             let seen = Set(matches.map { JoiningScalars.strip(from: $0)?.text ?? $0 })
-            let hidden = matcher(readings[1]).filter { !seen.contains($0) }
-            if collect(category, hidden.map { Self.splitSecretMark + $0 }) { return findings }
+            for fragment in matcher(readings[1]) where !seen.contains(fragment) {
+                let isSplit = (text as NSString).range(of: fragment, options: .literal).length == 0
+                let key = isSplit ? Self.splitSecretMark + fragment : fragment
+                if collect(category, [key]) { return findings }
+            }
         }
         return findings
     }
 
-    /// Prefixes the fragment of a secret only the stripped text shows, so a
+    /// Prefixes the fragment of a secret the raw text holds only in pieces, so a
     /// "Not a secret" exception for it never covers the clean secret. The clean
     /// one's exception covers a split copy only where both are in the same text.
     private static let splitSecretMark = "\u{2060}"
@@ -185,11 +195,14 @@ public struct SensitiveDataDetector: Sendable {
                 .githubTokens, .githubToken,
                 { Self.allMatches(of: Self.githubTokenPattern, in: $0) }
             ),
+            (.otherAPIKeys, .gitlabToken, { Self.gitlabTokenMatches(in: $0) }),
+            (.otherAPIKeys, .huggingFaceToken, { Self.huggingFaceTokenMatches(in: $0) }),
             (.slackTokens, .slackToken, { Self.allMatches(of: Self.slackTokenPattern, in: $0) }),
             (
                 .slackTokens, .slackWebhookURL,
                 { Self.allMatches(of: Self.slackWebhookPattern, in: $0) }
             ),
+            (.otherAPIKeys, .discordWebhookURL, { Self.discordWebhookMatches(in: $0) }),
             (
                 .otherAPIKeys, .googleAPIKey,
                 { Self.allMatches(of: Self.googleAPIKeyPattern, in: $0) }
@@ -205,7 +218,7 @@ public struct SensitiveDataDetector: Sendable {
                 { Self.allMatches(of: Self.azureConnectionPattern, in: $0) }
             ),
             (.otherAPIKeys, .authorizationHeader, { authorizationSecretMatches(in: $0) }),
-            (.creditCards, .creditCard, { validCardMatches(in: $0.text) }),
+            (.creditCards, .creditCard, { $0.cards(longest: false).map(\.digits) }),
             (.passwords, .probablePassword, { probablePasswordMatches(in: $0) })
         ]
     }
@@ -235,10 +248,16 @@ extension SensitiveDataDetector {
         #"\b(?:gh[pousr]_[0-9A-Za-z]{36,}|github_pat_[0-9A-Za-z_]{22,})\b"#)
     private static let slackTokenPattern = TokenPattern(
         #"\bxox[baprs]-[0-9A-Za-z-]{10,}\b"#)
-    // Incoming-webhook URL: possession alone lets anyone post to the
-    // workspace, so the URL itself is the credential.
+    // Incoming, workflow, and trigger webhook URLs: possession alone lets anyone
+    // post to the workspace, so the URL itself is the credential. Host matching
+    // is case-insensitive while path segments stay case-sensitive.
     private static let slackWebhookPattern = TokenPattern(
-        #"hooks\.slack\.com/services/T[0-9A-Z]{5,}/B[0-9A-Z]{5,}/[0-9A-Za-z]{10,}"#)
+        #"(?i:hooks\.slack\.com)(?::[0-9]{1,5})?"# + webhookSlash
+            + "(?:services" + webhookSlash + "T[0-9A-Z]{5}[0-9A-Z]*" + webhookSlash
+            + "B[0-9A-Z]{5}[0-9A-Z]*" + webhookSlash + "[0-9A-Za-z]{10}[0-9A-Za-z]*"
+            + "|(?:workflows|triggers)" + webhookSlash + "T[0-9A-Z]{5}[0-9A-Z]*" + webhookSlash
+            + "(?:[0-9A-Z]+" + webhookSlash + "){1,2}[0-9A-Za-z]{20}[0-9A-Za-z]*)",
+        start: webhookHostStart)
     // Google API key: fixed AIza prefix + 35 URL-safe chars.
     private static let googleAPIKeyPattern = TokenPattern(
         #"\bAIza[0-9A-Za-z_-]{35}\b"#)
@@ -268,11 +287,6 @@ extension SensitiveDataDetector {
             + #"(?:password|passwd|pwd|contrase[ñn]a|passphrase))"#
             + #"\s*[:=]\s*("[^"\n]{8,}"|'[^'\n]{8,}'|\S{8,})"#,
         options: .caseInsensitive)
-
-    /// Digit runs with single spaces/dashes between digits. `_` bounds a run so
-    /// snake_case names stay out; letters do not, so `cc4111…` still counts.
-    private static let digitRunPattern = compile(
-        #"(?<![0-9_])[0-9](?:[ -]?[0-9])*(?![0-9_])"#)
 
     /// A URL with a scheme that can carry a login, wherever it sits in the text.
     /// It ends at whitespace, a double quote, a backtick or an angle bracket. A
@@ -344,35 +358,30 @@ extension SensitiveDataDetector {
 // MARK: - Matchers & heuristics
 
 extension SensitiveDataDetector {
-    private static func allMatches(
-        of pattern: TokenPattern, in reading: JoiningScalars.Reading
+    static func allMatches(
+        of pattern: TokenPattern, in reading: JoiningScalars.Reading,
+        where accept: (String) -> Bool = { _ in true }
     ) -> [String] {
-        reading.matches(of: pattern).compactMap { match in
-            Range(match.range, in: reading.text).map { String(reading.text[$0]) }
-        }
+        let source = reading.text as NSString
+        return reading.matches(of: pattern) { accept(source.substring(with: $0.range)) }
+            .map { source.substring(with: $0.range) }
     }
 
     /// Rejects kebab/snake slugs like `sk-authentication-middleware-v2` while
     /// keeping real keys (`sk-`, `sk-proj-`, `sk-ant-`, `sk-or-`): a key body is
     /// mixed-case or holds one long alphanumeric run; a slug is short words.
     private func openAIKeyMatches(in reading: JoiningScalars.Reading) -> [String] {
-        let text = reading.text
-        return reading.matches(of: Self.openAIKeyPattern).compactMap { match in
-            guard let wholeRange = Range(match.range, in: text),
-                let bodyRange = Range(match.range(at: 2), in: text)
-            else { return nil }
-            let body = text[bodyRange]
-            let looksRandom =
-                body.contains("-")
+        let source = reading.text as NSString
+        return reading.matches(of: Self.openAIKeyPattern) { match in
+            let body = source.substring(with: match.range(at: 2))
+            return body.contains("-")
                 ? body.contains(where: \.isUppercase) && body.contains(where: \.isLowercase)
                     || body.split(whereSeparator: { $0 == "-" || $0 == "_" }).contains {
                         $0.count >= 20 && $0.contains(where: \.isNumber)
                             && $0.contains(where: \.isLetter)
                     }
                 : body.contains(where: { $0.isNumber || $0.isUppercase })
-            guard looksRandom else { return nil }
-            return String(text[wholeRange])
-        }
+        }.map { source.substring(with: $0.range) }
     }
 
     /// HTTP credential material: an `Authorization:` header line with a
@@ -380,64 +389,12 @@ extension SensitiveDataDetector {
     /// (curl snippets). The 20-char floor on the bare form keeps prose that
     /// merely contains the word "bearer" out of the secret bucket.
     private func authorizationSecretMatches(in reading: JoiningScalars.Reading) -> [String] {
-        let text = reading.text
-        var results: [String] = []
-        for pattern in [Self.authHeaderPattern, Self.bareBearerPattern] {
-            for match in reading.matches(of: pattern) {
-                guard let wholeRange = Range(match.range, in: text),
-                    let valueRange = Range(match.range(at: 1), in: text)
-                else { continue }
-                let value = String(text[valueRange])
-                if Self.isPlaceholderValue(value) { continue }
-                results.append(String(text[wholeRange]))
-            }
+        let source = reading.text as NSString
+        return [Self.authHeaderPattern, Self.bareBearerPattern].flatMap { pattern in
+            reading.matches(of: pattern) {
+                !Self.isPlaceholderValue(source.substring(with: $0.range(at: 1)))
+            }.map { source.substring(with: $0.range) }
         }
-        return results
-    }
-
-    /// Checks every digit run. An order number that fails IIN+Luhn must not
-    /// hide a later card, and a card glued to a CVV or a phone prefix must not
-    /// hide inside one longer run.
-    private func validCardMatches(in text: String) -> [String] {
-        var found: [String] = []
-        Self.digitRunPattern.enumerateMatches(
-            in: text, range: NSRange(text.startIndex..., in: text)
-        ) { match, _, _ in
-            guard let match, let range = Range(match.range, in: text) else { return }
-            if let cardSpan = Self.cardSpan(in: text[range]) {
-                found.append(cardSpan)
-            }
-        }
-        return found
-    }
-
-    /// Tries the run's longest leading span of 13–19 digits whatever its
-    /// grouping (so 8-8 or digit-by-digit layouts stay covered), then every
-    /// contiguous span of separator-delimited groups whose digits total 13–19.
-    private static func cardSpan(in run: Substring) -> String? {
-        let groups = run.split(whereSeparator: { $0 == " " || $0 == "-" })
-        var leading = ""
-        for group in groups {
-            guard leading.count + group.count <= 19 else { break }
-            leading += group
-            if leading.count >= 13, CardNumberValidator.isValid(leading) {
-                return leading
-            }
-        }
-
-        let cardShaped = { (group: Substring) in (3...6).contains(group.count) }
-        for start in groups.indices {
-            var digits = ""
-            for end in start..<groups.endIndex {
-                if end > start, !cardShaped(groups[end]) || !cardShaped(groups[start]) {
-                    break
-                }
-                digits += groups[end]
-                if digits.count > 19 { break }
-                if digits.count >= 13, CardNumberValidator.isValid(digits) { return digits }
-            }
-        }
-        return nil
     }
 
     /// Three routes, all conservative:
@@ -684,82 +641,6 @@ extension SensitiveDataDetector {
 /// names `NOPASSWD` and `OLDPWD` never qualify.
 enum SecretNamePattern {
     static let compoundPrefix = #"(?!(?:NOPASSWD|OLDPWD)\b)[A-Za-z0-9_-]{0,64}"#
-}
-
-/// Shared payment-card validation (ISO/IEC 7812 IIN/BIN prefix + length +
-/// Luhn checksum) used by the tier-0 classifier, the sensitive detector, and
-/// model input sanitization so timestamps and generic numeric IDs stay clean.
-enum CardNumberValidator {
-    static func isValid(_ digits: String) -> Bool {
-        guard (13...19).contains(digits.count), digits.allSatisfy(\.isNumber) else {
-            return false
-        }
-        return matchesCardNetwork(digits) && Luhn.validates(digits)
-    }
-
-    private static func matchesCardNetwork(_ digits: String) -> Bool {
-        let len = digits.count
-        guard let p2 = Int(digits.prefix(2)),
-            let p3 = Int(digits.prefix(3)),
-            let p4 = Int(digits.prefix(4)),
-            let p6 = Int(digits.prefix(6))
-        else { return false }
-
-        // Visa
-        if digits.first == "4", len == 13 || len == 16 || len == 19 { return true }
-        // Mastercard
-        if len == 16, (51...55).contains(p2) || (2221...2720).contains(p4) { return true }
-        // American Express
-        if len == 15, p2 == 34 || p2 == 37 { return true }
-        // Discover
-        if (16...19).contains(len),
-            p4 == 6011 || (644...649).contains(p3) || p2 == 65
-                || (622126...622925).contains(p6)
-        {
-            return true
-        }
-        // Diners Club
-        if (14...19).contains(len),
-            (300...305).contains(p3) || p4 == 3095 || p2 == 36 || p2 == 38 || p2 == 39
-        {
-            return true
-        }
-        // JCB
-        if (16...19).contains(len), (3528...3589).contains(p4) { return true }
-        // UnionPay
-        if (16...19).contains(len), p2 == 62 { return true }
-        // Mir, RuPay/Hipercard (60, 81, 82), Hipercard 3841, Elo 636297/636368, Troy
-        if (16...19).contains(len),
-            (2200...2204).contains(p4) || p2 == 60 || p2 == 81 || p2 == 82 || p4 == 3841
-                || p6 == 636297 || p6 == 636368 || p4 == 9792
-        {
-            return true
-        }
-        // Maestro
-        if (13...19).contains(len),
-            p2 == 50 || (56...58).contains(p2) || p4 == 6304 || p2 == 67
-        {
-            return true
-        }
-        return false
-    }
-}
-
-/// Shared Luhn checksum (cards) — used by `CardNumberValidator`.
-enum Luhn {
-    static func validates(_ digits: String) -> Bool {
-        guard digits.allSatisfy(\.isNumber), !digits.isEmpty else { return false }
-        var sum = 0
-        for (offset, character) in digits.reversed().enumerated() {
-            var digit = character.wholeNumberValue ?? 0
-            if offset % 2 == 1 {
-                digit *= 2
-                if digit > 9 { digit -= 9 }
-            }
-            sum += digit
-        }
-        return sum.isMultiple(of: 10)
-    }
 }
 
 /// Masked rendering policy: previews of sensitive clips NEVER contain the

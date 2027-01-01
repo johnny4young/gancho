@@ -8,6 +8,10 @@ enum JoiningScalars {
         let raw: String
         /// Raw UTF-16 offset of each UTF-16 unit in `text`; nil for the raw reading.
         fileprivate let rawOffsets: [Int]?
+        /// Offsets in `text` where an invisible scalar was dropped.
+        fileprivate var gaps: Set<Int> = []
+        /// The gaps that glue an ASCII letter or digit to a word before it.
+        fileprivate var gluedStarts: [Int] = []
 
         var isStripped: Bool { rawOffsets != nil }
 
@@ -28,25 +32,42 @@ enum JoiningScalars {
             return NSRange(location: start, length: last + 1 - start)
         }
 
-        /// Ordered, non-overlapping matches. A dropped scalar counts as a token
-        /// edge, since stripping glues the secret to the text beyond it.
-        func matches(of pattern: TokenPattern) -> [NSTextCheckingResult] {
-            let source = text as NSString
-            let full = NSRange(location: 0, length: source.length)
-            let bounded = pattern.bounded.matches(in: text, range: full)
-            guard let rawOffsets, let unbounded = pattern.unbounded else { return bounded }
+        /// True where a dropped invisible scalar stood between two kept ones.
+        func isGap(_ offset: Int) -> Bool { gaps.contains(offset) }
 
-            func isEdge(_ index: Int) -> Bool {
-                guard index > 0, index < source.length else { return true }
-                return rawOffsets[index] - rawOffsets[index - 1] > 1
-                    || !isWord(source.character(at: index - 1))
-                    || !isWord(source.character(at: index))
-            }
-            let glued = unbounded.matches(in: text, range: full).filter {
-                isEdge($0.range.location) && isEdge(NSMaxRange($0.range))
+        /// Ordered, non-overlapping matches that `accept` approves. Stripping glues a
+        /// secret to the text past an invisible scalar, so a gap is a token edge too.
+        func matches(
+            of pattern: TokenPattern, where accept: (NSTextCheckingResult) -> Bool = { _ in true }
+        ) -> [NSTextCheckingResult] {
+            let full = NSRange(location: 0, length: text.utf16.count)
+            var found = pattern.bounded.matches(in: text, range: full)
+            guard !gaps.isEmpty else { return found.filter(accept) }
+
+            func endsAtGap(_ match: NSTextCheckingResult) -> Bool { isGap(NSMaxRange(match.range)) }
+            found += pattern.openEnd?.matches(in: text, range: full).filter(endsAtGap) ?? []
+            // Anchored in a window: scanning for an edgeless token is quadratic.
+            let window = 4_096
+            var covered = 0
+            for start in gluedStarts where start >= covered {
+                let rest = full.length - start
+                for regex in [pattern.openStart, pattern.open].compactMap({ $0 }) {
+                    func match(_ length: Int) -> NSTextCheckingResult? {
+                        regex.firstMatch(
+                            in: text, options: .anchored,
+                            range: NSRange(location: start, length: min(length, rest)))
+                    }
+                    guard var token = match(window), accept(token) else { continue }
+                    if token.range.length == window { token = match(rest) ?? token }
+                    guard regex === pattern.openStart || endsAtGap(token) else { continue }
+                    found.append(token)
+                    covered = max(covered, NSMaxRange(token.range))
+                }
             }
             var end = 0
-            return (bounded + glued)
+            // Validated first, so a longer match that fails never hides a real one.
+            return
+                found.filter(accept)
                 .sorted {
                     ($0.range.location, -$0.range.length) < ($1.range.location, -$1.range.length)
                 }
@@ -55,13 +76,6 @@ enum JoiningScalars {
                     end = NSMaxRange($0.range)
                     return true
                 }
-        }
-
-        private func isWord(_ unit: unichar) -> Bool {
-            switch unit {
-            case 0x30...0x39, 0x41...0x5A, 0x5F, 0x61...0x7A: true
-            default: false
-            }
         }
     }
 
@@ -75,17 +89,48 @@ enum JoiningScalars {
         guard raw.unicodeScalars.contains(where: shouldStrip) else { return nil }
         var kept = String.UnicodeScalarView()
         var rawOffsets: [Int] = []
+        var gaps: Set<Int> = []
+        var gluedStarts: [Int] = []
+        var followsGap = false
         var offset = 0
         for scalar in raw.unicodeScalars {
             let width = UTF16.width(scalar)
-            if !shouldStrip(scalar) {
+            if shouldStrip(scalar) {
+                followsGap = followsGap || separatesWords(scalar)
+            } else {
+                if followsGap {
+                    gaps.insert(rawOffsets.count)
+                    if isASCIIWord(scalar), let last = kept.last, !last.isASCII || isASCIIWord(last)
+                    {
+                        gluedStarts.append(rawOffsets.count)
+                    }
+                    followsGap = false
+                }
                 kept.append(scalar)
                 rawOffsets.append(contentsOf: offset..<(offset + width))
             }
             offset += width
         }
         guard !kept.isEmpty else { return nil }
-        return Reading(text: String(kept), raw: raw, rawOffsets: rawOffsets)
+        return Reading(
+            text: String(kept), raw: raw, rawOffsets: rawOffsets, gaps: gaps,
+            gluedStarts: gluedStarts)
+    }
+
+    private static func isASCIIWord(_ scalar: Unicode.Scalar) -> Bool {
+        scalar.isASCII && (scalar.properties.isAlphabetic || scalar.properties.numericType != nil)
+            || scalar == "_"
+    }
+
+    /// Accents and soft hyphens belong to the word around them.
+    private static func separatesWords(_ scalar: Unicode.Scalar) -> Bool {
+        let properties = scalar.properties
+        switch properties.generalCategory {
+        case .nonspacingMark, .spacingMark, .enclosingMark:
+            return properties.isDefaultIgnorableCodePoint
+        default:
+            return scalar.value != 0x00AD
+        }
     }
 
     static func shouldStrip(_ scalar: Unicode.Scalar) -> Bool {
@@ -110,30 +155,35 @@ enum JoiningScalars {
     }
 }
 
-/// A token regex whose outer `\b` means an ASCII word edge: ICU's own sees no
-/// edge between a secret and an invisible scalar, accent or ideograph.
+/// A token regex whose outer `\b` can also be a dropped scalar or an ideograph,
+/// which is written next to a key without a space. Pass `start` for a token with
+/// its own rule about what may come before it.
 struct TokenPattern {
     let bounded: NSRegularExpression
-    /// The same token without the edges; nil when the pattern has none.
-    let unbounded: NSRegularExpression?
+    /// The same token without its end, its start, or both; nil when it has no such edge.
+    let openEnd: NSRegularExpression?
+    let openStart: NSRegularExpression?
+    let open: NSRegularExpression?
 
-    init(_ pattern: String, options: NSRegularExpression.Options = []) {
+    init(
+        _ pattern: String, start customStart: String? = nil,
+        options: NSRegularExpression.Options = []
+    ) {
         let edge = #"\b"#
+        let ideograph = #"[\p{Ideographic}\p{Hiragana}\p{Katakana}]"#
         let hasStart = pattern.hasPrefix(edge)
         let hasEnd = pattern.hasSuffix(edge)
-        let token = pattern.dropFirst(hasStart ? 2 : 0).dropLast(hasEnd ? 2 : 0)
-        let start = hasStart ? "(?<![A-Za-z0-9_])" : ""
-        let lastIsWord = hasEnd ? "(?<=[A-Za-z0-9_])" : ""
-        let end = hasEnd ? lastIsWord + "(?![A-Za-z0-9_])" : ""
-        bounded = Self.compile("\(start)(?:\(token))\(end)", options)
-        unbounded =
-            hasStart || hasEnd ? Self.compile("(?:\(token))\(lastIsWord)", options) : nil
-    }
+        let token = "(?:\(pattern.dropFirst(hasStart ? 2 : 0).dropLast(hasEnd ? 2 : 0)))"
+        let start = customStart ?? (hasStart ? #"(?:\b|(?<=\#(ideograph)))"# : "")
+        let end = hasEnd ? #"(?:\b|(?<=[A-Za-z0-9_])(?=\#(ideograph)))"# : ""
 
-    private static func compile(
-        _ pattern: String, _ options: NSRegularExpression.Options
-    ) -> NSRegularExpression {
-        // swiftlint:disable:next force_try
-        try! NSRegularExpression(pattern: pattern, options: options)
+        func compile(_ pattern: String) -> NSRegularExpression {
+            // swiftlint:disable:next force_try
+            try! NSRegularExpression(pattern: pattern, options: options)
+        }
+        bounded = compile(start + token + end)
+        openEnd = end.isEmpty ? nil : compile(start + token)
+        openStart = start.isEmpty ? nil : compile(token + end)
+        open = start.isEmpty || end.isEmpty ? nil : compile(token)
     }
 }

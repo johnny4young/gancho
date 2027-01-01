@@ -21,17 +21,22 @@ public enum ModelInputSanitizer {
     public static func sanitized(_ text: String) -> String {
         var redaction = Redaction(text)
         for pattern in Self.spanPatterns {
-            redaction.replace(pattern) { match, _ in (match.range, placeholder) }
+            redaction.replace { reading in
+                reading.matches(of: pattern).map { ($0.range, placeholder) }
+            }
         }
-        redaction.replace(Self.assignmentPattern) { match, _ in
-            let valueStart = NSMaxRange(match.range(at: 1))
-            let value = NSRange(
-                location: valueStart, length: NSMaxRange(match.range) - valueStart)
-            return (value, " \(placeholder)")
+        redaction.replace { reading in
+            let full = NSRange(location: 0, length: reading.text.utf16.count)
+            return Self.assignmentPattern.matches(in: reading.text, range: full).map { match in
+                let valueStart = NSMaxRange(match.range(at: 1))
+                let value = NSRange(
+                    location: valueStart, length: NSMaxRange(match.range) - valueStart)
+                return (value, " \(placeholder)")
+            }
         }
-        redaction.replace(Self.digitRunPattern) { match, text in
-            let digits = text.substring(with: match.range).filter(\.isNumber)
-            return CardNumberValidator.isValid(digits) ? (match.range, placeholder) : nil
+        // Luhn-valid card numbers only: order numbers and phone-like runs survive.
+        redaction.replace { reading in
+            reading.cards(longest: true).map { ($0.range, placeholder) }
         }
         return redaction.text
     }
@@ -49,15 +54,13 @@ public enum ModelInputSanitizer {
         /// Reads the stripped text first, so a raw match on the head of a split
         /// secret never strands its tail, then the raw text.
         mutating func replace(
-            _ pattern: TokenPattern,
-            edit: (NSTextCheckingResult, NSString) -> (range: NSRange, text: String)?
+            _ edits: (JoiningScalars.Reading) -> [(range: NSRange, text: String)]
         ) {
             for stripped in [true, false] {
                 guard let reading = readings.first(where: { $0.isStripped == stripped }) else {
                     continue
                 }
-                let source = reading.text as NSString
-                let edits = reading.matches(of: pattern).compactMap { edit($0, source) }
+                let edits = edits(reading)
                 guard !edits.isEmpty else { continue }
                 let output = NSMutableString(string: text)
                 // Back to front so earlier ranges stay valid.
@@ -94,18 +97,12 @@ public enum ModelInputSanitizer {
     /// `API_KEY=…` / `password: …` assignments — the VALUE is redacted, the
     /// name survives so the sentence still reads. Compound names follow
     /// `SecretNamePattern`, so `keyword:`, `monkey:`, and `NOPASSWD:` never match.
-    private static let assignmentPattern: TokenPattern = {
+    private static let assignmentPattern: NSRegularExpression = {
         let name =
             SecretNamePattern.compoundPrefix + "(?:api[_-]?key|secret|token|password|passwd)"
             + "|[A-Za-z0-9_-]+[_-]key|key"
-        // Not an outer `\b`: unanchored, the name would rescan a long run per letter.
-        return TokenPattern(
-            "(?<![A-Za-z0-9_])((?:\(name))s?\\b\\s*[=:])\\s*[^\\s\"']{8,}",
-            options: .caseInsensitive)
+        // swiftlint:disable:next force_try
+        return try! NSRegularExpression(
+            pattern: "(?i)\\b((?:\(name))s?\\b\\s*[=:])\\s*[^\\s\"']{8,}")
     }()
-
-    /// Card-shaped digit runs (13–19 digits with optional spaces/dashes) are
-    /// redacted only when they Luhn-validate — order numbers and phone-like
-    /// runs fail the checksum and survive.
-    private static let digitRunPattern = TokenPattern("\\b\\d(?:[ -]?\\d){12,18}\\b")
 }

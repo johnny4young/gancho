@@ -22,10 +22,14 @@ public enum PIIRedactor {
     /// inclusive (e.g. any Luhn-valid 13–19 digit run is treated as a card).
     public static func redact(_ text: String) -> String {
         guard !text.isEmpty else { return text }
-        let spans = JoiningScalars.readings(of: text).flatMap { reading in
-            Self.spans(in: reading).map {
-                Span(range: reading.rawRange(for: $0.range), placeholder: $0.placeholder)
-            }
+        let spans = JoiningScalars.readings(of: text).flatMap { reading -> [Span] in
+            // Without their marks, numbered keycap emoji read as phone digits.
+            let skipsPhones = reading.isStripped && text.unicodeScalars.contains("\u{20E3}")
+            return Self.spans(in: reading)
+                .filter { !skipsPhones || $0.placeholder != "[phone]" }
+                .map {
+                    Span(range: reading.rawRange(for: $0.range), placeholder: $0.placeholder)
+                }
         }
         return apply(spans, to: text as NSString)
     }
@@ -115,9 +119,11 @@ public enum PIIRedactor {
         let source = reading.text as NSString
         let ssns = reading.matches(of: ssnPattern)
             .map { Span(range: $0.range, placeholder: "[ssn]") }
-        let cards = reading.matches(of: cardPattern)
-            .filter { Luhn.validates(source.substring(with: $0.range).filter(\.isNumber)) }
-            .map { Span(range: $0.range, placeholder: "[card]") }
-        return ssns + cards
+        // Any Luhn-valid run, then real card numbers next to other digits.
+        let cards =
+            reading.matches(of: cardPattern) {
+                Luhn.validates(source.substring(with: $0.range).filter(\.isNumber))
+            }.map(\.range) + reading.cards(longest: true).map(\.range)
+        return ssns + cards.map { Span(range: $0, placeholder: "[card]") }
     }
 }

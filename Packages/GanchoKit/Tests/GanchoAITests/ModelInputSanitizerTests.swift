@@ -188,4 +188,33 @@ struct ModelInputSanitizerTests {
     func secretGluedToAWord(text: String, secret: String) {
         #expect(!ModelInputSanitizer.sanitized(text).contains(secret))
     }
+
+    @Test(
+        "Redacts a card next to other digits",
+        arguments: [
+            (
+                "Card 4111\u{200B} 1111 1111 1111\u{200B}12/27",
+                "Card [redacted]\u{200B}12/27"
+            ),
+            (
+                "Ref 2026\u{200B}4111 1111\u{200B} 1111 1111 ok",
+                "Ref 2026\u{200B}[redacted] ok"
+            ),
+            ("Card 4111 1111 1111 1111 123 ok", "Card [redacted] 123 ok")
+        ])
+    func cardNextToDigits(text: String, expected: String) {
+        #expect(ModelInputSanitizer.sanitized(text) == expected)
+    }
+
+    @Test(
+        "Words ending in a key prefix survive; a key after an ideograph does not",
+        arguments: [
+            ("Gdańsk-Warszawa", "Gdańsk-Warszawa"),
+            ("Gdan\u{0301}sk-Warszawa", "Gdan\u{0301}sk-Warszawa"),
+            ("Türk-Amerikan", "Türk-Amerikan"),
+            ("日本語sk-abcdefgh12345678です", "日本語[redacted]です")
+        ])
+    func nonASCIINeighbors(text: String, expected: String) {
+        #expect(ModelInputSanitizer.sanitized(text) == expected)
+    }
 }
