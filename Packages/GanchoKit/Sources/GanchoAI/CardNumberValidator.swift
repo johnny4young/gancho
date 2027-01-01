@@ -59,6 +59,79 @@ enum CardNumberValidator {
     }
 }
 
+extension JoiningScalars.Reading {
+    /// Card numbers in the text, at most one from each start. A card may start and
+    /// end at a separator or a dropped scalar, so an expiry, a CVV or an order
+    /// number next to it cannot hide it.
+    func cards(longest: Bool) -> [(range: NSRange, digits: String)] {
+        let units = Array(text.utf16)
+        var cards: [(range: NSRange, digits: String)] = []
+        var index = 0
+        while index < units.count {
+            if let card = card(at: index, in: units, longest: longest) {
+                cards.append(card)
+                index = NSMaxRange(card.range)
+            } else {
+                index += 1
+            }
+        }
+        return cards
+    }
+
+    private func card(
+        at start: Int, in units: [unichar], longest: Bool
+    ) -> (range: NSRange, digits: String)? {
+        func isDigit(_ index: Int) -> Bool {
+            units.indices.contains(index) && (0x30...0x39).contains(units[index])
+        }
+        func isSeparator(_ index: Int) -> Bool {
+            units.indices.contains(index) && (units[index] == 0x20 || units[index] == 0x2D)
+        }
+        func isUnderscore(_ index: Int) -> Bool {
+            units.indices.contains(index) && units[index] == 0x5F
+        }
+        guard isDigit(start) else { return nil }
+        let continuesRun = isSeparator(start - 1) && isDigit(start - 2)
+        let opensRun = !continuesRun && !isDigit(start - 1) && !isUnderscore(start - 1)
+        // Past the start of a run, only groups of 3 to 6 digits look like a card.
+        let needsCardGroups = !opensRun && !isGap(start)
+        guard opensRun || continuesRun || isGap(start) else { return nil }
+
+        var digits = ""
+        // Luhn sums with the last digit plain and doubled, to reject a span cheaply.
+        var sums = (plain: 0, doubled: 0)
+        var group = 0
+        var isGrouped = false
+        var found: (range: NSRange, digits: String)?
+        var index = start
+        while true {
+            if isDigit(index), digits.count < 19 {
+                let digit = Int(units[index]) - 0x30
+                sums = (sums.doubled + digit, sums.plain + digit * 2 - (digit > 4 ? 9 : 0))
+                digits.unicodeScalars.append(Unicode.Scalar(UInt8(units[index])))
+                group += 1
+                index += 1
+            } else if isSeparator(index), isDigit(index + 1) {
+                if needsCardGroups, !(3...6).contains(group) { break }
+                isGrouped = true
+                group = 0
+                index += 1
+                continue
+            } else {
+                break
+            }
+            let canEnd = isGap(index) || !isDigit(index) && !isUnderscore(index)
+            guard canEnd, digits.count >= 13, sums.plain.isMultiple(of: 10),
+                !needsCardGroups || !isGrouped || (3...6).contains(group),
+                CardNumberValidator.isValid(digits)
+            else { continue }
+            found = (NSRange(location: start, length: index - start), digits)
+            if !longest { break }
+        }
+        return found
+    }
+}
+
 /// Shared Luhn checksum (cards) — used by `CardNumberValidator`.
 enum Luhn {
     static func validates(_ digits: String) -> Bool {

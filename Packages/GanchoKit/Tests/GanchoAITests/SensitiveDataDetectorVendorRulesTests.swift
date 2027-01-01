@@ -233,6 +233,45 @@ struct SensitiveDataDetectorVendorRulesTests {
         #expect(!detector.shouldConceal(input), "Expected clean conceal for \(input)")
     }
 
+    // MARK: - Invisible scalars
+
+    static let splitSecrets: [(String, String, SensitiveDataDetector.Category)] = [
+        ("gl" + "pat-a1B2c3D4", "e5F6g7H8i9J0", .gitlabToken),
+        ("hf" + "_AbCdEfGhIjKl", "MnOpQrStUvWxYz01234567", .huggingFaceToken),
+        (
+            "discord." + "com/api/webhooks/1234567890",
+            "12345678/AbCdEfGhIjKlMnOpQrStUvWxYz0123456789", .discordWebhookURL
+        ),
+        (
+            "hooks.slack." + "com/services/T1234",
+            "5678/B12345678/XXXXXXXXXXXXXXXXXXXXXXXX", .slackWebhookURL
+        ),
+        (
+            "hooks.slack." + "com/workflows/T1234",
+            "5678/A12345678/123456789012345678/0123456789abcdef0123456789abcdef",
+            .slackWebhookURL
+        )
+    ]
+
+    @Test("Finds a secret split by or glued to an invisible scalar", arguments: splitSecrets)
+    func splitVendorSecret(
+        head: String, tail: String, expected: SensitiveDataDetector.Category
+    ) {
+        let gap = "\u{200B}"
+        for text in [
+            "use \(head)\(gap)\(tail) now", "key\(gap)\(head)\(tail) now",
+            "use \(head)\(tail)\(gap)Copy", "key\(gap)\(head)\(gap)\(tail) now",
+            #"body:\n"# + "\(head)\(gap)\(tail) now"
+        ] {
+            #expect(detector.detect(text) == expected, "\(text)")
+        }
+    }
+
+    @Test("An invisible scalar elsewhere does not relax the rules", arguments: vendorNegatives)
+    func negativesNextToInvisibleScalar(input: String) {
+        #expect(detector.detect("\(input) \u{200B}ok") == nil, "\(input)")
+    }
+
     // MARK: - Policy & fragment exceptions
 
     @Test("Disabled groups skip detection while shouldConceal still protects")

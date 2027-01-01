@@ -1,19 +1,32 @@
 import Foundation
 import GanchoKit
 
-struct MatchedSpan: Sendable, Equatable {
-    let range: Range<String.Index>
-    let fragment: String
+/// A rule's match. Ranges are UTF-16, as in `NSRegularExpression`.
+struct MatchedSpan {
+    var range: NSRange
+    var fragment: String
     /// The value alone, for password matches, whose span also holds the text around it.
     var password: String?
 }
 
-struct LocatedFinding: Sendable, Equatable {
+extension MatchedSpan {
+    init(_ range: NSRange, in source: NSString, password: String? = nil) {
+        self.init(range: range, fragment: source.substring(with: range), password: password)
+    }
+}
+
+/// A match placed in the raw text, whichever reading found it.
+struct LocatedFinding {
     let ruleIndex: Int
     let category: SensitiveDataDetector.Category
-    let matchedFragment: String
-    let range: Range<String.Index>
-    let password: String?
+    let match: MatchedSpan
+
+    var finding: SensitiveDataDetector.Finding {
+        .init(category: category, matchedFragment: match.fragment)
+    }
+    var fragment: String { match.fragment.trimmingCharacters(in: .whitespacesAndNewlines) }
+    var start: Int { match.range.location }
+    var end: Int { NSMaxRange(match.range) }
 }
 
 extension SensitiveDataDetector {
@@ -42,7 +55,7 @@ extension SensitiveDataDetector {
         var firstByFragment: [String: Int] = [:]
 
         for i in located.indices where located[i].category.allowsFragmentException {
-            let key = located[i].matchedFragment.trimmingCharacters(in: .whitespacesAndNewlines)
+            let key = located[i].fragment
             if !key.isEmpty {
                 if let owner = firstByFragment[key] {
                     unionFind.union(owner, i)
@@ -54,9 +67,7 @@ extension SensitiveDataDetector {
 
         // Ties put the longest first, so an enclosing span precedes what it holds.
         let orderedByStart = located.indices.sorted { lhs, rhs in
-            let (left, right) = (located[lhs].range, located[rhs].range)
-            return left.lowerBound != right.lowerBound
-                ? left.lowerBound < right.lowerBound : left.upperBound > right.upperBound
+            (located[lhs].start, -located[lhs].end) < (located[rhs].start, -located[rhs].end)
         }
         let enclosing = Self.passwordsEnclosingOtherSecrets(
             in: text, located: located, orderedByStart: orderedByStart)
@@ -67,13 +78,13 @@ extension SensitiveDataDetector {
             var active: Int?
             for next in members {
                 guard let current = active,
-                    located[next].range.lowerBound < located[current].range.upperBound
+                    located[next].start < located[current].end
                 else {
                     active = next
                     continue
                 }
                 unionFind.union(current, next)
-                if located[next].range.upperBound > located[current].range.upperBound {
+                if located[next].end > located[current].end {
                     active = next
                 }
             }
@@ -95,34 +106,30 @@ extension SensitiveDataDetector {
     private static func passwordsEnclosingOtherSecrets(
         in text: String, located: [LocatedFinding], orderedByStart: [Int]
     ) -> Set<Int> {
+        let source = text as NSString
         var enclosing: Set<Int> = []
         for (position, index) in orderedByStart.enumerated() {
-            guard let password = located[index].password else { continue }
+            guard let password = located[index].match.password else { continue }
             let holdsAnother = orderedByStart[(position + 1)...]
-                .prefix { located[$0].range.lowerBound < located[index].range.upperBound }
+                .prefix { located[$0].start < located[index].end }
                 .contains {
-                    located[$0].password == nil
-                        && !isSameValue(password, as: String(text[located[$0].range]))
+                    located[$0].match.password == nil
+                        && !isSameValue(
+                            password, as: source.substring(with: located[$0].match.range))
                 }
             if holdsAnother { enclosing.insert(index) }
         }
         return enclosing
     }
 
-    /// `password="ghp_…",` is one value under two rules, whatever punctuation is around it.
+    /// A token assigned to a password key is one value under two rules, whatever quotes,
+    /// punctuation or invisible scalars are around or inside it.
     private static func isSameValue(_ password: String, as secret: String) -> Bool {
-        secret.contains(password)
+        let (password, secret) = (
+            JoiningScalars.stripped(password), JoiningScalars.stripped(secret)
+        )
+        return secret.contains(password)
             || !password.replacing(secret, with: "").contains { $0.isLetter || $0.isNumber }
-    }
-
-    static func trimmingSubrange(_ substring: Substring, in set: CharacterSet) -> Substring {
-        func isKept(_ character: Character) -> Bool {
-            !character.unicodeScalars.allSatisfy(set.contains)
-        }
-        guard let first = substring.firstIndex(where: isKept),
-            let last = substring.lastIndex(where: isKept)
-        else { return substring.prefix(0) }
-        return substring[first...last]
     }
 
     private static func makeGroup(
@@ -132,7 +139,7 @@ extension SensitiveDataDetector {
     ) -> ((Int, Int, Int), FindingGroup) {
         let ordered = members.sorted { lhs, rhs in
             if lhs.ruleIndex != rhs.ruleIndex { return lhs.ruleIndex < rhs.ruleIndex }
-            return lhs.range.lowerBound < rhs.range.lowerBound
+            return lhs.start < rhs.start
         }
         let primary = ordered[0]
         var seenCategories: Set<Category> = []
@@ -141,8 +148,7 @@ extension SensitiveDataDetector {
         var spanSet: Set<Range<Int>> = []
         var lineSet: Set<Int> = []
         for member in members {
-            let lower = member.range.lowerBound.utf16Offset(in: text)
-            let upper = member.range.upperBound.utf16Offset(in: text)
+            let (lower, upper) = (member.start, member.end)
             spanSet.insert(lower..<upper)
             let lastOffset = upper > lower ? upper - 1 : lower
             let firstLine = lineNumber(forUTF16Offset: lower, lineStarts: lineStarts)
@@ -162,11 +168,7 @@ extension SensitiveDataDetector {
             allowsFragment
             ? Array(
                 Set(
-                    members.compactMap { member -> String? in
-                        let trimmed = member.matchedFragment.trimmingCharacters(
-                            in: .whitespacesAndNewlines)
-                        return trimmed.isEmpty ? nil : trimmed
-                    })
+                    members.map(\.fragment).filter { !$0.isEmpty })
             ).sorted()
             : []
 

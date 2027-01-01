@@ -224,4 +224,43 @@ struct SensitiveDataDetectorFindingGroupsTests {
             #expect(groups.map(\.categories) == [[.githubToken, .probablePassword]], "\(text)")
         }
     }
+
+    @Test("Two cards in one digit run are two findings")
+    func twoCardsInOneRun() throws {
+        let detector = SensitiveDataDetector()
+        let (first, second) = ("4111" + " 1111 1111 1111", "5500" + " 0000 0000 0004")
+        let groups = detector.findingGroups("\(first) \(second)")
+        #expect(groups.map(\.fragments) == [["4111111111111111"], ["5500000000000004"]])
+        #expect(detector.shouldConceal(second, policy: try allowing(groups[0])))
+        #expect(detector.shouldConceal(first, policy: try allowing(groups[1])))
+    }
+
+    @Test("A split secret next to a clean one is its own finding, placed in the raw text")
+    func splitNextToClean() throws {
+        let detector = SensitiveDataDetector()
+        let split = "AKIA\u{200B}" + "I44QH8DHBEXAMPLE"
+        let text = "\u{200B}👍🏽 a=\(split) b=\(awsKey)"
+        let groups = detector.findingGroups(text)
+        #expect(groups.count == 2)
+        let spans = groups.flatMap(\.spanOffsets).map {
+            (text as NSString).substring(with: NSRange($0))
+        }
+        #expect(spans == [split, awsKey])
+        #expect(detector.shouldConceal(awsKey, policy: try allowing(groups[0])))
+        #expect(!detector.shouldConceal("note \(split) done", policy: try allowing(groups[0])))
+        #expect(detector.shouldConceal(split, policy: try allowing(groups[1])))
+    }
+
+    @Test("One secret seen with and without its invisible scalars is one finding")
+    func secretFoundByBothReadings() {
+        let padding = String(repeating: "\u{200B}", count: 60)
+        let splitToken = "ghp_\u{200B}" + githubTok.dropFirst(4)
+        #expect(SensitiveDataDetector().findingGroups("\(padding) key \(awsKey)").count == 1)
+        // The raw text shows only the first password, never the token.
+        for key in ["password", "pass\u{200B}word"] {
+            let groups = SensitiveDataDetector().findingGroups(
+                "\(padding) set \(key)=\(splitToken)")
+            #expect(groups.map(\.categories) == [[.githubToken, .probablePassword]], "\(key)")
+        }
+    }
 }
