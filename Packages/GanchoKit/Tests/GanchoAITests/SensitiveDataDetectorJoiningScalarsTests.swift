@@ -174,6 +174,13 @@ struct SensitiveDataDetectorJoiningScalarsTests {
         #expect(detector.detect(text) == .creditCard)
     }
 
+    @Test("A run of keycap emoji is not a card")
+    func keycapRun() {
+        let keycaps = "12345678910111213".map { "\($0)\u{FE0F}\u{20E3}" }.joined()
+        #expect(detector.detect(keycaps) == nil)
+        #expect(ModelInputSanitizer.sanitized(keycaps) == keycaps)
+    }
+
     @Test(
         "A word ending before sk- is not a key",
         arguments: [

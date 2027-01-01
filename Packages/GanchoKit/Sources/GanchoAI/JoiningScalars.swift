@@ -96,7 +96,8 @@ enum JoiningScalars {
         for scalar in raw.unicodeScalars {
             let width = UTF16.width(scalar)
             if shouldStrip(scalar) {
-                followsGap = followsGap || separatesWords(scalar)
+                // U+20E3 ends a keycap emoji, whose variation selector is not a gap.
+                followsGap = scalar != "\u{20E3}" && (followsGap || separatesWords(scalar))
             } else {
                 if followsGap {
                     gaps.insert(rawOffsets.count)

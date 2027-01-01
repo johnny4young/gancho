@@ -200,7 +200,10 @@ struct ModelInputSanitizerTests {
                 "Ref 2026\u{200B}4111 1111\u{200B} 1111 1111 ok",
                 "Ref 2026\u{200B}[redacted] ok"
             ),
-            ("Card 4111 1111 1111 1111 123 ok", "Card [redacted] 123 ok")
+            ("Card 4111 1111 1111 1111 123 ok", "Card [redacted] 123 ok"),
+            ("Ref A1 41111111 11111111 ok", "Ref A1 [redacted] ok"),
+            ("Ref A1-41111111-11111111 ok", "Ref A1-[redacted] ok"),
+            ("Ref a_1 41111111 11111111 ok", "Ref a_1 [redacted] ok")
         ])
     func cardNextToDigits(text: String, expected: String) {
         #expect(ModelInputSanitizer.sanitized(text) == expected)

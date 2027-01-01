@@ -90,8 +90,16 @@ extension JoiningScalars.Reading {
         func isUnderscore(_ index: Int) -> Bool {
             units.indices.contains(index) && units[index] == 0x5F
         }
+        // `A1 4111…`: the digits before the separator end a word, not a run.
+        func endsWord(_ index: Int) -> Bool {
+            var first = index
+            while isDigit(first - 1) { first -= 1 }
+            guard first > 0, let before = Unicode.Scalar(units[first - 1]) else { return false }
+            return before == "_" || before.properties.isAlphabetic
+        }
         guard isDigit(start) else { return nil }
-        let continuesRun = isSeparator(start - 1) && isDigit(start - 2)
+        let continuesRun =
+            isSeparator(start - 1) && isDigit(start - 2) && !endsWord(start - 2)
         let opensRun = !continuesRun && !isDigit(start - 1) && !isUnderscore(start - 1)
         // Past the start of a run, only groups of 3 to 6 digits look like a card.
         let needsCardGroups = !opensRun && !isGap(start)
