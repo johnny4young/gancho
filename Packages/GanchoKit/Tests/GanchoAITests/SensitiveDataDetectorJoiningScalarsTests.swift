@@ -201,6 +201,18 @@ struct SensitiveDataDetectorJoiningScalarsTests {
         #expect(detector.detect("from 1 20260101 20261231 ok") == nil)
     }
 
+    @Test(
+        "A pair inside a list of 8-digit numbers is not a card",
+        arguments: [
+            "10000001 41111111 11111111 10000002",
+            "10000001 10000003 41111111 11111111",
+            "1 41111111 11111111 10000002"
+        ])
+    func eightDigitList(text: String) {
+        #expect(detector.detect(text) == nil)
+        #expect(ModelInputSanitizer.sanitized(text) == text)
+    }
+
     @Test("A run of keycap emoji is not a card")
     func keycapRun() {
         let keycaps = "12345678910111213".map { "\($0)\u{FE0F}\u{20E3}" }.joined()

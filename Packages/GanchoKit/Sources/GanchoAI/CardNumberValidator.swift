@@ -90,6 +90,9 @@ extension JoiningScalars.Reading {
         func isUnderscore(_ index: Int) -> Bool {
             units.indices.contains(index) && units[index] == 0x5F
         }
+        func isEightDigitGroup(from edge: Int, step: Int) -> Bool {
+            (0..<8).allSatisfy { isDigit(edge + $0 * step) } && !isDigit(edge + 8 * step)
+        }
         func isCardGap(_ index: Int) -> Bool { isGap(index) && !isBetweenKeycaps(index) }
         guard isDigit(start) else { return nil }
         let continuesRun = isSeparator(start - 1) && isDigit(start - 2)
@@ -105,6 +108,12 @@ extension JoiningScalars.Reading {
         func isCardShaped(_ groups: [Int]) -> Bool {
             !needsCardGroups || groups.count == 1 || groups == [8, 8]
                 || groups.allSatisfy((3...6).contains)
+        }
+        // Two numbers out of a list of 8-digit ones are not an 8-8 card.
+        func isListedPair(endingAt end: Int) -> Bool {
+            needsCardGroups && groups == [8, 8]
+                && (isEightDigitGroup(from: start - 2, step: -1)
+                    || isSeparator(end) && isEightDigitGroup(from: end + 1, step: 1))
         }
         var found: (range: NSRange, digits: String)?
         var index = start
@@ -125,7 +134,7 @@ extension JoiningScalars.Reading {
             }
             let canEnd = isCardGap(index) || !isDigit(index) && !isUnderscore(index)
             guard canEnd, digits.count >= 13, sums.plain.isMultiple(of: 10),
-                isCardShaped(groups),
+                isCardShaped(groups), !isListedPair(endingAt: index),
                 CardNumberValidator.isValid(digits)
             else { continue }
             found = (NSRange(location: start, length: index - start), digits)
