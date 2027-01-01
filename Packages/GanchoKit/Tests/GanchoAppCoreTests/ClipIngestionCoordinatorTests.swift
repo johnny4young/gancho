@@ -234,6 +234,40 @@ struct ClipIngestionCoordinatorTests {
         #expect(await sync.enqueuedItems == [[existing]])
     }
 
+    @Test("A recopy is judged by the current settings, not by how its row was saved")
+    func recopyIsClassifiedAgain() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID())")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = try GRDBClipboardStore(directory: root)
+        func copy(
+            _ text: String, detectSecrets: Bool = true, policy: SecretDetectionPolicy = .default
+        ) async throws -> ClipIngestionCoordinator.Outcome {
+            try await coordinator.ingest(
+                PasteboardCapture(text: text),
+                configuration: .init(
+                    detectSecrets: detectSecrets, tier: .free,
+                    intelligence: .init(secretDetection: policy)),
+                store: store, syncEngine: IngestionSyncSpy())
+        }
+        let token = "ghp_abcdefghijklmno" + "pqrstuvwxyz0123456789"
+
+        #expect(try await !copy(token, detectSecrets: false).copyRequiresMasking)
+        let nowSecret = try await copy(token)
+        #expect(!nowSecret.isNew)
+        #expect(nowSecret.copyRequiresMasking)
+
+        let other = "ghp_zyxwvutsrqponml" + "kjihgfedcba9876543210"
+        #expect(try await copy(other).copyRequiresMasking)
+        var allowing = SecretDetectionPolicy(exceptionKey: .random())
+        allowing.allow(fullText: other)
+        for recopy in [
+            try await copy(other, policy: allowing), try await copy(other, detectSecrets: false)
+        ] {
+            #expect(!recopy.isNew)
+            #expect(!recopy.copyRequiresMasking)
+        }
+    }
+
     @Test("A failed write propagates and never enqueues a phantom clip")
     func failedWrite() async {
         let store = IngestionStoreSpy()

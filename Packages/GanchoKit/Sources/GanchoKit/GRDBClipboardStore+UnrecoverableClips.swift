@@ -78,7 +78,7 @@ extension GRDBClipboardStore {
             if row.synced { synced.append(id) } else { local.append(id) }
         }
         if let data = try? JSONEncoder().encode((local + synced).map(\.uuidString)) {
-            try? data.write(to: record, options: .atomic)
+            try? PrivateFilePermissions.writePrivateAtomically(data, to: record)
         }
         return (local, synced)
     }

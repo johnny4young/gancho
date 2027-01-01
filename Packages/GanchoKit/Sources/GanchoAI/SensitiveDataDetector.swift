@@ -12,8 +12,11 @@ public struct SensitiveDataDetector: Sendable {
         case awsSecretKey
         case stripeSecretKey
         case githubToken
+        case gitlabToken
+        case huggingFaceToken
         case slackToken
         case slackWebhookURL
+        case discordWebhookURL
         case googleAPIKey
         case gcpServiceAccount
         case openAIKey
@@ -36,7 +39,8 @@ public struct SensitiveDataDetector: Sendable {
             case .slackToken, .slackWebhookURL:
                 .slackTokens
             case .googleAPIKey, .gcpServiceAccount, .openAIKey, .npmToken,
-                .azureConnectionString, .authorizationHeader:
+                .azureConnectionString, .authorizationHeader,
+                .gitlabToken, .huggingFaceToken, .discordWebhookURL:
                 .otherAPIKeys
             case .pemPrivateKey, .pgpPrivateKey:
                 .privateKeys
@@ -64,8 +68,11 @@ public struct SensitiveDataDetector: Sendable {
             case .awsSecretKey: "AWS secret key"
             case .stripeSecretKey: "Stripe secret key"
             case .githubToken: "GitHub token"
+            case .gitlabToken: "GitLab token"
+            case .huggingFaceToken: "Hugging Face token"
             case .slackToken: "Slack token"
             case .slackWebhookURL: "Slack webhook"
+            case .discordWebhookURL: "Discord webhook"
             case .googleAPIKey: "Google API key"
             case .gcpServiceAccount: "GCP service account"
             case .openAIKey: "OpenAI key"
@@ -185,11 +192,14 @@ public struct SensitiveDataDetector: Sendable {
                 .githubTokens, .githubToken,
                 { Self.allMatches(of: Self.githubTokenPattern, in: text) }
             ),
+            (.otherAPIKeys, .gitlabToken, { Self.gitlabTokenMatches(in: text) }),
+            (.otherAPIKeys, .huggingFaceToken, { Self.huggingFaceTokenMatches(in: text) }),
             (.slackTokens, .slackToken, { Self.allMatches(of: Self.slackTokenPattern, in: text) }),
             (
                 .slackTokens, .slackWebhookURL,
                 { Self.allMatches(of: Self.slackWebhookPattern, in: text) }
             ),
+            (.otherAPIKeys, .discordWebhookURL, { Self.discordWebhookMatches(in: text) }),
             (
                 .otherAPIKeys, .googleAPIKey,
                 { Self.allMatches(of: Self.googleAPIKeyPattern, in: text) }
@@ -214,7 +224,7 @@ public struct SensitiveDataDetector: Sendable {
 // MARK: - Compiled patterns
 
 extension SensitiveDataDetector {
-    private static func compile(
+    static func compile(
         _ pattern: String, options: NSRegularExpression.Options = []
     ) -> NSRegularExpression {
         // swiftlint:disable:next force_try
@@ -235,10 +245,16 @@ extension SensitiveDataDetector {
         #"\b(?:gh[pousr]_[0-9A-Za-z]{36,}|github_pat_[0-9A-Za-z_]{22,})\b"#)
     private static let slackTokenPattern = compile(
         #"\bxox[baprs]-[0-9A-Za-z-]{10,}\b"#)
-    // Incoming-webhook URL: possession alone lets anyone post to the
-    // workspace, so the URL itself is the credential.
+    // Incoming, workflow, and trigger webhook URLs: possession alone lets anyone
+    // post to the workspace, so the URL itself is the credential. Host matching
+    // is case-insensitive while path segments stay case-sensitive.
     private static let slackWebhookPattern = compile(
-        #"hooks\.slack\.com/services/T[0-9A-Z]{5,}/B[0-9A-Z]{5,}/[0-9A-Za-z]{10,}"#)
+        webhookHostStart + #"(?i:hooks\.slack\.com)(?::[0-9]{1,5})?"# + webhookSlash
+            + "(?:services" + webhookSlash + "T[0-9A-Z]{5}[0-9A-Z]*" + webhookSlash
+            + "B[0-9A-Z]{5}[0-9A-Z]*" + webhookSlash + "[0-9A-Za-z]{10}[0-9A-Za-z]*"
+            + "|(?:workflows|triggers)" + webhookSlash + "T[0-9A-Z]{5}[0-9A-Z]*" + webhookSlash
+            + "(?:[0-9A-Z]+" + webhookSlash + "){1,2}[0-9A-Za-z]{20}[0-9A-Za-z]*)"
+    )
     // Google API key: fixed AIza prefix + 35 URL-safe chars.
     private static let googleAPIKeyPattern = compile(
         #"\bAIza[0-9A-Za-z_-]{35}\b"#)
@@ -344,7 +360,7 @@ extension SensitiveDataDetector {
 // MARK: - Matchers & heuristics
 
 extension SensitiveDataDetector {
-    private static func allMatches(
+    static func allMatches(
         of regex: NSRegularExpression, in text: String
     ) -> [MatchedSpan] {
         let range = NSRange(text.startIndex..., in: text)
@@ -699,82 +715,6 @@ extension SensitiveDataDetector {
 /// names `NOPASSWD` and `OLDPWD` never qualify.
 enum SecretNamePattern {
     static let compoundPrefix = #"(?!(?:NOPASSWD|OLDPWD)\b)[A-Za-z0-9_-]{0,64}"#
-}
-
-/// Shared payment-card validation (ISO/IEC 7812 IIN/BIN prefix + length +
-/// Luhn checksum) used by the tier-0 classifier, the sensitive detector, and
-/// model input sanitization so timestamps and generic numeric IDs stay clean.
-enum CardNumberValidator {
-    static func isValid(_ digits: String) -> Bool {
-        guard (13...19).contains(digits.count), digits.allSatisfy(\.isNumber) else {
-            return false
-        }
-        return matchesCardNetwork(digits) && Luhn.validates(digits)
-    }
-
-    private static func matchesCardNetwork(_ digits: String) -> Bool {
-        let len = digits.count
-        guard let p2 = Int(digits.prefix(2)),
-            let p3 = Int(digits.prefix(3)),
-            let p4 = Int(digits.prefix(4)),
-            let p6 = Int(digits.prefix(6))
-        else { return false }
-
-        // Visa
-        if digits.first == "4", len == 13 || len == 16 || len == 19 { return true }
-        // Mastercard
-        if len == 16, (51...55).contains(p2) || (2221...2720).contains(p4) { return true }
-        // American Express
-        if len == 15, p2 == 34 || p2 == 37 { return true }
-        // Discover
-        if (16...19).contains(len),
-            p4 == 6011 || (644...649).contains(p3) || p2 == 65
-                || (622126...622925).contains(p6)
-        {
-            return true
-        }
-        // Diners Club
-        if (14...19).contains(len),
-            (300...305).contains(p3) || p4 == 3095 || p2 == 36 || p2 == 38 || p2 == 39
-        {
-            return true
-        }
-        // JCB
-        if (16...19).contains(len), (3528...3589).contains(p4) { return true }
-        // UnionPay
-        if (16...19).contains(len), p2 == 62 { return true }
-        // Mir, RuPay/Hipercard (60, 81, 82), Hipercard 3841, Elo 636297/636368, Troy
-        if (16...19).contains(len),
-            (2200...2204).contains(p4) || p2 == 60 || p2 == 81 || p2 == 82 || p4 == 3841
-                || p6 == 636297 || p6 == 636368 || p4 == 9792
-        {
-            return true
-        }
-        // Maestro
-        if (13...19).contains(len),
-            p2 == 50 || (56...58).contains(p2) || p4 == 6304 || p2 == 67
-        {
-            return true
-        }
-        return false
-    }
-}
-
-/// Shared Luhn checksum (cards) — used by `CardNumberValidator`.
-enum Luhn {
-    static func validates(_ digits: String) -> Bool {
-        guard digits.allSatisfy(\.isNumber), !digits.isEmpty else { return false }
-        var sum = 0
-        for (offset, character) in digits.reversed().enumerated() {
-            var digit = character.wholeNumberValue ?? 0
-            if offset % 2 == 1 {
-                digit *= 2
-                if digit > 9 { digit -= 9 }
-            }
-            sum += digit
-        }
-        return sum.isMultiple(of: 10)
-    }
 }
 
 /// Masked rendering policy: previews of sensitive clips NEVER contain the
