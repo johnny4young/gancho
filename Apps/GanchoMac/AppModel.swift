@@ -253,9 +253,19 @@ final class AppModel {
     private let curationController = ClipCurationController()
     private let deletionWorkflow = ClipDeletionWorkflow()
     private let editingController = ClipEditingController()
+    struct PendingNotSecret: Identifiable, Equatable {
+        let id = UUID()
+        let item: ClipItem
+        let summaries: [ClipSecretDemotionController.FindingSummary]
+        let contentHash: String
+    }
+
     private let secretDemotionController = ClipSecretDemotionController()
-    /// The clip awaiting the "Not a secret" confirmation.
-    var clipPendingNotSecret: ClipItem?
+    /// Pending "Not a secret" confirmation (single-finding dialog or multi-finding sheet).
+    var pendingNotSecret: PendingNotSecret?
+    /// Incremented whenever `intelligence.secretDetection` changes so peek captions refresh.
+    var secretPolicyRevision = 0
+    @ObservationIgnored private var notSecretRequestToken = UUID()
     let ingestionCoordinator = ClipIngestionCoordinator()
     private let enrichmentScheduler = EnrichmentScheduler()
     let defaults: UserDefaults
@@ -322,6 +332,9 @@ final class AppModel {
         didSet {
             intelligence.save(to: defaults)
             if intelligence.upNext != oldValue.upNext { upNextPreferenceChanged() }
+            if intelligence.secretDetection != oldValue.secretDetection {
+                secretPolicyRevision += 1
+            }
         }
     }
 
@@ -887,7 +900,7 @@ final class AppModel {
                 guard let self else { return }
                 if preferences.isPrivateModePaused || sharingAppName != nil {
                     copyMerger.reset()
-                    clipPendingNotSecret = nil
+                    cancelPendingNotSecret()
                 }
                 observePrivacyTransitions()
             }
@@ -1881,8 +1894,8 @@ final class AppModel {
         guard !items.isEmpty else { return }
         let deletedIDs = Set(items.map(\.id))
         copyMerger.didDelete(deletedIDs)
-        if let pending = clipPendingNotSecret, deletedIDs.contains(pending.id) {
-            clipPendingNotSecret = nil
+        if let pending = pendingNotSecret, deletedIDs.contains(pending.item.id) {
+            cancelPendingNotSecret()
         }
         let transaction = reuseController.delete(
             items,
@@ -2346,48 +2359,121 @@ final class AppModel {
         }
     }
 
-    /// Identifies the detector rule that matched a sensitive clip (content-free).
-    func detectedSecretCategory(for item: ClipItem) async -> SensitiveDataDetector.Category? {
+    /// Identifies the first matched category and remaining count (content-free).
+    func detectedSecretSummary(
+        for item: ClipItem
+    ) async -> ClipSecretDemotionController.DetectedSummary? {
         guard let fullStore else { return nil }
-        return await secretDemotionController.detectedCategory(
+        return await secretDemotionController.detectedSummary(
             for: item, policy: intelligence.secretDetection, store: fullStore)
     }
 
-    /// Demotes a false-positive sensitive clip back to normal history, remembers
-    /// its exception hash for future copies, and queues it for sync.
-    func markNotSecret(_ item: ClipItem) {
+    func cancelPendingNotSecret() {
+        notSecretRequestToken = UUID()
+        pendingNotSecret = nil
+    }
+
+    /// Loads content-free finding groups before opening the dialog or checklist sheet.
+    func beginNotSecretFlow(_ item: ClipItem) {
         guard let fullStore, secretRevealAllowed, !pendingDeletionIDs.contains(item.id) else {
+            cancelPendingNotSecret()
             return
         }
         retrySecretExceptionKeyIfLocked()
+        let requestID = UUID()
+        notSecretRequestToken = requestID
         Task { @MainActor in
-            switch await secretDemotionController.markNotSecret(
-                item,
-                policy: intelligence.secretDetection,
-                store: fullStore,
-                syncEngine: syncController.engine)
-            {
-            case .demoted(let updated, let content, let exception):
-                // The demotion is committed, so an Undo of a delete restores it.
-                if let exception { intelligence.secretDetection.allow(exception) }
-                copier.cancelExternalSecretClear(of: updated.id)
-                await refreshRecents()
-                notifyStoreChanged(for: .clips)
-                guard !pendingDeletionIDs.contains(updated.id) else { return }
-                let outcome = ingestionCoordinator.enrichmentOutcome(
-                    for: updated, content: content, configuration: ingestionConfiguration())
-                enrich(outcome)
-            case .alreadyNotSensitive:
-                await refreshRecents()
-            case .clipUnavailable:
-                await refreshRecents()
-                notifyStoreChanged(for: .clips)
-            case .failed:
+            let result = await secretDemotionController.findingSummaries(
+                for: item, policy: intelligence.secretDetection, store: fullStore)
+            guard notSecretRequestToken == requestID else { return }
+            guard secretRevealAllowed, !pendingDeletionIDs.contains(item.id) else {
+                cancelPendingNotSecret()
+                return
+            }
+            switch result {
+            case .loaded(let summaries, let contentHash):
+                pendingNotSecret = PendingNotSecret(
+                    item: item,
+                    summaries: summaries,
+                    contentHash: contentHash)
+            case .unavailable:
+                cancelPendingNotSecret()
                 diagnostics.record(
                     String(localized: "Secrets"),
                     String(localized: "Couldn’t update this clip."))
             }
         }
+    }
+
+    /// Applies a scoped "Not a secret" selection and returns the outcome so the
+    /// sheet can surface inline errors or reload on concurrent drift.
+    @discardableResult
+    func markNotSecret(
+        _ item: ClipItem,
+        selectedGroupIDs: Set<String>,
+        expectedContentHash: String
+    ) async -> ClipSecretDemotionController.Outcome {
+        guard let fullStore, secretRevealAllowed, !pendingDeletionIDs.contains(item.id) else {
+            clearPendingNotSecretIfMatching(item.id)
+            return .clipUnavailable
+        }
+        retrySecretExceptionKeyIfLocked()
+        let outcome = await secretDemotionController.markNotSecret(
+            item,
+            selectedGroupIDs: selectedGroupIDs,
+            expectedContentHash: expectedContentHash,
+            policy: intelligence.secretDetection,
+            store: fullStore,
+            syncEngine: syncController.engine)
+        await handleNotSecretOutcome(outcome, for: item)
+        return outcome
+    }
+
+    private func handleNotSecretOutcome(
+        _ outcome: ClipSecretDemotionController.Outcome, for item: ClipItem
+    ) async {
+        switch outcome {
+        case .demoted(let updated, let content, let exception):
+            // The demotion is committed, so an Undo of a delete restores it.
+            if let exception { intelligence.secretDetection.allow(exception) }
+            copier.cancelExternalSecretClear(of: updated.id)
+            clearPendingNotSecretIfMatching(item.id)
+            await refreshRecents()
+            notifyStoreChanged(for: .clips)
+            guard !pendingDeletionIDs.contains(updated.id) else { return }
+            let config = ingestionConfiguration()
+            let enrichment = ingestionCoordinator.enrichmentOutcome(
+                for: updated, content: content, configuration: config)
+            enrich(enrichment)
+        case .partiallyAllowed(let exception, let remainingCount):
+            intelligence.secretDetection.allow(exception)
+            clearPendingNotSecretIfMatching(item.id)
+            let message: LocalizedStringResource =
+                remainingCount == 1
+                ? "Allowed — 1 finding still protects this clip."
+                : "Allowed — \(remainingCount) findings still protect this clip."
+            toasts.show(GanchoToast(message: message, style: .success))
+        case .requiresFullClipSelection, .keyUnavailableForPartialAllow, .noSelection:
+            break
+        case .findingsChanged:
+            beginNotSecretFlow(item)
+        case .alreadyNotSensitive:
+            clearPendingNotSecretIfMatching(item.id)
+            await refreshRecents()
+        case .clipUnavailable:
+            clearPendingNotSecretIfMatching(item.id)
+            await refreshRecents()
+            notifyStoreChanged(for: .clips)
+        case .failed:
+            clearPendingNotSecretIfMatching(item.id)
+            diagnostics.record(
+                String(localized: "Secrets"),
+                String(localized: "Couldn’t update this clip."))
+        }
+    }
+
+    private func clearPendingNotSecretIfMatching(_ clipID: UUID) {
+        if pendingNotSecret?.item.id == clipID { cancelPendingNotSecret() }
     }
 
     /// "Mark as secret": masks the clip again, retracts it from iCloud, and

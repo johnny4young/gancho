@@ -141,8 +141,15 @@ final class IOSAppModel {
     /// enriched results that ride the clip record (title/OCR/sensitive) do.
     /// Stored in the App Group so the keyboard and Save Clipboard read the same.
     var intelligence: IntelligencePreferences {
-        didSet { intelligence.save(to: SharedCapture.preferences) }
+        didSet {
+            intelligence.save(to: SharedCapture.preferences)
+            if intelligence.secretDetection != oldValue.secretDetection {
+                secretPolicyRevision += 1
+            }
+        }
     }
+
+    var secretPolicyRevision = 0
 
     @ObservationIgnored private var secretExceptionKeyLoad: SecretExceptionKeyStore.KeyLoad
 
@@ -609,21 +616,59 @@ final class IOSAppModel {
         }
     }
 
-    /// Identifies the detector rule that matched a sensitive clip (content-free).
-    func detectedSecretCategory(for item: ClipItem) async -> SensitiveDataDetector.Category? {
+    enum NotSecretResult: Sendable, Equatable {
+        case demoted(ClipItem)
+        case partiallyAllowed(remainingCount: Int)
+        case requiresFullClipSelection
+        case keyUnavailableForPartialAllow
+        case findingsChanged
+        case noSelection
+        case unavailable
+        case failed
+    }
+
+    struct PendingNotSecret: Identifiable, Equatable {
+        let id = UUID()
+        let item: ClipItem
+        let summaries: [ClipSecretDemotionController.FindingSummary]
+        let contentHash: String
+    }
+
+    /// Identifies the first matched category and remaining count (content-free).
+    func detectedSecretSummary(
+        for item: ClipItem
+    ) async -> ClipSecretDemotionController.DetectedSummary? {
         guard let full else { return nil }
-        return await secretDemotionController.detectedCategory(
+        return await secretDemotionController.detectedSummary(
             for: item, policy: intelligence.secretDetection, store: full)
     }
 
-    /// Demotes a false-positive sensitive clip back to normal history, remembers
-    /// its exception hash for future copies, and queues it for sync.
-    @discardableResult
-    func markNotSecret(_ item: ClipItem) async -> ClipItem? {
-        guard let full else { return nil }
+    /// Loads content-free finding groups after retrying a locked Keychain key.
+    func loadNotSecretFindings(
+        for item: ClipItem
+    ) async
+        -> ClipSecretDemotionController
+        .FindingsLoadResult
+    {
+        guard let full else { return .unavailable }
+        retrySecretExceptionKeyIfLocked()
+        return await secretDemotionController.findingSummaries(
+            for: item, policy: intelligence.secretDetection, store: full)
+    }
+
+    /// Applies a scoped "Not a secret" selection and returns a typed result so
+    /// the detail screen can show inline guidance or refresh remaining findings.
+    func markNotSecret(
+        _ item: ClipItem,
+        selectedGroupIDs: Set<String>,
+        expectedContentHash: String
+    ) async -> NotSecretResult {
+        guard let full else { return .unavailable }
         retrySecretExceptionKeyIfLocked()
         switch await secretDemotionController.markNotSecret(
             item,
+            selectedGroupIDs: selectedGroupIDs,
+            expectedContentHash: expectedContentHash,
             policy: intelligence.secretDetection,
             store: full,
             syncEngine: syncController.engine)
@@ -637,18 +682,26 @@ final class IOSAppModel {
                 for: updated, content: content,
                 configuration: ingestionConfiguration(precomputedKind: nil))
             enrich(outcome)
-            return updated
-        case .alreadyNotSensitive:
+            return .demoted(updated)
+        case .partiallyAllowed(let exception, let remainingCount):
+            intelligence.secretDetection.allow(exception)
+            return .partiallyAllowed(remainingCount: remainingCount)
+        case .requiresFullClipSelection:
+            return .requiresFullClipSelection
+        case .keyUnavailableForPartialAllow:
+            return .keyUnavailableForPartialAllow
+        case .findingsChanged:
+            return .findingsChanged
+        case .noSelection:
+            return .noSelection
+        case .alreadyNotSensitive, .clipUnavailable:
             await search()
-            return nil
-        case .clipUnavailable:
-            await search()
-            return nil
+            return .unavailable
         case .failed:
             diagnostics.record(
                 String(localized: "Secrets"),
                 String(localized: "Couldn’t update this clip."))
-            return nil
+            return .failed
         }
     }
 

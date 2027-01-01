@@ -93,6 +93,8 @@ struct PanelView: View {
     /// The board a destructive "Delete board" is awaiting confirmation on.
     @State private var boardPendingDeletion: Pinboard?
     @State private var presentedSheet: PanelSheetPresentations.Sheet?
+    /// Stays true while a dismissed sheet is still animating out.
+    @State private var sheetIsOnScreen = false
     /// "Ask your clipboard": the grounded answer + its source clips, and whether
     /// the on-device model is currently answering.
     @State private var answer: AppModel.ClipboardAnswer?
@@ -663,6 +665,10 @@ struct PanelView: View {
             boardNameField: $boardNameField,
             boardPendingDeletion: $boardPendingDeletion,
             presentedSheet: $presentedSheet,
+            sheetDismissed: {
+                sheetIsOnScreen = presentedSheet != nil
+                presentNotSecretSheet()
+            },
             commitBoardSheet: commitBoardSheet,
             deleteBoard: { board in
                 Task {
@@ -691,24 +697,65 @@ struct PanelView: View {
         panelSearchContent.modifier(sheetPresentations)
     }
 
+    private var notSecretDialogPending: AppModel.PendingNotSecret? {
+        guard !sheetIsOnScreen, let pending = model.pendingNotSecret,
+            pending.summaries.count <= 1
+        else { return nil }
+        return pending
+    }
+
+    /// A detached peek can start the flow while the panel shows another sheet, which
+    /// may hold typed text: the checklist waits for that sheet to close.
+    private func presentNotSecretSheet() {
+        let showsChecklist = if case .notSecret = presentedSheet { true } else { false }
+        if let pending = model.pendingNotSecret, pending.summaries.count >= 2 {
+            guard showsChecklist || !sheetIsOnScreen else { return }
+            presentedSheet = .notSecret(pending)
+        } else if showsChecklist {
+            presentedSheet = nil
+        }
+    }
+
     private var notSecretPresented: Binding<Bool> {
         Binding(
-            get: { model.clipPendingNotSecret != nil },
-            set: { if !$0 { model.clipPendingNotSecret = nil } })
+            get: { notSecretDialogPending != nil },
+            set: { if !$0, notSecretDialogPending != nil { model.cancelPendingNotSecret() } })
     }
 
     private var panelDialogContent: some View {
         panelSheetContent
+            .onChange(of: model.pendingNotSecret) { presentNotSecretSheet() }
+            .onChange(of: presentedSheet?.id) { oldID, newID in
+                if newID != nil { sheetIsOnScreen = true }
+                guard let pending = model.pendingNotSecret,
+                    oldID == PanelSheetPresentations.Sheet.notSecret(pending).id,
+                    newID != oldID
+                else { return }
+                model.cancelPendingNotSecret()
+            }
             .confirmationDialog(
                 "Treat this clip as not a secret?",
                 isPresented: notSecretPresented,
-                presenting: model.clipPendingNotSecret
-            ) { item in
-                Button("Not a secret") { model.markNotSecret(item) }
-                    .accessibilityIdentifier("not-secret-confirm")
-                Button("Cancel", role: .cancel) {}
-            } message: { _ in
-                Text("It will sync, and copies of the same text won’t be masked.")
+                presenting: notSecretDialogPending
+            ) { pending in
+                Button("Not a secret") {
+                    Task {
+                        await model.markNotSecret(
+                            pending.item,
+                            selectedGroupIDs: Set(pending.summaries.map(\.id)),
+                            expectedContentHash: pending.contentHash)
+                    }
+                }
+                .accessibilityIdentifier("not-secret-confirm")
+                Button("Cancel", role: .cancel) { model.cancelPendingNotSecret() }
+            } message: { pending in
+                if pending.summaries.first?.allowsFragmentException == true {
+                    Text(
+                        "It will sync, and this value will be ignored in other clips too."
+                    )
+                } else {
+                    Text("It will sync, and copies of the same text won’t be masked.")
+                }
             }
     }
 
@@ -1569,6 +1616,17 @@ struct PanelView: View {
                 SavedFilterEditor(rule: rule, boards: model.boards) {
                     await model.savedFilters.save($0)
                 })
+        case .notSecret(let pending):
+            AnyView(
+                NotSecretSelectionSheet(
+                    pending: pending,
+                    onConfirm: { selectedIDs in
+                        await model.markNotSecret(
+                            pending.item,
+                            selectedGroupIDs: selectedIDs,
+                            expectedContentHash: pending.contentHash)
+                    },
+                    onCancel: { model.cancelPendingNotSecret() }))
         case .importHistory:
             AnyView(MigrationImportView().environment(model))
         case .snippet, .boardAppearance:
@@ -1925,7 +1983,7 @@ struct PanelView: View {
             Button("Remove from board") { model.removeFromAllBoards(item) }
         }
         if item.isSensitive, item.kind != .image, model.secretRevealAllowed {
-            Button("Not a secret") { model.clipPendingNotSecret = item }
+            Button("Not a secret") { model.beginNotSecretFlow(item) }
         } else if model.canMarkSecret(item) {
             Button("Mark as secret") { model.markSecret(item) }
         }
