@@ -540,10 +540,15 @@ extension PanelUITests {
     @MainActor
     func testTabFocusesRailAutoSwitchesBoardsAndOpensNewBoard() throws {
         let app = launchWithPanel(
-            extraArguments: ["-use-temp-durable-store", "-seed-sample-boards"])
+            extraArguments: [
+                "-use-temp-durable-store", "-seed-sample-boards", "-seed-panel-repro"
+            ])
         defer { app.terminate() }
         let search = app.textFields["search-field"].firstMatch
         XCTAssertTrue(search.appears(within: 15))
+        // With Keyboard navigation off, the peek is the only stop outside the field.
+        XCTAssertTrue(
+            app.descendants(matching: .any)["peek-dock"].firstMatch.appears(within: 10))
         try SynthesizedInput.requireForeground(app)
 
         let firstBoard = app.buttons.matching(

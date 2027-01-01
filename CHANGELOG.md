@@ -50,6 +50,9 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Panel keyboard focus** (macOS): clearing the search with the keyboard puts
+  the cursor back in the field, and Shift-Tab no longer leaves the board or
+  filter ring behind.
 - Align post-release documentation, the bilingual website (including the
   zero-analytics public copy), the Sparkle feed mirror, and Homebrew cask
   metadata with the published v0.16.0 DMG. Physical-device and macOS 15 VM
