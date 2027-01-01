@@ -508,6 +508,34 @@ extension PanelUITests {
     }
 
     @MainActor
+    func testFilterPopoverTrapsShiftTabAndReturnsTheKeyboardToSearch() throws {
+        let app = launchWithPanel(extraArguments: ["-use-temp-durable-store", "-seed-panel-repro"])
+        defer { app.terminate() }
+        let search = app.textFields["search-field"].firstMatch
+        XCTAssertTrue(search.appears(within: 15))
+        try SynthesizedInput.requireForeground(app)
+
+        // Opened from the peek, which the filter is about to replace.
+        app.typeKey(.rightArrow, modifierFlags: [])
+        app.typeKey("f", modifierFlags: .command)
+        let popover = app.descendants(matching: .any)["panel-filter-popover"].firstMatch
+        XCTAssertTrue(popover.appears(within: 5))
+
+        // ⇧Tab must leave the arrows with the popover: ↓↓ still reaches Links.
+        app.typeKey(.tab, modifierFlags: .shift)
+        app.typeKey(.downArrow, modifierFlags: [])
+        app.typeKey(.downArrow, modifierFlags: [])
+        app.typeKey(.return, modifierFlags: [])
+        XCTAssertTrue(popover.waitForNonexistence(timeout: 3))
+        XCTAssertEqual(
+            app.descendants(matching: .any)["panel-filter-menu"].firstMatch.value as? String,
+            "Links")
+
+        app.typeText("example")
+        XCTAssertEqual(search.value as? String, "example", "typing must reach the search field")
+    }
+
+    @MainActor
     func testTabFocusesRailAutoSwitchesBoardsAndOpensNewBoard() throws {
         let app = launchWithPanel(
             extraArguments: ["-use-temp-durable-store", "-seed-sample-boards"])

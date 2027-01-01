@@ -30,6 +30,8 @@ that complements the automated checks.
   `ContrastTokenTests` proves each pair, including hover and pressed fills.
 - **Focus**: Gancho buttons, dock actions and filter chips draw a 2 pt ring in
   the accent ink outside the control, distinct from the selected fill.
+- The panel's board rail and filter popover speak each control the keyboard
+  highlights. Search matches are also underlined with Differentiate Without Color on.
 - Image rows announce their size and format ("image, 1200 × 800 · PNG");
   masked rows still read only as a mask. The active board chip's label carries
   its clip count, and the first-run lesson reads each shortcut with its keys.

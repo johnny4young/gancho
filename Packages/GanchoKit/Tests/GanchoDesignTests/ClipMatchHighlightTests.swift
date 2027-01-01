@@ -73,6 +73,14 @@ struct ClipMatchHighlightTests {
         #expect(patternMatches("a.", in: "ab ac") == ["ab", "ac"])
     }
 
+    @Test("Differentiate Without Color underlines the mark and nothing else")
+    func underlinedMark() {
+        let marked = ClipMatchHighlight.marked(
+            AttributedString("gancho.app/launch"), match: .words("launch"), underlined: true)
+        let underlined = marked.runs.filter { $0.swiftUI.underlineStyle != nil }
+        #expect(underlined.map { String(marked[$0.range].characters) } == ["launch"])
+    }
+
     @Test("A mark uses the highlight wash in ink without bold or underline")
     func attributes() {
         var source = AttributedString("gancho.app/launch")

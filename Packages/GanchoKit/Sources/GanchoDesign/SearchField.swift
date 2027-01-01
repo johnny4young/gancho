@@ -25,6 +25,8 @@ public struct SearchField<Leading: View, Trailing: View>: View {
     let leading: Leading
     /// Sits after the clear button: a mode control.
     let trailing: Trailing
+    @FocusState private var isFocused: Bool
+    @FocusState private var textIsFocused: Bool
 
     public init(
         _ promptKey: LocalizedStringKey, text: Binding<String>, style: Style = .card,
@@ -66,6 +68,7 @@ public struct SearchField<Leading: View, Trailing: View>: View {
             leading
             TextField(promptKey, text: $text)
                 .textFieldStyle(.plain)
+                .focused($textIsFocused)
                 .ganchoCaret()
                 .autocorrectionDisabled()
                 #if os(macOS)
@@ -87,6 +90,12 @@ public struct SearchField<Leading: View, Trailing: View>: View {
                 .foregroundStyle(.secondary)
             }
             trailing
+        }
+        // The caller focuses the whole field; with Keyboard navigation on, that
+        // lands on the first chip's button instead of the text.
+        .focused($isFocused)
+        .onChange(of: isFocused) { _, focused in
+            if focused { textIsFocused = true }
         }
     }
 }

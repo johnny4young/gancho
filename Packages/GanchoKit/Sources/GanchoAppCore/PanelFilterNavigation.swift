@@ -37,4 +37,14 @@ public enum PanelFilterNavigation {
         if canClearFilters { rows.append(.clearFilters) }
         return rows
     }
+
+    /// The entry `delta` rows from `entry`, stopping at either end. Followed by
+    /// identity, so a capture that reorders the apps never moves the highlight.
+    public static func moved(
+        from entry: PanelFilterEntry, by delta: Int, in rows: [PanelFilterEntry]
+    ) -> PanelFilterEntry {
+        let index = rows.firstIndex(of: entry) ?? 0
+        let next = TransformCatalog.movedHighlight(index, by: delta, count: rows.count)
+        return rows.indices.contains(next) ? rows[next] : .mode
+    }
 }

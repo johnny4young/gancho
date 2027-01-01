@@ -16,7 +16,7 @@ import SwiftUI
 /// (cases + `matches`/`tintKind`) lives in `GanchoAppCore` so `PanelSearchModel`
 /// can narrow results without importing SwiftUI.
 extension ClipKindFilter {
-    var title: LocalizedStringKey {
+    var title: LocalizedStringResource {
         switch self {
         case .all: "All"
         case .links: "Links"
@@ -308,6 +308,11 @@ struct PanelView: View {
             }
             .onChange(of: focus) { _, newFocus in
                 if newFocus != .search { search.endNewestFollow() }
+            }
+            // The list reloads and replaces the peek, so focus can't stay in it.
+            .onChange(of: PanelListScope(search)) {
+                filterPopoverReturnFocus = .search
+                if focus == .peek { focus = .search }
             }
             .onChange(of: model.isSyncOptInPromptPresented) { _, presented in
                 if presented {
@@ -1101,6 +1106,7 @@ struct PanelView: View {
                 railScale: railScale,
                 onToggle: toggleFilterPopover
             )
+            .disabled(filterPopoverIsBlocked)
         }
         .padding(.horizontal, GanchoTokens.Spacing.sm)
         .frame(height: 38 * railScale)
@@ -1182,13 +1188,18 @@ struct PanelView: View {
         _ title: Text, isActive: Bool, identifier: String, action: @escaping () -> Void,
         @ViewBuilder label: () -> Label
     ) -> some View {
-        Button(action: action, label: label)
-            .buttonStyle(.plain)
-            .help(title)
-            .accessibilityLabel(title)
-            .accessibilityIdentifier(identifier)
-            .accessibilityValue(isActive ? Text("Selected") : Text("Not selected"))
-            .accessibilityAddTraits(isActive ? .isSelected : [])
+        Button {
+            railFocus = nil
+            action()
+        } label: {
+            label()
+        }
+        .buttonStyle(.plain)
+        .help(title)
+        .accessibilityLabel(title)
+        .accessibilityIdentifier(identifier)
+        .accessibilityValue(isActive ? Text("Selected") : Text("Not selected"))
+        .accessibilityAddTraits(isActive ? .isSelected : [])
     }
 
     private var railShape: RoundedRectangle {
@@ -1246,6 +1257,7 @@ struct PanelView: View {
                         boardChip(board, index: index)
                     }
                     Button {
+                        railFocus = nil
                         boardNameField = ""
                         boardSheet = .new
                     } label: {
@@ -1279,20 +1291,37 @@ struct PanelView: View {
                 scopeCounts = counts
             }
             .onChange(of: railFocus) { _, focused in
-                switch focused {
-                case .boards(let index):
-                    if index == 0 {
-                        proxy.scrollTo(Self.allClipsRailID)
-                    } else if model.boards.indices.contains(index - 1) {
-                        proxy.scrollTo(model.boards[index - 1].id)
-                    }
-                case .newBoard:
-                    proxy.scrollTo(Self.newBoardRailID)
-                case .filters, nil:
-                    break
-                }
+                if focused == .newBoard { proxy.scrollTo(Self.newBoardRailID) }
+                if case .boards = focused { scrollToActiveBoard(proxy) }
+                announceRail(focused)
             }
+            // ⌘[ and ⌘] switch boards with no rail control focused.
+            .onChange(of: search.selectedBoardID) { scrollToActiveBoard(proxy) }
         }
+    }
+
+    private func scrollToActiveBoard(_ proxy: ScrollViewProxy) {
+        if let board = search.selectedBoardID {
+            proxy.scrollTo(board)
+        } else {
+            proxy.scrollTo(Self.allClipsRailID)
+        }
+    }
+
+    /// The rail's ring never moves VoiceOver's cursor, so it is spoken.
+    private func announceRail(_ focused: RailFocus?) {
+        let locale = AppLanguage.current.resolvedLocale
+        let spoken: String
+        switch focused {
+        case .boards(0): spoken = LocalizedStringResource("All clips").string(in: locale)
+        case .boards(let slot):
+            guard model.boards.indices.contains(slot - 1) else { return }
+            spoken = model.boards[slot - 1].displayName
+        case .newBoard: spoken = LocalizedStringResource("New board…").string(in: locale)
+        case .filters: spoken = LocalizedStringResource("Filter clips").string(in: locale)
+        case nil: return
+        }
+        AccessibilityNotification.Announcement(spoken).post()
     }
 
     private static let allClipsRailID = "board-all"
@@ -1599,13 +1628,12 @@ struct PanelView: View {
     private func closeFilterPopover() {
         guard showFilterPopover else { return }
         showFilterPopover = false
-        let target = filterPopoverReturnFocus
         Task { @MainActor in
             await Task.yield()
             guard focus == nil, model.panel.isVisible, !showFilterPopover, !showShortcuts,
                 !filterPopoverIsBlocked
             else { return }
-            focus = target
+            focus = filterPopoverReturnFocus
         }
     }
 
@@ -2179,8 +2207,7 @@ struct PanelView: View {
     /// moving SwiftUI focus into the peek, and pulling the next page. Returns
     /// `.ignored` only when the reducer did not consume the key.
     private func handleNav(_ key: PanelNavigationKey) -> KeyPress.Result {
-        // The shortcuts sheet is modal over the list.
-        if showShortcuts { return .handled }
+        if blocksListKeys { return .handled }
         let context = PanelNavigationContext(
             rowCount: search.filtered.count,
             boardIDs: model.boards.map(\.id),

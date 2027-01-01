@@ -14,7 +14,8 @@ struct PanelFilterPopover: View {
     let onSaveFilter: () -> Void
     let onClose: () -> Void
 
-    @State private var highlightedIndex = 0
+    /// By identity: the apps reorder while the popover is open.
+    @State private var highlight = PanelFilterEntry.mode
     @FocusState private var popoverFocused: Bool
     @Environment(\.panelTypeScale) private var typeScale
 
@@ -33,9 +34,8 @@ struct PanelFilterPopover: View {
             canClearFilters: canClearFilters)
     }
 
-    private var highlightedEntry: PanelFilterEntry? {
-        let rows = entries
-        return rows.indices.contains(highlightedIndex) ? rows[highlightedIndex] : nil
+    private var highlightedEntry: PanelFilterEntry {
+        PanelFilterNavigation.moved(from: highlight, by: 0, in: entries)
     }
 
     var body: some View {
@@ -44,7 +44,7 @@ struct PanelFilterPopover: View {
         VStack(alignment: .leading, spacing: 0) {
             modeSection
             Divider()
-            scrollableFilters(rows)
+            scrollableFilters
             Divider()
             footer
         }
@@ -63,14 +63,12 @@ struct PanelFilterPopover: View {
         .focused($popoverFocused)
         .onKeyPress(.downArrow, phases: [.down, .repeat]) { press in
             guard isUnmodified(press) else { return .ignored }
-            highlightedIndex = TransformCatalog.movedHighlight(
-                highlightedIndex, by: 1, count: rows.count)
+            highlight = PanelFilterNavigation.moved(from: highlight, by: 1, in: rows)
             return .handled
         }
         .onKeyPress(.upArrow, phases: [.down, .repeat]) { press in
             guard isUnmodified(press) else { return .ignored }
-            highlightedIndex = TransformCatalog.movedHighlight(
-                highlightedIndex, by: -1, count: rows.count)
+            highlight = PanelFilterNavigation.moved(from: highlight, by: -1, in: rows)
             return .handled
         }
         .onKeyPress(.leftArrow, phases: [.down, .repeat]) { press in
@@ -85,15 +83,16 @@ struct PanelFilterPopover: View {
         }
         .onKeyPress(.return, phases: .down) { press in
             guard isUnmodified(press) else { return .ignored }
-            if let entry = highlightedEntry { apply(entry) }
+            apply(highlightedEntry)
             return .handled
         }
         .onKeyPress(.space, phases: .down) { press in
             guard isUnmodified(press) else { return .ignored }
-            if let entry = highlightedEntry { apply(entry) }
+            apply(highlightedEntry)
             return .handled
         }
-        .onKeyPress(.tab, phases: .down) { _ in .handled }
+        // ⇧Tab arrives as a back-tab, which `.tab` does not match.
+        .onKeyPress(keys: [.tab, "\u{19}"], phases: .down) { _ in .handled }
         .onKeyPress(.escape, phases: .down) { _ in
             closeDeferred()
             return .handled
@@ -114,12 +113,9 @@ struct PanelFilterPopover: View {
             apply(.saveFilter)
             return .handled
         }
-        .onChange(of: rows.count) { _, count in
-            if count == 0 {
-                highlightedIndex = 0
-            } else if highlightedIndex >= count {
-                highlightedIndex = count - 1
-            }
+        .onChange(of: highlight) { _, entry in announce(entry) }
+        .onChange(of: search.searchMode) {
+            if highlightedEntry == .mode { announce(.mode) }
         }
         .task {
             await Task.yield()
@@ -223,7 +219,7 @@ extension PanelFilterPopover {
 
     // MARK: - Type & App rows
 
-    private func scrollableFilters(_ rows: [PanelFilterEntry]) -> some View {
+    private var scrollableFilters: some View {
         let perKind = scopeCounts.kinds(in: search.selectedBoardID)
         let current = highlightedEntry
         return ScrollViewReader { proxy in
@@ -256,10 +252,7 @@ extension PanelFilterPopover {
                 .padding(.vertical, 6)
             }
             .frame(maxHeight: 280)
-            .onChange(of: highlightedIndex) { _, index in
-                guard rows.indices.contains(index) else { return }
-                proxy.scrollTo(rows[index].id)
-            }
+            .onChange(of: highlight) { _, entry in proxy.scrollTo(entry.id) }
         }
     }
 
@@ -276,7 +269,6 @@ extension PanelFilterPopover {
         _ filter: ClipKindFilter, count: Int?, isHighlighted: Bool
     ) -> some View {
         let selected = search.kindFilter == filter
-        let title = filter == .all ? LocalizedStringKey("All types") : filter.title
         return FilterPopoverRow(
             isSelected: selected, isHighlighted: isHighlighted, count: count,
             identifier: "filter-\(filter.rawValue)",
@@ -287,7 +279,7 @@ extension PanelFilterPopover {
                     .foregroundStyle(
                         selected ? GanchoTokens.Palette.ink : GanchoTokens.Palette.ink2)
             },
-            title: { Text(title) }
+            title: { Text(filter.rowTitle) }
         )
     }
 
@@ -396,6 +388,31 @@ extension PanelFilterPopover {
 
     // MARK: - Actions
 
+    /// The keyboard highlight never moves VoiceOver's cursor, so it is spoken.
+    private func announce(_ entry: PanelFilterEntry) {
+        let locale = AppLanguage.current.resolvedLocale
+        let (title, state): (String, LocalizedStringResource?) =
+            switch entry {
+            case .mode:
+                (LocalizedStringResource("Search mode").string(in: locale), search.searchMode.title)
+            case .kind(let filter):
+                (
+                    filter.rowTitle.string(in: locale),
+                    search.kindFilter == filter ? "Selected" : nil
+                )
+            case .sourceApp(let bundleID):
+                (
+                    bundleID.map { SourceApp.displayName(forBundleID: $0) }
+                        ?? LocalizedStringResource("All apps").string(in: locale),
+                    search.selectedSourceAppBundleID == bundleID ? "Selected" : nil
+                )
+            case .saveFilter: (LocalizedStringResource("Save filter").string(in: locale), nil)
+            case .clearFilters: (LocalizedStringResource("Clear filters").string(in: locale), nil)
+            }
+        let spoken = [title, state?.string(in: locale)].compactMap(\.self)
+        AccessibilityNotification.Announcement(spoken.joined(separator: ", ")).post()
+    }
+
     private func stepMode(by delta: Int) {
         guard highlightedEntry == .mode else { return }
         search.searchMode = search.searchMode.stepped(by: delta, includingMeaning: showsMeaning)
@@ -433,6 +450,10 @@ extension PanelFilterPopover {
             onClose()
         }
     }
+}
+
+extension ClipKindFilter {
+    fileprivate var rowTitle: LocalizedStringResource { self == .all ? "All types" : title }
 }
 
 private struct FilterPopoverRow<Icon: View, Title: View>: View {

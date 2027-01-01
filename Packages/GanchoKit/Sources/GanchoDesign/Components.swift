@@ -215,6 +215,7 @@ public struct ClipCard: View {
         (density == .compact ? Self.compactTileBase : baseTileSize) * typeScale
     }
     @Environment(\.accessibilityReduceMotion) var reduceMotion
+    @Environment(\.accessibilityDifferentiateWithoutColor) private var differentiateWithoutColor
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.locale) var locale
     @Environment(\.listIsScrolling) private var listIsScrolling
@@ -402,7 +403,7 @@ public struct ClipCard: View {
             marked(value).panelFont(.callout, design: .monospaced)
         case .code(let line):
             let tonal = GanchoTokens.Syntax.tonal(String(line.prefix(Self.syntaxPreviewLimit)))
-            Text(match.map { ClipMatchHighlight.marked(tonal, match: $0) } ?? tonal)
+            marked(tonal)
                 .panelFont(.callout, design: .monospaced)
         case .link(let host, let path):
             linkHeadline(host: host, path: path ?? "", textStyle: textStyle)
@@ -414,24 +415,25 @@ public struct ClipCard: View {
         }
     }
 
-    private func linkHeadline(
-        host: String, path: String, textStyle: PanelTextStyle
-    ) -> Text {
+    private func linkHeadline(host: String, path: String, textStyle: PanelTextStyle) -> Text {
         var link = AttributedString(host)
         link.font = textStyle.contentFont(contentFont, scale: typeScale, weight: .medium)
         link.foregroundColor = GanchoTokens.Palette.ink
         var rest = AttributedString(path)
         rest.font = textStyle.contentFont(contentFont, scale: typeScale, weight: .regular)
         rest.foregroundColor = GanchoTokens.Palette.ink3
-        let combined = link + rest
-        guard let match else { return Text(combined) }
-        return Text(ClipMatchHighlight.marked(combined, match: match))
+        return marked(link + rest)
     }
 
     /// `text` with the search matches marked, or as it is outside a search.
     private func marked(_ text: String) -> Text {
-        guard let match else { return Text(verbatim: text) }
-        return Text(ClipMatchHighlight.marked(AttributedString(text), match: match))
+        match == nil ? Text(verbatim: text) : marked(AttributedString(text))
+    }
+
+    private func marked(_ text: AttributedString) -> Text {
+        guard let match else { return Text(text) }
+        return Text(
+            ClipMatchHighlight.marked(text, match: match, underlined: differentiateWithoutColor))
     }
 
     /// Line 2: what the clip is, and for a protected clip the time it has left.
