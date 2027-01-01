@@ -14,4 +14,10 @@ extension View {
             highlight()
         }
     }
+
+    /// For what sits between highlighting rows: notes where the pointer rests,
+    /// so a row that then scrolls under it is not taken for a move.
+    func tracksPointerRest(_ rest: Binding<PointerRest>) -> some View {
+        contentShape(.rect).pointerHighlights(rest) {}
+    }
 }

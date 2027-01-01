@@ -65,7 +65,7 @@ struct ToastAction {
 
 private struct ToastView: View {
     let toast: GanchoToast
-    let onDismiss: @MainActor () -> Void
+    let onAction: @MainActor () -> Void
 
     var body: some View {
         HStack(spacing: GanchoTokens.Spacing.sm) {
@@ -83,10 +83,7 @@ private struct ToastView: View {
             }
             .fixedSize(horizontal: false, vertical: true)
             if let action = toast.action {
-                Button {
-                    action.handler()
-                    onDismiss()
-                } label: {
+                Button(action: onAction) {
                     HStack(spacing: GanchoTokens.Spacing.xxs) {
                         Text(action.title)
                         if action.isUndo {
@@ -169,7 +166,7 @@ final class ToastPresenter {
             }
         #endif
         let host = NSHostingView(
-            rootView: ToastView(toast: toast, onDismiss: { [weak self] in self?.dismiss() })
+            rootView: ToastView(toast: toast, onAction: { [weak self] in self?.performAction() })
                 .frame(width: 360)
                 // Keep width available for wrapping, but collapse the hosting
                 // view's otherwise flexible height to the toast's ideal height.
@@ -232,8 +229,14 @@ final class ToastPresenter {
 
     /// Runs the visible toast's Undo, if there is one.
     func performUndo() {
-        guard let undo = visibleUndo else { return }
-        undo.handler()
+        if visibleUndo != nil { performAction() }
+    }
+
+    /// Runs the button once: the toast still takes clicks while it fades out.
+    func performAction() {
+        guard let action = visibleAction else { return }
+        visibleAction = nil
+        action.handler()
         dismiss()
     }
 

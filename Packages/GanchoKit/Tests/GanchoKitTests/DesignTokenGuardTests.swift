@@ -26,6 +26,14 @@ struct DesignTokenGuardTests {
         #expect(offenders.isEmpty, "use GanchoMotion tokens: \(offenders)")
     }
 
+    /// Items that change place travel, and `smooth` still runs as a fade curve
+    /// under Reduce Motion; `quick` is nil there.
+    @Test func reorderedItemsDoNotTravelUnderReduceMotion() throws {
+        let offenders = try Self.matches(
+            of: #"GanchoMotion\.(smooth|leave)\([^)]*\),\s*value:\s*(layout\b|[\w.]+\.map\()"#)
+        #expect(offenders.isEmpty, "use GanchoMotion.quick(reduceMotion:): \(offenders)")
+    }
+
     /// A literal shadow skips the dark-mode highlight that replaces it.
     @Test func appsUseElevationTokens() throws {
         let offenders = try Self.matches(of: #"\.shadow\("#)

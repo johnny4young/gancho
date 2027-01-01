@@ -51,11 +51,11 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
   the import sheet, toasts and the copy HUD now set their titles in Instrument
   Serif and their text in Geist, like the panel and Library.
 - **Motion across the Mac app** (macOS): Settings sections, the welcome steps and
-  the import sheet cross-fade when their content changes; toasts, the copy notice
-  and the paste-stack strip fade in and out; Library cards settle when one is
-  deleted or the layout changes; and the highlight in the action panel and the
-  board picker follows the pointer. With Reduce Motion on, each change is instant
-  or a short fade.
+  the import sheet cross-fade when their content changes; toasts and the copy
+  notice fade in and out, and the paste-stack strip fades in; Library cards settle
+  when one is deleted or the layout changes; and the highlight in the action panel
+  and the board picker follows the pointer. With Reduce Motion on, each change is
+  instant or a short fade.
 
 ### Fixed
 
