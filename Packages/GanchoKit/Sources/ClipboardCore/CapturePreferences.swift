@@ -101,6 +101,20 @@ public struct CapturePreferences: Sendable, Equatable, Codable {
         return adopted
     }
 
+    /// The settings in a file, adopted as above; nil when it can't be read. A
+    /// file from before auto-clear says nothing about it, so this value's stays.
+    public func adoptingSettings(fromJSON data: Data) -> CapturePreferences? {
+        struct AutoClearChoice: Decodable { let autoClearExternalSecrets: Bool? }
+        let decoder = JSONDecoder()
+        guard let imported = try? decoder.decode(CapturePreferences.self, from: data),
+            let choice = try? decoder.decode(AutoClearChoice.self, from: data)
+        else { return nil }
+        var adopted = adoptingSettings(from: imported)
+        adopted.autoClearExternalSecrets =
+            choice.autoClearExternalSecrets ?? autoClearExternalSecrets
+        return adopted
+    }
+
     private static let defaultsKey = "capture-preferences"
 
     /// Missing or corrupt data falls back to defaults — preferences are not

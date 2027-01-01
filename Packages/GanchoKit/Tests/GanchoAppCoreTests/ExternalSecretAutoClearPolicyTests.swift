@@ -1,6 +1,5 @@
 import ClipboardCore
 import Foundation
-import GanchoKit
 import Testing
 
 @testable import GanchoAppCore
@@ -18,55 +17,34 @@ struct ExternalSecretAutoClearPolicyTests {
         )
     }
 
-    @Test("Schedules for masked kinds and sensitive items when enabled and local")
-    func schedulesForMaskedLocalCaptures() {
-        for (kind, isSensitive) in [
-            (ClipContentKind.secret, false),
-            (ClipContentKind.creditCard, false),
-            (ClipContentKind.jwt, false),
-            (ClipContentKind.text, true)
-        ] {
-            let item = ClipItem(kind: kind, contentHash: "h", isSensitive: isSensitive)
-            #expect(
-                ExternalSecretAutoClearPolicy.changeCountToClear(
-                    for: item, capture: capture(changeCount: 77), enabled: true) == 77)
+    @Test("Only a masked copy made on this Mac is timed, and only while enabled")
+    func changeCountToClear() {
+        func change(
+            _ capture: PasteboardCapture, requiresMasking: Bool = true, enabled: Bool = true
+        ) -> Int? {
+            ExternalSecretAutoClearPolicy.changeCountToClear(
+                for: capture, requiresMasking: requiresMasking, enabled: enabled)
         }
+        #expect(change(capture()) == 42)
+        #expect(change(capture(), enabled: false) == nil)
+        #expect(change(capture(), requiresMasking: false) == nil)
+        #expect(change(capture(isFromUniversalClipboard: true)) == nil)
+        #expect(change(capture(changeCount: nil)) == nil)
     }
 
-    @Test("Skips when disabled, remote, missing changeCount, or non-masked")
-    func skipsIneligibleCaptures() {
-        let secret = ClipItem(kind: .secret, contentHash: "h", isSensitive: true)
-        #expect(
-            ExternalSecretAutoClearPolicy.changeCountToClear(
-                for: secret, capture: capture(), enabled: false) == nil)
-        #expect(
-            ExternalSecretAutoClearPolicy.changeCountToClear(
-                for: secret, capture: capture(isFromUniversalClipboard: true), enabled: true) == nil
-        )
-        #expect(
-            ExternalSecretAutoClearPolicy.changeCountToClear(
-                for: secret, capture: capture(changeCount: nil), enabled: true) == nil)
-        for kind in [ClipContentKind.text, ClipContentKind.url] {
-            let plain = ClipItem(kind: kind, contentHash: "h", isSensitive: false)
-            #expect(
-                ExternalSecretAutoClearPolicy.changeCountToClear(
-                    for: plain, capture: capture(), enabled: true) == nil)
-        }
-    }
-
-    @Test("Toast shows only outside Private Mode, screen sharing, and Delete Undo")
+    @Test("Toast shows only outside Private Mode, screen sharing, and a toast with a button")
     func toastGating() {
         #expect(
             ExternalSecretAutoClearPolicy.shouldShowClearedToast(
-                privateMode: false, sharingScreen: false, hasVisibleUndo: false))
+                privateMode: false, sharingScreen: false, hasVisibleAction: false))
         #expect(
             !ExternalSecretAutoClearPolicy.shouldShowClearedToast(
-                privateMode: true, sharingScreen: false, hasVisibleUndo: false))
+                privateMode: true, sharingScreen: false, hasVisibleAction: false))
         #expect(
             !ExternalSecretAutoClearPolicy.shouldShowClearedToast(
-                privateMode: false, sharingScreen: true, hasVisibleUndo: false))
+                privateMode: false, sharingScreen: true, hasVisibleAction: false))
         #expect(
             !ExternalSecretAutoClearPolicy.shouldShowClearedToast(
-                privateMode: false, sharingScreen: false, hasVisibleUndo: true))
+                privateMode: false, sharingScreen: false, hasVisibleAction: true))
     }
 }

@@ -927,14 +927,15 @@ final class AppModel {
     ) {
         guard
             let changeCount = ExternalSecretAutoClearPolicy.changeCountToClear(
-                for: outcome.item, capture: capture, enabled: preferences.autoClearExternalSecrets)
+                for: capture, requiresMasking: outcome.copyRequiresMasking,
+                enabled: preferences.autoClearExternalSecrets)
         else { return }
         copier.scheduleExternalSecretClear(of: outcome.item.id, at: changeCount) { [weak self] in
             guard let self,
                 ExternalSecretAutoClearPolicy.shouldShowClearedToast(
                     privateMode: preferences.isPrivateModePaused,
                     sharingScreen: sharingAppName != nil,
-                    hasVisibleUndo: toasts.visibleUndo != nil)
+                    hasVisibleAction: toasts.visibleAction != nil)
             else { return }
             toasts.show(GanchoToast(message: "Secret cleared from clipboard"))
         }
@@ -2869,10 +2870,8 @@ final class AppModel {
 
     func apply(_ snapshot: SettingsSnapshot) {
         retentionPolicy = snapshot.applyRetention(to: defaults)
-        if let prefs = try? JSONDecoder().decode(
-            CapturePreferences.self, from: snapshot.capturePreferencesJSON)
-        {
-            preferences = preferences.adoptingSettings(from: prefs)
+        if let adopted = preferences.adoptingSettings(fromJSON: snapshot.capturePreferencesJSON) {
+            preferences = adopted
         }
         if let raw = snapshot.appSettings["panel-position"],
             let position = PanelPosition(rawValue: raw)
