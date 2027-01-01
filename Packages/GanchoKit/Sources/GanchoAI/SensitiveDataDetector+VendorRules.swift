@@ -3,7 +3,7 @@ import Foundation
 // MARK: - Vendor secret rules (GitLab, Hugging Face, Discord webhooks)
 
 extension SensitiveDataDetector {
-    // Use `{n}` + `*` rather than `{n,}` to avoid ICU counted-loop stack exhaustion on long values.
+    // `{n}` + `*` rather than `{n,}`: ICU exhausts its stack on a long `{n,}` run and reports no match.
     // ASCII non-alnum lookarounds avoid `\b` treating `_` and combining marks as word characters.
     private static let gitlabTokenPattern = compile(
         #"(?<![A-Za-z0-9])gl(?:pat|dt|rt|cbt|ptt|ft|oas|soat|imt|agent)-"#
@@ -18,32 +18,16 @@ extension SensitiveDataDetector {
             + #"/api/(?:v[0-9]{1,2}/)?webhooks/[0-9]{16}[0-9]*/[A-Za-z0-9_-]{32}[A-Za-z0-9_-]*"#
     )
 
-    private static let explicitPlaceholderPrefixes = [
-        "yourtoken", "placeholder", "changeme", "redacted", "example"
-    ]
-
-    private static let placeholderWords = [
-        "placeholder", "changeme", "redacted", "example", "replace",
-        "insert", "gitlab", "token", "secret", "access", "sample",
-        "dummy", "value", "goes", "here", "your", "fake", "mock",
-        "test", "demo", "api", "key", "pat", "hf", "me"
-    ]
-
     static func gitlabTokenMatches(in text: String) -> [String] {
+        // Judge only the pre-dot base so a suffix (`.txt`, `.01`) cannot hide a placeholder.
         allMatches(of: gitlabTokenPattern, in: text).filter { match in
-            guard let separator = match.firstIndex(of: "-") else { return true }
-            let body = match[match.index(after: separator)...]
-            // Inspect only the pre-dot base so suffixes (`.txt`, `.01`) cannot hide a placeholder.
-            let base = body.prefix { $0 != "." }
-            return !isExplicitTokenPlaceholder(body: base, allowSeparatorPrefixes: true)
+            !isPlainWords(match.drop { $0 != "-" }.prefix { $0 != "." })
         }
     }
 
     static func huggingFaceTokenMatches(in text: String) -> [String] {
         allMatches(of: huggingFaceTokenPattern, in: text).filter { match in
-            guard let separator = match.firstIndex(of: "_") else { return true }
-            let body = match[match.index(after: separator)...]
-            return !isExplicitTokenPlaceholder(body: body, allowSeparatorPrefixes: false)
+            !isPlainWords(match.drop { $0 != "_" })
         }
     }
 
@@ -51,48 +35,17 @@ extension SensitiveDataDetector {
         allMatches(of: discordWebhookPattern, in: text)
     }
 
-    // Reject only bodies that start with a placeholder marker and have nothing
-    // credential-like left after stripping placeholder words and separators.
-    // Random tokens starting with words like `Example` or `your_` stay detected,
-    // as do low-diversity synthetic corpus fixtures without a placeholder prefix.
-    private static func isExplicitTokenPlaceholder(
-        body: Substring, allowSeparatorPrefixes: Bool
-    ) -> Bool {
-        let lowered = body.lowercased()
-        guard
-            let prefix = matchedPlaceholderPrefix(
-                in: lowered, allowSeparatorPrefixes: allowSeparatorPrefixes
-            )
-        else {
-            return false
+    /// Placeholders and resource names (`-your-token-here`, `-prod-cluster-v2`,
+    /// `_placeholder0000`) are words with optional trailing digits; a random body almost never is.
+    /// One unpadded run stays a token, so an all-lowercase secret is never dropped.
+    private static func isPlainWords(_ body: Substring) -> Bool {
+        let words = body.split { $0 == "-" || $0 == "_" }
+        guard words.count > 1 || body.hasSuffix("0000") else { return false }
+        return words.allSatisfy { word in
+            let letters = word.prefix(while: \.isLetter)
+            return word.dropFirst(letters.count).allSatisfy(\.isNumber)
+                && (letters.dropFirst().allSatisfy(\.isLowercase)
+                    || letters.allSatisfy(\.isUppercase))
         }
-        let remainder = stripPlaceholderPrefixRuns(from: lowered.dropFirst(prefix.count))
-        return remainder.isEmpty || Set(remainder).count <= 2
-    }
-
-    private static func matchedPlaceholderPrefix(
-        in lowered: String, allowSeparatorPrefixes: Bool
-    ) -> String? {
-        if let match = explicitPlaceholderPrefixes.first(where: { lowered.hasPrefix($0) }) {
-            return match
-        }
-        guard allowSeparatorPrefixes else { return nil }
-        if lowered.hasPrefix("your_") { return "your_" }
-        if lowered.hasPrefix("your-") { return "your-" }
-        return nil
-    }
-
-    private static func stripPlaceholderPrefixRuns(from value: Substring) -> Substring {
-        var rest = value
-        while !rest.isEmpty {
-            if rest.first == "-" || rest.first == "_" {
-                rest.removeFirst()
-            } else if let word = placeholderWords.first(where: { rest.hasPrefix($0) }) {
-                rest = rest.dropFirst(word.count)
-            } else {
-                break
-            }
-        }
-        return rest
     }
 }

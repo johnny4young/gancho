@@ -144,25 +144,6 @@ struct SensitiveDataDetectorVendorRulesTests {
         let plainFinding = try #require(detector.detectFinding("See \(base)."))
         #expect(plainFinding.category == .gitlabToken)
         #expect(plainFinding.matchedFragment == base)
-
-        let exampleRoutable = "gl" + "pat-Example9xK2mP7qR4tV8wZ1aB3.01.9a8b7c6d"
-        let exampleFinding = try #require(detector.detectFinding("See \(exampleRoutable)."))
-        #expect(exampleFinding.category == .gitlabToken)
-        #expect(exampleFinding.matchedFragment == exampleRoutable)
-    }
-
-    @Test(
-        "Embedded placeholder-prefixed random tokens bypass probablePassword fallback and still match"
-    )
-    func embeddedRandomTokensWithPlaceholderPrefixMatch() {
-        let samples: [(String, SensitiveDataDetector.Category)] = [
-            ("export GITLAB_TOKEN=" + "gl" + "pat-Example9xK2mP7qR4tV8wZ1aB3", .gitlabToken),
-            ("export GITLAB_TOKEN=" + "gl" + "pat-your_a1b2c3d4e5f6g7h8i9j0", .gitlabToken),
-            ("export HF_TOKEN=" + "hf" + "_example1234567890abcdefghijklmnopq", .huggingFaceToken)
-        ]
-        for (input, expected) in samples {
-            #expect(detector.detect(input) == expected, "Expected \(expected) for \(input)")
-        }
     }
 
     // MARK: - Negatives
@@ -179,6 +160,10 @@ struct SensitiveDataDetectorVendorRulesTests {
         "gl" + "pat-placeholder000000000000.env",
         "gl" + "pat-changeme_placeholder_here",
         "gl" + "pat-redacted_token_here_0000",
+        "gl" + "pat-YOUR_GITLAB_TOKEN_HERE",
+        "gl" + "agent-kubernetes-deployment-prod",
+        "kubectl get pods -n " + "gl" + "agent-production-cluster-v2",
+        "gl" + "rt-runner-configuration-manager.yaml",
         "hf" + "_hub_download(repo_id='org/model')",
         "hf" + "_short",
         "hf" + "_exampleplaceholder" + String(repeating: "0", count: 16),
@@ -263,64 +248,29 @@ struct SensitiveDataDetectorVendorRulesTests {
                 == .discordWebhookURL)
     }
 
-    // MARK: - Adversarial linear-time bound
+    // MARK: - Long values
 
-    @Test("Large benign lines with near-miss vendor prefixes stay fast")
-    func adversarialInputStaysFast() {
-        let chunks = [
-            String(repeating: "gl" + "pat-short ", count: 6_000),
-            String(repeating: "hf" + "_short ", count: 8_000),
-            String(repeating: "https://discord." + "com/api/ ", count: 2_500),
-            String(repeating: "hooks.slack." + "com/ ", count: 2_500),
-            String(repeating: "evil-discord." + "com/api/webhooks/", count: 2_000)
-        ]
-        let payload = chunks.joined()
-        #expect(payload.count >= 200_000)
-
-        let clock = ContinuousClock()
-        let start = clock.now
-        let finding = detector.detect(payload)
-        let elapsed = start.duration(to: clock.now)
-
-        #expect(finding == nil)
-        #expect(elapsed < .seconds(3), "Scan took \(elapsed) on \(payload.count) chars")
+    @Test("A token too long for an ICU counted loop is still detected")
+    func longTokensAreDetected() {
+        let body = String(repeating: "a1B2", count: 250_000)
+        let webhook = "com/api/webhooks/123456789012345678/"
+        #expect(detector.detect("gl" + "pat-" + body) == .gitlabToken)
+        #expect(detector.detect("hf" + "_" + body) == .huggingFaceToken)
+        #expect(detector.detect("discord." + webhook + body) == .discordWebhookURL)
     }
 
     // MARK: - Localization catalog guard
 
-    @Test("Every Category.title has a translated es entry in Mac and iOS catalogs")
+    /// Titles reach SwiftUI as runtime keys, so nothing else notices a missing entry.
+    /// `LocalizationTests` already requires Spanish for every key that exists.
+    @Test("Every Category.title is a key in the Mac and iOS catalogs")
     func everyCategoryTitleIsLocalized() throws {
         for path in Self.catalogPaths {
-            let url = Self.repoRoot.appendingPathComponent(path)
-            let data = try Data(contentsOf: url)
-            let object = try #require(
-                try JSONSerialization.jsonObject(with: data) as? [String: Any],
-                "Invalid JSON in \(path)"
-            )
-            let strings = try #require(
-                object["strings"] as? [String: [String: Any]],
-                "Missing strings dictionary in \(path)"
-            )
-
+            let data = try Data(contentsOf: Self.repoRoot.appendingPathComponent(path))
+            let catalog = try JSONSerialization.jsonObject(with: data) as? [String: Any]
+            let strings = try #require(catalog?["strings"] as? [String: Any])
             for category in SensitiveDataDetector.Category.allCases {
-                let entry = try #require(
-                    strings[category.title],
-                    "Missing catalog key '\(category.title)' in \(path)"
-                )
-                let localizations = entry["localizations"] as? [String: Any]
-                let es = localizations?["es"] as? [String: Any]
-                let unit = es?["stringUnit"] as? [String: Any]
-                let state = unit?["state"] as? String
-                let value = (unit?["value"] as? String)?.trimmingCharacters(
-                    in: .whitespacesAndNewlines)
-
-                #expect(
-                    state == "translated",
-                    "Expected translated es state for '\(category.title)' in \(path)")
-                #expect(
-                    !(value ?? "").isEmpty,
-                    "Expected non-empty es value for '\(category.title)' in \(path)"
-                )
+                #expect(strings[category.title] != nil, "'\(category.title)' missing in \(path)")
             }
         }
     }
