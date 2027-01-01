@@ -43,12 +43,18 @@ public struct PanelNavigationContext: Sendable {
     /// 1 for the list; the gallery's column count, so ↑↓ move by a row of
     /// cards and ←→ step within one.
     public let columns: Int
+    /// False in views that hide the board/filter toolbar (such as context mode).
+    public let hasRail: Bool
 
-    public init(rowCount: Int, boardIDs: [UUID], hasSelection: Bool, columns: Int = 1) {
+    public init(
+        rowCount: Int, boardIDs: [UUID], hasSelection: Bool, columns: Int = 1,
+        hasRail: Bool = true
+    ) {
         self.rowCount = rowCount
         self.boardIDs = boardIDs
         self.hasSelection = hasSelection
         self.columns = max(1, columns)
+        self.hasRail = hasRail
     }
 }
 
@@ -117,6 +123,11 @@ public enum PanelNavigation {
         }
 
         func cycleBoard(by delta: Int) {
+            guard context.hasRail else {
+                handled = false
+                return
+            }
+            guard !context.boardIDs.isEmpty else { return }
             let total = context.boardIDs.count + 1
             let next = (currentBoardIndex + delta + total) % total
             activateBoard(at: next)
@@ -136,7 +147,7 @@ public enum PanelNavigation {
                     move(-context.columns)
                 } else if state.selectedIndex != 0 {
                     state.selectedIndex = 0
-                } else {
+                } else if context.hasRail {
                     state.railFocus = .boards(currentBoardIndex)
                 }
             case .boards, .newBoard, .filters:
@@ -227,6 +238,10 @@ public enum PanelNavigation {
                 handled = false
             }
         case .focusRail:
+            guard context.hasRail else {
+                handled = false
+                break
+            }
             // Tab cycles list → active board → filters → list.
             switch state.railFocus {
             case nil:

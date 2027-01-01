@@ -436,7 +436,8 @@ struct PanelView: View {
                 notification in
                 guard let window = notification.object as? NSWindow,
                     model.panel.isPanelWindow(window), model.panel.isVisible,
-                    !peekIsEditingInline, !showBoardPicker, !model.isSyncOptInPromptPresented,
+                    !peekIsEditingInline, !showBoardPicker, !showFilterPopover,
+                    !model.isSyncOptInPromptPresented,
                     presentedSheet == nil, boardSheet == nil, boardPendingDeletion == nil
                 else { return }
                 toggleKeyboardShortcuts()
@@ -447,7 +448,7 @@ struct PanelView: View {
                 notification in
                 guard let window = notification.object as? NSWindow,
                     model.panel.isPanelWindow(window), model.panel.isVisible,
-                    !peekIsEditingInline, !showBoardPicker, !showShortcuts,
+                    !peekIsEditingInline, !showBoardPicker, !showFilterPopover, !showShortcuts,
                     !model.isSyncOptInPromptPresented,
                     presentedSheet == nil, boardSheet == nil, boardPendingDeletion == nil,
                     let request = notification.userInfo?[KeyPanel.zoomRequestKey]
@@ -1577,8 +1578,13 @@ struct PanelView: View {
     }
 
     private func openFilterPopover() {
-        guard !showFilterPopover else { return }
+        guard !showFilterPopover, !search.isShowingContext,
+            !peekIsEditingInline, !peekActionPanelIsOpen, !showBoardPicker,
+            !model.isSyncOptInPromptPresented,
+            presentedSheet == nil, boardSheet == nil, boardPendingDeletion == nil
+        else { return }
         search.endNewestFollow()
+        railFocus = nil
         filterPopoverReturnFocus = focus ?? .search
         focus = nil
         showShortcuts = false
@@ -1591,7 +1597,11 @@ struct PanelView: View {
         let target = filterPopoverReturnFocus
         Task { @MainActor in
             await Task.yield()
-            guard focus == nil, !showBoardPicker, !peekIsEditingInline else { return }
+            guard focus == nil, model.panel.isVisible, !showFilterPopover,
+                !showBoardPicker, !showShortcuts, !peekIsEditingInline,
+                !peekActionPanelIsOpen, !model.isSyncOptInPromptPresented,
+                presentedSheet == nil, boardSheet == nil, boardPendingDeletion == nil
+            else { return }
             focus = target
         }
     }
@@ -1957,40 +1967,40 @@ struct PanelView: View {
             closeFilterPopover()
             return
         }
-        switch search.nextEscapeAction(showShortcuts: showShortcuts, stackIsShown: stackIsShown) {
+        let action = search.nextEscapeAction(
+            showShortcuts: showShortcuts, stackIsShown: stackIsShown)
+        switch action {
         case .dismissShortcuts:
             showShortcuts = false
         case .closeStack:
             closeStack()
         case .exitContext:
             exitContext()
-        case .clearInlineModeOrTokens:
+        case .clearInlineModeOrTokens, .clearQuery, .clearFilters, .hidePanel:
+            applySearchEscape(action)
+        }
+    }
+
+    private func applySearchEscape(_ action: PanelEscapeAction) {
+        if railFocus != nil {
             railFocus = nil
+            DispatchQueue.main.async { focus = .search }
+            return
+        }
+        switch action {
+        case .clearInlineModeOrTokens:
             search.clearInlineModeOrTokens()
             DispatchQueue.main.async { focus = .search }
         case .clearQuery:
-            if railFocus != nil {
-                railFocus = nil
-                DispatchQueue.main.async { focus = .search }
-                return
-            }
             search.query = ""
             DispatchQueue.main.async { focus = .search }
         case .clearFilters:
-            if railFocus != nil {
-                railFocus = nil
-                DispatchQueue.main.async { focus = .search }
-                return
-            }
             search.clearFilters()
             DispatchQueue.main.async { focus = .search }
         case .hidePanel:
-            if railFocus != nil {
-                railFocus = nil
-                DispatchQueue.main.async { focus = .search }
-                return
-            }
             model.panel.hide()
+        case .dismissShortcuts, .closeStack, .exitContext:
+            break
         }
     }
 
@@ -2023,11 +2033,14 @@ struct PanelView: View {
 
     private func showContext() {
         cancelPendingPaste()
+        railFocus = nil
+        showFilterPopover = false
         Task { await search.enterContext() }
     }
 
     private func exitContext() {
         cancelPendingPaste()
+        railFocus = nil
         search.exitContext()
         Task { await search.refresh() }
     }
@@ -2169,7 +2182,8 @@ struct PanelView: View {
             rowCount: search.filtered.count,
             boardIDs: model.boards.map(\.id),
             hasSelection: search.selectedItem != nil,
-            columns: layout == .gallery ? galleryColumns : 1)
+            columns: layout == .gallery ? galleryColumns : 1,
+            hasRail: !search.isShowingContext)
         let state = PanelNavigationState(
             railFocus: railFocus,
             selectedIndex: search.selectedIndex,

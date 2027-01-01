@@ -65,45 +65,62 @@ struct PanelFilterPopover: View {
         .focusable()
         .focusEffectDisabled()
         .focused($popoverFocused)
-        .onKeyPress(.downArrow, phases: [.down, .repeat]) { _ in
+        .onKeyPress(.downArrow, phases: [.down, .repeat]) { press in
+            guard isUnmodified(press) else { return .ignored }
             highlightedIndex = PanelFilterNavigation.moveHighlight(
                 highlightedIndex, by: 1, count: rows.count)
             return .handled
         }
-        .onKeyPress(.upArrow, phases: [.down, .repeat]) { _ in
+        .onKeyPress(.upArrow, phases: [.down, .repeat]) { press in
+            guard isUnmodified(press) else { return .ignored }
             highlightedIndex = PanelFilterNavigation.moveHighlight(
                 highlightedIndex, by: -1, count: rows.count)
             return .handled
         }
-        .onKeyPress(.leftArrow, phases: [.down, .repeat]) { _ in
+        .onKeyPress(.leftArrow, phases: [.down, .repeat]) { press in
+            guard isUnmodified(press) else { return .ignored }
             guard highlightedEntry == .mode else { return .handled }
             search.searchMode = PanelFilterNavigation.stepMode(
                 search.searchMode, by: -1, showsMeaning: showsMeaning)
             return .handled
         }
-        .onKeyPress(.rightArrow, phases: [.down, .repeat]) { _ in
+        .onKeyPress(.rightArrow, phases: [.down, .repeat]) { press in
+            guard isUnmodified(press) else { return .ignored }
             guard highlightedEntry == .mode else { return .handled }
             search.searchMode = PanelFilterNavigation.stepMode(
                 search.searchMode, by: 1, showsMeaning: showsMeaning)
             return .handled
         }
-        .onKeyPress(.return, phases: .down) { _ in
+        .onKeyPress(.return, phases: .down) { press in
+            guard isUnmodified(press) else { return .ignored }
             activateHighlighted(in: rows)
             return .handled
         }
-        .onKeyPress(.space, phases: .down) { _ in
+        .onKeyPress(.space, phases: .down) { press in
+            guard isUnmodified(press) else { return .ignored }
             activateHighlighted(in: rows)
             return .handled
         }
-        .onKeyPress(.escape) {
+        .onKeyPress(.tab, phases: .down) { _ in .handled }
+        .onKeyPress(.escape, phases: .down) { _ in
             closeDeferred()
             return .handled
         }
         .onKeyPress(characters: CharacterSet(charactersIn: "fF"), phases: .down) { press in
-            guard press.modifiers.contains(.command), !press.modifiers.contains(.shift) else {
+            guard press.modifiers.intersection([.command, .shift, .option, .control]) == .command
+            else {
                 return .ignored
             }
             closeDeferred()
+            return .handled
+        }
+        .onKeyPress(characters: CharacterSet(charactersIn: "sS"), phases: .down) { press in
+            guard canSaveFilter,
+                press.modifiers.intersection([.command, .shift, .option, .control])
+                    == [.command, .shift]
+            else { return .ignored }
+            onClose()
+            onSaveFilter()
             return .handled
         }
         .onChange(of: rows.count) { _, count in
@@ -124,6 +141,12 @@ struct PanelFilterPopover: View {
         .accessibilityIdentifier("panel-filter-popover")
     }
 
+    private func isUnmodified(_ press: KeyPress) -> Bool {
+        press.modifiers.isDisjoint(with: [.command, .option, .control])
+    }
+}
+
+extension PanelFilterPopover {
     // MARK: - Search mode
 
     private var modeSection: some View {

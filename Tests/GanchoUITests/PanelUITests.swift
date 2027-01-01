@@ -462,7 +462,9 @@ final class PanelUITests: XCTestCase {
         XCTAssertTrue(popover.waitForNonexistence(timeout: 3))
         XCTAssertTrue(search.exists, "Escape closes the filter popover before hiding the panel")
     }
+}
 
+extension PanelUITests {
     @MainActor
     func testFilterPopoverOpensWithCommandFAndNavigatesByKeyboard() throws {
         let app = launchWithPanel(extraArguments: ["-use-temp-durable-store", "-seed-panel-repro"])
@@ -474,6 +476,31 @@ final class PanelUITests: XCTestCase {
         app.typeKey("f", modifierFlags: .command)
         let popover = app.descendants(matching: .any)["panel-filter-popover"].firstMatch
         XCTAssertTrue(popover.appears(within: 5))
+
+        // → on the initial Search mode row switches Fuzzy → Exact.
+        app.typeKey(.rightArrow, modifierFlags: [])
+        let exact = app.buttons["search-mode-exact"].firstMatch
+        let selected = NSPredicate(format: "isSelected == true OR value == %@", "Selected")
+        XCTAssertEqual(
+            XCTWaiter().wait(
+                for: [XCTNSPredicateExpectation(predicate: selected, object: exact)],
+                timeout: 3),
+            .completed,
+            "right arrow on Search mode must switch to Exact")
+
+        // ↓ moves to All types, ↓ moves to Links, Return applies and closes the popover.
+        app.typeKey(.downArrow, modifierFlags: [])
+        app.typeKey(.downArrow, modifierFlags: [])
+        app.typeKey(.return, modifierFlags: [])
+        XCTAssertTrue(popover.waitForNonexistence(timeout: 3))
+
+        app.typeKey("f", modifierFlags: .command)
+        XCTAssertTrue(popover.appears(within: 5))
+        let links = app.buttons["filter-links"].firstMatch
+        XCTAssertTrue(links.appears(within: 5))
+        XCTAssertTrue(
+            links.isSelected || (links.value as? String) == "Selected",
+            "keyboard Return must apply the highlighted type filter")
 
         app.typeKey(.escape, modifierFlags: [])
         XCTAssertTrue(popover.waitForNonexistence(timeout: 3))
@@ -495,6 +522,13 @@ final class PanelUITests: XCTestCase {
         ).firstMatch
         XCTAssertTrue(firstBoard.appears(within: 5))
 
+        let boardCount = app.buttons.matching(
+            NSPredicate(
+                format: "identifier BEGINSWITH 'board-' AND identifier != 'board-all'"
+                    + " AND identifier != 'board-new'")
+        ).count
+        XCTAssertGreaterThan(boardCount, 0)
+
         app.typeKey(.tab, modifierFlags: [])
         app.typeKey(.rightArrow, modifierFlags: [])
         let selected = NSPredicate(format: "isSelected == true OR value == %@", "Selected")
@@ -504,5 +538,16 @@ final class PanelUITests: XCTestCase {
                 timeout: 3),
             .completed,
             "moving right in the board rail must activate the focused board without Enter")
+
+        // Walk past the remaining boards onto "+" (board-new) and open the prompt via Return.
+        for _ in 0..<boardCount {
+            app.typeKey(.rightArrow, modifierFlags: [])
+        }
+        app.typeKey(.return, modifierFlags: [])
+        let promptField = app.sheets.textFields.firstMatch
+        XCTAssertTrue(
+            promptField.appears(within: 5),
+            "pressing Return on '+' in the board rail must open the New Board prompt")
+        app.typeKey(.escape, modifierFlags: [])
     }
 }

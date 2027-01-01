@@ -236,10 +236,38 @@ struct PanelNavigationTests {
         #expect(nextFromAll.state.selectedBoardID == boardA)
 
         let emptyBoards = PanelNavigation.reduce(
-            .nextBoard, state: PanelNavigationState(),
-            context: PanelNavigationContext(rowCount: 3, boardIDs: [], hasSelection: true))
+            .nextBoard, state: PanelNavigationState(selectedIndex: 3),
+            context: PanelNavigationContext(rowCount: 5, boardIDs: [], hasSelection: true))
         #expect(emptyBoards.state.selectedBoardID == nil)
+        #expect(emptyBoards.state.selectedIndex == 3)
         #expect(emptyBoards.handled)
+    }
+
+    @Test func hiddenRailBlocksRailEntryAndBoardCycling() {
+        let noRail = PanelNavigationContext(
+            rowCount: 5, boardIDs: [boardA, boardB], hasSelection: true, hasRail: false)
+
+        let upAtTop = PanelNavigation.reduce(
+            .up, state: PanelNavigationState(selectedIndex: 0), context: noRail)
+        #expect(upAtTop.state.railFocus == nil)
+        #expect(upAtTop.state.selectedIndex == 0)
+
+        let tab = PanelNavigation.reduce(
+            .focusRail, state: PanelNavigationState(selectedIndex: 2), context: noRail)
+        #expect(!tab.handled)
+        #expect(tab.state.railFocus == nil)
+
+        let next = PanelNavigation.reduce(
+            .nextBoard, state: PanelNavigationState(selectedIndex: 2), context: noRail)
+        #expect(!next.handled)
+        #expect(next.state.selectedBoardID == nil)
+        #expect(next.state.selectedIndex == 2)
+
+        let prev = PanelNavigation.reduce(
+            .previousBoard, state: PanelNavigationState(selectedIndex: 2), context: noRail)
+        #expect(!prev.handled)
+        #expect(prev.state.selectedBoardID == nil)
+        #expect(prev.state.selectedIndex == 2)
     }
 
     @Test func toggleOutsideARailIsNotHandled() {

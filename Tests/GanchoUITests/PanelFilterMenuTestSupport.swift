@@ -18,6 +18,11 @@ extension XCUIApplication {
             item.appears(within: 5), "filter popover item '\(identifier)' missing", file: file,
             line: line)
         item.click()
+        XCTAssertTrue(
+            descendants(matching: .any)["panel-filter-popover"].firstMatch
+                .waitForNonexistence(timeout: 3),
+            "filter popover must close after selecting '\(identifier)'",
+            file: file, line: line)
     }
 
     /// Opens `All types ▾` and clicks a source-app entry directly.
@@ -38,6 +43,11 @@ extension XCUIApplication {
             item.appears(within: 5), "source app item '\(identifier)' missing", file: file,
             line: line)
         item.click()
+        XCTAssertTrue(
+            descendants(matching: .any)["panel-filter-popover"].firstMatch
+                .waitForNonexistence(timeout: 3),
+            "filter popover must close after selecting '\(identifier)'",
+            file: file, line: line)
     }
 
     @MainActor
