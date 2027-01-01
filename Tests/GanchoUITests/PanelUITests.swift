@@ -531,6 +531,8 @@ extension PanelUITests {
             app.descendants(matching: .any)["panel-filter-menu"].firstMatch.value as? String,
             "Links")
 
+        // ⇧↓ focuses the field again: never its filter chip.
+        app.typeKey(.downArrow, modifierFlags: .shift)
         app.typeText("example")
         XCTAssertEqual(search.value as? String, "example", "typing must reach the search field")
     }

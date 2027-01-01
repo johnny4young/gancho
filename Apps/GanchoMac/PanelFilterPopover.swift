@@ -114,9 +114,6 @@ struct PanelFilterPopover: View {
             return .handled
         }
         .onChange(of: highlight) { _, entry in announce(entry) }
-        .onChange(of: search.searchMode) {
-            if highlightedEntry == .mode { announce(.mode) }
-        }
         .task {
             await Task.yield()
             guard !Task.isCancelled else { return }
@@ -416,6 +413,7 @@ extension PanelFilterPopover {
     private func stepMode(by delta: Int) {
         guard highlightedEntry == .mode else { return }
         search.searchMode = search.searchMode.stepped(by: delta, includingMeaning: showsMeaning)
+        announce(.mode)
     }
 
     /// What a row does, by key or by click.

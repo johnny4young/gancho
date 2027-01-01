@@ -246,9 +246,9 @@ struct PanelView: View {
             }
             .keyboardShortcut("f", modifiers: [.command, .shift])
             // ⌘[ and ⌘] switch to the previous/next board directly.
-            Button("") { _ = handleNav(.previousBoard) }
+            Button("") { cycleBoard(.previousBoard) }
                 .keyboardShortcut("[", modifiers: .command)
-            Button("") { _ = handleNav(.nextBoard) }
+            Button("") { cycleBoard(.nextBoard) }
                 .keyboardShortcut("]", modifiers: .command)
             Button("") {
                 search.searchMode = search.searchMode.next(includingMeaning: meaningAvailable)
@@ -843,14 +843,13 @@ struct PanelView: View {
         return VStack(spacing: 0) {
             SearchField(
                 "Search your clipboard", text: $search.query, style: .bare, glyph: .mark,
-                hidesPreviews: model.previewsHidden
+                hidesPreviews: model.previewsHidden, focus: $focus, equals: .search
             ) {
                 SearchTokenChips(search: search)
             } trailing: {
                 SearchModeChip(search: search)
             }
             .background { WindowDragArea() }
-            .focused($focus, equals: .search)
             .onKeyPress(.tab, phases: .down) { press in
                 // ⇧Tab keeps moving focus backwards.
                 guard press.modifiers.isDisjoint(with: [.shift, .command, .option, .control])
@@ -2245,6 +2244,15 @@ struct PanelView: View {
         if result.focusPeek, !stackIsShown { focus = .peek }
         if let index = result.loadMoreAt { Task { await search.loadMoreIfNeeded(index) } }
         return result.handled ? .handled : .ignored
+    }
+
+    /// ⌘[ and ⌘]. From the list the ring stays put, so nothing else speaks the board.
+    private func cycleBoard(_ key: PanelNavigationKey) {
+        let (board, rail) = (search.selectedBoardID, railFocus)
+        _ = handleNav(key)
+        guard search.selectedBoardID != board, railFocus == rail else { return }
+        let index = model.boards.firstIndex { $0.id == search.selectedBoardID }
+        announceRail(.boards(index.map { $0 + 1 } ?? 0))
     }
 
     /// The keyword-match banner above the list: ⏎ inserts the snippet (a
