@@ -86,9 +86,11 @@ public final class OrderedWrites {
 
     public init() {}
 
-    public func enqueue(_ write: @escaping @Sendable () async -> Void) {
+    public func enqueue(
+        priority: TaskPriority? = nil, _ write: @escaping @Sendable () async -> Void
+    ) {
         let previous = tail
-        tail = Task {
+        tail = Task(priority: priority) {
             await previous?.value
             await write()
         }
@@ -97,5 +99,10 @@ public final class OrderedWrites {
     /// Waits for every write asked for so far.
     public func drain() async {
         await tail?.value
+    }
+
+    /// Like `drain`, but returns as soon as the caller is cancelled.
+    public func drainUnlessCancelled() async {
+        await tail?.valueUnlessCancelled()
     }
 }

@@ -38,6 +38,26 @@ private actor HangingIndex: SpotlightIndexing {
     }
 }
 
+/// Holds rows like the system index. Its first write reads its rows, then waits.
+private actor SlowFirstIndex: SpotlightIndexing {
+    private(set) var titles: [String] = []
+    private(set) var entered = false
+    private var first: CheckedContinuation<Void, Never>?
+
+    func replaceAll(with entries: [SpotlightEntry]) async throws {
+        if !entered {
+            entered = true
+            await withCheckedContinuation { first = $0 }
+        }
+        titles = entries.map(\.title)
+    }
+    func removeAll() async throws { titles = [] }
+    func releaseFirst() {
+        first?.resume()
+        first = nil
+    }
+}
+
 /// Minimal curated-store fake: `snippets()` plus a scripted browse order.
 private actor FakeCuratedStore: ClipReading, SnippetStoring {
     struct ReadFailure: Error {}
@@ -55,6 +75,8 @@ private actor FakeCuratedStore: ClipReading, SnippetStoring {
         self.failsSnippets = failsSnippets
         self.failsBrowse = failsBrowse
     }
+
+    func delete(_ id: UUID) { snippetItems.removeAll { $0.id == id } }
 
     func snippets() async throws -> [ClipItem] {
         if failsSnippets { throw ReadFailure() }
@@ -93,12 +115,13 @@ struct LibrarySpotlightServiceTests {
     func cancelledWaitLeavesAHangingIndex() async {
         let index = HangingIndex()
         let store = FakeCuratedStore(snippets: [], browse: [])
-        let update = Task<Void, Never> {
+        let updates = OrderedWrites()
+        updates.enqueue {
             await LibrarySpotlightService(index: index).reconcile(store: store, enabled: false)
         }
         var returned = false
         let background = Task {
-            await update.valueUnlessCancelled()
+            await updates.drainUnlessCancelled()
             returned = true
         }
         while await !index.entered { await Task.yield() }
@@ -109,7 +132,40 @@ struct LibrarySpotlightServiceTests {
 
         #expect(returned, "the run must still reach its cleanup")
         await index.release()
-        await update.valueUnlessCancelled()
+        await updates.drain()
+    }
+
+    enum LaterChange: CaseIterable { case indexingTurnedOff, snippetDeleted }
+
+    @Test(
+        "A slow older update never puts back what a newer one removed",
+        arguments: LaterChange.allCases)
+    @MainActor
+    func updatesLandInOrder(_ change: LaterChange) async {
+        let kept = clip("kept", title: "Kept")
+        let gone = clip("gone", title: "Gone")
+        let store = FakeCuratedStore(snippets: [kept, gone], browse: [])
+        let index = SlowFirstIndex()
+        let updates = OrderedWrites()
+        func refresh(enabled: Bool) {
+            updates.enqueue(priority: .utility) {
+                await LibrarySpotlightService(index: index)
+                    .reconcile(store: store, enabled: enabled)
+            }
+        }
+        refresh(enabled: true)
+        while await !index.entered { await Task.yield() }
+
+        if change == .snippetDeleted { await store.delete(gone.id) }
+        refresh(enabled: change != .indexingTurnedOff)
+        // Time for a newer update that does not wait to finish first.
+        try? await Task.sleep(for: .milliseconds(100))
+        await index.releaseFirst()
+        await updates.drain()
+        // And for the older one, which an unordered queue would not wait for.
+        try? await Task.sleep(for: .milliseconds(100))
+
+        #expect(await index.titles == (change == .indexingTurnedOff ? [] : ["Kept"]))
     }
 
     private func clip(

@@ -58,6 +58,9 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Spotlight keeps up with quick changes** (iOS): turning Spotlight off or
+  deleting a snippet while an older update is still running no longer lets that
+  update put the removed titles back.
 - **A clip you save again while its delete can be undone stays** (macOS): copying
   the same content within the Undo time no longer loses it when that time ends.
 - **Typing after naming a board** (macOS): pressing Return in the panel's board

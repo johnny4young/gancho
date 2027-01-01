@@ -1275,11 +1275,12 @@ final class IOSAppModel {
     /// Re-donates the curated Library to Spotlight (or wipes the domain when
     /// the toggle is off). Fire-and-forget at utility priority — a reconcile
     /// recomputes the whole small curated set, so it never needs to know WHAT
-    /// changed and never rides a user interaction's critical path.
+    /// changed and never rides a user interaction's critical path. Updates run in
+    /// order: an older one landing last would restore titles just removed.
     func refreshSpotlight() {
         guard let full else { return }
         let enabled = spotlightIndexing
-        spotlightTask = Task(priority: .utility) {
+        spotlightUpdates.enqueue(priority: .utility) { [diagnostics] in
             let landed = await LibrarySpotlightService(index: CoreSpotlightIndexer())
                 .reconcile(store: full, enabled: enabled)
             if !landed {
@@ -1291,7 +1292,7 @@ final class IOSAppModel {
     }
 
     /// The background path waits for the newest update before the store suspends.
-    func waitForSpotlight() async { await spotlightTask?.valueUnlessCancelled() }
+    func waitForSpotlight() async { await spotlightUpdates.drainUnlessCancelled() }
 
     private let source = IntentionalPasteboardSource()
     private let inboxDrainer = SharedInboxDrainer()
@@ -1300,7 +1301,7 @@ final class IOSAppModel {
     /// Deletes inside their undo window: still stored, held out of the lists.
     private let deletions = DeletionCoordinator(
         grace: IOSAppModel.undoWindow(), journal: PendingDeletionJournal(defaults: .standard))
-    @ObservationIgnored private var spotlightTask: Task<Void, Never>?
+    @ObservationIgnored private let spotlightUpdates = OrderedWrites()
     private let secretDemotionController = ClipSecretDemotionController()
     private let ingestionCoordinator = ClipIngestionCoordinator()
     private let enrichmentScheduler = EnrichmentScheduler()
