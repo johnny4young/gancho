@@ -288,6 +288,44 @@ struct SensitiveDataDetectorFindingGroupsTests {
         }
     }
 
+    @Test(
+        "A clip that only assigns a token is one finding, so allowing it clears the clip",
+        arguments: [
+            "GITHUB_TOKEN=", "API_KEY=", "key=", "token:", "api-key:", "user:", "TOKEN=\u{200B}"
+        ])
+    func assignedTokenIsOneFinding(prefix: String) throws {
+        let detector = SensitiveDataDetector()
+        let token = "ghp_" + "aB3dE6gH9jK2mN5pQ8sT1vW4yZ7bC0eF3hJ6"
+        let text = prefix + token
+        let groups = detector.findingGroups(text)
+        #expect(groups.map(\.categories) == [[.githubToken, .probablePassword]])
+        #expect(groups.first?.fragments.contains(token) == true)
+        let group = try #require(groups.first)
+        #expect(!detector.shouldConceal(text, policy: try allowing(group)))
+        #expect(detector.shouldConceal(awsKey, policy: try allowing(group)))
+    }
+
+    @Test(
+        "A password that only contains a separator is not the token inside it",
+        arguments: ["Xk9$mQ=", "Xk9#mQ:", "custom://", "left=Right9$"])
+    func separatorInsidePasswordStaysSeparate(prefix: String) throws {
+        let detector = SensitiveDataDetector()
+        let text = prefix + githubTok
+        let groups = detector.findingGroups(text)
+        #expect(groups.count == 2)
+        let token = try #require(groups.first { $0.primaryCategory == .githubToken })
+        #expect(token.fragments == [githubTok])
+        #expect(detector.shouldConceal(text, policy: try allowing(token)))
+    }
+
+    @Test("A whole-clip password keeps its full text as the fragment")
+    func assignmentKeepsWholeFragment() {
+        for text in ["SOME_NAME=" + "aB3$dE6gH9!jK", "aB3dE6gH9jK2+mN5pQ=="] {
+            let groups = SensitiveDataDetector().findingGroups(text)
+            #expect(groups.map(\.fragments) == [[text]], "\(text)")
+        }
+    }
+
     @Test("A header token followed by a full stop is one finding")
     func headerTokenWithFullStopIsOneFinding() {
         let groups = SensitiveDataDetector().findingGroups("Use Bearer \(githubTok). Done")

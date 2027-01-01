@@ -312,6 +312,10 @@ extension SensitiveDataDetector {
     private static let templateSlotPattern = compile(
         #"^(?:#?\{.*\}|\[.*\]|\\\(.*\)|%(?:\(\w+\))?[A-Za-z@]|%\w+%)$"#)
 
+    /// `NAME=` or `NAME:` before a value; not a URL scheme, and not `=` padding.
+    private static let assignmentPrefixPattern = compile(
+        #"^[A-Za-z_][A-Za-z0-9_.-]*[=:](?!//|=)"#)
+
     private static let envVarExpansionPattern = compile(#"^\$[A-Za-z_][A-Za-z0-9_]*$"#)
     private static let functionCallPattern = compile(#"^[A-Za-z_][A-Za-z0-9_.]*\(.*\)$"#)
     private static let subscriptAccessPattern = compile(#"^[A-Za-z_][A-Za-z0-9_.]*\[.*\]$"#)
@@ -451,7 +455,8 @@ extension SensitiveDataDetector {
             token.contains { !$0.isLetter && !$0.isNumber }
         ]
         let span = MatchedSpan(
-            range: (text as NSString).range(of: token, options: .literal), fragment: token)
+            range: (text as NSString).range(of: token, options: .literal), fragment: token,
+            value: Self.assignedValue(in: token))
         if classes.allSatisfy({ $0 }), shannonEntropy(token) > 3.0 {
             return [span]
         }
@@ -461,6 +466,14 @@ extension SensitiveDataDetector {
             !reading.droppedAccents
         else { return [] }
         return [span]
+    }
+
+    /// Nil when the token is not an assignment, so the whole token is the secret.
+    private static func assignedValue(in token: String) -> String? {
+        let source = token as NSString
+        let full = NSRange(location: 0, length: source.length)
+        return assignmentPrefixPattern.firstMatch(in: token, range: full)
+            .map { source.substring(from: NSMaxRange($0.range)) }
     }
 
     private func contextPasswordMatches(in text: String) -> [MatchedSpan] {
