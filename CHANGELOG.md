@@ -17,9 +17,9 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
   clears another app's copy.
 - **Undo a delete, and feel what happened** (iOS): deleting a clip now offers
   **Undo** for six seconds. The clip is removed, on the device and in iCloud, when
-  that time ends or when you leave the app. Pinning, deleting, saving with Paste
-  and reaching a Free limit each answer with their own haptic, and icons that
-  change state swap in place.
+  that time ends, when you save another clip or when you leave the app. Pinning,
+  deleting, saving with Paste and reaching a Free limit each answer with their own
+  haptic, and icons that change state swap in place.
 
 ### Changed
 

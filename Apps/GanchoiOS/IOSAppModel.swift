@@ -538,7 +538,8 @@ final class IOSAppModel {
     /// The snippets, newest first, for the boards home.
     func snippetList() async -> [ClipItem] {
         guard let full else { return [] }
-        return (try? await full.snippets()) ?? []
+        let snippets = (try? await full.snippets()) ?? []
+        return snippets.filter { !deletions.isPending($0.id) }
     }
 
     /// The Privacy Center's Verify: re-reads the store on this iPhone, no network.
@@ -1101,6 +1102,7 @@ final class IOSAppModel {
         undoableDeletion = transaction
         history.hiddenIDs = deletions.pendingIDs
         if reuseSuggestion?.item.id == item.id { reuseSuggestion = nil }
+        if recentPasteSave?.clipID == item.id { recentPasteSave = nil }
         Haptic.removal.play()
         UIAccessibility.post(
             notification: .announcement, argument: String(localized: "Clip deleted"))
@@ -1120,7 +1122,8 @@ final class IOSAppModel {
     }
 
     /// Closes every undo window now. iOS suspends a backgrounded app, and a
-    /// deleted clip must not survive because its timer never ran.
+    /// deleted clip must not survive because its timer never ran. A save calls it
+    /// too: the same content would land on the hidden row and be deleted with it.
     func commitPendingDeletions() async {
         await deletions.commitPending()
     }
@@ -1557,6 +1560,7 @@ final class IOSAppModel {
     private func ingestInbox(
         _ delivery: SharedInbox.Delivery, store: any InboxClipIngesting, flags: InboxDrainFlags
     ) async throws {
+        await commitPendingDeletions()
         let configuration = ingestionConfiguration(precomputedKind: delivery.prepared.kind)
         let result = try await ingestionCoordinator.ingestInbox(
             delivery, configuration: configuration, store: store,
@@ -1712,6 +1716,7 @@ final class IOSAppModel {
 
     /// The durable write plus its side effects.
     private func persist(_ capture: PasteboardCapture) async -> PersistResult {
+        await commitPendingDeletions()
         let configuration = ingestionConfiguration(precomputedKind: nil)
         // Same boundary as macOS — the insert, not the end of `ingest`, which
         // also awaits the sync enqueue. The two platforms have to stop at the

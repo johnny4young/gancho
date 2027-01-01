@@ -53,6 +53,8 @@ public final class DeletionCoordinator {
     /// so new delete requests ignore them and concurrent finishes never clear
     /// another active transaction's pending state.
     @ObservationIgnored private var inFlight: [UUID: [UUID]] = [:]
+    /// `commitPending` callers waiting for `inFlight` to empty.
+    @ObservationIgnored private var inFlightWaiters: [CheckedContinuation<Void, Never>] = []
     /// Creation order per transaction. `transactions` is a Dictionary, whose
     /// iteration order is not stable, so folding overlapping transactions must
     /// sort by this — otherwise the folded `clipIDs` order (and with it the
@@ -176,13 +178,17 @@ public final class DeletionCoordinator {
     }
 
     /// Commits every open undo window now, oldest first, instead of waiting for
-    /// its timer. For a shell about to stop running: a clip the user deleted
-    /// must not survive because the app was suspended inside the window.
+    /// its timer, and returns once no delete is still running. For a shell about
+    /// to stop, or about to save content that a pending clip may already hold.
     public func commitPending() async {
         let open = transactions.keys.sorted { (sequences[$0] ?? 0) < (sequences[$1] ?? 0) }
         for id in open {
             tasks[id]?.cancel()
             await commit(id)
+        }
+        // A timer may have closed a window just before, and still be deleting.
+        if !inFlight.isEmpty {
+            await withCheckedContinuation { inFlightWaiters.append($0) }
         }
     }
 
@@ -200,6 +206,10 @@ public final class DeletionCoordinator {
         let stillHeld = Set(transactions.values.flatMap(\.clipIDs))
             .union(inFlight.values.flatMap { $0 })
         pending.subtract(Set(transaction.clipIDs).subtracting(stillHeld))
+        if inFlight.isEmpty {
+            for waiter in inFlightWaiters { waiter.resume() }
+            inFlightWaiters = []
+        }
         await commit.didFinish(transaction.clipIDs)
     }
 

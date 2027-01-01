@@ -261,6 +261,30 @@ struct DeletionCoordinatorTests {
         #expect(restored)
     }
 
+    @Test("commitPending waits for a delete whose window had already closed")
+    func commitPendingWaitsForADeleteInFlight() async {
+        let coordinator = DeletionCoordinator(grace: .milliseconds(1))
+        var started = false
+        var finished = false
+        var release: CheckedContinuation<Void, Never>?
+        coordinator.beginDeletion(
+            [UUID()],
+            performDelete: { _ in
+                await withCheckedContinuation {
+                    release = $0
+                    started = true
+                }
+                finished = true
+            },
+            didFinish: { _ in })
+        await waitUntil { started }
+
+        Task { release?.resume() }
+        await coordinator.commitPending()
+
+        #expect(finished)
+    }
+
     @Test("Undo arriving while the delete is in flight is refused, not half-applied")
     func undoDuringDeleteIsRefused() async {
         let id = UUID()
