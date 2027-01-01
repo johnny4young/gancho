@@ -14,37 +14,36 @@ extension SensitiveDataDetector {
 
     // `{n}` + `*` rather than `{n,}`, and a capped dotted suffix (routable tokens use two
     // parts): ICU exhausts its stack on a long run of either and reports no match.
-    private static let gitlabTokenPattern = compile(
-        tokenStart
-            + "gl(?:pat|dt|rtr?|cbt|jsrt|ptt|ft|oas|soat|imt|agent|wt|ffct|hcat)-"
-            + #"[A-Za-z0-9_-]{20}[A-Za-z0-9_-]*(?:\.[0-9A-Za-z_-]+){0,4}"#
-    )
-    private static let huggingFaceTokenPattern = compile(
-        tokenStart + "hf_[A-Za-z0-9]{34}[A-Za-z0-9]*")
+    private static let gitlabTokenPattern = TokenPattern(
+        "gl(?:pat|dt|rtr?|cbt|jsrt|ptt|ft|oas|soat|imt|agent|wt|ffct|hcat)-"
+            + #"[A-Za-z0-9_-]{20}[A-Za-z0-9_-]*(?:\.[0-9A-Za-z_-]+){0,4}"#,
+        start: tokenStart)
+    private static let huggingFaceTokenPattern = TokenPattern(
+        "hf_[A-Za-z0-9]{34}[A-Za-z0-9]*", start: tokenStart)
     // Match from the host onward so `matchedFragment` stays scheme-invariant across
     // `https://`, `http://`, and bare webhook forms.
-    private static let discordWebhookPattern = compile(
-        "(?i)" + webhookHostStart + #"(?:(?:ptb|canary)\.)?discord(?:app)?\.com(?::[0-9]{1,5})?"#
+    private static let discordWebhookPattern = TokenPattern(
+        #"(?:(?:ptb|canary)\.)?discord(?:app)?\.com(?::[0-9]{1,5})?"#
             + webhookSlash + "api" + webhookSlash + "(?:v[0-9]{1,2}" + webhookSlash + ")?"
             + "webhooks" + webhookSlash + "[0-9]{16}[0-9]*" + webhookSlash
-            + "[A-Za-z0-9_-]{32}[A-Za-z0-9_-]*"
-    )
+            + "[A-Za-z0-9_-]{32}[A-Za-z0-9_-]*",
+        start: webhookHostStart, options: .caseInsensitive)
 
-    static func gitlabTokenMatches(in text: String) -> [String] {
+    static func gitlabTokenMatches(in reading: JoiningScalars.Reading) -> [String] {
         // Judge only the pre-dot base so a suffix (`.txt`, `.01`) cannot hide a placeholder.
-        allMatches(of: gitlabTokenPattern, in: text).filter { match in
+        allMatches(of: gitlabTokenPattern, in: reading) { match in
             !isNameLike(match.drop { $0 != "-" }.prefix { $0 != "." })
         }
     }
 
-    static func huggingFaceTokenMatches(in text: String) -> [String] {
-        allMatches(of: huggingFaceTokenPattern, in: text).filter { match in
+    static func huggingFaceTokenMatches(in reading: JoiningScalars.Reading) -> [String] {
+        allMatches(of: huggingFaceTokenPattern, in: reading) { match in
             !isNameLike(match.drop { $0 != "_" })
         }
     }
 
-    static func discordWebhookMatches(in text: String) -> [String] {
-        allMatches(of: discordWebhookPattern, in: text)
+    static func discordWebhookMatches(in reading: JoiningScalars.Reading) -> [String] {
+        allMatches(of: discordWebhookPattern, in: reading)
     }
 
     /// Placeholders and resource names (`-your-token-here`, `-k8s-prod-7d9f8b6c5d`) are
