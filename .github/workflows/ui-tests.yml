@@ -251,6 +251,8 @@ jobs:
       - name: Run iOS UI tests
         env:
           GANCHO_IOS_UI_SCOPE: ${{ inputs.scope || 'full' }}
+          # Lets the paste-control test write the clipboard: this Mac is disposable.
+          TEST_RUNNER_GANCHO_DISPOSABLE_PASTEBOARD: "1"
         run: |
           mkdir -p build
           set -o pipefail
