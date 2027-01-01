@@ -26,13 +26,13 @@ permissions:
 
 # Dispatches never cancel each other, so two commits can be compared side by side.
 concurrency:
-  group: ui-test-focus-${{ github.event.pull_request.number || github.run_id }}
+  group: ui-test-focus-${{ github.run_id }}
   cancel-in-progress: true
 
 jobs:
   macos:
     name: macOS focused UI tests
-    if: ${{ github.event_name == 'pull_request' || inputs.platform == 'macos' }}
+    if: ${{ inputs.platform == 'macos' }}
     runs-on: ${{ vars.USE_LOCAL_MACOS_RUNNER == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'tart-macos-26' || 'macos-26' }}
     timeout-minutes: 45
     env:
@@ -109,7 +109,7 @@ jobs:
 
   ios:
     name: iOS focused UI tests
-    if: ${{ github.event_name == 'pull_request' || inputs.platform == 'ios' }}
+    if: ${{ inputs.platform == 'ios' }}
     runs-on: ${{ vars.USE_LOCAL_MACOS_RUNNER == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'tart-macos-26' || 'macos-26' }}
     timeout-minutes: 45
     env:
