@@ -19,14 +19,8 @@ public enum PanelFilterEntry: Hashable, Sendable, Identifiable {
     }
 }
 
-/// Pure ordering and cursor helpers for `PanelFilterPopover`.
+/// The popover's keyboard order.
 public enum PanelFilterNavigation {
-    /// Available search modes in segmented order.
-    public static func modes(showsMeaning: Bool) -> [PanelSearchMode] {
-        let base: [PanelSearchMode] = [.fuzzy, .exact, .regex]
-        return showsMeaning ? base + [.meaning] : base
-    }
-
     /// Ordered keyboard rows matching what the popover renders.
     public static func entries(
         sourceAppBundleIDs: [String],
@@ -42,21 +36,5 @@ public enum PanelFilterNavigation {
         if canSaveFilter { rows.append(.saveFilter) }
         if canClearFilters { rows.append(.clearFilters) }
         return rows
-    }
-
-    /// Clamped vertical movement across popover rows.
-    public static func moveHighlight(_ index: Int, by delta: Int, count: Int) -> Int {
-        guard count > 0 else { return 0 }
-        return min(max(index + delta, 0), count - 1)
-    }
-
-    /// Clamped horizontal movement across search mode segments.
-    public static func stepMode(
-        _ current: PanelSearchMode, by delta: Int, showsMeaning: Bool
-    ) -> PanelSearchMode {
-        let available = modes(showsMeaning: showsMeaning)
-        guard let index = available.firstIndex(of: current) else { return .fuzzy }
-        let next = min(max(index + delta, 0), available.count - 1)
-        return available[next]
     }
 }

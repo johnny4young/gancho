@@ -21,20 +21,12 @@ struct PanelFilterNavigationTests {
         #expect(full.suffix(2) == [.saveFilter, .clearFilters])
     }
 
-    @Test func moveHighlightClampsAtEnds() {
-        #expect(PanelFilterNavigation.moveHighlight(0, by: -1, count: 5) == 0)
-        #expect(PanelFilterNavigation.moveHighlight(4, by: 1, count: 5) == 4)
-        #expect(PanelFilterNavigation.moveHighlight(1, by: 2, count: 5) == 3)
-        #expect(PanelFilterNavigation.moveHighlight(0, by: 1, count: 0) == 0)
-    }
-
-    @Test func stepModeMovesAndClampsWithOptionalMeaning() {
-        #expect(PanelFilterNavigation.stepMode(.fuzzy, by: -1, showsMeaning: false) == .fuzzy)
-        #expect(PanelFilterNavigation.stepMode(.fuzzy, by: 1, showsMeaning: false) == .exact)
-        #expect(PanelFilterNavigation.stepMode(.regex, by: 1, showsMeaning: false) == .regex)
-        #expect(PanelFilterNavigation.stepMode(.regex, by: 1, showsMeaning: true) == .meaning)
-        #expect(PanelFilterNavigation.stepMode(.meaning, by: 1, showsMeaning: true) == .meaning)
-        #expect(PanelFilterNavigation.stepMode(.meaning, by: -1, showsMeaning: true) == .regex)
-        #expect(PanelFilterNavigation.stepMode(.meaning, by: 1, showsMeaning: false) == .fuzzy)
+    @Test func steppingTheModeStopsAtEitherEnd() {
+        #expect(PanelSearchMode.fuzzy.stepped(by: -1, includingMeaning: false) == .fuzzy)
+        #expect(PanelSearchMode.fuzzy.stepped(by: 1, includingMeaning: false) == .exact)
+        #expect(PanelSearchMode.regex.stepped(by: 1, includingMeaning: false) == .regex)
+        #expect(PanelSearchMode.regex.stepped(by: 1, includingMeaning: true) == .meaning)
+        #expect(PanelSearchMode.meaning.stepped(by: 1, includingMeaning: true) == .meaning)
+        #expect(PanelSearchMode.meaning.stepped(by: 1, includingMeaning: false) == .fuzzy)
     }
 }

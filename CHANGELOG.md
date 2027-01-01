@@ -26,6 +26,7 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
   surface with distinct per-transform icons and a separated Delete action; adds
   `Tab` to jump to the board/filter rail, `⌘[` / `⌘]` to cycle boards, live
   board switching on `←` / `→`, and keyboard access to the `+` New Board button.
+  The lighter clip titles also apply to history rows on iOS.
 - **Update Gancho on every device before you keep using sync** (macOS, iOS): JWTs,
   card numbers and secrets no longer sync, and updating one device removes the
   copies already in iCloud. A device still on 0.16.0 or older then deletes its

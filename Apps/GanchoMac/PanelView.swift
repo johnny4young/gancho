@@ -1577,11 +1577,16 @@ struct PanelView: View {
         }
     }
 
+    /// Another surface owns the keyboard: the popover neither opens over it nor
+    /// takes focus back from it.
+    private var filterPopoverIsBlocked: Bool {
+        peekIsEditingInline || peekActionPanelIsOpen || showBoardPicker
+            || model.isSyncOptInPromptPresented
+            || presentedSheet != nil || boardSheet != nil || boardPendingDeletion != nil
+    }
+
     private func openFilterPopover() {
-        guard !showFilterPopover, !search.isShowingContext,
-            !peekIsEditingInline, !peekActionPanelIsOpen, !showBoardPicker,
-            !model.isSyncOptInPromptPresented,
-            presentedSheet == nil, boardSheet == nil, boardPendingDeletion == nil
+        guard !showFilterPopover, !search.isShowingContext, !filterPopoverIsBlocked
         else { return }
         search.endNewestFollow()
         railFocus = nil
@@ -1597,10 +1602,8 @@ struct PanelView: View {
         let target = filterPopoverReturnFocus
         Task { @MainActor in
             await Task.yield()
-            guard focus == nil, model.panel.isVisible, !showFilterPopover,
-                !showBoardPicker, !showShortcuts, !peekIsEditingInline,
-                !peekActionPanelIsOpen, !model.isSyncOptInPromptPresented,
-                presentedSheet == nil, boardSheet == nil, boardPendingDeletion == nil
+            guard focus == nil, model.panel.isVisible, !showFilterPopover, !showShortcuts,
+                !filterPopoverIsBlocked
             else { return }
             focus = target
         }

@@ -10895,16 +10895,6 @@
         }
       }
     },
-    "Complete a filter": {
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Completar un filtro"
-          }
-        }
-      }
-    },
     "Delete (in actions)": {
       "localizations": {
         "es": {
@@ -14633,16 +14623,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Clip"
-          }
-        }
-      }
-    },
-    "Text · %lld transforms": {
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Texto · %lld transformaciones"
           }
         }
       }

@@ -26,10 +26,6 @@ struct PanelFilterPopover: View {
         hasActiveFilter || search.searchMode != .fuzzy
     }
 
-    private var modes: [PanelSearchMode] {
-        PanelFilterNavigation.modes(showsMeaning: showsMeaning)
-    }
-
     private var entries: [PanelFilterEntry] {
         PanelFilterNavigation.entries(
             sourceAppBundleIDs: search.sourceApps.map(\.bundleID),
@@ -67,38 +63,34 @@ struct PanelFilterPopover: View {
         .focused($popoverFocused)
         .onKeyPress(.downArrow, phases: [.down, .repeat]) { press in
             guard isUnmodified(press) else { return .ignored }
-            highlightedIndex = PanelFilterNavigation.moveHighlight(
+            highlightedIndex = TransformCatalog.movedHighlight(
                 highlightedIndex, by: 1, count: rows.count)
             return .handled
         }
         .onKeyPress(.upArrow, phases: [.down, .repeat]) { press in
             guard isUnmodified(press) else { return .ignored }
-            highlightedIndex = PanelFilterNavigation.moveHighlight(
+            highlightedIndex = TransformCatalog.movedHighlight(
                 highlightedIndex, by: -1, count: rows.count)
             return .handled
         }
         .onKeyPress(.leftArrow, phases: [.down, .repeat]) { press in
             guard isUnmodified(press) else { return .ignored }
-            guard highlightedEntry == .mode else { return .handled }
-            search.searchMode = PanelFilterNavigation.stepMode(
-                search.searchMode, by: -1, showsMeaning: showsMeaning)
+            stepMode(by: -1)
             return .handled
         }
         .onKeyPress(.rightArrow, phases: [.down, .repeat]) { press in
             guard isUnmodified(press) else { return .ignored }
-            guard highlightedEntry == .mode else { return .handled }
-            search.searchMode = PanelFilterNavigation.stepMode(
-                search.searchMode, by: 1, showsMeaning: showsMeaning)
+            stepMode(by: 1)
             return .handled
         }
         .onKeyPress(.return, phases: .down) { press in
             guard isUnmodified(press) else { return .ignored }
-            activateHighlighted(in: rows)
+            if let entry = highlightedEntry { apply(entry) }
             return .handled
         }
         .onKeyPress(.space, phases: .down) { press in
             guard isUnmodified(press) else { return .ignored }
-            activateHighlighted(in: rows)
+            if let entry = highlightedEntry { apply(entry) }
             return .handled
         }
         .onKeyPress(.tab, phases: .down) { _ in .handled }
@@ -119,8 +111,7 @@ struct PanelFilterPopover: View {
                 press.modifiers.intersection([.command, .shift, .option, .control])
                     == [.command, .shift]
             else { return .ignored }
-            onClose()
-            onSaveFilter()
+            apply(.saveFilter)
             return .handled
         }
         .onChange(of: rows.count) { _, count in
@@ -156,7 +147,8 @@ extension PanelFilterPopover {
                 .peekCaps()
                 .accessibilityAddTraits(.isHeader)
             HStack(spacing: 2) {
-                ForEach(modes, id: \.self) { mode in
+                ForEach(PanelSearchMode.available(includingMeaning: showsMeaning), id: \.self) {
+                    mode in
                     modeSegment(mode)
                 }
             }
@@ -176,10 +168,6 @@ extension PanelFilterPopover {
                     )
                     .allowsHitTesting(false)
             }
-            Text(modeHint(search.searchMode))
-                .panelFont(.caption2)
-                .foregroundStyle(GanchoTokens.Palette.ink3)
-                .lineLimit(1)
         }
         .padding(.horizontal, GanchoTokens.Spacing.sm)
         .padding(.top, GanchoTokens.Spacing.sm)
@@ -218,6 +206,7 @@ extension PanelFilterPopover {
                 .contentShape(segmentShape)
         }
         .buttonStyle(.plain)
+        .help(Text(modeHint(mode)))
         .accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityValue(selected ? Text("Selected") : Text("Not selected"))
         .accessibilityIdentifier("search-mode-\(mode.rawValue)")
@@ -291,11 +280,7 @@ extension PanelFilterPopover {
         return FilterPopoverRow(
             isSelected: selected, isHighlighted: isHighlighted, count: count,
             identifier: "filter-\(filter.rawValue)",
-            action: {
-                search.kindFilter = filter
-                search.selectedIndex = 0
-                closeDeferred()
-            },
+            action: { apply(.kind(filter)) },
             icon: {
                 Image(systemName: filter.symbolName)
                     .panelFont(size: 12, .regular)
@@ -311,11 +296,7 @@ extension PanelFilterPopover {
         return FilterPopoverRow(
             isSelected: selected, isHighlighted: isHighlighted, count: nil,
             identifier: "source-app-all",
-            action: {
-                search.selectedSourceAppBundleID = nil
-                search.selectedIndex = 0
-                closeDeferred()
-            },
+            action: { apply(.sourceApp(nil)) },
             icon: {
                 Image(systemName: "app.dashed")
                     .panelFont(size: 12, .regular)
@@ -333,11 +314,7 @@ extension PanelFilterPopover {
         return FilterPopoverRow(
             isSelected: selected, isHighlighted: isHighlighted, count: app.clipCount,
             identifier: "source-app-\(app.bundleID)",
-            action: {
-                search.selectedSourceAppBundleID = app.bundleID
-                search.selectedIndex = 0
-                closeDeferred()
-            },
+            action: { apply(.sourceApp(app.bundleID)) },
             icon: {
                 if let icon = SourceApp.icon(forBundleID: app.bundleID) {
                     Image(nsImage: icon)
@@ -364,8 +341,7 @@ extension PanelFilterPopover {
         let buttonShape = RoundedRectangle(cornerRadius: GanchoTokens.Radius.sm, style: .continuous)
         return HStack(spacing: GanchoTokens.Spacing.xs) {
             Button {
-                onClose()
-                onSaveFilter()
+                apply(.saveFilter)
             } label: {
                 HStack(spacing: 6) {
                     Image(systemName: "line.3.horizontal.decrease.circle")
@@ -394,13 +370,9 @@ extension PanelFilterPopover {
 
             if canClearFilters {
                 Button {
-                    search.kindFilter = .all
-                    search.selectedSourceAppBundleID = nil
-                    search.searchMode = .fuzzy
-                    search.selectedIndex = 0
-                    closeDeferred()
+                    apply(.clearFilters)
                 } label: {
-                    Text("Clear")
+                    Text("Clear filters")
                         .panelFont(.caption, .regular)
                         .foregroundStyle(GanchoTokens.Palette.ink2)
                         .padding(.horizontal, 8)
@@ -424,9 +396,14 @@ extension PanelFilterPopover {
 
     // MARK: - Actions
 
-    private func activateHighlighted(in rows: [PanelFilterEntry]) {
-        guard rows.indices.contains(highlightedIndex) else { return }
-        switch rows[highlightedIndex] {
+    private func stepMode(by delta: Int) {
+        guard highlightedEntry == .mode else { return }
+        search.searchMode = search.searchMode.stepped(by: delta, includingMeaning: showsMeaning)
+    }
+
+    /// What a row does, by key or by click.
+    private func apply(_ entry: PanelFilterEntry) {
+        switch entry {
         case .mode:
             closeDeferred()
         case .kind(let filter):

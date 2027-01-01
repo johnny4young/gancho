@@ -27,7 +27,7 @@ extension GanchoTokens {
         /// A translucent resting fill for chips, key caps and tiles, on any
         /// surface. `surface(.control)` is the opaque level controls sit on.
         public static let controlFill = ColorPair.controlFill.color
-        /// Selected row, tab, chip or pill. Selection is never the accent.
+        /// The selected row, tab, chip or pill. Selection is never the accent.
         public static let selectionWash = ColorPair.selection.color
         /// Soft warm wash behind matched search substrings in clip rows.
         public static let matchHighlight = ColorPair.matchHighlight.color
