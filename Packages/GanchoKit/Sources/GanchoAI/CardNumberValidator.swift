@@ -90,26 +90,22 @@ extension JoiningScalars.Reading {
         func isUnderscore(_ index: Int) -> Bool {
             units.indices.contains(index) && units[index] == 0x5F
         }
-        // `A1 4111…`: the digits before the separator end a word, not a run.
-        func endsWord(_ index: Int) -> Bool {
-            var first = index
-            while isDigit(first - 1) { first -= 1 }
-            guard first > 0, let before = Unicode.Scalar(units[first - 1]) else { return false }
-            return before == "_" || before.properties.isAlphabetic
-        }
+        func isCardGap(_ index: Int) -> Bool { isGap(index) && !isBetweenKeycaps(index) }
         guard isDigit(start) else { return nil }
-        let continuesRun =
-            isSeparator(start - 1) && isDigit(start - 2) && !endsWord(start - 2)
+        let continuesRun = isSeparator(start - 1) && isDigit(start - 2)
         let opensRun = !continuesRun && !isDigit(start - 1) && !isUnderscore(start - 1)
-        // Past the start of a run, only groups of 3 to 6 digits look like a card.
-        let needsCardGroups = !opensRun && !isGap(start)
-        guard opensRun || continuesRun || isGap(start) else { return nil }
+        let needsCardGroups = !opensRun && !isCardGap(start)
+        guard opensRun || continuesRun || isCardGap(start) else { return nil }
 
         var digits = ""
         // Luhn sums with the last digit plain and doubled, to reject a span cheaply.
         var sums = (plain: 0, doubled: 0)
-        var group = 0
-        var isGrouped = false
+        var groups = [0]
+        // Past the start of a run, only 3 to 6 digits a group, or 8-8, look like a card.
+        func isCardShaped(_ groups: [Int]) -> Bool {
+            !needsCardGroups || groups.count == 1 || groups == [8, 8]
+                || groups.allSatisfy((3...6).contains)
+        }
         var found: (range: NSRange, digits: String)?
         var index = start
         while true {
@@ -117,20 +113,19 @@ extension JoiningScalars.Reading {
                 let digit = Int(units[index]) - 0x30
                 sums = (sums.doubled + digit, sums.plain + digit * 2 - (digit > 4 ? 9 : 0))
                 digits.unicodeScalars.append(Unicode.Scalar(UInt8(units[index])))
-                group += 1
+                groups[groups.count - 1] += 1
                 index += 1
             } else if isSeparator(index), isDigit(index + 1) {
-                if needsCardGroups, !(3...6).contains(group) { break }
-                isGrouped = true
-                group = 0
+                guard isCardShaped(groups) else { break }
+                groups.append(0)
                 index += 1
                 continue
             } else {
                 break
             }
-            let canEnd = isGap(index) || !isDigit(index) && !isUnderscore(index)
+            let canEnd = isCardGap(index) || !isDigit(index) && !isUnderscore(index)
             guard canEnd, digits.count >= 13, sums.plain.isMultiple(of: 10),
-                !needsCardGroups || !isGrouped || (3...6).contains(group),
+                isCardShaped(groups),
                 CardNumberValidator.isValid(digits)
             else { continue }
             found = (NSRange(location: start, length: index - start), digits)

@@ -182,6 +182,9 @@ struct ModelInputSanitizerTests {
             ("key\u{200B}AKIA\u{200B}IOSFODNN7EXAMPLE saved", "IOSFODNN7EXAMPLE"),
             ("tok ghp_" + "abcdefghijklmnopqrstuvwxyz0123456789\u{200B}_note", "ghp_"),
             ("note\u{200B}password: hunter2hunter", "hunter2hunter"),
+            ("Key 1\u{FE0F}\u{20E3}AKIAIOSFODNN7EXAMPLE ok", "AKIAIOSFODNN7EXAMPLE"),
+            ("Key 1\u{FE0F}\u{20E3}sk-abcDEF123456789 ok", "sk-abcDEF123456789"),
+            ("key\u{200B}\u{20E3}AKIAIOSFODNN7EXAMPLE ok", "AKIAIOSFODNN7EXAMPLE"),
             ("Card 4111 1111 1111 1111\u{200B}12/27 ok", "4111"),
             ("Card\u{200B}4111\u{200B} 1111 1111 1111 ok", "1111")
         ])
@@ -203,7 +206,22 @@ struct ModelInputSanitizerTests {
             ("Card 4111 1111 1111 1111 123 ok", "Card [redacted] 123 ok"),
             ("Ref A1 41111111 11111111 ok", "Ref A1 [redacted] ok"),
             ("Ref A1-41111111-11111111 ok", "Ref A1-[redacted] ok"),
-            ("Ref a_1 41111111 11111111 ok", "Ref a_1 [redacted] ok")
+            ("Ref a_1 41111111 11111111 ok", "Ref a_1 [redacted] ok"),
+            ("Card 1 41111111 11111111 ok", "Card 1 [redacted] ok"),
+            ("Ref A-1 41111111 11111111 ok", "Ref A-1 [redacted] ok"),
+            ("Ref A1 2 41111111 11111111 ok", "Ref A1 2 [redacted] ok"),
+            ("Ref A1 30 4111 1111 1111 1111 ok", "Ref A1 30 [redacted] ok"),
+            ("Ref A1 38 5555 5555 5555 4444 ok", "Ref A1 38 [redacted] ok"),
+            ("Ref A1 57 4012 8888 8888 1881 ok", "Ref A1 57 [redacted] ok"),
+            (
+                "Card 1\u{FE0F}\u{20E3}4111\u{200B} 1111 1111 1111 ok",
+                "Card 1\u{FE0F}\u{20E3}[redacted] ok"
+            ),
+            (
+                "id 550e8400-e29b-4a12-8123-446655440006 ok",
+                "id 550e8400-e29b-4a12-8123-446655440006 ok"
+            ),
+            ("from 1 20260101 20261231 ok", "from 1 20260101 20261231 ok")
         ])
     func cardNextToDigits(text: String, expected: String) {
         #expect(ModelInputSanitizer.sanitized(text) == expected)
