@@ -405,7 +405,10 @@ extension SensitiveDataDetector {
         return [Self.authHeaderPattern, Self.bareBearerPattern].flatMap { pattern in
             reading.matches(of: pattern) {
                 !Self.isPlaceholderValue(source.substring(with: $0.range(at: 1)))
-            }.map { MatchedSpan($0.range, in: source) }
+            }.map {
+                MatchedSpan(
+                    $0.range, in: source, value: source.substring(with: $0.range(at: 1)))
+            }
         }
     }
 
@@ -448,8 +451,7 @@ extension SensitiveDataDetector {
             token.contains { !$0.isLetter && !$0.isNumber }
         ]
         let span = MatchedSpan(
-            range: (text as NSString).range(of: token, options: .literal), fragment: token,
-            password: token)
+            range: (text as NSString).range(of: token, options: .literal), fragment: token)
         if classes.allSatisfy({ $0 }), shannonEntropy(token) > 3.0 {
             return [span]
         }
@@ -475,7 +477,7 @@ extension SensitiveDataDetector {
             guard cleaned.count >= 8 else { continue }
             if Self.isNonSecretContextValue(cleaned, wasQuoted: wasQuoted) { continue }
 
-            results.append(MatchedSpan(NSUnionRange(key, value), in: source, password: cleaned))
+            results.append(MatchedSpan(NSUnionRange(key, value), in: source, value: cleaned))
         }
         return results
     }
@@ -544,7 +546,7 @@ extension SensitiveDataDetector {
             guard let password = embeddedCredential(in: url) else { return nil }
             let range = (reading.text as NSString).range(
                 of: url, options: .literal, range: match.range)
-            return MatchedSpan(range: range, fragment: url, password: password)
+            return MatchedSpan(range: range, fragment: url, value: password)
         }
     }
 

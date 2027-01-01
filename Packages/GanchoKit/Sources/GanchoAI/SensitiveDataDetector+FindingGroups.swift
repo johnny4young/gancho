@@ -5,13 +5,19 @@ import GanchoKit
 struct MatchedSpan {
     var range: NSRange
     var fragment: String
-    /// The value alone, for password matches, whose span also holds the text around it.
-    var password: String?
+    /// The secret alone, where the span also holds its key, header or URL.
+    let value: String
+
+    init(range: NSRange, fragment: String, value: String? = nil) {
+        self.range = range
+        self.fragment = fragment
+        self.value = value ?? fragment
+    }
 }
 
 extension MatchedSpan {
-    init(_ range: NSRange, in source: NSString, password: String? = nil) {
-        self.init(range: range, fragment: source.substring(with: range), password: password)
+    init(_ range: NSRange, in source: NSString, value: String? = nil) {
+        self.init(range: range, fragment: source.substring(with: range), value: value)
     }
 }
 
@@ -30,8 +36,7 @@ struct LocatedFinding {
 }
 
 extension SensitiveDataDetector {
-    /// One selectable secret finding inside a clip, merging overlapping spans
-    /// and transitively shared fragment-allowable values into a single group.
+    /// One selectable secret value inside a clip, with every match that holds it.
     public struct FindingGroup: Sendable, Equatable {
         public let primaryCategory: Category
         public let categories: [Category]
@@ -41,10 +46,8 @@ extension SensitiveDataDetector {
         public let allowsFragmentException: Bool
     }
 
-    /// Groups un-allowed findings into transitive connected components:
-    /// two findings merge when their spans overlap or when both permit
-    /// fragment exceptions and share the same trimmed fragment. A password match
-    /// that merely encloses another secret (`password=a&key=b`) stays separate.
+    /// Groups un-allowed findings by secret value, so allowing one group never
+    /// allows a different secret, even where one match encloses another.
     public func findingGroups(
         _ text: String, policy: SecretDetectionPolicy = .default
     ) -> [FindingGroup] {
@@ -52,41 +55,31 @@ extension SensitiveDataDetector {
         guard !located.isEmpty else { return [] }
 
         var unionFind = UnionFind(count: located.count)
-        var firstByFragment: [String: Int] = [:]
-
+        var firstByValue: [String: Int] = [:]
         for i in located.indices where located[i].category.allowsFragmentException {
-            let key = located[i].fragment
-            if !key.isEmpty {
-                if let owner = firstByFragment[key] {
-                    unionFind.union(owner, i)
-                } else {
-                    firstByFragment[key] = i
-                }
+            let value = located[i].match.value
+            if let owner = firstByValue[value] {
+                unionFind.union(owner, i)
+            } else {
+                firstByValue[value] = i
             }
         }
 
-        // Ties put the longest first, so an enclosing span precedes what it holds.
-        let orderedByStart = located.indices.sorted { lhs, rhs in
-            (located[lhs].start, -located[lhs].end) < (located[rhs].start, -located[rhs].end)
+        // `password=(token)` reads the same secret as the token rule, with the text
+        // that touches it. From the end, so the nearest token inside is at hand.
+        let fromEnd = located.indices.sorted { lhs, rhs in
+            located[lhs].start != located[rhs].start
+                ? located[lhs].start > located[rhs].start
+                : !located[lhs].category.readsValueByContext
+                    && located[rhs].category.readsValueByContext
         }
-        let enclosing = Self.passwordsEnclosingOtherSecrets(
-            in: text, located: located, orderedByStart: orderedByStart)
-        for members in [
-            orderedByStart.filter { !enclosing.contains($0) },
-            orderedByStart.filter(enclosing.contains)
-        ] {
-            var active: Int?
-            for next in members {
-                guard let current = active,
-                    located[next].start < located[current].end
-                else {
-                    active = next
-                    continue
-                }
-                unionFind.union(current, next)
-                if located[next].end > located[current].end {
-                    active = next
-                }
+        var nearestToken: [String: Int] = [:]
+        for i in fromEnd {
+            let letters = Self.lettersAndDigits(of: located[i].match.value)
+            if !located[i].category.readsValueByContext {
+                nearestToken[letters] = i
+            } else if let token = nearestToken[letters], located[token].start < located[i].end {
+                unionFind.union(token, i)
             }
         }
 
@@ -103,33 +96,8 @@ extension SensitiveDataDetector {
         return built.sorted { $0.sortKey < $1.sortKey }.map(\.group)
     }
 
-    private static func passwordsEnclosingOtherSecrets(
-        in text: String, located: [LocatedFinding], orderedByStart: [Int]
-    ) -> Set<Int> {
-        let source = text as NSString
-        var enclosing: Set<Int> = []
-        for (position, index) in orderedByStart.enumerated() {
-            guard let password = located[index].match.password else { continue }
-            let holdsAnother = orderedByStart[(position + 1)...]
-                .prefix { located[$0].start < located[index].end }
-                .contains {
-                    located[$0].match.password == nil
-                        && !isSameValue(
-                            password, as: source.substring(with: located[$0].match.range))
-                }
-            if holdsAnother { enclosing.insert(index) }
-        }
-        return enclosing
-    }
-
-    /// A token assigned to a password key is one value under two rules, whatever quotes,
-    /// punctuation or invisible scalars are around or inside it.
-    private static func isSameValue(_ password: String, as secret: String) -> Bool {
-        let (password, secret) = (
-            JoiningScalars.stripped(password), JoiningScalars.stripped(secret)
-        )
-        return secret.contains(password)
-            || !password.replacing(secret, with: "").contains { $0.isLetter || $0.isNumber }
+    private static func lettersAndDigits(of value: String) -> String {
+        JoiningScalars.stripped(value).filter { $0.isLetter || $0.isNumber }
     }
 
     private static func makeGroup(
@@ -207,6 +175,13 @@ extension SensitiveDataDetector {
             }
         }
         return low + 1
+    }
+}
+
+extension SensitiveDataDetector.Category {
+    /// True when the text around a value marks it as secret, not its own shape.
+    fileprivate var readsValueByContext: Bool {
+        self == .probablePassword || self == .authorizationHeader
     }
 }
 

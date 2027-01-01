@@ -194,9 +194,71 @@ struct SensitiveDataDetectorFindingGroupsTests {
         let first = scheme + "app:" + "S3cretPass9" + rest
         let second = scheme + "root:" + "Pr0dR3alPw77" + rest
         let groups = detector.findingGroups(first)
-        #expect(groups.count == 1)
-        #expect(groups[0].fragments.contains(first))
-        #expect(detector.shouldConceal(second, policy: try allowing(groups[0])))
+        #expect(groups.count == 2)
+        #expect(groups.first?.fragments == [first])
+        for group in groups {
+            #expect(detector.shouldConceal(second, policy: try allowing(group)))
+        }
+    }
+
+    @Test("URLs that share a query password keep their logins in separate findings")
+    func sharedQueryPasswordKeepsLoginsApart() throws {
+        let detector = SensitiveDataDetector()
+        let query = "sslpassword=" + "changeit123"
+        let app = "postgres://app:" + "S3cretPass9@db.local/x?" + query
+        let root = "postgres://root:" + "Pr0dR3alPw77@prod.host/x?" + query
+        let groups = detector.findingGroups("\(app)\n\(root)\nkey \(awsKey)")
+        #expect(groups.map(\.fragments) == [[app], [query], [root], [awsKey]])
+        #expect(groups.map(\.lines) == [[1], [1, 2], [2], [3]])
+        for group in groups where group.fragments != [root] {
+            #expect(detector.shouldConceal(root, policy: try allowing(group)))
+        }
+    }
+
+    @Test("Overlapping matches with different passwords are separate findings")
+    func overlappingPasswordsStaySeparate() throws {
+        let detector = SensitiveDataDetector()
+        let login = "postgres://joe:" + "fvLV3xm3ctUZ@db.host.com/x"
+        let assignment = "password: " + "w2Xgg2b7XlzP"
+        let groups = detector.findingGroups("\(login);\(assignment)")
+        #expect(groups.count == 2)
+        let (first, second) = (try #require(groups.first), try #require(groups.last))
+        #expect(detector.shouldConceal(assignment, policy: try allowing(first)))
+        #expect(detector.shouldConceal(login, policy: try allowing(second)))
+    }
+
+    @Test("Passwords that differ only in punctuation or accents are separate findings")
+    func nearlyEqualPasswordsStaySeparate() {
+        let base = "S3cret" + "Pass9"
+        for other in [base + "!", "S3cre\u{0301}tPass9"] {
+            let groups = SensitiveDataDetector().findingGroups(
+                "password=\(base)\npassword=\(other)")
+            #expect(groups.count == 2, "\(other)")
+        }
+    }
+
+    @Test("A password that only resembles a token elsewhere is a separate finding")
+    func lookalikePasswordStaysSeparate() {
+        let lookalike = "ghp-" + githubTok.dropFirst(4)
+        let groups = SensitiveDataDetector().findingGroups("password=\(lookalike)\n\(githubTok)")
+        #expect(groups.map(\.lines) == [[1], [2]])
+    }
+
+    @Test("One password in an assignment and a URL is one finding")
+    func samePasswordInTwoPlacesIsOneFinding() {
+        let password = "S3cret" + "Pass9"
+        let groups = SensitiveDataDetector().findingGroups(
+            "password=\(password)\npostgres://app:\(password)@db.local/x")
+        #expect(groups.map(\.lines) == [[1, 2]])
+    }
+
+    @Test("An Authorization value with more than a token in it is a separate finding")
+    func authorizationAroundTokenStaysSeparate() throws {
+        let detector = SensitiveDataDetector()
+        let groups = detector.findingGroups("Authorization: Bearer extra99.\(githubTok)")
+        #expect(groups.count == 2)
+        let header = try #require(groups.first { $0.primaryCategory == .authorizationHeader })
+        #expect(detector.shouldConceal(githubTok, policy: try allowing(header)))
     }
 
     @Test(
@@ -218,11 +280,18 @@ struct SensitiveDataDetectorFindingGroupsTests {
     func tokenAsPasswordIsOneFinding() {
         for text in [
             "password=\(githubTok)", "password: \"\(githubTok)\",", "password=\(githubTok),",
+            "(password=\(githubTok))",
             "https://app:\(githubTok)@github.com/a/b"
         ] {
             let groups = SensitiveDataDetector().findingGroups(text)
             #expect(groups.map(\.categories) == [[.githubToken, .probablePassword]], "\(text)")
         }
+    }
+
+    @Test("A header token followed by a full stop is one finding")
+    func headerTokenWithFullStopIsOneFinding() {
+        let groups = SensitiveDataDetector().findingGroups("Use Bearer \(githubTok). Done")
+        #expect(groups.map(\.categories) == [[.githubToken, .authorizationHeader]])
     }
 
     @Test("Two cards in one digit run are two findings")
