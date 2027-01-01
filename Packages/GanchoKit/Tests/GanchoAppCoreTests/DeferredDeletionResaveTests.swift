@@ -72,11 +72,13 @@ struct DeferredDeletionResaveTests {
     func onlyANewSaveKeepsTheClip() async throws {
         defer { try? FileManager.default.removeItem(at: root) }
         let store = try GRDBClipboardStore(directory: root)
-        let item = try await store.insert(
+        let stored = try await store.insert(
             ClipItem(
                 createdAt: .now.addingTimeInterval(3_600), preview: "fast clock",
                 contentHash: "fast-clock"),
             content: .text("fast clock"))
+        // As a list holds it: the store rounds dates to the millisecond.
+        let item = try #require(try await store.item(id: stored.id))
         beginDeletion(of: item, in: store, syncEnabled: true)
 
         try await store.recordUse(id: item.id, now: .now.addingTimeInterval(7_200))
@@ -86,16 +88,63 @@ struct DeferredDeletionResaveTests {
         #expect(await engine.deleted == [item.id])
     }
 
+    @Test("Marking a clip as a secret meanwhile does not keep it")
+    func aClipMarkedSecretIsStillDeleted() async throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = try GRDBClipboardStore(directory: root)
+        let item = try await save("synthetic text", from: store)
+        beginDeletion(of: item, in: store, syncEnabled: true)
+
+        // Restarts the countdown, and with it `createdAt`.
+        let later = Date.now.addingTimeInterval(1)
+        try #require(
+            try await store.markSensitive(
+                id: item.id, kind: .secret, preview: "masked",
+                expiresAt: later.addingTimeInterval(600), now: later) != nil)
+        await coordinator.commitPending()
+
+        #expect(try await store.item(id: item.id) == nil)
+    }
+
+    @Test("An interrupted delete of an unconfirmed upload does not return from iCloud")
+    func interruptedDeleteLeavesATombstone() async throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let suite = "pending-deletions-\(UUID())"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let journal = PendingDeletionJournal(defaults: defaults)
+        let store = try GRDBClipboardStore(directory: root)
+        // Uploaded, but the process died before the server's fields were stored.
+        let item = try await save("synthetic text", from: store)
+        DeletionCoordinator(grace: .seconds(60), journal: journal)
+            .beginDeletion([item.id], performDelete: { _ in }, didFinish: { _ in })
+
+        let relaunched = DeletionCoordinator(journal: journal)
+        await relaunched.commitInterrupted { [engine] ids in
+            _ = await ClipDeletionWorkflow().delete(
+                ids: ids, store: store, syncStore: store, engine: engine,
+                syncEnabled: SyncOptIn.enabled.allowsSync, cutoffs: relaunched.cutoffs)
+            return []
+        }
+        try await store.applyRemoteUpsert(
+            item, content: .text("synthetic text"), systemFields: Data([1]))
+
+        #expect(try await store.item(id: item.id) == nil)
+    }
+
     @Test("The in-memory store keeps a clip saved again too")
     func inMemoryStoreKeepsAResavedClip() async throws {
         let store = InMemoryClipboardStore()
+        let began = Date.now.addingTimeInterval(-30)
         let item = try await store.insert(
+            ClipItem(
+                createdAt: began.addingTimeInterval(-30), preview: "a", contentHash: "a"),
+            content: nil)
+        try await store.insert(
             ClipItem(createdAt: .now, preview: "a", contentHash: "a"), content: nil)
 
-        #expect(
-            try await store.delete(
-                id: item.id, unlessSavedAfter: item.createdAt.addingTimeInterval(-1)) == false)
-        #expect(try await store.delete(id: item.id, unlessSavedAfter: item.createdAt))
+        #expect(try await store.delete(id: item.id, unlessSavedAfter: began) == false)
+        #expect(try await store.delete(id: item.id, unlessSavedAfter: .now))
         #expect(try await store.count() == 0)
     }
 }

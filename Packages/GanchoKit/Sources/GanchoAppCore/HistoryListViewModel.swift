@@ -280,7 +280,8 @@ public typealias HistoryListSource = ClipListSource
         } else {
             return false
         }
-        return captures.count >= ceiling
+        // A clip deleted since still filled a place in the search's answer.
+        return captures.count + removedIDs.count >= ceiling
     }
 
     /// Rebuild the cached date sections — after a load, or when the kind filter

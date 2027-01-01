@@ -84,8 +84,8 @@ enum RetentionBackgroundTask {
             await model.runMaintenance(refreshingList: false, ignoringThrottle: true)
             // The purge is done here; a scrub cut short resumes later.
             let purged = !Task.isCancelled
-            await model.waitForSpotlight()
             await model.grdbForEngines?.waitForDeletedTextScrub()
+            await model.waitForSpotlight()
             // Back to where we found it: still backgrounded means still
             // suspended, or the next process suspension is a 0xDEAD10CC. This
             // runs on both exits because expiration only cancels, leaving the

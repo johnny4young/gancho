@@ -1156,17 +1156,21 @@ final class IOSAppModel {
         await deletions.commitPending()
     }
 
-    /// Deletes what an earlier launch hid but did not live to delete. Runs
-    /// before sync starts, which then sends the tombstones it finds.
+    /// Deletes what an earlier launch hid but did not live to delete. Runs before
+    /// sync starts, which then sends the tombstones it finds.
     private func finishInterruptedDeletions() async {
         guard store.isDurable else { return }
         await deletions.commitInterrupted { [weak self] ids in
-            await self?.commitDeletion(ids)
-            await self?.reconcileAfterDeletion(ids)
+            guard let self else { return Set(ids) }
+            let failed = await commitDeletion(ids)
+            await reconcileAfterDeletion(ids)
+            return failed
         }
     }
 
-    private func commitDeletion(_ ids: [UUID]) async {
+    /// Returns the ids it could not delete.
+    @discardableResult
+    private func commitDeletion(_ ids: [UUID]) async -> Set<UUID> {
         // The window is closed: the banner can't offer an Undo any more.
         if undoableDeletion?.clipIDs == ids { undoableDeletion = nil }
         let outcome = await deletionWorkflow.delete(
@@ -1174,20 +1178,26 @@ final class IOSAppModel {
             store: store,
             syncStore: full,
             engine: syncController.engine,
-            syncEnabled: syncController.isEnabled,
+            // Not `isEnabled`: at launch the sync engine is not configured yet, and
+            // a row whose upload was never confirmed would leave no tombstone.
+            syncEnabled: syncOptIn.allowsSync,
             cutoffs: deletions.cutoffs)
         // Match on the case, not on `propagated`: with sync on but no durable
         // facet the workflow deletes locally and reports `propagated: false`,
         // which is a success. Anything else means a row survived locally, and
         // the list refresh after the commit puts it back on screen.
-        switch outcome {
-        case .deleted:
-            break
-        case .partial, .failed:
+        let failed: Set<UUID> =
+            switch outcome {
+            case .deleted: []
+            case .partial(let failed): Set(failed)
+            case .failed: Set(ids)
+            }
+        if !failed.isEmpty {
             diagnostics.record(
                 String(localized: "History"),
                 String(localized: "Couldn’t delete this clip."))
         }
+        return failed
     }
 
     private func reconcileAfterDeletion(_ ids: [UUID]) async {
@@ -1269,9 +1279,7 @@ final class IOSAppModel {
     func refreshSpotlight() {
         guard let full else { return }
         let enabled = spotlightIndexing
-        let previous = spotlightTask
         spotlightTask = Task(priority: .utility) {
-            await previous?.value
             let landed = await LibrarySpotlightService(index: CoreSpotlightIndexer())
                 .reconcile(store: full, enabled: enabled)
             if !landed {
@@ -1282,8 +1290,8 @@ final class IOSAppModel {
         }
     }
 
-    /// The background path waits for it before the store suspends.
-    func waitForSpotlight() async { await spotlightTask?.value }
+    /// The background path waits for the newest update before the store suspends.
+    func waitForSpotlight() async { await spotlightTask?.valueUnlessCancelled() }
 
     private let source = IntentionalPasteboardSource()
     private let inboxDrainer = SharedInboxDrainer()

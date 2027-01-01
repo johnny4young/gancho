@@ -56,7 +56,11 @@ public final class DeletionCoordinator {
     @ObservationIgnored private var inFlight: [UUID: [UUID]] = [:]
     /// When each pending clip's delete began; a later save keeps the clip.
     @ObservationIgnored public private(set) var cutoffs: [UUID: Date] = [:] {
-        didSet { if cutoffs != oldValue { journal?.save(cutoffs) } }
+        didSet { if cutoffs != oldValue { saveJournal() } }
+    }
+    /// What an earlier process left behind and no delete has settled yet.
+    @ObservationIgnored private var interrupted: [UUID: Date] = [:] {
+        didSet { if interrupted != oldValue { saveJournal() } }
     }
     @ObservationIgnored private let journal: PendingDeletionJournal?
     /// Commits running now, and the `commitPending` callers waiting for them.
@@ -77,17 +81,27 @@ public final class DeletionCoordinator {
     public init(grace: Duration = .seconds(6), journal: PendingDeletionJournal? = nil) {
         self.grace = grace
         self.journal = journal
+        interrupted = journal?.load() ?? [:]
     }
 
-    /// Runs the deletes an earlier process hid but did not live to commit. Call
-    /// it at launch, before the first delete of this one.
+    private func saveJournal() {
+        journal?.save(interrupted.merging(cutoffs) { _, current in current })
+    }
+
+    /// Runs the deletes an earlier process hid but did not live to commit.
+    /// `performDelete` returns the ids it could not delete, which stay in the
+    /// journal for the next launch.
     public func commitInterrupted(
-        performDelete: @escaping @MainActor ([UUID]) async -> Void
+        performDelete: @escaping @MainActor ([UUID]) async -> Set<UUID>
     ) async {
-        guard let interrupted = journal?.load(), !interrupted.isEmpty else { return }
+        guard !interrupted.isEmpty else { return }
+        let ids = Array(interrupted.keys)
         cutoffs.merge(interrupted) { current, _ in current }
-        await performDelete(Array(interrupted.keys))
-        for id in interrupted.keys where !pending.contains(id) { cutoffs[id] = nil }
+        let failed = await performDelete(ids)
+        for id in ids {
+            if !pending.contains(id) { cutoffs[id] = nil }
+            if !failed.contains(id) { interrupted[id] = nil }
+        }
     }
 
     /// Whether `id`'s delete is still in its undo window — drives the reuse
@@ -273,6 +287,7 @@ public final class DeletionCoordinator {
     private func release(_ ids: Set<UUID>) {
         pending.subtract(ids)
         cutoffs = cutoffs.filter { !ids.contains($0.key) }
+        interrupted = interrupted.filter { !ids.contains($0.key) }
     }
 
     private struct Commit {

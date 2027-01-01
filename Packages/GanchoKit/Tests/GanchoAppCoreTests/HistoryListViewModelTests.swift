@@ -756,4 +756,19 @@ extension HistoryListViewModelTests {
         #expect(model.captures.count == 2)
         #expect(!model.captures.contains { $0.id == removed })
     }
+
+    @Test("Deleting from a search at its ceiling still counts as at least")
+    func removingFromACappedSearchKeepsItsCeiling() async {
+        let source = FakeSource()
+        source.searchResults = items(60)
+        let model = HistoryListViewModel(source: source)
+        model.query = "invoice"
+        await model.search()
+        let ceiling = model.captures.count
+        #expect(model.listCount == HeaderCount(value: ceiling, isAtLeast: true))
+
+        model.remove([model.captures[0].id])
+
+        #expect(model.listCount == HeaderCount(value: ceiling - 1, isAtLeast: true))
+    }
 }
