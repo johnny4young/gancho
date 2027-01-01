@@ -96,6 +96,8 @@ enum JoiningScalars {
         [Reading(text: raw, raw: raw, rawOffsets: nil)] + (strip(from: raw).map { [$0] } ?? [])
     }
 
+    static func stripped(_ raw: String) -> String { strip(from: raw)?.text ?? raw }
+
     /// Nil when nothing was dropped or nothing would be left.
     static func strip(from raw: String) -> Reading? {
         guard raw.unicodeScalars.contains(where: shouldStrip) else { return nil }

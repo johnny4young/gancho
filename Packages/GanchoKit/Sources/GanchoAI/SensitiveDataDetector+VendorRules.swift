@@ -29,20 +29,20 @@ extension SensitiveDataDetector {
             + "[A-Za-z0-9_-]{32}[A-Za-z0-9_-]*",
         start: webhookHostStart, options: .caseInsensitive)
 
-    static func gitlabTokenMatches(in reading: JoiningScalars.Reading) -> [String] {
+    static func gitlabTokenMatches(in reading: JoiningScalars.Reading) -> [MatchedSpan] {
         // Judge only the pre-dot base so a suffix (`.txt`, `.01`) cannot hide a placeholder.
         allMatches(of: gitlabTokenPattern, in: reading) { match in
             !isNameLike(match.drop { $0 != "-" }.prefix { $0 != "." })
         }
     }
 
-    static func huggingFaceTokenMatches(in reading: JoiningScalars.Reading) -> [String] {
+    static func huggingFaceTokenMatches(in reading: JoiningScalars.Reading) -> [MatchedSpan] {
         allMatches(of: huggingFaceTokenPattern, in: reading) { match in
             !isNameLike(match.drop { $0 != "_" })
         }
     }
 
-    static func discordWebhookMatches(in reading: JoiningScalars.Reading) -> [String] {
+    static func discordWebhookMatches(in reading: JoiningScalars.Reading) -> [MatchedSpan] {
         allMatches(of: discordWebhookPattern, in: reading)
     }
 
