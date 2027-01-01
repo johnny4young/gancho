@@ -186,7 +186,7 @@ extension SignedHandoffUITests {
         let app = SignedHandoffApplication()
         app.launchArguments = [
             "-force-ephemeral-store", "-start-capture-paused", "-has-seen-welcome", "YES",
-            "-telemetry-consent", "disabled", "-suppress-storage-notice-for-ui-test"
+            "-suppress-storage-notice-for-ui-test"
         ]
         return app
     }

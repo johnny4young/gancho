@@ -7,18 +7,24 @@ import SwiftUI
 struct SyncOptInPrompt: View {
     @Environment(AppModel.self) private var model
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    var openGeneration: Int = 0
     @State private var pendingClips: Int?
 
     private var alreadySyncing: Bool { model.syncOptIn == .alreadySyncing }
 
     var body: some View {
-        // One question at a time.
-        if model.isSyncOptInPromptPresented, !model.isTelemetryConsentPromptPresented {
-            card
-                .task { pendingClips = try? await model.grdbForEngines?.pendingUploadCount() }
-                .transition(
-                    GanchoMotion.travel(
-                        .opacity.combined(with: .scale(scale: 0.96)), reduceMotion: reduceMotion))
+        if model.isSyncOptInPromptPresented {
+            ZStack {
+                Color.black.opacity(0.18)
+                    .contentShape(Rectangle())
+                card
+            }
+            .task(id: openGeneration) {
+                pendingClips = try? await model.grdbForEngines?.pendingUploadCount()
+            }
+            .transition(
+                GanchoMotion.travel(
+                    .opacity.combined(with: .scale(scale: 0.96)), reduceMotion: reduceMotion))
         }
     }
 
@@ -48,10 +54,10 @@ struct SyncOptInPrompt: View {
                 }
                 .accessibilityIdentifier("sync-opt-in-accept")
             }
-            .buttonStyle(.bordered)
+            .buttonStyle(GanchoButtonStyle(.secondary))
         }
         .padding(GanchoTokens.Spacing.lg)
-        .frame(width: 440)
+        .frame(width: 480)
         .ganchoSurface(radius: GanchoTokens.Radius.lg)
         .ganchoElevation(.overlay, cornerRadius: GanchoTokens.Radius.lg)
         .accessibilityElement(children: .contain)

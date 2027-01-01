@@ -94,8 +94,10 @@ struct SyncOutboundWork: Sendable {
             return record.map(PreparedRecord.ready) ?? .absent
         }
         guard recordID.zoneID == clipZone else { return .absent }
-        // The store already holds secrets back; a record is never built for one.
-        guard let entry = try await store.pendingUpload(id: id), !entry.item.isSensitive else {
+        // The store already holds protected clips back; a record is never built for one.
+        guard let entry = try await store.pendingUpload(id: id),
+            !ClipSafePresentation.requiresMasking(entry.item)
+        else {
             return .absent
         }
         // Undecodable saved fields count as none: the record starts fresh.

@@ -48,6 +48,7 @@ enum BackgroundPurge {
         }
         Task {
             await model.runMaintenance(refreshingList: false, ignoringThrottle: true)
+            await model.grdbForEngines?.waitForDeletedTextScrub()
             finish(assertion, application: application, token: token)
         }
     }

@@ -18,7 +18,6 @@ struct AppAdapterOutcomeTests {
         }
         #expect(actual == failure)
         #expect(await store.requests == [InjectedPanelStore.Request(query: query, limit: 17)])
-        #expect(source.milestones == 1)
     }
     @Test func cancellationRemainsExplicitWithoutADurableStore() async {
         let source = AppModel(fullStore: nil)
@@ -31,6 +30,5 @@ struct AppAdapterOutcomeTests {
             Issue.record("Cancelled app read was not reported as cancelled")
             return
         }
-        #expect(source.milestones == 0)
     }
 }

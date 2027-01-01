@@ -251,7 +251,7 @@ final class DetachedPeekUITests: XCTestCase {
             "-start-capture-paused", "-command-nonce", nonce,
             "-opaque-panel-for-ui-test", "-place-panel-for-ui-test",
             "-ui-test-paste-sink", "pasted",
-            "-suppress-storage-notice-for-ui-test", "-telemetry-consent", "disabled",
+            "-suppress-storage-notice-for-ui-test",
             "-AppleLanguages", "(en)",
             "-panel-content-width", "720", "-panel-content-height", "460",
             "-ui-test-defaults-suite", suite

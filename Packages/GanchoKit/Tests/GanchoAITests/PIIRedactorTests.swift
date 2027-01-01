@@ -67,4 +67,50 @@ struct PIIRedactorTests {
         #expect(out.contains("[name]"))
         #expect(!out.contains("Obama"))
     }
+
+    @Test("Redacts SSNs and cards split by invisible or soft-hyphen scalars")
+    func obfuscatedSSNAndCard() {
+        for scalar in ["\u{200B}", "\u{200D}", "\u{00AD}"] {
+            let ssn = PIIRedactor.redact("SSN 123\(scalar)-45-6789 on file")
+            #expect(ssn == "SSN [ssn] on file")
+
+            let card = PIIRedactor.redact("Card 4111\(scalar) 1111 1111 1111 ok")
+            #expect(card == "Card [card] ok")
+        }
+    }
+
+    @Test("Overlapping phone match before an obfuscated card leaks no trailing digits")
+    func overlappingPhoneAndCard() {
+        let out = PIIRedactor.redact("415-555-0123 ext 4111\u{200B} 1111 1111 1111 done")
+        #expect(out == "[phone] done")
+    }
+
+    @Test(
+        "Redacts personal data split by or glued to an invisible scalar",
+        arguments: [
+            ("mail jane\u{200B}.doe@example.com now", "mail [email] now"),
+            ("mail jane.doe\u{200B}@example.com now", "mail [email] now"),
+            ("call 415\u{200B}-555-0123 now", "call [phone] now"),
+            ("Card\u{200B}4111\u{200B} 1111 1111 1111 ok", "Card\u{200B}[card] ok"),
+            ("Card 4111 1111 1111 1111\u{200B}12/27 ok", "Card [card]\u{200B}12/27 ok"),
+            ("SSN\u{200B}123\u{200B}-45-6789 ok", "SSN\u{200B}[ssn] ok"),
+            ("SSN 123-45-6789\u{200B}issued", "SSN [ssn]\u{200B}issued"),
+            ("SSN 123\u{7F}-45-6789 ok", "SSN [ssn] ok")
+        ])
+    func invisibleScalars(text: String, expected: String) {
+        #expect(PIIRedactor.redact(text) == expected)
+    }
+
+    @Test(
+        "Redacts a card next to other digits and leaves keycap lists alone",
+        arguments: [
+            ("Card 4111\u{200B} 1111 1111 1111\u{200B}12/27", "Card [card]\u{200B}12/27"),
+            ("Ref 2026\u{200B}4111 1111\u{200B} 1111 1111 ok", "Ref 2026\u{200B}[card] ok"),
+            ("1️⃣ 800 2️⃣ 555 3️⃣ 1234", "1️⃣ 800 2️⃣ 555 3️⃣ 1234"),
+            ("Top 3️⃣ 2024 2025 2026", "Top 3️⃣ [phone]"),
+            ("Ref 12\u{200B}9999 9999 9999 9995 ok", "Ref 12\u{200B}[card] ok")
+        ])
+    func cardsAndKeycaps(text: String, expected: String) {
+        #expect(PIIRedactor.redact(text) == expected)
+    }
 }

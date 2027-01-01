@@ -354,8 +354,8 @@ public actor CKSyncEngineAdapter: SyncEngine {
     }
 
     public func enqueue(_ items: [ClipItem]) async {
-        // Secrets stay on this device; queueing one would only retry forever.
-        let items = items.filter { !$0.isSensitive }
+        // Protected clips stay on this device; queueing one would only retry forever.
+        let items = items.filter { !ClipSafePresentation.requiresMasking($0) }
         let generation = receiveGeneration
         clipIntents.formUnion(items.map(\.id))
         do { try await retryUploadIntents() } catch { return }

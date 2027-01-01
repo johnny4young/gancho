@@ -5,11 +5,11 @@ import GanchoKit
 import SwiftUI
 
 /// Privacy made verifiable, not promised: local counters, the last content
-/// read, and the telemetry boundary. Every number is computed on this Mac;
-/// optional diagnostics never carry clipboard content.
+/// read, and who asked for it. Every number is computed on this Mac.
 struct PrivacyCenterView: View {
     @Environment(AppModel.self) var model
     @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.locale) var locale
     @State private var receipt = PrivateActivityReceipt.empty()
     @State private var masked = 0
     @State private var synced = 0
@@ -18,6 +18,8 @@ struct PrivacyCenterView: View {
     @State private var unrecoverableSynced = 0
     @State private var confirmsUnrecoverableRemoval = false
     @State var pendingArchiveToRestore: RecoverableStoreArchive?
+    @State var pendingUndoRestore: RecoverableStoreArchive?
+    @State var pendingArchiveDeletion: RecoverableStoreArchive?
     @State var confirmsArchivedCopiesDeletion = false
     @State private var mcpAccesses: [MCPAccessEvent] = []
     @State var mcpCalls = 0
@@ -30,6 +32,10 @@ struct PrivacyCenterView: View {
     private var weekAgo: Date { Date(timeIntervalSinceNow: -7 * 86_400) }
 
     var body: some View {
+        archiveQuestions(on: dashboard)
+    }
+
+    private var dashboard: some View {
         VStack(alignment: .leading, spacing: GanchoTokens.Spacing.md) {
             heroClaim
 
@@ -67,9 +73,9 @@ struct PrivacyCenterView: View {
                 .accessibilityIdentifier("privacy-storage-warning")
             }
 
-            archivedHistoryRecoveryCard
-
             Form {
+                archiveSections
+
                 verifySection
 
                 Section {
@@ -134,14 +140,7 @@ struct PrivacyCenterView: View {
                     }
                 }
 
-                Section("Optional diagnostics · Recent issues") {
-                    Toggle(
-                        "Share anonymous usage diagnostics",
-                        isOn: Binding(
-                            get: { model.telemetryConsent == .enabled },
-                            set: { model.setTelemetryConsent($0 ? .enabled : .disabled) })
-                    )
-                    .accessibilityIdentifier("privacy-telemetry-consent-toggle")
+                Section("Recent issues") {
                     let issues = Array(model.diagnostics.entries.reversed())
                     if issues.isEmpty {
                         Text(
@@ -171,23 +170,6 @@ struct PrivacyCenterView: View {
                         }
                         .accessibilityIdentifier("copy-diagnostics")
                     }
-                    LabeledContent(
-                        "Successful reuses this session",
-                        value: "\(model.telemetry.counts()["successful_reuse", default: 0])"
-                    )
-                    .accessibilityIdentifier("privacy-successful-reuse-count")
-                    Text(
-                        // swiftlint:disable:next line_length
-                        "Anonymous feature counts and broad performance buckets are off until you allow them. Clipboard content, titles, searches, and source-app names are never sent."
-                    )
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    Text(
-                        // swiftlint:disable:next line_length
-                        "Session counts reset when Gancho quits. Turning diagnostics off also deletes the local activation receipt and terminates the analytics transport."
-                    )
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
                 }
 
                 if unrecoverable + unrecoverableSynced > 0 {
@@ -272,9 +254,11 @@ struct PrivacyCenterView: View {
                             } label: {
                                 Label {
                                     HStack(spacing: GanchoTokens.Spacing.xs) {
-                                        Text(
-                                            verbatim: event.clientName
-                                                ?? String(localized: "Unknown client"))
+                                        if let name = event.clientName {
+                                            Text(verbatim: name)
+                                        } else {
+                                            Text("Unknown client")
+                                        }
                                         Text(verbatim: event.tool.rawValue).monospaced()
                                     }
                                 } icon: {
@@ -284,15 +268,6 @@ struct PrivacyCenterView: View {
                         }
                     }
                 }
-
-                #if DEBUG
-                    Section("Developer") {
-                        // Internal usage counter, kept out of release builds.
-                        LabeledContent(
-                            "Developer actions run",
-                            value: "\(model.defaults.integer(forKey: "dev-actions-run"))")
-                    }
-                #endif
             }
             .formStyle(.grouped)
         }
@@ -326,28 +301,6 @@ struct PrivacyCenterView: View {
                 "They’re removed from this device only; iCloud and your other devices aren’t touched."
             )
         }
-        .alert(
-            "Restore archived history?",
-            isPresented: Binding(
-                get: { pendingArchiveToRestore != nil },
-                set: { if !$0 { pendingArchiveToRestore = nil } }),
-            presenting: pendingArchiveToRestore
-        ) { archive in
-            Button("Restore and Relaunch") {
-                pendingArchiveToRestore = nil
-                // Refused, without a relaunch, while another archive action runs.
-                runArchiveRestoreAction {
-                    if await model.scheduleArchiveRestore(archive) {
-                        model.relaunchAfterArchiveRestore()
-                    }
-                }
-            }
-            Button("Cancel", role: .cancel) { pendingArchiveToRestore = nil }
-        } message: { archive in
-            Text(
-                "Gancho will set aside the current database, restore \(archive.clipCount) archived clips on restart, and keep a backup of the replaced store."
-            )
-        }
     }
 
     private func refresh() async {
@@ -368,8 +321,7 @@ struct PrivacyCenterView: View {
         await model.refreshRecoverableArchives()
     }
 
-    /// The trust headline: clipboard content never enters analytics, regardless
-    /// of the optional diagnostics consent state.
+    /// The trust headline: no analytics code ships, so the count is constant.
     private var heroClaim: some View {
         HStack(spacing: GanchoTokens.Spacing.md) {
             Image(systemName: "lock.shield.fill")
@@ -377,8 +329,8 @@ struct PrivacyCenterView: View {
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(verbatim: "0").font(.system(size: 30, weight: .bold))
-                Text("clipboard-content analytics requests").font(.headline)
-                Text("Optional diagnostics contain anonymous counts and broad buckets only.")
+                Text("analytics requests").font(.headline)
+                Text("Gancho has no analytics or tracking code.")
                     .font(.caption)
                     .opacity(0.9)
             }
@@ -423,6 +375,11 @@ struct PrivacyCenterView: View {
 @MainActor
 final class PrivacyCenterWindowController {
     private var window: NSWindow?
+
+    /// Leaves an open window where it is instead of taking the focus.
+    func showIfHidden(model: AppModel) {
+        if window?.isVisible != true { show(model: model) }
+    }
 
     func show(model: AppModel) {
         if let window {

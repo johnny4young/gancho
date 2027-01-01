@@ -51,9 +51,14 @@ extension GRDBClipboardStore {
     /// Back to plain history (retention applies again).
     public func demoteFromSnippet(id: UUID) async throws {
         try await writer.write { db in
-            try db.execute(
-                sql: "UPDATE clip SET isSnippet = 0, updatedAt = ? WHERE id = ?",
-                arguments: [Date(), id.uuidString])
+            let now = Date()
+            try BareJWTLifetime.restartingWhenLetGo(
+                where: "id = ?", arguments: [id.uuidString], now: now, in: db
+            ) {
+                try db.execute(
+                    sql: "UPDATE clip SET isSnippet = 0, updatedAt = ? WHERE id = ?",
+                    arguments: [now, id.uuidString])
+            }
         }
     }
 
@@ -208,13 +213,15 @@ extension GRDBClipboardStore {
     /// shared conflict timestamp and part of `contextRevision`) and queues an
     /// upload; an unchanged save never clears an already-pending one. Only a
     /// changed body discards the stale semantic vector.
+    /// A cleared keyword leaves an empty one behind, see `ClipRow.keyword`.
     static func writeSnippetEdit(
         _ row: ClipRow, edit: SnippetEdit, now: Date, in db: Database
     ) throws {
         let sharedFieldsChanged = row.title != edit.title || row.contentText != edit.text
         try db.execute(
             sql: """
-                UPDATE clip SET title = ?, contentText = ?, preview = ?, keyword = ?,
+                UPDATE clip SET title = ?, contentText = ?, preview = ?,
+                    keyword = \(keywordOrCleared),
                     isLiteralText = ?,
                     updatedAt = CASE WHEN ? THEN ? ELSE updatedAt END,
                     needsUpload = CASE WHEN ? THEN \(UploadMark.queued) ELSE needsUpload END
@@ -229,12 +236,18 @@ extension GRDBClipboardStore {
         }
     }
 
+    private static let keywordOrCleared =
+        "COALESCE(?, CASE WHEN keyword IS NOT NULL THEN '' END)"
+
     /// Sets (or clears, with nil/blank) a snippet's invocation keyword.
     public func setKeyword(id: UUID, keyword: String?) async throws {
         let trimmed = keyword?.trimmingCharacters(in: .whitespacesAndNewlines)
         try await writer.write { db in
             try db.execute(
-                sql: "UPDATE clip SET keyword = ?, updatedAt = ? WHERE id = ? AND isSnippet = 1",
+                sql: """
+                    UPDATE clip SET keyword = \(Self.keywordOrCleared), updatedAt = ?
+                    WHERE id = ? AND isSnippet = 1
+                    """,
                 arguments: [(trimmed?.isEmpty == false) ? trimmed : nil, Date(), id.uuidString])
         }
     }

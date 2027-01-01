@@ -150,7 +150,7 @@ struct ClipIngestionCoordinatorTests {
         #expect(await sync.enqueuedItems.isEmpty, "a failed insert must not enqueue")
     }
 
-    @Test("New capture maps, persists, enqueues, and exposes only a size metric")
+    @Test("New capture maps, persists, and enqueues")
     func newCapture() async throws {
         let store = IngestionStoreSpy()
         let sync = IngestionSyncSpy()
@@ -165,7 +165,6 @@ struct ClipIngestionCoordinatorTests {
         #expect(outcome.isNew)
         #expect(outcome.item.kind == .url)
         #expect(outcome.content == .text("https://example.com/path?q=1"))
-        #expect(outcome.contentLength == "https://example.com/path?q=1".count)
         #expect(outcome.enrichment.writesTitle)
         #expect(outcome.enrichment.usesFreeTitle)
         #expect(await store.insertedContent == outcome.content)
@@ -233,6 +232,40 @@ struct ClipIngestionCoordinatorTests {
         #expect(!outcome.enrichment.plan.runs(.title))
         #expect(outcome.enrichment.plan.runs(.embedding))
         #expect(await sync.enqueuedItems == [[existing]])
+    }
+
+    @Test("A recopy is judged by the current settings, not by how its row was saved")
+    func recopyIsClassifiedAgain() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID())")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = try GRDBClipboardStore(directory: root)
+        func copy(
+            _ text: String, detectSecrets: Bool = true, policy: SecretDetectionPolicy = .default
+        ) async throws -> ClipIngestionCoordinator.Outcome {
+            try await coordinator.ingest(
+                PasteboardCapture(text: text),
+                configuration: .init(
+                    detectSecrets: detectSecrets, tier: .free,
+                    intelligence: .init(secretDetection: policy)),
+                store: store, syncEngine: IngestionSyncSpy())
+        }
+        let token = "ghp_abcdefghijklmno" + "pqrstuvwxyz0123456789"
+
+        #expect(try await !copy(token, detectSecrets: false).copyRequiresMasking)
+        let nowSecret = try await copy(token)
+        #expect(!nowSecret.isNew)
+        #expect(nowSecret.copyRequiresMasking)
+
+        let other = "ghp_zyxwvutsrqponml" + "kjihgfedcba9876543210"
+        #expect(try await copy(other).copyRequiresMasking)
+        var allowing = SecretDetectionPolicy(exceptionKey: .random())
+        allowing.allow(fullText: other)
+        for recopy in [
+            try await copy(other, policy: allowing), try await copy(other, detectSecrets: false)
+        ] {
+            #expect(!recopy.isNew)
+            #expect(!recopy.copyRequiresMasking)
+        }
     }
 
     @Test("A failed write propagates and never enqueues a phantom clip")

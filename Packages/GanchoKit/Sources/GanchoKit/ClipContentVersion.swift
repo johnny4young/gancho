@@ -3,7 +3,7 @@ import Foundation
 /// The persisted revision and masking identity of a preview request. Local
 /// text edits preserve the deduplication hash, so the timestamp is required.
 /// Usage bookkeeping does not advance this revision.
-/// This value stays in memory; it is never logged or sent as telemetry.
+/// This value stays in memory; it is never logged or sent.
 public struct ClipContentVersion: Hashable, Sendable {
     public let id: UUID
     public let contentHash: String

@@ -493,7 +493,6 @@ extension PanelDisplayPreferencesUITests {
             "-open-deep-link-on-launch", settingsURL.absoluteString,
             "-use-temp-durable-store", "-seed-move-pasted-clips",
             "-start-capture-paused", "-ui-test-paste-sink", "pasted",
-            "-telemetry-consent", "disabled",
             "-opaque-panel-for-ui-test", "-place-panel-for-ui-test",
             "-suppress-storage-notice-for-ui-test", "-AppleLanguages", "(en)",
             "-ui-test-defaults-suite", suite

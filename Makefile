@@ -8,6 +8,8 @@ SCHEME_IOS ?= GanchoiOS
 SCHEME_STOREKIT ?= GanchoStoreKit
 PACKAGE ?= Packages/GanchoKit
 SWIFT_PACKAGE_FLAGS ?= --disable-automatic-resolution --disable-index-store
+# Match CI's cap so local runs don't starve Swift Testing time limits.
+SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH ?= 6
 XCODE_PACKAGE_FLAGS ?= -disableAutomaticPackageResolution
 # Default signing team for local signed builds. Override for forks/CI with
 # `make install-ios DEVELOPMENT_TEAM=<team-id>`.
@@ -101,7 +103,8 @@ catalog-noise: ## Restore String Catalogs changed only by Xcode's rewrite
 	python3 scripts/restore-xcode-catalog-noise.py
 
 test: catalog-noise ## Run package unit tests (Swift Testing, shares coverage build cache)
-	swift test $(SWIFT_PACKAGE_FLAGS) --package-path $(PACKAGE) --enable-code-coverage
+	SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH=$(SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH) \
+		swift test $(SWIFT_PACKAGE_FLAGS) --package-path $(PACKAGE) --enable-code-coverage
 
 check-pr: lint coverage ## Run the full local pre-PR gate (lint + package tests with coverage)
 
@@ -113,7 +116,8 @@ test-shortcuts-recorder: ## Verify shortcut recording and restoration in an isol
 
 coverage: catalog-noise ## Run package tests with coverage and enforce the production-source floor
 	mkdir -p build
-	set -o pipefail; swift test $(SWIFT_PACKAGE_FLAGS) --package-path $(PACKAGE) --enable-code-coverage \
+	set -o pipefail; SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH=$(SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH) \
+		swift test $(SWIFT_PACKAGE_FLAGS) --package-path $(PACKAGE) --enable-code-coverage \
 		2>&1 | tee build/package-test.log
 	./scripts/check-build-warnings.sh build/package-test.log
 	./scripts/check-coverage.sh

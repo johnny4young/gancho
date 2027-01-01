@@ -710,4 +710,38 @@ extension SyncOutboundWorkTests {
             try await fixture.work.stillPendingDeletions([conflictRecord.recordID])
                 == [conflictRecord.recordID])
     }
+
+    @Test("Bare JWT and credit card clips never become sync records and retract when fetched")
+    func maskedKindsNeverBecomeRecordsAndRetract() async throws {
+        let fixture = try Fixture()
+        defer { fixture.clean() }
+        let jwt = ClipItem(
+            kind: .jwt, preview: "●●●● w5c", contentHash: "jwt-1", isSensitive: false)
+        let card = ClipItem(
+            kind: .creditCard, preview: "●●●● 1111", contentHash: "card-1", isSensitive: false)
+        try await fixture.store.insert(jwt, content: .text("synthetic-jwt"))
+        try await fixture.store.insert(card, content: .text("synthetic-card"))
+        try await fixture.store.markNeedsUpload(id: jwt.id)
+        try await fixture.store.markNeedsUpload(id: card.id)
+
+        let ids = [jwt.id, card.id].map {
+            CKRecord.ID(recordName: $0.uuidString, zoneID: fixture.work.clipZone)
+        }
+        let pending = try await fixture.work.pending()
+        let prepared = try await fixture.work.prepare(ids)
+        #expect(pending.clipUploadIDs.isEmpty && pending.clipDeletionRecordNames.isEmpty)
+        #expect(prepared.records.isEmpty && prepared.unreadable.isEmpty)
+
+        // Inbound masked-kind records from older clients are rejected and retracted.
+        let remoteJWT = ClipItem(
+            kind: .jwt, preview: "●●●● z9y8", contentHash: "jwt-remote", isSensitive: false)
+        let remoteRecord = try fixture.record(remoteJWT)
+        let adapter = CKSyncEngineAdapter(
+            store: fixture.store, containerIdentifier: "iCloud.test.gancho",
+            stateStore: .init(load: { nil }, save: { _ in }))
+        try await adapter.applyFetched(records: [remoteRecord], deletions: [])
+        #expect(
+            try await fixture.work.stillPendingDeletions([remoteRecord.recordID])
+                == [remoteRecord.recordID])
+    }
 }

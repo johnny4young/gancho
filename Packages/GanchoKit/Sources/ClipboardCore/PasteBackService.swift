@@ -41,7 +41,9 @@
         func currentText() -> String?
         /// Empties the pasteboard, but only while its change count is still
         /// `changeCount`: anything copied since then is left untouched.
-        func clear(ifUnchangedSince changeCount: Int)
+        /// - Returns: `true` if this call cleared the pasteboard.
+        @discardableResult
+        func clear(ifUnchangedSince changeCount: Int) -> Bool
     }
 
     extension PasteboardWriting {
@@ -296,14 +298,16 @@
             }
         }
 
-        public func clear(ifUnchangedSince changeCount: Int) {
+        @discardableResult
+        public func clear(ifUnchangedSince changeCount: Int) -> Bool {
             let pasteboard = self.pasteboard
-            guard pasteboard.changeCount == changeCount else { return }
+            guard pasteboard.changeCount == changeCount else { return false }
             _ = prepare(pasteboard, .currentHostOnly)
             // The emptied board stays local-only and self-marked.
             pasteboard.setString("1", forType: MacPasteboardMonitor.selfWriteMarker)
             pasteboard.setString(
                 "1", forType: NSPasteboard.PasteboardType(SensitivePasteboardTypes.transient))
+            return true
         }
 
         @discardableResult
