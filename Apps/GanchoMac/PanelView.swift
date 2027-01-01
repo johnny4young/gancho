@@ -289,6 +289,8 @@ struct PanelView: View {
                         || boardPendingDeletion != nil
                 )
         }
+        // Only their shortcuts matter: Tab must not stop on buttons nobody can see.
+        .focusable(false)
         .opacity(0)
         .frame(width: 0, height: 0)
         .accessibilityHidden(true)

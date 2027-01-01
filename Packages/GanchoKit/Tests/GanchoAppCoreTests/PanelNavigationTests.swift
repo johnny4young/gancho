@@ -200,7 +200,7 @@ struct PanelNavigationTests {
         #expect(filters.state.selectedBoardID == boardA)
     }
 
-    @Test func focusRailCyclesListToActiveBoardToFiltersToList() {
+    @Test func tabWalksTheRailThenLeavesAfterFilters() {
         let toBoards = PanelNavigation.reduce(
             .focusRail, state: PanelNavigationState(selectedBoardID: boardB), context: context())
         #expect(toBoards.state.railFocus == .boards(2))
@@ -209,9 +209,11 @@ struct PanelNavigationTests {
             .focusRail, state: toBoards.state, context: context())
         #expect(toFilters.state.railFocus == .filters)
 
-        let toList = PanelNavigation.reduce(
+        // Past Filters the key is unhandled, so native focus moves on.
+        let out = PanelNavigation.reduce(
             .focusRail, state: toFilters.state, context: context())
-        #expect(toList.state.railFocus == nil)
+        #expect(out.state.railFocus == nil)
+        #expect(!out.handled)
 
         let newToFilters = PanelNavigation.reduce(
             .focusRail, state: PanelNavigationState(railFocus: .newBoard), context: context())

@@ -24,8 +24,9 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
   instead of bold underline; replaces the native filter menu with a
   keyboard-navigable Gancho popover (`⌘F`); harmonizes the `⌘K` actions panel
   surface with distinct per-transform icons and a separated Delete action; adds
-  `Tab` to jump to the board/filter rail, `⌘[` / `⌘]` to cycle boards, live
-  board switching on `←` / `→`, and keyboard access to the `+` New Board button.
+  `Tab` to jump to the board/filter rail and then out of it, `⌘[` / `⌘]` to
+  cycle boards, live board switching on `←` / `→`, and keyboard access to the
+  `+` New Board button.
   The lighter clip titles also apply to history rows on iOS.
 - **Update Gancho on every device before you keep using sync** (macOS, iOS): JWTs,
   card numbers and secrets no longer sync, and updating one device removes the

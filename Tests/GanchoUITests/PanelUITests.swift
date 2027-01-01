@@ -559,6 +559,12 @@ extension PanelUITests {
         ).count
         XCTAssertGreaterThan(boardCount, 0)
 
+        // Boards, Filters, then out of the search field.
+        for _ in 0..<3 { app.typeKey(.tab, modifierFlags: []) }
+        XCTAssertFalse(
+            SynthesizedInput.hasKeyboardFocus(search), "Tab after Filters must leave the field")
+        search.click()
+
         app.typeKey(.tab, modifierFlags: [])
         app.typeKey(.rightArrow, modifierFlags: [])
         let selected = NSPredicate(format: "isSelected == true OR value == %@", "Selected")

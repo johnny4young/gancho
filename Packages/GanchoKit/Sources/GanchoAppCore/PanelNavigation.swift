@@ -242,7 +242,7 @@ public enum PanelNavigation {
                 handled = false
                 break
             }
-            // Tab cycles list → active board → filters → list.
+            // Tab walks list → active board → filters, then out to native focus.
             switch state.railFocus {
             case nil:
                 state.railFocus = .boards(currentBoardIndex)
@@ -250,6 +250,7 @@ public enum PanelNavigation {
                 state.railFocus = .filters
             case .filters:
                 state.railFocus = nil
+                handled = false
             }
         case .previousBoard:
             cycleBoard(by: -1)
