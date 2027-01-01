@@ -1906,7 +1906,8 @@ final class AppModel {
                     store: store,
                     syncStore: fullStore,
                     engine: syncController.engine,
-                    syncEnabled: syncController.isEnabled)
+                    syncEnabled: syncController.isEnabled,
+                    cutoffs: reuseController.deletionCutoffs)
                 reportDeletionFailure(outcome)
                 // After the COMMIT, not the intent — an undone delete must
                 // keep its Spotlight entry.

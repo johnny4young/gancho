@@ -125,6 +125,23 @@ extension IOSAppModel {
         return .seconds(2)
     }
 
+    /// How long a delete can be undone: six seconds, like the Mac, or the
+    /// value of `-ui-test-undo-window <seconds>` in a DEBUG build, so a UI
+    /// test can hold the banner on a slow runner or watch the commit.
+    static func undoWindow(
+        arguments: [String] = ProcessInfo.processInfo.arguments
+    ) -> Duration {
+        #if DEBUG
+            if let index = arguments.firstIndex(of: "-ui-test-undo-window"),
+                arguments.indices.contains(index + 1),
+                let seconds = Double(arguments[index + 1]), seconds > 0
+            {
+                return .seconds(seconds)
+            }
+        #endif
+        return .seconds(6)
+    }
+
     #if DEBUG
         /// `-ui-test-pasteboard-hints link`: the card as if a link were on the
         /// clipboard, without writing to the simulator's (synced) clipboard.
@@ -199,6 +216,22 @@ extension IOSAppModel {
         }
     }
 
+    #if DEBUG
+        /// `-seed-home-pin-limit`: with the home's pinned note, as many pins as
+        /// the free tier allows.
+        private static func pinLimitRows(now: Date) -> [(ClipItem, String)] {
+            guard ProcessInfo.processInfo.arguments.contains("-seed-home-pin-limit") else {
+                return []
+            }
+            return (1..<PinLimits.freeMaxPins).map { index in
+                let pin = ClipItem(
+                    createdAt: now.addingTimeInterval(-7_200), preview: "Pin \(index)",
+                    contentHash: "ios-home-pin-\(index)", isPinned: true)
+                return (pin, "Pin \(index)")
+            }
+        }
+    #endif
+
     /// `-seed-home-v4`: the v4 Home rows — a clip from another device, a
     /// protected clip with its stored mask and expiry, a link and a pin.
     private func seedHomeIfRequested() {
@@ -252,6 +285,7 @@ extension IOSAppModel {
                         sourceAppBundleID: "com.figma.Desktop", sourceDeviceName: "Studio Mac")
                     rows.append((coral, "#FF6B4A"))
                 }
+                rows += Self.pinLimitRows(now: now)
                 for (item, text) in rows { _ = try? await full.insert(item, content: .text(text)) }
                 // The pinned note doubles as a snippet with a keyword, for the boards home.
                 if let note = rows.first?.0 {

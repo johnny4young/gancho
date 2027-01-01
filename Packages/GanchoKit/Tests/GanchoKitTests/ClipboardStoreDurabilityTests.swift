@@ -100,6 +100,11 @@ private actor PagedOnlyStore: ClipboardStore {
         Array(rows.dropFirst(offset).prefix(limit))
     }
     func count() async throws -> Int { rows.count }
+    func delete(id: UUID, unlessSavedAfter _: Date) async throws -> Bool {
+        try await delete(id: id)
+        return true
+    }
+
     func delete(id: UUID) async throws { rows.removeAll { $0.id == id } }
     func content(for id: UUID) async throws -> ClipContent? { nil }
     func exportJSON() async throws -> Data { Data() }

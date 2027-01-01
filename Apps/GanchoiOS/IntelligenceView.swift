@@ -205,6 +205,7 @@ struct IOSIntelligenceView: View {
                     let chipContent = HStack(spacing: 4) {
                         Image(systemName: isEnabled ? "checkmark" : "xmark")
                             .font(.system(size: 9, weight: .bold))
+                            .contentTransition(.symbolEffect(.replace))
                             .accessibilityHidden(true)
                         Text(LocalizedStringKey(group.title))
                             .font(.caption2.weight(.semibold))

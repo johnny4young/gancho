@@ -15,6 +15,11 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
   copy something else first or turn the setting off. Marking a detected secret as
   not a secret also keeps it; a bare JWT has no such action. Quitting Gancho never
   clears another app's copy.
+- **Undo a delete, and feel what happened** (iOS): deleting a clip now offers
+  **Undo** for six seconds. The clip is removed, on the device and in iCloud, when
+  that time ends, when you save another clip or when you leave the app. Pinning,
+  deleting, saving with Paste and reaching a Free limit each answer with their own
+  haptic, and icons that change state swap in place.
 
 ### Changed
 
@@ -53,6 +58,8 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A clip you save again while its delete can be undone stays** (macOS): copying
+  the same content within the Undo time no longer loses it when that time ends.
 - **Typing after naming a board** (macOS): pressing Return in the panel's board
   name prompt, to create or rename a board, returns the keyboard to search.
 - **Panel keyboard focus** (macOS): clearing the search with the keyboard puts

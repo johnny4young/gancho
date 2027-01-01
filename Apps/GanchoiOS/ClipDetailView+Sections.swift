@@ -139,6 +139,7 @@ extension ClipDetailView {
     private func quietAction(_ title: LocalizedStringKey, systemImage: String) -> some View {
         Label(title, systemImage: systemImage)
             .font(.subheadline.weight(.medium))
+            .contentTransition(.symbolEffect(.replace))
             .padding(.horizontal, GanchoTokens.Spacing.sm)
             .frame(minHeight: 36)
             .ganchoChip(selected: false)
