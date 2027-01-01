@@ -16043,6 +16043,36 @@
         }
       }
     },
+    "GitLab token": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Token de GitLab"
+          }
+        }
+      }
+    },
+    "Hugging Face token": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Token de Hugging Face"
+          }
+        }
+      }
+    },
+    "Discord webhook": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Webhook de Discord"
+          }
+        }
+      }
+    },
     "Google API key": {
       "localizations": {
         "es": {
