@@ -311,7 +311,10 @@ struct PanelView: View {
                 }
             }
             .onChange(of: focus) { _, newFocus in
-                if newFocus != .search { search.endNewestFollow() }
+                guard newFocus != .search else { return }
+                search.endNewestFollow()
+                // The rail's ring answers only to the field's keys; ⇧Tab would strand it.
+                railFocus = nil
             }
             // The list reloads and replaces the peek, so focus can't stay in it.
             .onChange(of: PanelListScope(search)) {

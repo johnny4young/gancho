@@ -90,12 +90,18 @@ public struct SearchField<Leading: View, Trailing: View, Focus: Hashable>: View 
                 IconActionButton(
                     "Clear search", systemImage: "xmark.circle.fill", identifier: "search-clear"
                 ) {
-                    text = ""
+                    clear()
                 }
                 .foregroundStyle(.secondary)
             }
             trailing
         }
+    }
+
+    /// The button leaves with the text, so focus goes back where typing works.
+    private func clear() {
+        text = ""
+        focus.wrappedValue = focusValue
     }
 }
 
