@@ -70,8 +70,7 @@ final class QuickPasteUITests: XCTestCase {
     func testQuickPasteNumberKeyPastesAndDismisses() throws {
         let app = launchQuickPaste(extraArguments: [
             "-seed-sample-clips",
-            "-ui-test-paste-sink", "pasted",
-            "-telemetry-consent", "disabled"
+            "-ui-test-paste-sink", "pasted"
         ])
         defer { app.terminate() }
 

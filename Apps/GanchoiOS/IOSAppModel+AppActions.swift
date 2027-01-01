@@ -3,15 +3,6 @@ import GanchoKit
 /// Small user-triggered actions kept outside the iOS composition root. They
 /// use only the model's capability handles and observable state.
 extension IOSAppModel {
-    func requestTelemetryConsentAfterFirstValue() {
-        guard telemetryConsent == .notAsked else { return }
-        isTelemetryConsentPromptPresented = true
-    }
-
-    func completeOnboarding() {
-        recordActivationMilestone(.onboardingCompleted)
-    }
-
     /// The Privacy Center waits for its isolated UI fixture when present, then
     /// reads the same durable first-party facet production uses.
     func privateActivityReceipt() async -> PrivateActivityReceipt {

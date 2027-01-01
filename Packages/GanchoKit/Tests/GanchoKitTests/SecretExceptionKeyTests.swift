@@ -158,6 +158,91 @@ struct SecretExceptionKeyTests {
         #expect(policy.isAllowed(fullText: "other false positive"))
     }
 
+    @Test("Partial exceptions isolate downgrade builds, merge cleanly, and never mark demoted")
+    func partialExceptionsAndDowngradeSafety() throws {
+        let clip = UUID()
+        let key = try #require(SecretExceptionKey.random())
+        let fullText = "first=" + "tokA123456\nsecond=tokB123456"
+        let firstFrag = "first=" + "tokA123456"
+        let secondFrag = "second=" + "tokB123456"
+
+        var policy = SecretDetectionPolicy(exceptionKey: key)
+        // Partial exception without fragments fails closed to nil.
+        #expect(
+            policy.makeException(
+                fullText: fullText, matchedFragments: [], clipID: clip, allowsFullText: false)
+                == nil)
+
+        let partial = try #require(
+            policy.makeException(
+                fullText: fullText, matchedFragments: [firstFrag], clipID: clip,
+                allowsFullText: false))
+        #expect(!partial.allowsFullText)
+        #expect(partial.textHash.hasPrefix("partial:"))
+        policy.allow(partial)
+
+        #expect(!policy.isAllowed(fullText: fullText))
+        #expect(policy.isAllowed(fragment: firstFrag))
+        #expect(!policy.isAllowed(fragment: secondFrag))
+        #expect(!policy.wasDemoted(clipID: clip))
+
+        // Saving and loading keeps it partial.
+        var reloaded = try JSONDecoder().decode(
+            SecretDetectionPolicy.self, from: JSONEncoder().encode(policy))
+        reloaded.exceptionKey = key
+        #expect(!reloaded.wasDemoted(clipID: clip) && !reloaded.isAllowed(fullText: fullText))
+        #expect(reloaded.isAllowed(fragment: firstFrag))
+
+        // Partial -> full merges into one promoted entry without duplicating.
+        let promotion = try #require(
+            policy.makeException(
+                fullText: fullText, matchedFragments: [secondFrag], clipID: clip,
+                allowsFullText: true))
+        policy.allow(promotion)
+        #expect(policy.exceptionCount == 1)
+        #expect(policy.isAllowed(fullText: fullText))
+        #expect(policy.isAllowed(fragment: firstFrag))
+        #expect(policy.isAllowed(fragment: secondFrag))
+        #expect(policy.wasDemoted(clipID: clip))
+        #expect(!policy.exceptions[0].textHash.hasPrefix("partial:"))
+
+        // Full -> partial also merges without duplicating or downgrading allowsFullText.
+        let latePartial = try #require(
+            policy.makeException(
+                fullText: fullText, matchedFragments: ["third=" + "tokC123456"], clipID: clip,
+                allowsFullText: false))
+        policy.allow(latePartial)
+        #expect(policy.exceptionCount == 1)
+        #expect(policy.isAllowed(fullText: fullText))
+        #expect(policy.isAllowed(fragment: "third=" + "tokC123456"))
+
+        // Revoking by full text clears both full and partial entries.
+        let otherClip = UUID()
+        var partialOnly = SecretDetectionPolicy(exceptionKey: key)
+        let pOnly = try #require(
+            partialOnly.makeException(
+                fullText: fullText, matchedFragments: [firstFrag], clipID: otherClip,
+                allowsFullText: false))
+        partialOnly.allow(pOnly)
+        partialOnly.revoke(clipID: UUID(), fullText: fullText)
+        #expect(partialOnly.exceptionCount == 0)
+    }
+
+    @Test("Legacy JSON exceptions without allowsFullText decode as full-text exceptions")
+    func legacyAllowsFullTextDefaultsTrue() throws {
+        let key = try #require(SecretExceptionKey.random())
+        let value = "legacy-" + "secret-value"
+        let seed = SecretDetectionPolicy(exceptionKey: key)
+        let hash = try #require(seed.exceptionHash(of: value))
+        let json =
+            #"{"disabledGroups":[],"keyedExceptions":[{"textHash":"\#(hash)","fragmentHashes":[]}]}"#
+        var decoded = try JSONDecoder().decode(SecretDetectionPolicy.self, from: Data(json.utf8))
+        decoded.exceptionKey = key
+        #expect(decoded.exceptionCount == 1)
+        #expect(decoded.exceptions[0].allowsFullText)
+        #expect(decoded.isAllowed(fullText: value))
+    }
+
     private static func sha256Hex(_ value: String) -> String {
         SHA256.hash(data: Data(value.utf8)).map { String(format: "%02x", $0) }.joined()
     }

@@ -74,9 +74,8 @@ public struct RetentionEngine: Sendable {
                 guard let lifetime = window.lifetime else { continue }
                 partial.byKindWindow += try purge(
                     where:
-                        // swiftlint:disable:next line_length
-                        "isPinned = 0 AND isSnippet = 0 AND id NOT IN (SELECT clipID FROM clip_board) AND kind = ? AND createdAt <= ?",
-                    arguments: [kind.rawValue, now.addingTimeInterval(-lifetime)])
+                        "isPinned = 0 AND isSnippet = 0 AND id NOT IN (SELECT clipID FROM clip_board) AND kind = ? AND createdAt <= ? AND \(BareJWTLifetime.isNotRunningSQL)",
+                    arguments: [kind.rawValue, now.addingTimeInterval(-lifetime), now])
             }
 
             // 4. Global window for every kind WITHOUT an override.
@@ -84,8 +83,9 @@ public struct RetentionEngine: Sendable {
                 let overridden = policy.perKind.keys.map(\.rawValue)
                 var predicate =
                     "isPinned = 0 AND isSnippet = 0 AND id NOT IN (SELECT clipID FROM clip_board) AND createdAt <= ?"
+                    + " AND " + BareJWTLifetime.isNotRunningSQL
                 var arguments: [any DatabaseValueConvertible] = [
-                    now.addingTimeInterval(-lifetime)
+                    now.addingTimeInterval(-lifetime), now
                 ]
                 if !overridden.isEmpty {
                     let placeholders = Array(repeating: "?", count: overridden.count)

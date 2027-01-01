@@ -28,7 +28,7 @@ final class PanelKeyboardScrollUITests: XCTestCase {
                 "-open-panel-on-launch", "-use-temp-durable-store",
                 "-seed-panel-sections", "-force-free-tier", "-start-capture-paused",
                 "-opaque-panel-for-ui-test", "-place-panel-for-ui-test", "-AppleLanguages",
-                "(en)", "-suppress-storage-notice-for-ui-test", "-telemetry-consent", "disabled",
+                "(en)", "-suppress-storage-notice-for-ui-test",
                 "-panel-content-width", "720", "-panel-content-height", "460",
                 "-appearance", "light"
             ] + extraArguments

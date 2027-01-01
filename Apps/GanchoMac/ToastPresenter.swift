@@ -137,8 +137,10 @@ struct ToastUndoShortcut: View {
 @MainActor
 @Observable
 final class ToastPresenter {
-    /// The Undo of the toast on screen, which ⌘Z runs; nil once it goes away.
-    private(set) var visibleUndo: ToastAction?
+    /// The button of the toast on screen; nil once it goes away.
+    private(set) var visibleAction: ToastAction?
+    /// The Undo of the toast on screen, which ⌘Z runs.
+    var visibleUndo: ToastAction? { visibleAction?.isUndo == true ? visibleAction : nil }
     @ObservationIgnored private var panel: NSPanel?
     @ObservationIgnored private var dismissTask: Task<Void, Never>?
     @ObservationIgnored private let defaults: UserDefaults
@@ -177,7 +179,7 @@ final class ToastPresenter {
         host.layout()
         let size = host.fittingSize
 
-        visibleUndo = toast.action?.isUndo == true ? toast.action : nil
+        visibleAction = toast.action
         let panel = ensurePanel()
         panel.setContentSize(size)
         panel.contentView = host
@@ -221,7 +223,7 @@ final class ToastPresenter {
 
     func dismiss() {
         dismissTask?.cancel()
-        visibleUndo = nil
+        visibleAction = nil
         panel?.orderOut(nil)
     }
 

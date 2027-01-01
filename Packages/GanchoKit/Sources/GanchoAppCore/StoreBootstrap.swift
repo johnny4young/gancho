@@ -158,15 +158,15 @@ public enum StoreBootstrap {
                 at: directory, withIntermediateDirectories: true)
             // No access group: the throwaway store is per-launch and disposable,
             // and both shells opened it without one.
-            return Opened(
-                durable: (opener ?? throwawayOpener)(
-                    directory, configuration.throwawayIsEncrypted, nil),
-                directory: directory)
+            let store = (opener ?? throwawayOpener)(
+                directory, configuration.throwawayIsEncrypted, nil)
+            store?.startScrubbingDeletedText()
+            return Opened(durable: store, directory: directory)
         case .production:
             let directory = configuration.productionDirectory()
-            return Opened(
-                durable: (opener ?? liveOpener)(directory, true, configuration.keychainAccessGroup),
-                directory: directory)
+            let store = (opener ?? liveOpener)(directory, true, configuration.keychainAccessGroup)
+            store?.startScrubbingDeletedText()
+            return Opened(durable: store, directory: directory)
         }
     }
 }

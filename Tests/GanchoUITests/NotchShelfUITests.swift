@@ -15,7 +15,7 @@ final class NotchShelfUITests: XCTestCase {
                 "-suppress-paused-notice-for-ui-test", "-suppress-storage-notice-for-ui-test",
                 "-ui-test-paste-sink", "copy-only", "-place-panel-for-ui-test",
                 "-opaque-panel-for-ui-test", "-AppleLanguages", "(en)", "-appearance", "light",
-                "-telemetry-consent", "disabled", "-ui-test-defaults-suite",
+                "-ui-test-defaults-suite",
                 "com.johnny4young.gancho.uitests.notch-shelf.\(UUID().uuidString)"
             ]
         app.launch()

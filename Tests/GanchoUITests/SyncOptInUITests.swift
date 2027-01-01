@@ -9,7 +9,7 @@ final class SyncOptInUITests: XCTestCase {
             "-open-panel-on-launch",
             "-force-capture-active", "-force-pasteboard-access-allowed",
             "-disable-screen-share-auto-pause", "-show-sync-opt-in",
-            "-telemetry-consent", "disabled", "-AppleLanguages", "(en)"
+            "-AppleLanguages", "(en)"
         ]
         app.launch()
         defer { app.terminate() }
@@ -32,6 +32,30 @@ final class SyncOptInUITests: XCTestCase {
         decline.click()
         XCTAssertTrue(prompt.waitForNonexistence(timeout: 5))
         XCTAssertTrue(search.appears(within: 5))
+    }
+
+    @MainActor
+    func testEscapeHidesThePanelAndLeavesTheQuestionUnanswered() throws {
+        let commandToken = UUID().uuidString
+        let app = GanchoUITestApplication()
+        app.launchArguments = [
+            "-open-panel-on-launch", "-command-nonce", commandToken,
+            "-force-capture-active", "-force-pasteboard-access-allowed",
+            "-disable-screen-share-auto-pause", "-show-sync-opt-in",
+            "-AppleLanguages", "(en)"
+        ]
+        app.launch()
+        defer { app.terminate() }
+
+        let prompt = app.descendants(matching: .any)["sync-opt-in-prompt"].firstMatch
+        XCTAssertTrue(prompt.appears(within: 5))
+        app.activate()
+        try SynthesizedInput.requireForeground(app)
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(prompt.waitForNonexistence(timeout: 5))
+
+        GanchoUITestCommands.post("openPanel", token: commandToken)
+        XCTAssertTrue(prompt.appears(within: 10), "Escape must not answer the question")
     }
 
     @MainActor

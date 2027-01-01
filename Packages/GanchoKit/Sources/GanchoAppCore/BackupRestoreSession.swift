@@ -56,20 +56,23 @@ public final class BackupRestoreSession {
         }
     }
 
-    /// Runs the restore the person confirmed.
+    /// Runs the restore the person confirmed. Returns `false` when skipped
+    /// because a restore is already running.
+    @discardableResult
     public func confirm<Store: Sendable>(
         in store: Store?,
         restore: (Store) async throws -> GanchoArchive.RestoreSummary
-    ) async {
-        guard !isRunning else { return }
+    ) async -> Bool {
+        guard !isRunning else { return false }
         pending = nil
         guard let store else {
             outcome = .failed
-            return
+            return true
         }
         isRunning = true
         defer { isRunning = false }
         do { outcome = .restored(try await restore(store)) } catch { outcome = .failed }
+        return true
     }
 
     public func cancel() { pending = nil }

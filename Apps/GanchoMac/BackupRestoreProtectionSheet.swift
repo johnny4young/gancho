@@ -23,6 +23,7 @@ struct BackupRestoreProtectionSheet: View {
     let onCancel: @MainActor () -> Void
 
     @State private var selection: RestoreProtectionChoice = .restoredBoard
+    @State private var hasResponded = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -122,15 +123,25 @@ struct BackupRestoreProtectionSheet: View {
 
     private var footer: some View {
         HStack {
-            Button("Cancel") { onCancel() }
-                .keyboardShortcut(.cancelAction)
-                .accessibilityIdentifier("restore-protection-cancel")
+            Button("Cancel") {
+                guard !hasResponded else { return }
+                hasResponded = true
+                onCancel()
+            }
+            .keyboardShortcut(.cancelAction)
+            .accessibilityIdentifier("restore-protection-cancel")
             Spacer()
-            Button("Restore") { onConfirm(selection) }
-                .keyboardShortcut(.defaultAction)
-                .ganchoButtonStyle(.primary)
-                .accessibilityIdentifier("restore-protection-confirm")
+            Button("Restore") {
+                guard !hasResponded else { return }
+                hasResponded = true
+                onConfirm(selection)
+            }
+            .keyboardShortcut(.defaultAction)
+            .ganchoButtonStyle(.primary)
+            .accessibilityIdentifier("restore-protection-confirm")
         }
+        .buttonStyle(GanchoButtonStyle(.secondary))
+        .disabled(hasResponded)
         .padding(.horizontal, GanchoTokens.Spacing.md)
         .padding(.vertical, GanchoTokens.Spacing.sm)
     }

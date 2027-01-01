@@ -22,7 +22,7 @@ struct PrivacySettingsTab: View {
     @Environment(AppModel.self) private var model
     /// Outcome of the last support-bundle save. Content-free by construction:
     /// it says whether a file was written, never what went into it.
-    @State private var supportNote: String?
+    @State private var supportNote: LocalizedStringResource?
     @State private var overview = PrivacyOverview()
 
     var body: some View {
@@ -64,6 +64,11 @@ struct PrivacySettingsTab: View {
                     Text("Zoom, Teams and Screen Sharing are detected.")
                 }
                 .accessibilityIdentifier("privacy-auto-pause-screen-share")
+                Toggle(isOn: $model.preferences.autoClearExternalSecrets) {
+                    Text("Clear copied secrets from the clipboard")
+                    Text("Removes detected secrets after 60 s unless you copy something else.")
+                }
+                .accessibilityIdentifier("privacy-auto-clear-external-secrets")
                 footnote("Secrets and card numbers stay masked; revealing one takes a click.")
             }
 
@@ -101,24 +106,13 @@ struct PrivacySettingsTab: View {
             }
 
             SettingsSection("Diagnostics") {
-                Toggle(
-                    isOn: Binding(
-                        get: { model.telemetryConsent == .enabled },
-                        set: { model.setTelemetryConsent($0 ? .enabled : .disabled) })
-                ) {
-                    Text("Share anonymous usage diagnostics")
-                    Text(
-                        "Counts and broad buckets only — never clipboard content, titles, searches or source-app names."
-                    )
-                }
-                .accessibilityIdentifier("telemetry-consent-toggle")
                 HStack {
                     Button("Save support bundle…") { saveSupportBundle() }
                         .accessibilityIdentifier("privacy-save-support-bundle")
                     footnote("Versions, settings and counters — never clipboard content.")
                 }
                 if let supportNote {
-                    Text(verbatim: supportNote)
+                    Text(supportNote)
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                         .accessibilityIdentifier("support-bundle-note")
@@ -172,6 +166,7 @@ private struct PrivateModeRowStatus: View {
         }
         .onReceive(
             NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)
+                .receive(on: DispatchQueue.main)
         ) { _ in
             shortcut = KeyboardShortcuts.getShortcut(for: .togglePrivateMode)
         }
@@ -193,19 +188,18 @@ extension PrivacySettingsTab {
                     as? String ?? "dev",
                 osVersion: ProcessInfo.processInfo.operatingSystemVersionString,
                 settings: model.settingsSnapshot(),
-                statistics: stats,
-                telemetryCounts: [:])
+                statistics: stats)
             // This is the path a user reaches BECAUSE something already went
             // wrong. Failing it silently leaves them with nothing to send and
             // no idea why.
             do {
                 try bundle.encoded().write(to: url, options: .atomic)
-                supportNote = String(localized: "Support bundle saved.")
+                supportNote = "Support bundle saved."
             } catch {
-                supportNote = String(localized: "That support bundle couldn’t be saved.")
+                supportNote = "That support bundle couldn’t be saved."
                 model.diagnostics.record(
-                    String(localized: "Support"),
-                    String(localized: "A support bundle couldn’t be saved."))
+                    AppLanguage.localizedString("Support"),
+                    AppLanguage.localizedString("A support bundle couldn’t be saved."))
             }
         }
     }

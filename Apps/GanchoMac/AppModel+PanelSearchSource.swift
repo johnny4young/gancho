@@ -40,9 +40,6 @@ extension AppModel: PanelSearchSource {
     func searchOutcome(_ query: ClipSearchQuery, limit: Int) async -> ClipListSearchOutcome {
         guard !Task.isCancelled else { return .cancelled }
         guard let fullStore else { return .success([]) }
-        if !query.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            recordActivationMilestone(.firstSearch)
-        }
         return await .read(from: fullStore, query: query, limit: limit)
     }
 
