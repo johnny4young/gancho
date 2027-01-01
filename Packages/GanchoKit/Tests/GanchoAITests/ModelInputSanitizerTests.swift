@@ -174,4 +174,18 @@ struct ModelInputSanitizerTests {
             #expect(ModelInputSanitizer.sanitized(text) == text, "must survive: \(text)")
         }
     }
+
+    @Test(
+        "Redacts a secret an invisible scalar separates from the next word",
+        arguments: [
+            ("key AKIAIOSFODNN7EXAMPLE\u{200B}Copy it", "AKIAIOSFODNN7EXAMPLE"),
+            ("key\u{200B}AKIA\u{200B}IOSFODNN7EXAMPLE saved", "IOSFODNN7EXAMPLE"),
+            ("tok ghp_" + "abcdefghijklmnopqrstuvwxyz0123456789\u{200B}_note", "ghp_"),
+            ("note\u{200B}password: hunter2hunter", "hunter2hunter"),
+            ("Card 4111 1111 1111 1111\u{200B}12/27 ok", "4111"),
+            ("Card\u{200B}4111\u{200B} 1111 1111 1111 ok", "1111")
+        ])
+    func secretGluedToAWord(text: String, secret: String) {
+        #expect(!ModelInputSanitizer.sanitized(text).contains(secret))
+    }
 }

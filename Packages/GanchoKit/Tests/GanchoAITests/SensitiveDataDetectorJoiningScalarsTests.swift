@@ -67,8 +67,10 @@ struct SensitiveDataDetectorJoiningScalarsTests {
         var allowClean = try policyWithKey()
         allowClean.allow(fullText: "other", matchedFragments: [clean])
         #expect(detector.detect(clean, policy: allowClean) == nil)
-        for text in [split, "\(clean)\u{200D}", "\(clean)\u{0301}", " \u{3164}\(clean)"] {
-            #expect(detector.detect(text, policy: allowClean) == .awsAccessKey, "\(text)")
+        #expect(detector.detect(split, policy: allowClean) == .awsAccessKey)
+        for text in ["\(clean)\u{200D}", "\(clean)\u{0301}", " \u{3164}\(clean)"] {
+            #expect(detector.detect(text) == .awsAccessKey, "\(text)")
+            #expect(detector.detect(text, policy: allowClean) == nil, "\(text)")
         }
 
         var allowSplit = try policyWithKey()
@@ -87,6 +89,32 @@ struct SensitiveDataDetectorJoiningScalarsTests {
         var allowPassword = try policyWithKey()
         allowPassword.allow(fullText: "other", matchedFragments: [passwordFragment])
         #expect(detector.detect("⚠️\(passwordFragment)", policy: allowPassword) == nil)
+    }
+
+    @Test(
+        "Finds a secret an invisible scalar separates from the next word",
+        arguments: [
+            "Access key AKIAIOSFODNN7EXAMPLE\u{200B}Copy and save it",
+            "Access key\u{200B}AKIAIOSFODNN7EXAMPLE saved",
+            "Access key\u{200B}AKIA\u{200B}IOSFODNN7EXAMPLE saved",
+            "Access key AKIA\u{200B}IOSFODNN7EXAMPLE\u{200B}Copy and save it"
+        ])
+    func secretGluedToAWord(text: String) {
+        #expect(detector.detect(text) == .awsAccessKey)
+    }
+
+    @Test("Glued text without a dropped scalar at the edge stays clean")
+    func gluedWithoutGap() {
+        #expect(detector.detect("xAKIAIOSFODNN7EXAMPLE caf\u{65}\u{0301}") == nil)
+        #expect(detector.detect("AKIAIOSFODNN7EXAMPLEx \u{200B}") == nil)
+    }
+
+    @Test(
+        "A decomposed accented word is not a random password",
+        arguments: ["InformeTécnicoWebGLyDockerK8s", "PresupuestoJardínZonaNorte2026vF"])
+    func decomposedWords(word: String) {
+        #expect(detector.detect(word.precomposedStringWithCanonicalMapping) == nil)
+        #expect(detector.detect(word.decomposedStringWithCanonicalMapping) == nil)
     }
 
     @Test("A raw match next to a stripped scalar is reported once")

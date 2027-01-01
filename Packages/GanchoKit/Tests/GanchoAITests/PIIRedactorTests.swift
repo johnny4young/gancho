@@ -84,4 +84,20 @@ struct PIIRedactorTests {
         let out = PIIRedactor.redact("415-555-0123 ext 4111\u{200B} 1111 1111 1111 done")
         #expect(out == "[phone] done")
     }
+
+    @Test(
+        "Redacts personal data split by or glued to an invisible scalar",
+        arguments: [
+            ("mail jane\u{200B}.doe@example.com now", "mail [email] now"),
+            ("mail jane.doe\u{200B}@example.com now", "mail [email] now"),
+            ("call 415\u{200B}-555-0123 now", "call [phone] now"),
+            ("Card\u{200B}4111\u{200B} 1111 1111 1111 ok", "Card\u{200B}[card] ok"),
+            ("Card 4111 1111 1111 1111\u{200B}12/27 ok", "Card [card]\u{200B}12/27 ok"),
+            ("SSN\u{200B}123\u{200B}-45-6789 ok", "SSN\u{200B}[ssn] ok"),
+            ("SSN 123-45-6789\u{200B}issued", "SSN [ssn]\u{200B}issued"),
+            ("SSN 123\u{7F}-45-6789 ok", "SSN [ssn] ok")
+        ])
+    func invisibleScalars(text: String, expected: String) {
+        #expect(PIIRedactor.redact(text) == expected)
+    }
 }

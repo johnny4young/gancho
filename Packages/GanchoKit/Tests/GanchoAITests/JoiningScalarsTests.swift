@@ -29,6 +29,16 @@ struct JoiningScalarsTests {
         }
     }
 
+    @Test("Control characters are stripped, line breaks and tabs are not")
+    func controls() {
+        for scalar in ["\u{00}", "\u{08}", "\u{1F}", "\u{7F}", "\u{9F}"] {
+            #expect(JoiningScalars.strip(from: "a\(scalar)b")?.text == "ab")
+        }
+        for scalar in ["\t", "\n", "\r", "\u{0B}", "\u{0C}", "\u{85}", "\u{2028}"] {
+            #expect(JoiningScalars.strip(from: "a\(scalar)b") == nil)
+        }
+    }
+
     @Test("Maps a match back to its raw span past emoji, ZWJ sequences and marks")
     func mapsRawRanges() throws {
         let raw = "👨‍👩‍👧‍👦 cafe\u{0301} AKIA\u{200B}IOSFODNN7EXAMPLE\u{0301} 😀"
