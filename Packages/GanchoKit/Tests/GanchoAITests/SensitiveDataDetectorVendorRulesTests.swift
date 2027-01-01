@@ -43,6 +43,11 @@ struct SensitiveDataDetectorVendorRulesTests {
         ("gl" + "soat-a1B2c3D4e5F6g7H8i9J0", .gitlabToken),
         ("gl" + "imt-a1B2c3D4e5F6g7H8i9J0", .gitlabToken),
         ("gl" + "agent-a1B2c3D4e5F6g7H8i9J0", .gitlabToken),
+        ("gl" + "rtr-a1B2c3D4e5F6g7H8i9J0", .gitlabToken),
+        ("gl" + "jsrt-a1B2c3D4e5F6g7H8i9J0", .gitlabToken),
+        ("gl" + "wt-a1B2c3D4e5F6g7H8i9J0", .gitlabToken),
+        ("gl" + "ffct-a1B2c3D4e5F6g7H8i9J0", .gitlabToken),
+        ("gl" + "hcat-a1B2c3D4e5F6g7H8i9J0", .gitlabToken),
         // GitLab tokens starting with placeholder-like words followed by random credential chars.
         ("gl" + "pat-Example9xK2mP7qR4tV8wZ1aB3", .gitlabToken),
         ("gl" + "pat-your_a1b2c3d4e5f6g7h8i9j0", .gitlabToken),
@@ -52,6 +57,13 @@ struct SensitiveDataDetectorVendorRulesTests {
         ("e\u{0301}" + "gl" + "pat-a1B2c3D4e5F6g7H8i9J0", .gitlabToken),
         // GitLab 17+ routable token format.
         ("gl" + "pat-a1B2c3D4e5F6g7H8i9J0.01.9a8b7c6d", .gitlabToken),
+        // Glued to a JSON escape or a percent escape.
+        (#"{"body":"Your new token:\n"# + "gl" + #"pat-a1B2c3D4e5F6g7H8i9J0"}"#, .gitlabToken),
+        ("oauth2%3A" + "gl" + "pat-a1B2c3D4e5F6g7H8i9J0%40gitlab.com", .gitlabToken),
+        (
+            #"{"body":"Token:\t"# + "hf" + #"_AbCdEfGhIjKlMnOpQrStUvWxYz01234567"}"#,
+            .huggingFaceToken
+        ),
         // Hugging Face tokens (34+ alphanumeric chars, letters-only, mixed, embedded).
         ("hf" + "_AbCdEfGhIjKlMnOpQrStUvWxYzAbCdEfGh", .huggingFaceToken),
         ("hf" + "_AbCdEfGhIjKlMnOpQrStUvWxYz01234567", .huggingFaceToken),
@@ -91,6 +103,32 @@ struct SensitiveDataDetectorVendorRulesTests {
             "discord." + "com/api/webhooks/123456789012345678/"
                 + "AbCdEfGhIjKlMnOpQrStUvWxYz0123456789",
             .discordWebhookURL
+        ),
+        (
+            #"{"url":"https:\/\/discord."# + #"com\/api\/webhooks\/123456789012345678\/"#
+                + #"AbCdEfGhIjKlMnOpQrStUvWxYz0123456789"}"#,
+            .discordWebhookURL
+        ),
+        (
+            #"{"msg":"Webhook:\ndiscord."# + "com/api/webhooks/123456789012345678/"
+                + #"AbCdEfGhIjKlMnOpQrStUvWxYz0123456789"}"#,
+            .discordWebhookURL
+        ),
+        // Slack webhooks glued to an escape or written with JSON-escaped slashes.
+        (
+            #"{"msg":"Webhook:\nhooks.slack."#
+                + #"com/services/T12345678/B12345678/XXXXXXXXXXXXXXXXXXXXXXXX"}"#,
+            .slackWebhookURL
+        ),
+        (
+            "https%3A%2F%2Fhooks.slack."
+                + "com/services/T12345678/B12345678/XXXXXXXXXXXXXXXXXXXXXXXX",
+            .slackWebhookURL
+        ),
+        (
+            #"{"url":"https:\/\/hooks.slack."#
+                + #"com\/services\/T12345678\/B12345678\/XXXXXXXXXXXXXXXXXXXXXXXX"}"#,
+            .slackWebhookURL
         ),
         // Slack workflow and trigger webhooks (plus mixed-case host).
         (
@@ -164,6 +202,9 @@ struct SensitiveDataDetectorVendorRulesTests {
         "gl" + "agent-kubernetes-deployment-prod",
         "kubectl get pods -n " + "gl" + "agent-production-cluster-v2",
         "gl" + "rt-runner-configuration-manager.yaml",
+        "gl" + "agent-k8s-production-cluster",
+        "gl" + "dt-production-v1beta1-config",
+        "kubectl logs " + "gl" + "rt-runner-7d9f8b6c5d-x2k4p",
         "hf" + "_hub_download(repo_id='org/model')",
         "hf" + "_short",
         "hf" + "_exampleplaceholder" + String(repeating: "0", count: 16),
@@ -255,6 +296,8 @@ struct SensitiveDataDetectorVendorRulesTests {
         let body = String(repeating: "a1B2", count: 250_000)
         let webhook = "com/api/webhooks/123456789012345678/"
         #expect(detector.detect("gl" + "pat-" + body) == .gitlabToken)
+        let dotted = "gl" + "pat-a1B2c3D4e5F6g7H8i9J0" + String(repeating: ".a", count: 1_000_000)
+        #expect(detector.detect(dotted) == .gitlabToken)
         #expect(detector.detect("hf" + "_" + body) == .huggingFaceToken)
         #expect(detector.detect("discord." + webhook + body) == .discordWebhookURL)
     }

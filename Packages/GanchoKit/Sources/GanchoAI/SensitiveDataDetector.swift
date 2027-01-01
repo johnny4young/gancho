@@ -237,11 +237,11 @@ extension SensitiveDataDetector {
     // post to the workspace, so the URL itself is the credential. Host matching
     // is case-insensitive while path segments stay case-sensitive.
     private static let slackWebhookPattern = compile(
-        #"(?<![A-Za-z0-9+.-])(?i:hooks\.slack\.com)(?::[0-9]{1,5})?/"#
-            + #"(?:services/T[0-9A-Z]{5}[0-9A-Z]*/B[0-9A-Z]{5}[0-9A-Z]*/"#
-            + #"[0-9A-Za-z]{10}[0-9A-Za-z]*"#
-            + #"|(?:workflows|triggers)/T[0-9A-Z]{5}[0-9A-Z]*/"#
-            + #"(?:[0-9A-Z]+/){1,2}[0-9A-Za-z]{20}[0-9A-Za-z]*)"#
+        webhookHostStart + #"(?i:hooks\.slack\.com)(?::[0-9]{1,5})?"# + webhookSlash
+            + "(?:services" + webhookSlash + "T[0-9A-Z]{5}[0-9A-Z]*" + webhookSlash
+            + "B[0-9A-Z]{5}[0-9A-Z]*" + webhookSlash + "[0-9A-Za-z]{10}[0-9A-Za-z]*"
+            + "|(?:workflows|triggers)" + webhookSlash + "T[0-9A-Z]{5}[0-9A-Z]*" + webhookSlash
+            + "(?:[0-9A-Z]+" + webhookSlash + "){1,2}[0-9A-Za-z]{20}[0-9A-Za-z]*)"
     )
     // Google API key: fixed AIza prefix + 35 URL-safe chars.
     private static let googleAPIKeyPattern = compile(

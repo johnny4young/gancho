@@ -3,31 +3,43 @@ import Foundation
 // MARK: - Vendor secret rules (GitLab, Hugging Face, Discord webhooks)
 
 extension SensitiveDataDetector {
-    // `{n}` + `*` rather than `{n,}`: ICU exhausts its stack on a long `{n,}` run and reports no match.
-    // ASCII non-alnum lookarounds avoid `\b` treating `_` and combining marks as word characters.
+    /// A literal `\n` or `%3A` ends in a letter or digit but still starts a new token.
+    private static let afterEscape = #"(?<=\\[nrt]|%[0-9A-Fa-f]{2})"#
+    /// ASCII lookaround: `\b` treats `_` and combining marks as word characters.
+    private static let tokenStart = "(?:(?<![A-Za-z0-9])|\(afterEscape))"
+    /// Keeps `evil-hooks.slack.com` and `sub.discord.com` out.
+    static let webhookHostStart = "(?:(?<![A-Za-z0-9+.-])|\(afterEscape))"
+    /// JSON may escape `/` as `\/`.
+    static let webhookSlash = #"\\?/"#
+
+    // `{n}` + `*` rather than `{n,}`, and a capped dotted suffix (routable tokens use two
+    // parts): ICU exhausts its stack on a long run of either and reports no match.
     private static let gitlabTokenPattern = compile(
-        #"(?<![A-Za-z0-9])gl(?:pat|dt|rt|cbt|ptt|ft|oas|soat|imt|agent)-"#
-            + #"[A-Za-z0-9_-]{20}[A-Za-z0-9_-]*(?:\.[0-9A-Za-z_-]+)*"#
+        tokenStart
+            + "gl(?:pat|dt|rtr?|cbt|jsrt|ptt|ft|oas|soat|imt|agent|wt|ffct|hcat)-"
+            + #"[A-Za-z0-9_-]{20}[A-Za-z0-9_-]*(?:\.[0-9A-Za-z_-]+){0,4}"#
     )
     private static let huggingFaceTokenPattern = compile(
-        #"(?<![A-Za-z0-9])hf_[A-Za-z0-9]{34}[A-Za-z0-9]*"#)
+        tokenStart + "hf_[A-Za-z0-9]{34}[A-Za-z0-9]*")
     // Match from the host onward so `matchedFragment` stays scheme-invariant across
     // `https://`, `http://`, and bare webhook forms.
     private static let discordWebhookPattern = compile(
-        #"(?i)(?<![A-Za-z0-9+.-])(?:(?:ptb|canary)\.)?discord(?:app)?\.com(?::[0-9]{1,5})?"#
-            + #"/api/(?:v[0-9]{1,2}/)?webhooks/[0-9]{16}[0-9]*/[A-Za-z0-9_-]{32}[A-Za-z0-9_-]*"#
+        "(?i)" + webhookHostStart + #"(?:(?:ptb|canary)\.)?discord(?:app)?\.com(?::[0-9]{1,5})?"#
+            + webhookSlash + "api" + webhookSlash + "(?:v[0-9]{1,2}" + webhookSlash + ")?"
+            + "webhooks" + webhookSlash + "[0-9]{16}[0-9]*" + webhookSlash
+            + "[A-Za-z0-9_-]{32}[A-Za-z0-9_-]*"
     )
 
     static func gitlabTokenMatches(in text: String) -> [String] {
         // Judge only the pre-dot base so a suffix (`.txt`, `.01`) cannot hide a placeholder.
         allMatches(of: gitlabTokenPattern, in: text).filter { match in
-            !isPlainWords(match.drop { $0 != "-" }.prefix { $0 != "." })
+            !isNameLike(match.drop { $0 != "-" }.prefix { $0 != "." })
         }
     }
 
     static func huggingFaceTokenMatches(in text: String) -> [String] {
         allMatches(of: huggingFaceTokenPattern, in: text).filter { match in
-            !isPlainWords(match.drop { $0 != "_" })
+            !isNameLike(match.drop { $0 != "_" })
         }
     }
 
@@ -35,17 +47,23 @@ extension SensitiveDataDetector {
         allMatches(of: discordWebhookPattern, in: text)
     }
 
-    /// Placeholders and resource names (`-your-token-here`, `-prod-cluster-v2`,
-    /// `_placeholder0000`) are words with optional trailing digits; a random body almost never is.
+    /// Placeholders and resource names (`-your-token-here`, `-k8s-prod-7d9f8b6c5d`) are
+    /// plain words, or short single-case segments. A random body is almost never either.
     /// One unpadded run stays a token, so an all-lowercase secret is never dropped.
-    private static func isPlainWords(_ body: Substring) -> Bool {
-        let words = body.split { $0 == "-" || $0 == "_" }
-        guard words.count > 1 || body.hasSuffix("0000") else { return false }
-        return words.allSatisfy { word in
-            let letters = word.prefix(while: \.isLetter)
-            return word.dropFirst(letters.count).allSatisfy(\.isNumber)
-                && (letters.dropFirst().allSatisfy(\.isLowercase)
-                    || letters.allSatisfy(\.isUppercase))
-        }
+    private static func isNameLike(_ body: Substring) -> Bool {
+        let segments = body.split { $0 == "-" || $0 == "_" }
+        guard segments.count > 1 || body.hasSuffix("0000") else { return false }
+        if segments.allSatisfy(isPlainWord) { return true }
+        let isMixedCase =
+            body.contains(where: \.isUppercase) && body.contains(where: \.isLowercase)
+        return segments.count > 1 && !isMixedCase && segments.allSatisfy { $0.count < 16 }
+    }
+
+    /// Letters in one case (or capitalized), then optional digits: `prod`, `v2`, `here0000`.
+    private static func isPlainWord(_ word: Substring) -> Bool {
+        let letters = word.prefix(while: \.isLetter)
+        return word.dropFirst(letters.count).allSatisfy(\.isNumber)
+            && (letters.dropFirst().allSatisfy(\.isLowercase)
+                || letters.allSatisfy(\.isUppercase))
     }
 }
