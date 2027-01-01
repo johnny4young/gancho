@@ -27,7 +27,10 @@ struct MigrationImportView: View {
             Divider()
             footer
         }
-        .frame(width: 520, height: 430)
+        // A fixed height cuts off header and footer when longer copy wraps.
+        .frame(width: 520)
+        .frame(minHeight: 430)
+        .fixedSize(horizontal: false, vertical: true)
         .background(Color(nsColor: .windowBackgroundColor))
         .task { applyUITestSeedIfRequested() }
         .onExitCommand {
