@@ -27,8 +27,10 @@ extension GanchoTokens {
         /// A translucent resting fill for chips, key caps and tiles, on any
         /// surface. `surface(.control)` is the opaque level controls sit on.
         public static let controlFill = ColorPair.controlFill.color
-        /// The selected row, tab, chip or pill. Selection is never the accent.
+        /// Selected row, tab, chip or pill. Selection is never the accent.
         public static let selectionWash = ColorPair.selection.color
+        /// Soft warm wash behind matched search substrings in clip rows.
+        public static let matchHighlight = ColorPair.matchHighlight.color
         /// Primary text and glyphs, and the fill of an inverse surface.
         public static let ink = ColorPair.ink.color
         /// Secondary text, links and quiet glyphs.
@@ -209,16 +211,13 @@ extension GanchoTokens {
             }
         }
 
-        /// `source` in ink with the tonal tints; keywords are ink in a heavier
-        /// weight. Callers own any size cap.
+        /// `source` in ink with the tonal tints. Callers own any size cap.
         public static func tonal(_ source: String) -> AttributedString {
             var attributed = AttributedString(source)
             attributed.foregroundColor = Palette.ink
             styleTokens(of: source, in: &attributed) { run, kind in
                 if let tint = tonalTriples(for: kind) {
                     run.foregroundColor = ColorPair(light: tint.light, dark: tint.dark).color
-                } else {
-                    run.inlinePresentationIntent = .stronglyEmphasized
                 }
             }
             return attributed
@@ -393,6 +392,10 @@ extension GanchoTokens {
         static let selection = ColorPair(
             light: graphite, dark: white, lightAlpha: 0.07, darkAlpha: 0.09,
             highContrastLightAlpha: 0.16, highContrastDarkAlpha: 0.18)
+        static let matchHighlight = ColorPair(
+            light: (0xF2, 0xCC, 0x3A), dark: (0xC9, 0xA2, 0x24),
+            lightAlpha: 0.30, darkAlpha: 0.28,
+            highContrastLightAlpha: 0.45, highContrastDarkAlpha: 0.34)
         static let hairline = ColorPair(
             light: graphite, dark: white, lightAlpha: 0.10, darkAlpha: 0.085,
             highContrastLightAlpha: 0.46, highContrastDarkAlpha: 0.38)

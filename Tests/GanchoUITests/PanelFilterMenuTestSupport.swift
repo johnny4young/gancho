@@ -1,7 +1,7 @@
 import XCTest
 
 extension XCUIApplication {
-    /// Opens the single toolbar filter dropdown (`All types ▾`) and clicks a top-level item.
+    /// Opens the custom toolbar filter popover (`All types ▾`) and clicks an item.
     @MainActor
     func selectFilterMenuItem(
         _ identifier: String,
@@ -13,9 +13,9 @@ extension XCUIApplication {
         XCTAssertTrue(
             menu.appears(within: timeout), "panel-filter-menu missing", file: file, line: line)
         menu.click()
-        let item = menuItems[identifier].firstMatch
+        let item = filterPopoverControl(identifier)
         XCTAssertTrue(
-            item.appears(within: 5), "filter menu item '\(identifier)' missing", file: file,
+            item.appears(within: 5), "filter popover item '\(identifier)' missing", file: file,
             line: line)
         item.click()
     }
@@ -33,10 +33,16 @@ extension XCUIApplication {
             throw XCTSkip("panel-filter-menu is not reachable on this runner")
         }
         menu.click()
-        let item = menuItems[identifier].firstMatch
+        let item = filterPopoverControl(identifier)
         XCTAssertTrue(
             item.appears(within: 5), "source app item '\(identifier)' missing", file: file,
             line: line)
         item.click()
+    }
+
+    @MainActor
+    private func filterPopoverControl(_ identifier: String) -> XCUIElement {
+        let button = buttons[identifier].firstMatch
+        return button.exists ? button : descendants(matching: .any)[identifier].firstMatch
     }
 }

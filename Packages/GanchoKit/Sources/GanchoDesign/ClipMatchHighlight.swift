@@ -69,7 +69,7 @@ public enum ClipMatchHighlight {
         }
     }
 
-    /// `text` with every match in ink, emphasised and underlined; its other
+    /// `text` with every match on a soft highlight wash in ink; its other
     /// attributes are kept.
     public static func marked(_ text: AttributedString, match: ClipMatch) -> AttributedString {
         let plain = String(text.characters)
@@ -80,9 +80,7 @@ public enum ClipMatchHighlight {
             let lo = marked.index(marked.startIndex, offsetByCharacters: lower)
             let hi = marked.index(lo, offsetByCharacters: length)
             marked[lo..<hi].foregroundColor = GanchoTokens.Palette.ink
-            marked[lo..<hi].inlinePresentationIntent = .stronglyEmphasized
-            marked[lo..<hi].underlineStyle = Text.LineStyle(
-                pattern: .solid, color: GanchoTokens.Palette.ink3)
+            marked[lo..<hi].backgroundColor = GanchoTokens.Palette.matchHighlight
         }
         return marked
     }

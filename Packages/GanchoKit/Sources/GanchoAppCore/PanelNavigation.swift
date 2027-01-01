@@ -1,10 +1,13 @@
 import Foundation
 
-/// When the keyboard is "up" in the board rail above the list: which tab is
-/// focused. ↑ from the first list row enters `.boards`, ←→ move across boards,
-/// Space/Enter toggles. `nil` means the keyboard is in the list.
+/// When the keyboard is "up" in the toolbar above the list: which control is
+/// focused. ↑ from the first list row (or Tab) enters `.boards`, ←→ step
+/// across boards (auto-activating each), `+` (`.newBoard`), and `.filters`.
+/// `nil` means the keyboard is in the list.
 public enum RailFocus: Hashable, Sendable {
     case boards(Int)  // 0 = "All clips", 1…n = boards[i-1]
+    case newBoard  // the "+" button at the end of the board rail
+    case filters  // the filter dropdown trigger on the trailing edge
 }
 
 /// The mutable navigation state the reducer reads and rewrites. It spans the
@@ -50,29 +53,31 @@ public struct PanelNavigationContext: Sendable {
 }
 
 /// The keys the panel's list/rail navigation reacts to. `toggle` is Space/Enter
-/// on a focused rail chip.
+/// on a focused rail control.
 public enum PanelNavigationKey: Sendable {
     case up, down, left, right, toggle
+    case focusRail
+    case previousBoard
+    case nextBoard
 }
 
-/// The reducer's output: the next state plus the two effects the shell still has
-/// to run (they can't be pure) — moving SwiftUI focus into the peek, and pulling
-/// the next page when the cursor nears the end. `handled == false` maps to
-/// `KeyPress.Result.ignored` so the key can propagate.
+/// The reducer's output: the next state plus the effects the shell still has
+/// to run (they can't be pure) — moving SwiftUI focus into the peek, pulling
+/// the next page when the cursor nears the end, or opening the New Board /
+/// Filters UI. `handled == false` maps to `KeyPress.Result.ignored`.
 public struct PanelNavigationResult: Equatable, Sendable {
     public var state: PanelNavigationState
     public var handled: Bool
     public var focusPeek: Bool
     public var loadMoreAt: Int?
+    public var openNewBoard: Bool = false
+    public var openFilters: Bool = false
 }
 
 // Keep the keyboard state machine in one reducer so wrap-around, rail, and peek
 // focus transitions stay auditable together.
 // swiftlint:disable cyclomatic_complexity function_body_length
-/// Pure list/rail keyboard navigation for the macOS history panel. Extracted
-/// verbatim from `PanelView`'s `move`/`navigate*`/`toggleFocusedRail` methods so
-/// the movement rules (wrap-around, rail entry/exit, chip toggling) can be unit
-/// tested without a running app.
+/// Pure list/rail keyboard navigation for the macOS history panel.
 public enum PanelNavigation {
     public static func reduce(
         _ key: PanelNavigationKey,
@@ -84,6 +89,8 @@ public enum PanelNavigation {
         var handled = true
         var focusPeek = false
         var loadMoreAt: Int?
+        var openNewBoard = false
+        var openFilters = false
 
         // Always consume arrows so focus never leaves the search field — with no
         // results there is simply nothing to move (Spotlight behavior).
@@ -94,11 +101,29 @@ public enum PanelNavigation {
             // Arrowing down toward the end pulls the next page ahead of the cursor.
             if delta > 0 { loadMoreAt = state.selectedIndex }
         }
+
         // 0 = "All clips"; otherwise the selected board's slot (1-based).
         let currentBoardIndex: Int = {
             guard let id = state.selectedBoardID else { return 0 }
             return context.boardIDs.firstIndex(of: id).map { $0 + 1 } ?? 0
         }()
+
+        func activateBoard(at slot: Int) {
+            state.selectedBoardID =
+                slot == 0
+                ? nil
+                : (context.boardIDs.indices.contains(slot - 1) ? context.boardIDs[slot - 1] : nil)
+            state.selectedIndex = 0
+        }
+
+        func cycleBoard(by delta: Int) {
+            let total = context.boardIDs.count + 1
+            let next = (currentBoardIndex + delta + total) % total
+            activateBoard(at: next)
+            if case .boards = state.railFocus {
+                state.railFocus = .boards(next)
+            }
+        }
 
         switch key {
         case .up:
@@ -114,11 +139,11 @@ public enum PanelNavigation {
                 } else {
                     state.railFocus = .boards(currentBoardIndex)
                 }
-            case .boards:
+            case .boards, .newBoard, .filters:
                 break  // top of the stack
             }
         case .down:
-            // ↓: boards → back into the list. In the gallery ↓ moves a
+            // ↓: toolbar → back into the list. In the gallery ↓ moves a
             // row of cards: onto a shorter last row it lands on its last card,
             // and from the last row it wraps to the top of the same column.
             switch state.railFocus {
@@ -134,15 +159,25 @@ public enum PanelNavigation {
                     state.selectedIndex = min(
                         state.selectedIndex % context.columns, max(0, context.rowCount - 1))
                 }
-            case .boards:
+            case .boards, .newBoard, .filters:
                 state.railFocus = nil
                 state.selectedIndex = 0
             }
         case .left:
-            // ← moves within the board rail; in the list it is the search
-            // cursor; in the gallery it steps to the card on the left.
+            // ← walks left through filters → + → boards (auto-activating each).
             switch state.railFocus {
-            case .boards(let i): state.railFocus = .boards(max(0, i - 1))
+            case .boards(let i):
+                if i > 0 {
+                    let next = i - 1
+                    state.railFocus = .boards(next)
+                    activateBoard(at: next)
+                }
+            case .newBoard:
+                let last = context.boardIDs.count
+                state.railFocus = .boards(last)
+                activateBoard(at: last)
+            case .filters:
+                state.railFocus = .newBoard
             case nil:
                 if context.columns > 1, state.selectedIndex % context.columns > 0 {
                     state.selectedIndex -= 1
@@ -151,11 +186,20 @@ public enum PanelNavigation {
                 }
             }
         case .right:
-            // → moves within the board rail; in the list it hands off to the
-            // peek; in the gallery it steps right until the row ends, then the peek.
+            // → walks right through boards (auto-activating each) → + → filters.
             switch state.railFocus {
             case .boards(let i):
-                state.railFocus = .boards(min(context.boardIDs.count, i + 1))
+                if i < context.boardIDs.count {
+                    let next = i + 1
+                    state.railFocus = .boards(next)
+                    activateBoard(at: next)
+                } else {
+                    state.railFocus = .newBoard
+                }
+            case .newBoard:
+                state.railFocus = .filters
+            case .filters:
+                break
             case nil:
                 let next = state.selectedIndex + 1
                 if context.columns > 1, !next.isMultiple(of: context.columns),
@@ -169,22 +213,37 @@ public enum PanelNavigation {
                 }
             }
         case .toggle:
-            // Space / Enter on a focused board tab: select it, or deselect (back
-            // to All) if it is already active. Not in a rail → not handled.
+            // Space / Enter on a board drops into its clips without deselecting;
+            // on "+" or Filters it opens that control.
             switch state.railFocus {
             case .boards(let i):
-                if i == 0 {
-                    state.selectedBoardID = nil
-                } else if context.boardIDs.indices.contains(i - 1) {
-                    let boardID = context.boardIDs[i - 1]
-                    state.selectedBoardID = (state.selectedBoardID == boardID) ? nil : boardID
-                }
+                activateBoard(at: i)
+                state.railFocus = nil
+            case .newBoard:
+                openNewBoard = true
+            case .filters:
+                openFilters = true
             case nil:
                 handled = false
             }
+        case .focusRail:
+            // Tab cycles list → active board → filters → list.
+            switch state.railFocus {
+            case nil:
+                state.railFocus = .boards(currentBoardIndex)
+            case .boards, .newBoard:
+                state.railFocus = .filters
+            case .filters:
+                state.railFocus = nil
+            }
+        case .previousBoard:
+            cycleBoard(by: -1)
+        case .nextBoard:
+            cycleBoard(by: 1)
         }
 
         return PanelNavigationResult(
-            state: state, handled: handled, focusPeek: focusPeek, loadMoreAt: loadMoreAt)
+            state: state, handled: handled, focusPeek: focusPeek, loadMoreAt: loadMoreAt,
+            openNewBoard: openNewBoard, openFilters: openFilters)
     }
 }

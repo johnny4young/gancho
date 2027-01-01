@@ -209,6 +209,7 @@ public struct ClipCard: View {
     static let tileBase: CGFloat = isTouchRow ? 40 : 28
     static let compactTileBase: CGFloat = 16
     @Environment(\.panelTypeScale) var typeScale
+    @Environment(\.panelContentFont) private var contentFont
     var compactContentHeight: CGFloat { Self.compactTileBase * typeScale }
     private var tileSize: CGFloat {
         (density == .compact ? Self.compactTileBase : baseTileSize) * typeScale
@@ -394,9 +395,9 @@ public struct ClipCard: View {
     @ViewBuilder func headlineView(textStyle: PanelTextStyle) -> some View {
         switch content.headline {
         case .text(let text):
-            marked(text).panelContentFont(textStyle, .medium)
+            marked(text).panelContentFont(textStyle, .regular)
         case .kindName(let kind):
-            Text(kind.cardName).panelFont(textStyle, .medium)
+            Text(kind.cardName).panelFont(textStyle, .regular)
         case .value(let value):
             marked(value).panelFont(.callout, design: .monospaced)
         case .code(let line):
@@ -404,26 +405,27 @@ public struct ClipCard: View {
             Text(match.map { ClipMatchHighlight.marked(tonal, match: $0) } ?? tonal)
                 .panelFont(.callout, design: .monospaced)
         case .link(let host, let path):
-            linkHeadline(host: host, path: path ?? "")
-                .panelContentFont(textStyle, .medium)
+            linkHeadline(host: host, path: path ?? "", textStyle: textStyle)
                 .truncationMode(.middle)
         case .path(_, let filename):
             marked(filename)
-                .panelContentFont(textStyle, .semibold)
+                .panelContentFont(textStyle, .medium)
                 .truncationMode(.middle)
         }
     }
 
-    private func linkHeadline(host: String, path: String) -> Text {
-        guard let match else {
-            let rest = Text(verbatim: path).foregroundStyle(GanchoTokens.Palette.ink3)
-            return Text("\(Text(verbatim: host).fontWeight(.semibold))\(rest)")
-        }
+    private func linkHeadline(
+        host: String, path: String, textStyle: PanelTextStyle
+    ) -> Text {
         var link = AttributedString(host)
-        link.inlinePresentationIntent = .stronglyEmphasized
+        link.font = textStyle.contentFont(contentFont, scale: typeScale, weight: .medium)
+        link.foregroundColor = GanchoTokens.Palette.ink
         var rest = AttributedString(path)
+        rest.font = textStyle.contentFont(contentFont, scale: typeScale, weight: .regular)
         rest.foregroundColor = GanchoTokens.Palette.ink3
-        return Text(ClipMatchHighlight.marked(link + rest, match: match))
+        let combined = link + rest
+        guard let match else { return Text(combined) }
+        return Text(ClipMatchHighlight.marked(combined, match: match))
     }
 
     /// `text` with the search matches marked, or as it is outside a search.

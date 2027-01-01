@@ -107,6 +107,10 @@ struct PanelView: View {
     @State private var showBoardPicker = false
     /// Where focus returns when the board picker closes (the list or the peek).
     @State private var boardPickerReturnFocus: PanelFocus = .search
+    /// The custom ⌘F filter popover overlay.
+    @State private var showFilterPopover = false
+    /// Where focus returns when the filter popover closes.
+    @State private var filterPopoverReturnFocus: PanelFocus = .search
     /// An inline editor in the peek owns the keyboard.
     @State private var peekIsEditingInline = false
     @State private var peekActionPanelIsOpen = false
@@ -233,12 +237,19 @@ struct PanelView: View {
             // ⌘D toggles compact single-line rows (exiting gallery into compact list).
             Button("") { toggleListDensity() }
                 .keyboardShortcut("d", modifiers: .command)
-            // ⇧⌘F cycles the type filter; ⇧⌘M cycles the search mode.
+            // ⌘F toggles the custom filter popover; ⇧⌘F cycles the type filter.
+            Button("") { toggleFilterPopover() }
+                .keyboardShortcut("f", modifiers: .command)
             Button("") {
                 search.kindFilter = search.kindFilter.next
                 search.selectedIndex = 0
             }
             .keyboardShortcut("f", modifiers: [.command, .shift])
+            // ⌘[ and ⌘] switch to the previous/next board directly.
+            Button("") { _ = handleNav(.previousBoard) }
+                .keyboardShortcut("[", modifiers: .command)
+            Button("") { _ = handleNav(.nextBoard) }
+                .keyboardShortcut("]", modifiers: .command)
             Button("") {
                 search.searchMode = search.searchMode.next(includingMeaning: meaningAvailable)
             }
@@ -263,7 +274,7 @@ struct PanelView: View {
         }
         // A field being edited owns ⌘V and friends; these would act on the list behind it.
         .disabled(
-            peekIsEditingInline || showBoardPicker || showShortcuts
+            peekIsEditingInline || showBoardPicker || showFilterPopover || showShortcuts
                 || model.isSyncOptInPromptPresented
                 || presentedSheet != nil || boardSheet != nil || boardPendingDeletion != nil
         )
@@ -273,7 +284,7 @@ struct PanelView: View {
             Button("") { handleEscape() }
                 .keyboardShortcut(.cancelAction)
                 .disabled(
-                    focus == .peek || peekIsEditingInline || showBoardPicker
+                    focus == .peek || peekIsEditingInline || showBoardPicker || showFilterPopover
                         || presentedSheet != nil || boardSheet != nil
                         || boardPendingDeletion != nil
                 )
@@ -290,7 +301,10 @@ struct PanelView: View {
             // A capture must not swap the peek, an inline edit or the board picker's
             // target out from under the user once they leave the search field.
             .onChange(of: peekIsEditingInline) { _, editing in
-                if editing { search.endNewestFollow() }
+                if editing {
+                    search.endNewestFollow()
+                    showFilterPopover = false
+                }
             }
             .onChange(of: focus) { _, newFocus in
                 if newFocus != .search { search.endNewestFollow() }
@@ -298,7 +312,10 @@ struct PanelView: View {
             .onChange(of: model.isSyncOptInPromptPresented) { _, presented in
                 if presented {
                     focus = nil
-                } else if model.panel.isVisible, !showBoardPicker, !peekIsEditingInline {
+                    showFilterPopover = false
+                } else if model.panel.isVisible, !showBoardPicker, !showFilterPopover,
+                    !peekIsEditingInline
+                {
                     focus = .search
                 }
             }
@@ -320,8 +337,8 @@ struct PanelView: View {
                 NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)
             ) { notification in
                 guard let window = notification.object as? NSWindow,
-                    model.panel.isPanelWindow(window), !showBoardPicker, !peekIsEditingInline,
-                    !model.isSyncOptInPromptPresented
+                    model.panel.isPanelWindow(window), !showBoardPicker, !showFilterPopover,
+                    !peekIsEditingInline, !model.isSyncOptInPromptPresented
                 else { return }
                 // A completion window returning key status must not redirect the
                 // remainder of an inline edit into the search field.
@@ -407,6 +424,7 @@ struct PanelView: View {
                 model.clipboardPastes.panelClosed()
                 showShortcuts = false
                 showBoardPicker = false
+                showFilterPopover = false
             }
     }
 
@@ -488,6 +506,7 @@ struct PanelView: View {
         // — and reveal an outline the panel never shows otherwise.
         .overlay { PanelShortcutsOverlay(isPresented: $showShortcuts) }
         .overlay { boardPickerOverlay }
+        .overlay { filterPopoverOverlay }
         .overlay { SyncOptInPrompt(openGeneration: panelOpenCount) }
         .overlay(alignment: .top) { uiTestMultiFileDropTarget }
         .clipShape(RoundedRectangle(cornerRadius: GanchoTokens.Radius.lg, style: .continuous))
@@ -715,7 +734,9 @@ struct PanelView: View {
     private var isNarrowed: Bool { !ClipListShape.isBlank(search.query) || search.hasActiveFilter }
 
     /// A card over the list owns the keyboard.
-    private var blocksListKeys: Bool { showShortcuts || model.isSyncOptInPromptPresented }
+    private var blocksListKeys: Bool {
+        showShortcuts || showFilterPopover || model.isSyncOptInPromptPresented
+    }
 
     /// The colour the ambient wash takes: an image's average, otherwise the
     /// kind's tint; nil when the wash is off, legibility settings veto it, or
@@ -828,7 +849,9 @@ struct PanelView: View {
                 // ⇧Tab keeps moving focus backwards.
                 guard press.modifiers.isDisjoint(with: [.shift, .command, .option, .control])
                 else { return .ignored }
-                return search.complete(with: tokenParser) ? .handled : .ignored
+                if search.complete(with: tokenParser) { return .handled }
+                guard !blocksListKeys else { return .ignored }
+                return handleNav(.focusRail)
             }
             .onKeyPress(.downArrow, phases: [.down, .repeat]) { press in
                 if railFocus == nil, press.modifiers.contains(.shift),
@@ -1072,11 +1095,10 @@ struct PanelView: View {
                 .padding(.horizontal, 6)
             PanelFilterMenu(
                 search: search,
-                scopeCounts: scopeCounts,
-                showsMeaning: meaningAvailable,
-                canSaveFilter: model.fullStore != nil,
+                isOpen: showFilterPopover,
+                isFocused: railFocus == .filters,
                 railScale: railScale,
-                onSaveFilter: { presentedSheet = .savedFilter(search.savedRule(named: "")) }
+                onToggle: toggleFilterPopover
             )
         }
         .padding(.horizontal, GanchoTokens.Spacing.sm)
@@ -1179,7 +1201,7 @@ struct PanelView: View {
         @ViewBuilder content: () -> Content
     ) -> some View {
         content()
-            .panelFont(.subheadline, isActive ? .semibold : .regular)
+            .panelFont(.subheadline, isActive ? .medium : .regular)
             .lineLimit(1)
             .padding(.horizontal, padded ? 9 : 0)
             .frame(minWidth: 26 * railScale)
@@ -1226,12 +1248,15 @@ struct PanelView: View {
                         boardNameField = ""
                         boardSheet = .new
                     } label: {
-                        railTab(isActive: false, isFocused: false) { Image(systemName: "plus") }
+                        railTab(isActive: false, isFocused: railFocus == .newBoard) {
+                            Image(systemName: "plus")
+                        }
                     }
                     .buttonStyle(.plain)
                     .help("New board…")
                     .accessibilityLabel(Text("New board…"))
                     .accessibilityIdentifier("board-new")
+                    .id(Self.newBoardRailID)
                 }
                 // Room for the focus ring outside the tabs.
                 .padding(GanchoTokens.Stroke.focus * 2)
@@ -1253,17 +1278,24 @@ struct PanelView: View {
                 scopeCounts = counts
             }
             .onChange(of: railFocus) { _, focused in
-                guard case .boards(let index) = focused else { return }
-                if index == 0 {
-                    proxy.scrollTo(Self.allClipsRailID)
-                } else if model.boards.indices.contains(index - 1) {
-                    proxy.scrollTo(model.boards[index - 1].id)
+                switch focused {
+                case .boards(let index):
+                    if index == 0 {
+                        proxy.scrollTo(Self.allClipsRailID)
+                    } else if model.boards.indices.contains(index - 1) {
+                        proxy.scrollTo(model.boards[index - 1].id)
+                    }
+                case .newBoard:
+                    proxy.scrollTo(Self.newBoardRailID)
+                case .filters, nil:
+                    break
                 }
             }
         }
     }
 
     private static let allClipsRailID = "board-all"
+    private static let newBoardRailID = "board-new"
 
     /// A scope's name with its clip total (`All clips · 128`); the bare name
     /// until the count loads.
@@ -1529,6 +1561,60 @@ struct PanelView: View {
             PanelBoardPicker(items: search.selectedItems) {
                 showBoardPicker = false
                 focus = boardPickerReturnFocus
+            }
+            .transition(.opacity)
+        }
+    }
+
+    // MARK: - Filter popover
+
+    private func toggleFilterPopover() {
+        if showFilterPopover {
+            closeFilterPopover()
+        } else {
+            openFilterPopover()
+        }
+    }
+
+    private func openFilterPopover() {
+        guard !showFilterPopover else { return }
+        search.endNewestFollow()
+        filterPopoverReturnFocus = focus ?? .search
+        focus = nil
+        showShortcuts = false
+        showFilterPopover = true
+    }
+
+    private func closeFilterPopover() {
+        guard showFilterPopover else { return }
+        showFilterPopover = false
+        let target = filterPopoverReturnFocus
+        Task { @MainActor in
+            await Task.yield()
+            guard focus == nil, !showBoardPicker, !peekIsEditingInline else { return }
+            focus = target
+        }
+    }
+
+    @ViewBuilder private var filterPopoverOverlay: some View {
+        if showFilterPopover {
+            ZStack(alignment: .topTrailing) {
+                Color.black.opacity(colorScheme == .dark ? 0.18 : 0.06)
+                    .contentShape(.rect)
+                    .onTapGesture { closeFilterPopover() }
+                    .accessibilityHidden(true)
+                PanelFilterPopover(
+                    search: search,
+                    scopeCounts: scopeCounts,
+                    showsMeaning: meaningAvailable,
+                    canSaveFilter: model.fullStore != nil,
+                    onSaveFilter: {
+                        presentedSheet = .savedFilter(search.savedRule(named: ""))
+                    },
+                    onClose: { closeFilterPopover() }
+                )
+                .padding(.top, 92 * railScale)
+                .padding(.trailing, GanchoTokens.Spacing.sm)
             }
             .transition(.opacity)
         }
@@ -1867,6 +1953,10 @@ struct PanelView: View {
             model.panel.hide()
             return
         }
+        if showFilterPopover {
+            closeFilterPopover()
+            return
+        }
         switch search.nextEscapeAction(showShortcuts: showShortcuts, stackIsShown: stackIsShown) {
         case .dismissShortcuts:
             showShortcuts = false
@@ -1879,14 +1969,27 @@ struct PanelView: View {
             search.clearInlineModeOrTokens()
             DispatchQueue.main.async { focus = .search }
         case .clearQuery:
-            railFocus = nil
+            if railFocus != nil {
+                railFocus = nil
+                DispatchQueue.main.async { focus = .search }
+                return
+            }
             search.query = ""
             DispatchQueue.main.async { focus = .search }
         case .clearFilters:
-            railFocus = nil
+            if railFocus != nil {
+                railFocus = nil
+                DispatchQueue.main.async { focus = .search }
+                return
+            }
             search.clearFilters()
             DispatchQueue.main.async { focus = .search }
         case .hidePanel:
+            if railFocus != nil {
+                railFocus = nil
+                DispatchQueue.main.async { focus = .search }
+                return
+            }
             model.panel.hide()
         }
     }
@@ -2087,6 +2190,13 @@ struct PanelView: View {
         }
         if search.selectedBoardID != result.state.selectedBoardID {
             search.selectedBoardID = result.state.selectedBoardID
+        }
+        if result.openNewBoard {
+            railFocus = nil
+            boardNameField = ""
+            boardSheet = .new
+        } else if result.openFilters {
+            openFilterPopover()
         }
         if result.focusPeek, !stackIsShown { focus = .peek }
         if let index = result.loadMoreAt { Task { await search.loadMoreIfNeeded(index) } }
