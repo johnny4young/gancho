@@ -15,6 +15,7 @@ extension IOSAppModel {
         seedReuseSuggestionIfRequested()
         seedClipEditingIfRequested()
         seedImageTextIfRequested()
+        seedMultiSecretIfRequested()
         seedOutboundPrivacyIfRequested()
         seedIntentionalCaptureIfRequested()
         seedMarketingShowcaseIfRequested()
@@ -339,6 +340,28 @@ extension IOSAppModel {
                 item, content: .binary(data: data, typeIdentifier: "public.png"))
             await search()
         }
+    }
+
+    private func seedMultiSecretIfRequested() {
+        #if DEBUG
+            guard ProcessInfo.processInfo.arguments.contains("-seed-multi-secret"),
+                ProcessInfo.processInfo.arguments.contains("-use-temp-durable-store"),
+                let full
+            else { return }
+            Task {
+                let now = Date()
+                let awsKey = "AKIA" + "IOSFODNN7EXAMPLE"
+                let githubTok = "ghp_" + String(repeating: "A1b2", count: 9)
+                let body = "aws=\(awsKey)\ngithub=\(githubTok)"
+                let item = ClipItem(
+                    createdAt: now.addingTimeInterval(-30), kind: .secret, preview: "●●●●",
+                    contentHash: "ios-ui-multi-secret",
+                    sourceAppBundleID: "com.apple.mobilesafari",
+                    isSensitive: true, expiresAt: now.addingTimeInterval(570))
+                _ = try? await full.insert(item, content: .text(body))
+                await search()
+            }
+        #endif
     }
 
     private func seedPrivateActivityReceiptIfRequested() -> Task<Void, Never>? {

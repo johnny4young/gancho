@@ -18,6 +18,7 @@ public enum DatabaseSuspension {
     /// releases its locks; any in-flight write fails with `SQLITE_INTERRUPT` or
     /// `SQLITE_ABORT` rather than risking the `0xDEAD10CC` termination.
     public static func suspend() {
+        ClipIndexScrubGate.shared.close()
         #if os(iOS)
             StoreOwnershipLifecycle.shared.suspend()
         #endif
@@ -32,5 +33,6 @@ public enum DatabaseSuspension {
             StoreOwnershipLifecycle.shared.resume()
             StoreOwnershipLifecycle.shared.flushPending()
         #endif
+        ClipIndexScrubGate.shared.open()
     }
 }

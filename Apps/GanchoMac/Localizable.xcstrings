@@ -776,6 +776,16 @@
         }
       }
     },
+    "Secret cleared from clipboard": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Secreto eliminado del portapapeles"
+          }
+        }
+      }
+    },
     "Secrets": {
       "localizations": {
         "es": {
@@ -1322,6 +1332,16 @@
         }
       }
     },
+    "Clear copied secrets from the clipboard": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Limpiar secretos copiados del portapapeles"
+          }
+        }
+      }
+    },
     "Clear search": {
       "extractionState": "stale",
       "localizations": {
@@ -1656,17 +1676,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Acciones de desarrollador"
-          }
-        }
-      }
-    },
-    "Developer actions run": {
-      "extractionState": "stale",
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Acciones de desarrollador ejecutadas"
           }
         }
       }
@@ -4068,6 +4077,16 @@
         }
       }
     },
+    "Removes detected secrets after 60 s unless you copy something else.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Elimina los secretos detectados tras 60 s si no copias nada nuevo."
+          }
+        }
+      }
+    },
     "Remember searches": {
       "localizations": {
         "es": {
@@ -4273,7 +4292,7 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Secreto — se queda en esta Mac y se borra en un minuto"
+            "value": "Secreto — se queda en este Mac y se borra en un minuto"
           }
         }
       }
@@ -4828,17 +4847,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Configuración…"
-          }
-        }
-      }
-    },
-    "Share anonymous usage analytics": {
-      "extractionState": "stale",
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Compartir analíticas de uso anónimas"
           }
         }
       }
@@ -5928,7 +5936,7 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tu clave es válida, pero la licencia no se pudo guardar en esta Mac. Revisa el acceso al Llavero e inténtalo de nuevo."
+            "value": "Tu clave es válida, pero la licencia no se pudo guardar en este Mac. Revisa el acceso al Llavero e inténtalo de nuevo."
           }
         }
       }
@@ -6113,92 +6121,32 @@
         }
       }
     },
-    "Help improve Gancho?": {
+    "Gancho has no analytics or tracking code.": {
       "localizations": {
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "¿Ayudas a mejorar Gancho?"
+            "value": "Gancho no tiene código de analítica ni de rastreo."
           }
         }
       }
     },
-    "Allow anonymous diagnostics": {
+    "analytics requests": {
       "localizations": {
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Permitir diagnósticos anónimos"
+            "value": "solicitudes de analítica"
           }
         }
       }
     },
-    "Keep disabled": {
+    "Gancho has no analytics. Optional iCloud sync uses your private iCloud account; verify the boundary with Little Snitch or any network monitor.": {
       "localizations": {
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mantener desactivados"
-          }
-        }
-      }
-    },
-    "Gancho can share anonymous feature counts and broad performance buckets. It never sends clipboard content, titles, searches, or source-app names.": {
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Gancho puede compartir conteos anónimos de funciones y rangos generales de rendimiento. Nunca envía contenido del portapapeles, títulos, búsquedas ni nombres de apps de origen."
-          }
-        }
-      }
-    },
-    "Share anonymous usage diagnostics": {
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Compartir diagnósticos de uso anónimos"
-          }
-        }
-      }
-    },
-    "Anonymous feature counts and broad performance buckets are off until you allow them. Clipboard content, titles, searches, and source-app names are never sent.": {
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Los conteos anónimos de funciones y los rangos generales de rendimiento están desactivados hasta que los autorices. Nunca se envían contenido del portapapeles, títulos, búsquedas ni nombres de apps de origen."
-          }
-        }
-      }
-    },
-    "Optional diagnostics contain anonymous counts and broad buckets only.": {
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Los diagnósticos opcionales solo contienen conteos anónimos y rangos generales."
-          }
-        }
-      }
-    },
-    "clipboard-content analytics requests": {
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "solicitudes analíticas con contenido del portapapeles"
-          }
-        }
-      }
-    },
-    "Gancho never sends clipboard content to analytics. Optional iCloud sync uses your private iCloud account; verify the boundary with Little Snitch or any network monitor.": {
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Gancho nunca envía contenido del portapapeles a servicios de analítica. La sincronización opcional usa tu cuenta privada de iCloud; verifica este límite con Little Snitch o cualquier monitor de red."
+            "value": "Gancho no tiene analítica. La sincronización opcional usa tu cuenta privada de iCloud; verifica este límite con Little Snitch o cualquier monitor de red."
           }
         }
       }
@@ -7499,26 +7447,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Abrir el panel de Gancho"
-          }
-        }
-      }
-    },
-    "Session counts reset when Gancho quits. Turning diagnostics off also deletes the local activation receipt and terminates the analytics transport.": {
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Los conteos de la sesión se restablecen cuando Gancho se cierra. Desactivar los diagnósticos también elimina el recibo local de activación y finaliza el transporte de analíticas."
-          }
-        }
-      }
-    },
-    "Successful reuses this session": {
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Reutilizaciones exitosas en esta sesión"
           }
         }
       }
@@ -10402,7 +10330,7 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "La clave de cifrado de esta Mac no puede abrir su contenido guardado, que quizá se selló con una clave anterior o se dañó. No se pueden pegar ni sincronizar."
+            "value": "La clave de cifrado de este Mac no puede abrir su contenido guardado, que quizá se selló con una clave anterior o se dañó. No se pueden pegar ni sincronizar."
           }
         }
       }
@@ -10963,16 +10891,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Guardar la búsqueda como filtro"
-          }
-        }
-      }
-    },
-    "Complete a filter": {
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Completar un filtro"
           }
         }
       }
@@ -11683,13 +11601,13 @@
               "one": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "%lld clip · %@ en esta Mac"
+                  "value": "%lld clip · %@ en este Mac"
                 }
               },
               "other": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "%lld clips · %@ en esta Mac"
+                  "value": "%lld clips · %@ en este Mac"
                 }
               }
             }
@@ -11857,26 +11775,6 @@
         }
       }
     },
-    "Counts and broad buckets only — never clipboard content, titles, searches or source-app names.": {
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Solo conteos y rangos amplios — nunca contenido del portapapeles, títulos, búsquedas ni nombres de apps de origen."
-          }
-        }
-      }
-    },
-    "Developer": {
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Desarrollador"
-          }
-        }
-      }
-    },
     "Diagnostics": {
       "localizations": {
         "es": {
@@ -11952,7 +11850,7 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "El historial está cifrado en esta Mac"
+            "value": "El historial está cifrado en este Mac"
           }
         }
       }
@@ -12043,16 +11941,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Abre el Centro de privacidad para verificar"
-          }
-        }
-      }
-    },
-    "Optional diagnostics · Recent issues": {
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Diagnósticos opcionales · Problemas recientes"
           }
         }
       }
@@ -12412,7 +12300,7 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Cambia un selector abajo y su marcador se mueve. Los clips más antiguos se borran en esta Mac y, con la sincronización activa, en tus otros dispositivos."
+            "value": "Cambia un selector abajo y su marcador se mueve. Los clips más antiguos se borran en este Mac y, con la sincronización activa, en tus otros dispositivos."
           }
         }
       }
@@ -12567,12 +12455,12 @@
         }
       }
     },
-    "No content analytics · receipt · agents": {
+    "No analytics": {
       "localizations": {
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sin analítica de contenido · recibo · agentes"
+            "value": "Sin analítica"
           }
         }
       }
@@ -12582,7 +12470,7 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "No hay un archivo de base de datos en esta Mac para comprobar."
+            "value": "No hay un archivo de base de datos en este Mac para comprobar."
           }
         }
       }
@@ -12612,7 +12500,7 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "**Se queda en esta Mac.** Cifrado en disco. Nada sale a menos que actives la sincronización con iCloud."
+            "value": "**Se queda en este Mac.** Cifrado en disco. Nada sale a menos que actives la sincronización con iCloud."
           }
         }
       }
@@ -13548,7 +13436,7 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Secreto no pegado: se queda en esta Mac"
+            "value": "Secreto no pegado: se queda en este Mac"
           }
         }
       }
@@ -14735,16 +14623,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Clip"
-          }
-        }
-      }
-    },
-    "Text · %lld transforms": {
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Texto · %lld transformaciones"
           }
         }
       }
@@ -16145,6 +16023,36 @@
         }
       }
     },
+    "GitLab token": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Token de GitLab"
+          }
+        }
+      }
+    },
+    "Hugging Face token": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Token de Hugging Face"
+          }
+        }
+      }
+    },
+    "Discord webhook": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Webhook de Discord"
+          }
+        }
+      }
+    },
     "Google API key": {
       "localizations": {
         "es": {
@@ -17395,6 +17303,726 @@
         }
       }
     },
+    "%@ · Next automatic removal on %@": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · Próxima eliminación automática el %@"
+          }
+        }
+      }
+    },
+    "Delete archived history?": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Eliminar el historial archivado?"
+          }
+        }
+      }
+    },
+    "Its %lld clips are permanently deleted from this Mac. Your current history stays.": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Its %lld clip is permanently deleted from this Mac. Your current history stays."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Its %lld clips are permanently deleted from this Mac. Your current history stays."
+                }
+              }
+            }
+          }
+        },
+        "es": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Su %lld clip se elimina permanentemente de este Mac. Tu historial actual se conserva."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Sus %lld clips se eliminan permanentemente de este Mac. Tu historial actual se conserva."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Delete…": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eliminar…"
+          }
+        }
+      }
+    },
+    "Couldn’t merge archived history.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo combinar el historial archivado."
+          }
+        }
+      }
+    },
+    "Merge clips": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Combinar clips"
+          }
+        }
+      }
+    },
+    "Nothing new to merge.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No hay nada nuevo que combinar."
+          }
+        }
+      }
+    },
+    "Updated your current history.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se actualizó tu historial actual."
+          }
+        }
+      }
+    },
+    "Merged %lld clips.": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Merged %lld clip."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Merged %lld clips."
+                }
+              }
+            }
+          }
+        },
+        "es": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Se combinó %lld clip."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Se combinaron %lld clips."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Merged %lld clips and %lld boards.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Merged %#@clips@ and %#@boards@."
+          },
+          "substitutions": {
+            "clips": {
+              "argNum": 1,
+              "formatSpecifier": "lld",
+              "variations": {
+                "plural": {
+                  "one": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg clip"
+                    }
+                  },
+                  "other": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg clips"
+                    }
+                  }
+                }
+              }
+            },
+            "boards": {
+              "argNum": 2,
+              "formatSpecifier": "lld",
+              "variations": {
+                "plural": {
+                  "one": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg board"
+                    }
+                  },
+                  "other": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg boards"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se combinaron %#@clips@ y %#@boards@."
+          },
+          "substitutions": {
+            "clips": {
+              "argNum": 1,
+              "formatSpecifier": "lld",
+              "variations": {
+                "plural": {
+                  "one": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg clip"
+                    }
+                  },
+                  "other": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg clips"
+                    }
+                  }
+                }
+              }
+            },
+            "boards": {
+              "argNum": 2,
+              "formatSpecifier": "lld",
+              "variations": {
+                "plural": {
+                  "one": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg tablero"
+                    }
+                  },
+                  "other": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg tableros"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Merged archived history with %lld unreadable media items skipped.": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Merged archived history with %lld unreadable media item skipped."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Merged archived history with %lld unreadable media items skipped."
+                }
+              }
+            }
+          }
+        },
+        "es": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Se combinó el historial archivado y se omitió %lld elemento multimedia ilegible."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Se combinó el historial archivado y se omitieron %lld elementos multimedia ilegibles."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Replace and Relaunch": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reemplazar y reiniciar"
+          }
+        }
+      }
+    },
+    "Replace current history?": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Reemplazar el historial actual?"
+          }
+        }
+      }
+    },
+    "Replace history…": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reemplazar historial…"
+          }
+        }
+      }
+    },
+    "Restore %lld replaced clips over your current %lld.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restore %#@replaced@ over your current %2$lld."
+          },
+          "substitutions": {
+            "replaced": {
+              "argNum": 1,
+              "formatSpecifier": "lld",
+              "variations": {
+                "plural": {
+                  "one": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg replaced clip"
+                    }
+                  },
+                  "other": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg replaced clips"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restaura %#@replaced@ sobre %#@current@."
+          },
+          "substitutions": {
+            "replaced": {
+              "argNum": 1,
+              "formatSpecifier": "lld",
+              "variations": {
+                "plural": {
+                  "one": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg clip reemplazado"
+                    }
+                  },
+                  "other": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg clips reemplazados"
+                    }
+                  }
+                }
+              }
+            },
+            "current": {
+              "argNum": 2,
+              "formatSpecifier": "lld",
+              "variations": {
+                "plural": {
+                  "one": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "tu %arg actual"
+                    }
+                  },
+                  "other": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "tus %arg actuales"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Restore %lld replaced clips over your current %lld. Kept until %@.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restore %#@replaced@ over your current %2$lld. Kept until %3$@."
+          },
+          "substitutions": {
+            "replaced": {
+              "argNum": 1,
+              "formatSpecifier": "lld",
+              "variations": {
+                "plural": {
+                  "one": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg replaced clip"
+                    }
+                  },
+                  "other": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg replaced clips"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restaura %#@replaced@ sobre %#@current@. Conservado hasta el %3$@."
+          },
+          "substitutions": {
+            "replaced": {
+              "argNum": 1,
+              "formatSpecifier": "lld",
+              "variations": {
+                "plural": {
+                  "one": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg clip reemplazado"
+                    }
+                  },
+                  "other": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg clips reemplazados"
+                    }
+                  }
+                }
+              }
+            },
+            "current": {
+              "argNum": 2,
+              "formatSpecifier": "lld",
+              "variations": {
+                "plural": {
+                  "one": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "tu %arg actual"
+                    }
+                  },
+                  "other": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "tus %arg actuales"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "This replaces your current %lld clips with %lld archived clips. Your current history will be kept for 30 days so you can undo this restore.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This replaces your current %#@current@ with %#@archived@. Your current history will be kept for 30 days so you can undo this restore."
+          },
+          "substitutions": {
+            "current": {
+              "argNum": 1,
+              "formatSpecifier": "lld",
+              "variations": {
+                "plural": {
+                  "one": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg clip"
+                    }
+                  },
+                  "other": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg clips"
+                    }
+                  }
+                }
+              }
+            },
+            "archived": {
+              "argNum": 2,
+              "formatSpecifier": "lld",
+              "variations": {
+                "plural": {
+                  "one": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg archived clip"
+                    }
+                  },
+                  "other": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg archived clips"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esto reemplaza %#@current@ por %#@archived@. Tu historial actual se conservará durante 30 días para que puedas deshacer esta restauración."
+          },
+          "substitutions": {
+            "current": {
+              "argNum": 1,
+              "formatSpecifier": "lld",
+              "variations": {
+                "plural": {
+                  "one": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "tu %arg clip actual"
+                    }
+                  },
+                  "other": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "tus %arg clips actuales"
+                    }
+                  }
+                }
+              }
+            },
+            "archived": {
+              "argNum": 2,
+              "formatSpecifier": "lld",
+              "variations": {
+                "plural": {
+                  "one": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg clip archivado"
+                    }
+                  },
+                  "other": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg clips archivados"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "This restores your previous %lld clips and sets aside your current %lld clips as an archived history you can merge later.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This restores your previous %#@previous@ and sets aside your current %#@current@ as an archived history you can merge later."
+          },
+          "substitutions": {
+            "previous": {
+              "argNum": 1,
+              "formatSpecifier": "lld",
+              "variations": {
+                "plural": {
+                  "one": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg clip"
+                    }
+                  },
+                  "other": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg clips"
+                    }
+                  }
+                }
+              }
+            },
+            "current": {
+              "argNum": 2,
+              "formatSpecifier": "lld",
+              "variations": {
+                "plural": {
+                  "one": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg clip"
+                    }
+                  },
+                  "other": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg clips"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esto restaura %#@previous@ y aparta %#@current@ como un historial archivado que puedes combinar más tarde."
+          },
+          "substitutions": {
+            "previous": {
+              "argNum": 1,
+              "formatSpecifier": "lld",
+              "variations": {
+                "plural": {
+                  "one": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "tu %arg clip anterior"
+                    }
+                  },
+                  "other": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "tus %arg clips anteriores"
+                    }
+                  }
+                }
+              }
+            },
+            "current": {
+              "argNum": 2,
+              "formatSpecifier": "lld",
+              "variations": {
+                "plural": {
+                  "one": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "tu %arg clip actual"
+                    }
+                  },
+                  "other": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "tus %arg clips actuales"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Undo and Relaunch": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deshacer y reiniciar"
+          }
+        }
+      }
+    },
+    "Undo last restore": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deshacer última restauración"
+          }
+        }
+      }
+    },
+    "Undo last restore?": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Deshacer la última restauración?"
+          }
+        }
+      }
+    },
+    "Undo last restore…": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deshacer última restauración…"
+          }
+        }
+      }
+    },
     "Keep iCloud sync on?": {
       "localizations": {
         "es": {
@@ -17450,7 +18078,7 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "¿Sincronizar esta Mac con iCloud?"
+            "value": "¿Sincronizar este Mac con iCloud?"
           }
         }
       }
@@ -17470,7 +18098,7 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Esta Mac ya sincroniza sus clips y tableros con tu base privada de iCloud. Puedes cambiarlo después en Ajustes › Privacidad."
+            "value": "Este Mac ya sincroniza sus clips y tableros con tu base privada de iCloud. Puedes cambiarlo después en Ajustes › Privacidad."
           }
         }
       }
@@ -17480,7 +18108,7 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Pro incluye la sincronización, y sigue apagada hasta que la actives. Tus clips y tableros se subirían a tu base privada de iCloud. Los clips marcados como secretos se quedan en esta Mac. Puedes cambiarlo después en Ajustes › Privacidad."
+            "value": "Pro incluye la sincronización, y sigue apagada hasta que la actives. Tus clips y tableros se subirían a tu base privada de iCloud. Los clips marcados como secretos se quedan en este Mac. Puedes cambiarlo después en Ajustes › Privacidad."
           }
         }
       }
@@ -17490,7 +18118,7 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sincronizar esta Mac con iCloud"
+            "value": "Sincronizar este Mac con iCloud"
           }
         }
       }
@@ -17500,7 +18128,535 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sube clips y tableros a tu base privada de iCloud, con Pro. Los clips marcados como secretos se quedan en esta Mac. Al apagarla se conserva lo que hay aquí y lo que ya está en iCloud."
+            "value": "Sube clips y tableros a tu base privada de iCloud, con Pro. Los clips marcados como secretos se quedan en este Mac. Al apagarla se conserva lo que hay aquí y lo que ya está en iCloud."
+          }
+        }
+      }
+    },
+    "Your current history can’t be read. Gancho sets it aside and replaces it with %lld archived clips.": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Your current history can’t be read. Gancho sets it aside and replaces it with %lld archived clip."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Your current history can’t be read. Gancho sets it aside and replaces it with %lld archived clips."
+                }
+              }
+            }
+          }
+        },
+        "es": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "No se puede leer tu historial actual. Gancho lo aparta y lo reemplaza con %lld clip archivado."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "No se puede leer tu historial actual. Gancho lo aparta y lo reemplaza con %lld clips archivados."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Your current history can’t be read. Gancho sets it aside and restores your previous %lld clips.": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Your current history can’t be read. Gancho sets it aside and restores your previous %lld clip."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Your current history can’t be read. Gancho sets it aside and restores your previous %lld clips."
+                }
+              }
+            }
+          }
+        },
+        "es": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "No se puede leer tu historial actual. Gancho lo aparta y restaura tu %lld clip anterior."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "No se puede leer tu historial actual. Gancho lo aparta y restaura tus %lld clips anteriores."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld clips set aside on %@.": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%1$lld clip set aside on %2$@."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%1$lld clips set aside on %2$@."
+                }
+              }
+            }
+          }
+        },
+        "es": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%1$lld clip apartado el %2$@."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%1$lld clips apartados el %2$@."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Restore %lld replaced clips.": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Restore %lld replaced clip."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Restore %lld replaced clips."
+                }
+              }
+            }
+          }
+        },
+        "es": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Restaura %lld clip reemplazado."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Restaura %lld clips reemplazados."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Some archived content wasn’t added.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Some archived content wasn’t added."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Parte del contenido archivado no se agregó."
+          }
+        }
+      }
+    },
+    "Filter clips (⌘F)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Filter clips (⌘F)"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Filtrar clips (⌘F)"
+          }
+        }
+      }
+    },
+    "Matches typos and partial words": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Matches typos and partial words"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Coincide con errores y palabras parciales"
+          }
+        }
+      }
+    },
+    "Matches exact words as typed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Matches exact words as typed"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Coincide exactamente con lo escrito"
+          }
+        }
+      }
+    },
+    "Regular expression pattern": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Regular expression pattern"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Patrón de expresión regular"
+          }
+        }
+      }
+    },
+    "Finds clips by meaning on your Mac": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Finds clips by meaning on your Mac"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Encuentra clips por significado en tu Mac"
+          }
+        }
+      }
+    },
+    "App": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "App"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "App"
+          }
+        }
+      }
+    },
+    "Open filters": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open filters"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abrir filtros"
+          }
+        }
+      }
+    },
+    "Complete a filter or focus boards": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Complete a filter or focus boards"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Completar un filtro o ir a tableros"
+          }
+        }
+      }
+    },
+    "Switch board": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Switch board"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cambiar de tablero"
+          }
+        }
+      }
+    },
+    "Detected as %@ +%lld more": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Detected as %@ +%lld more"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Detectado como %@ +%lld más"
+          }
+        }
+      }
+    },
+    "It will sync, and this value will be ignored in other clips too.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "It will sync, and this value will be ignored in other clips too."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se sincronizará y este valor también se ignorará en otros clips."
+          }
+        }
+      }
+    },
+    "Selected values will be ignored in other clips too. This clip stays protected until every finding is allowed.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Selected values will be ignored in other clips too. This clip stays protected until every finding is allowed."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Los valores seleccionados también se ignorarán en otros clips. Este clip seguirá protegido hasta que se permita cada hallazgo."
+          }
+        }
+      }
+    },
+    "Full-text-only matches require allowing all findings.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Full-text-only matches require allowing all findings."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Las coincidencias de texto completo requieren permitir todos los hallazgos."
+          }
+        }
+      }
+    },
+    "Single findings can’t be remembered right now. This clip stays protected.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Single findings can’t be remembered right now. This clip stays protected."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Por ahora no se pueden recordar hallazgos por separado. Este clip sigue protegido."
+          }
+        }
+      }
+    },
+    "Allowed — 1 finding still protects this clip.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allowed — 1 finding still protects this clip."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Permitido: 1 hallazgo sigue protegiendo este clip."
+          }
+        }
+      }
+    },
+    "Allowed — %lld findings still protect this clip.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allowed — %lld findings still protect this clip."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Permitido: %lld hallazgos siguen protegiendo este clip."
+          }
+        }
+      }
+    },
+    "Allow all": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allow all"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Permitir todos"
+          }
+        }
+      }
+    },
+    "Allow selected": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allow selected"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Permitir seleccionados"
+          }
+        }
+      }
+    },
+    "Full clip only": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Full clip only"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Solo clip completo"
+          }
+        }
+      }
+    },
+    "Line %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Line %@"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Línea %@"
+          }
+        }
+      }
+    },
+    "Lines %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lines %@"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Líneas %@"
+          }
+        }
+      }
+    },
+    "Choose findings that aren’t secrets": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose findings that aren’t secrets"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Elige los hallazgos que no son secretos"
           }
         }
       }

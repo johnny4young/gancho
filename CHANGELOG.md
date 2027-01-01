@@ -7,6 +7,87 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Auto-clear externally copied secrets from the clipboard** (macOS): on by
+  default in **Settings > Privacy**, Gancho clears detected secrets, card
+  numbers, and bare JWTs from the system clipboard after 60 seconds unless you
+  copy something else first or turn the setting off. Marking a detected secret as
+  not a secret also keeps it; a bare JWT has no such action. Quitting Gancho never
+  clears another app's copy.
+- **Undo a delete, and feel what happened** (iOS): deleting a clip now offers
+  **Undo** for six seconds. The clip is removed, on the device and in iCloud, when
+  that time ends or when you leave the app. Pinning, deleting, saving with Paste
+  and reaching a Free limit each answer with their own haptic, and icons that
+  change state swap in place.
+
+### Changed
+
+- **Lighter panel typography, warm search highlights, and redesigned popovers**
+  (macOS): lowers overly heavy Geist font weights across rows, peek titles,
+  metadata, and actions; highlights search matches with a soft warm wash
+  instead of bold underline; replaces the native filter menu with a
+  keyboard-navigable Gancho popover (`⌘F`); harmonizes the `⌘K` actions panel
+  surface with distinct per-transform icons and a separated Delete action; adds
+  `Tab` to jump to the board/filter rail and then out of it, `⌘[` / `⌘]` to
+  cycle boards, live board switching on `←` / `→`, and keyboard access to the
+  `+` New Board button.
+  The lighter clip titles also apply to history rows on iOS.
+- **Update Gancho on every device before you keep using sync** (macOS, iOS): JWTs,
+  card numbers and secrets no longer sync, and updating one device removes the
+  copies already in iCloud. A device still on 0.16.0 or older then deletes its
+  synced copies of those clips, including pinned ones, ones on boards and
+  snippets, and updating it later does not bring them back. A device you have
+  updated keeps its own copies, so deleting one there no longer deletes it on the
+  others.
+- **JWTs leave your history after 30 minutes** (macOS, iOS): a token you copy
+  expires on its own, and copying it again renews it. Pin it, put it on a board or
+  save it as a snippet to keep it; the 30 minutes start over when you undo that,
+  even if the token is older than your history limit, so it can outlast that limit
+  by up to 30 minutes. Tokens already in your history that you have not kept
+  expire 30 minutes after the update.
+- **New Mac installs keep history for 30 days** (macOS) instead of 1 year. An
+  existing install keeps its current limit. A new install that still has the
+  default goes to 1 year when you turn on iCloud sync, restore a backup or import
+  clips from another app, so older clips are not deleted. If you want 30 days
+  after that, choose it again in **Settings > Retention**. iPhone and iPad keep
+  the 1-year default.
+
+### Fixed
+
+- **Typing after naming a board** (macOS): pressing Return in the panel's board
+  name prompt, to create or rename a board, returns the keyboard to search.
+- **Panel keyboard focus** (macOS): clearing the search with the keyboard puts
+  the cursor back in the field, and Shift-Tab no longer leaves the board or
+  filter ring behind.
+- Align post-release documentation, the bilingual website (including the
+  zero-analytics public copy), the Sparkle feed mirror, and Homebrew cask
+  metadata with the published v0.16.0 DMG. Physical-device and macOS 15 VM
+  acceptance remain pending; the published app, tag, and checksum are unchanged.
+
+## [0.16.0] - 2026-12-29
+
+### Added
+
+- **Merge an archived history, or undo a restore** (macOS Privacy Center): when
+  Gancho finds a history it had set aside, **Merge clips** adds its clips,
+  boards, pins, saved filters and recipes to the current one without
+  relaunching, and asks first when some clips are past the history limit.
+  Each history it finds is listed with its date, and can be deleted on its own.
+  **Replace history…** now shows how many clips each history has, and **Undo
+  last restore** brings the replaced one back. A replaced or merged copy is
+  removed after 30 days, counted from this update at the earliest, and the
+  Privacy Center shows the date. Gancho has to see it expired for a day of use, so
+  a clock that jumps ahead removes nothing at once. A merge also brings back the
+  snippets iCloud returned as plain clips, and never replaces a text, title or
+  keyword you already have. A clip you copied again since gets its archived pin
+  and boards, on top of its own, unless its text was edited in the archive. A
+  history that was never merged or restored, that Gancho can’t open, or that still
+  holds images, text, titles, keywords, pins or boards the merge couldn’t add is
+  not removed, and a merge that finds nothing new, or that only updates what you
+  already have, says so. Nothing is removed while the current history can’t be
+  read, nor a copy made before a history Gancho can’t open was set aside.
+
 ### Changed
 
 - **Sparkle 2.11.1** (macOS direct download): the updater rejects malformed delta
@@ -17,11 +98,16 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
   the second buttons in onboarding, import and the review sheets share one style.
   The menu bar's capture toggle shows a play icon while paused, and icon-only
   remove and dismiss buttons name what they do when you hover them.
-- **Undo a delete, and feel what happened** (iOS): deleting a clip now offers
-  **Undo** for six seconds. The clip is removed, on the device and in iCloud, when
-  that time ends or when you leave the app. Pinning, deleting, saving with Paste
-  and reaching a Free limit each answer with their own haptic, and icons that
-  change state swap in place.
+
+### Removed
+
+- **Optional diagnostics and the TelemetryDeck SDK** (macOS, iOS): Gancho no longer
+  contains analytics of any kind. The question after your first paste and the
+  switches in Settings and the Privacy Center are gone, and the first launch
+  deletes the saved choice, the first-use dates, the unused purchase counters, and
+  the identifier and unsent
+  events the SDK kept on the device. The private activity receipt, recent issues
+  and support bundles stay as they were: local, and shared only if you export them.
 
 ### Fixed
 
@@ -29,6 +115,20 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
   the background could wait for the main thread while the main thread waited for
   it, so the app hung before its menu bar icon appeared. A settings change made in
   the background no longer waits for the main thread.
+- **Restored boards and pins stay protected** (macOS, iOS): unpinning a restored
+  clip, or changing another of its boards, no longer lets a newer iCloud copy take
+  it off the board the restore put it in.
+- **Merging an archived history respects expiry and keywords** (macOS): a secret
+  past its own expiry date stays out unless it is pinned or on a board, and two
+  snippets in the archive can no longer end up with the same keyword.
+- **Web logins whose password starts with `#` are caught** (macOS, iOS): a URL such
+  as `https://user:#passphrase@example.com` now counts as a secret.
+- **Pro activation keeps its slots** (macOS): an activation Gancho cannot read
+  releases the slot it took, and an unrelated "not found" answer no longer reads as
+  a wrong key or as a freed slot.
+- **Action panel and peek result box no longer drift on open** (macOS): opening
+  the `⌘K` action panel or a transform result box without a scale transition
+  keeps its AppKit controls and scroll position aligned.
 - **iCloud sync waits for your yes** (macOS, iOS): activating Pro no longer starts
   uploading the history already on the device. Gancho asks once, and a new switch
   in `Settings` → `Privacy` (Privacy Center on iOS) turns sync on or off at any
@@ -41,7 +141,8 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
   them or, on the Mac with iCloud sync off, keep history forever when your plan
   would still show them. Closing Settings no longer loses that question. A backup no
   longer undoes newer pins and boards, or newer text and titles in iCloud, and a
-  deletion still waiting for iCloud no longer removes what you restored. Older
+  deletion still waiting for iCloud no longer removes what you restored. A
+  snippet keyword you clear in the editor no longer comes back. Older
   backups still restore; an older Gancho version refuses a new one.
 - **Pro survives an unrecognized license-service error** (macOS): Gancho now ends
   Pro on a "not found" answer only when Polar says that the license itself was not

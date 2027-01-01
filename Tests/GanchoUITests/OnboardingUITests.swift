@@ -75,7 +75,7 @@ final class OnboardingUITests: XCTestCase {
                 "-force-ephemeral-store", "-start-capture-paused", "-open-welcome-on-launch",
                 "-ui-test-accessibility-trusted", "NO", "-command-nonce", Self.nonce,
                 "-ui-test-defaults-suite", "com.johnny4young.gancho.uitests.\(UUID().uuidString)",
-                "-telemetry-consent", "notAsked", "-AppleLanguages", "(en)"
+                "-AppleLanguages", "(en)"
             ] + (step.map { ["-ui-test-onboarding-step", "\($0)"] } ?? [])
         app.launch()
         app.activate()

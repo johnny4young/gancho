@@ -103,7 +103,7 @@ extension ClipDetailView {
         Section {
             FlowLayout(spacing: GanchoTokens.Spacing.xs) {
                 Button {
-                    showMoveSheet = true
+                    activeSheet = .move
                 } label: {
                     quietAction("Board", systemImage: "rectangle.stack")
                 }
@@ -161,7 +161,7 @@ extension ClipDetailView {
                     .background(.quaternary, in: Capsule())
                 }
                 Button {
-                    showMoveSheet = true
+                    activeSheet = .move
                 } label: {
                     Label("Add", systemImage: "plus")
                         .font(.subheadline)
@@ -232,5 +232,87 @@ extension ClipDetailView {
         .padding(.vertical, 4)
         .background(.quaternary, in: Capsule())
         .foregroundStyle(.secondary)
+    }
+
+    @ViewBuilder var notSecretNoticeText: some View {
+        if let notSecretNotice {
+            Text(notSecretNotice)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .accessibilityIdentifier("detail-not-secret-notice")
+        }
+    }
+
+    func presentQueuedNotSecretDialog() {
+        guard let queued = queuedNotSecretDialog else { return }
+        queuedNotSecretDialog = nil
+        pendingNotSecretDialog = queued
+    }
+
+    func beginNotSecretFlow() {
+        let targetID = activeItem.id
+        let targetItem = activeItem
+        let requestToken = UUID()
+        notSecretRequestToken = requestToken
+        notSecretNotice = nil
+        queuedNotSecretDialog = nil
+        Task { @MainActor in
+            let result = await model.loadNotSecretFindings(for: targetItem)
+            guard notSecretRequestToken == requestToken, activeItem.id == targetID else { return }
+            switch result {
+            case .loaded(let summaries, let contentHash):
+                if case .move = activeSheet { return }
+                let pending = IOSAppModel.PendingNotSecret(
+                    item: targetItem, summaries: summaries, contentHash: contentHash)
+                if summaries.count >= 2 {
+                    pendingNotSecretDialog = nil
+                    activeSheet = .notSecret(pending)
+                } else if case .notSecret = activeSheet {
+                    queuedNotSecretDialog = pending
+                    activeSheet = nil
+                } else {
+                    pendingNotSecretDialog = pending
+                }
+            case .unavailable:
+                pendingNotSecretDialog = nil
+                if case .notSecret = activeSheet { activeSheet = nil }
+                notSecretNotice = "Couldn’t update this clip."
+            }
+        }
+    }
+
+    @MainActor
+    func applyNotSecret(
+        _ pending: IOSAppModel.PendingNotSecret, selectedGroupIDs: Set<String>
+    ) async -> IOSAppModel.NotSecretResult {
+        let result = await model.markNotSecret(
+            pending.item,
+            selectedGroupIDs: selectedGroupIDs,
+            expectedContentHash: pending.contentHash)
+        switch result {
+        case .demoted(let updated):
+            activeSheet = nil
+            pendingNotSecretDialog = nil
+            notSecretNotice = nil
+            updatedItem = updated
+            revealed = false
+        case .partiallyAllowed(let remainingCount):
+            activeSheet = nil
+            pendingNotSecretDialog = nil
+            notSecretNotice =
+                remainingCount == 1
+                ? "Allowed — 1 finding still protects this clip."
+                : "Allowed — \(remainingCount) findings still protect this clip."
+        case .findingsChanged:
+            pendingNotSecretDialog = nil
+            beginNotSecretFlow()
+        case .requiresFullClipSelection, .keyUnavailableForPartialAllow, .noSelection:
+            break
+        case .unavailable, .failed:
+            activeSheet = nil
+            pendingNotSecretDialog = nil
+            notSecretNotice = "Couldn’t update this clip."
+        }
+        return result
     }
 }

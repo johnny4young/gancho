@@ -24,7 +24,7 @@ extension GRDBClipboardStore: UploadStateProviding {
                     db,
                     sql: """
                         SELECT \(Self.pendingUploadPredicate) AS waiting, needsUpload = -1 AS local
-                        FROM clip WHERE id = ? AND isSensitive = 0
+                        FROM clip WHERE id = ? AND \(ClipSafePresentation.isUnprotectedSQL())
                         """,
                     arguments: [id.uuidString])
             else { return nil }

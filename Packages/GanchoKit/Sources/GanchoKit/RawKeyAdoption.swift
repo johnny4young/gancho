@@ -62,8 +62,7 @@ import GRDB
             expectedCipherMajor: Int
         ) throws -> GRDBClipboardStore {
             try SQLCipherKeying.verifyLinkedCipherVersion(expectedMajor: expectedCipherMajor)
-            try FileManager.default.createDirectory(
-                at: directory, withIntermediateDirectories: true)
+            try PrivateFilePermissions.ensurePrivateDirectory(directory)
             let generationLease = try StoreGenerationRecovery.openLease(
                 in: directory, checkingPlaintextConversion: true)
             let dbPath = directory.appendingPathComponent("gancho.sqlite").path
@@ -89,7 +88,9 @@ import GRDB
                 try SQLCipherKeying.configure(
                     db, key: sqlcipherKey, expectedMajor: expectedCipherMajor)
             }
+            configuration.prepareDatabase(SQLiteHygiene.configure)
             generationLease.prepare(&configuration)
+            try PrivateFilePermissions.prepareStoreFiles(in: directory, dbPath: dbPath)
             let pool = try DatabasePool(path: dbPath, configuration: configuration)
             try GanchoDatabaseMigrator.make().migrate(pool)
             let blobStore = BlobStore(
@@ -98,6 +99,7 @@ import GRDB
                 // x'…' literal — or every sealed blob/thumbnail is lost.
                 encryptionKeyData: BlobStore.encryptionKeyData(for: passphrase))
             try blobStore.encryptPlaintextFilesIfNeeded()
+            blobStore.hardenPermissionsIfNeeded()
             try generationLease.downgrade()
             let store = GRDBClipboardStore(
                 writer: pool, blobs: blobStore, generationLease: generationLease)

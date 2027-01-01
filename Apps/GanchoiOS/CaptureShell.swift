@@ -53,7 +53,13 @@ struct CaptureShell: ViewModifier {
                 // rather than letting a vanishing note dead-end the user.
                 activeSheet = .pro
             }
-            .task { await activate() }
+            .task {
+                // Covers a view that appears after both activation hooks have fired.
+                if UIApplication.shared.applicationState == .active {
+                    StoreSuspension.appDidBecomeActive()
+                }
+                await activate()
+            }
             .onChange(of: scenePhase) { _, phase in
                 guard phase == .active else { return }
                 Task { await activate() }

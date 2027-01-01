@@ -2,7 +2,6 @@ import ClipboardCore
 import GanchoAI
 import GanchoDesign
 import GanchoKit
-import GanchoTelemetry
 import SwiftUI
 import UIKit
 import UniformTypeIdentifiers

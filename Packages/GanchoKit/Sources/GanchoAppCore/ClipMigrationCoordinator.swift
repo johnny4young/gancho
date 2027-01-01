@@ -223,6 +223,7 @@ public struct ClipMigrationCoordinator: Sendable {
             detector: detector,
             sensitiveLifetime: configuration.retentionPolicy.sensitiveLifetime,
             detectSecrets: configuration.detectSecrets,
+            jwtLifetime: nil,
             sourceDeviceName: nil)
 
         // Like clip text, a token title is masked whatever the detection setting says.

@@ -41,8 +41,10 @@ struct OnboardingView: View {
         .sheet(isPresented: $showMigrationImporter) {
             MigrationImportView()
         }
-        .onReceive(NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)) {
-            _ in
+        .onReceive(
+            NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)
+                .receive(on: DispatchQueue.main)
+        ) { _ in
             panelShortcut = KeyboardShortcuts.getShortcut(for: .togglePanel)
         }
     }
@@ -94,11 +96,11 @@ struct OnboardingView: View {
         case .advance:
             if let next = step.next { step = next }
         case .close:
-            model.finishOnboarding(completed: false, openPanel: false)
+            model.finishOnboarding(openPanel: false)
         case .openAccessibilitySettings:
             model.requestAccessibilityPrompt()
         case .openPanel:
-            model.finishOnboarding(completed: true, openPanel: true)
+            model.finishOnboarding(openPanel: true)
         }
     }
 
@@ -215,6 +217,6 @@ final class WelcomeWindowController: NSObject, NSWindowDelegate {
         let model = self.model
         self.model = nil
         window?.contentViewController = nil
-        model?.finishOnboarding(completed: false, openPanel: false)
+        model?.finishOnboarding(openPanel: false)
     }
 }
