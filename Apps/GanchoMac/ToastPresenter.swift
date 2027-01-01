@@ -74,10 +74,10 @@ private struct ToastView: View {
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: GanchoTokens.Spacing.xxs) {
                 Text(toast.message)
-                    .font(.body.weight(.medium))
+                    .panelFont(.body, .medium)
                 if let detail = toast.detail {
                     Text(detail)
-                        .font(.callout)
+                        .panelFont(.callout)
                         .foregroundStyle(.secondary)
                 }
             }
@@ -94,6 +94,7 @@ private struct ToastView: View {
                                 .accessibilityHidden(true)
                         }
                     }
+                    .panelFont(.body)
                 }
                 .ganchoTextButton()
                 .accessibilityIdentifier(action.accessibilityIdentifier)
