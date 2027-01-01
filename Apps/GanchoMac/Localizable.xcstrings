@@ -10895,16 +10895,6 @@
         }
       }
     },
-    "Complete a filter": {
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Completar un filtro"
-          }
-        }
-      }
-    },
     "Delete (in actions)": {
       "localizations": {
         "es": {
@@ -14637,16 +14627,6 @@
         }
       }
     },
-    "Text · %lld transforms": {
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Texto · %lld transformaciones"
-          }
-        }
-      }
-    },
     "Nothing on the hook yet.": {
       "localizations": {
         "es": {
@@ -18325,6 +18305,150 @@
           "stringUnit": {
             "state": "translated",
             "value": "Parte del contenido archivado no se agregó."
+          }
+        }
+      }
+    },
+    "Filter clips (⌘F)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Filter clips (⌘F)"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Filtrar clips (⌘F)"
+          }
+        }
+      }
+    },
+    "Matches typos and partial words": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Matches typos and partial words"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Coincide con errores y palabras parciales"
+          }
+        }
+      }
+    },
+    "Matches exact words as typed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Matches exact words as typed"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Coincide exactamente con lo escrito"
+          }
+        }
+      }
+    },
+    "Regular expression pattern": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Regular expression pattern"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Patrón de expresión regular"
+          }
+        }
+      }
+    },
+    "Finds clips by meaning on your Mac": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Finds clips by meaning on your Mac"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Encuentra clips por significado en tu Mac"
+          }
+        }
+      }
+    },
+    "App": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "App"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "App"
+          }
+        }
+      }
+    },
+    "Open filters": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open filters"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abrir filtros"
+          }
+        }
+      }
+    },
+    "Complete a filter or focus boards": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Complete a filter or focus boards"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Completar un filtro o ir a tableros"
+          }
+        }
+      }
+    },
+    "Switch board": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Switch board"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cambiar de tablero"
           }
         }
       }

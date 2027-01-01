@@ -441,34 +441,149 @@ final class PanelUITests: XCTestCase {
     func testFilterMenuMarksTheActiveType() throws {
         let app = launchWithPanel(extraArguments: ["-use-temp-durable-store", "-seed-panel-repro"])
         defer { app.terminate() }
-        XCTAssertTrue(app.textFields["search-field"].firstMatch.appears(within: 15))
+        let search = app.textFields["search-field"].firstMatch
+        XCTAssertTrue(search.appears(within: 15))
 
         app.selectFilterMenuItem("filter-links", timeout: 10)
         app.descendants(matching: .any)["panel-filter-menu"].firstMatch.click()
-        let links = app.menuItems["filter-links"].firstMatch
-        let code = app.menuItems["filter-code"].firstMatch
+        let popover = app.descendants(matching: .any)["panel-filter-popover"].firstMatch
+        XCTAssertTrue(popover.appears(within: 5))
+        let links = app.buttons["filter-links"].firstMatch
+        let code = app.buttons["filter-code"].firstMatch
         XCTAssertTrue(links.appears(within: 5))
         XCTAssertTrue(code.exists)
-        XCTAssertEqual(menuItemMark(at: links), "\u{2713}", "the active type must be checked")
-        XCTAssertNil(menuItemMark(at: code), "an inactive type must not be checked")
+        XCTAssertTrue(
+            links.isSelected || (links.value as? String) == "Selected",
+            "the active type must be selected")
+        XCTAssertFalse(
+            code.isSelected || (code.value as? String) == "Selected",
+            "an inactive type must not be selected")
         app.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(popover.waitForNonexistence(timeout: 3))
+        XCTAssertTrue(search.exists, "Escape closes the filter popover before hiding the panel")
+    }
+}
+
+extension PanelUITests {
+    @MainActor
+    func testFilterPopoverOpensWithCommandFAndNavigatesByKeyboard() throws {
+        let app = launchWithPanel(extraArguments: ["-use-temp-durable-store", "-seed-panel-repro"])
+        defer { app.terminate() }
+        let search = app.textFields["search-field"].firstMatch
+        XCTAssertTrue(search.appears(within: 15))
+        try SynthesizedInput.requireForeground(app)
+
+        app.typeKey("f", modifierFlags: .command)
+        let popover = app.descendants(matching: .any)["panel-filter-popover"].firstMatch
+        XCTAssertTrue(popover.appears(within: 5))
+
+        // → on the initial Search mode row switches Fuzzy → Exact.
+        app.typeKey(.rightArrow, modifierFlags: [])
+        let exact = app.buttons["search-mode-exact"].firstMatch
+        let selected = NSPredicate(format: "isSelected == true OR value == %@", "Selected")
+        XCTAssertEqual(
+            XCTWaiter().wait(
+                for: [XCTNSPredicateExpectation(predicate: selected, object: exact)],
+                timeout: 3),
+            .completed,
+            "right arrow on Search mode must switch to Exact")
+
+        // ↓ moves to All types, ↓ moves to Links, Return applies and closes the popover.
+        app.typeKey(.downArrow, modifierFlags: [])
+        app.typeKey(.downArrow, modifierFlags: [])
+        app.typeKey(.return, modifierFlags: [])
+        XCTAssertTrue(popover.waitForNonexistence(timeout: 3))
+
+        app.typeKey("f", modifierFlags: .command)
+        XCTAssertTrue(popover.appears(within: 5))
+        let links = app.buttons["filter-links"].firstMatch
+        XCTAssertTrue(links.appears(within: 5))
+        XCTAssertTrue(
+            links.isSelected || (links.value as? String) == "Selected",
+            "keyboard Return must apply the highlighted type filter")
+
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(popover.waitForNonexistence(timeout: 3))
+        XCTAssertTrue(search.exists)
     }
 
-    /// The check mark AppKit reports for an open menu item, read through AX at
-    /// its position: XCUI does not surface `NSMenuItem.state`.
     @MainActor
-    private func menuItemMark(at item: XCUIElement) -> String? {
-        var element: AXUIElement?
-        guard
-            AXUIElementCopyElementAtPosition(
-                AXUIElementCreateSystemWide(), Float(item.frame.midX), Float(item.frame.midY),
-                &element) == .success, let element
-        else { return nil }
-        var mark: CFTypeRef?
-        guard
-            AXUIElementCopyAttributeValue(element, kAXMenuItemMarkCharAttribute as CFString, &mark)
-                == .success
-        else { return nil }
-        return mark as? String
+    func testFilterPopoverTrapsShiftTabAndReturnsTheKeyboardToSearch() throws {
+        let app = launchWithPanel(extraArguments: ["-use-temp-durable-store", "-seed-panel-repro"])
+        defer { app.terminate() }
+        let search = app.textFields["search-field"].firstMatch
+        XCTAssertTrue(search.appears(within: 15))
+        try SynthesizedInput.requireForeground(app)
+
+        // Opened from the peek, which the filter is about to replace.
+        app.typeKey(.rightArrow, modifierFlags: [])
+        app.typeKey("f", modifierFlags: .command)
+        let popover = app.descendants(matching: .any)["panel-filter-popover"].firstMatch
+        XCTAssertTrue(popover.appears(within: 5))
+
+        // ⇧Tab must leave the arrows with the popover: ↓↓ still reaches Links.
+        app.typeKey(.tab, modifierFlags: .shift)
+        app.typeKey(.downArrow, modifierFlags: [])
+        app.typeKey(.downArrow, modifierFlags: [])
+        app.typeKey(.return, modifierFlags: [])
+        XCTAssertTrue(popover.waitForNonexistence(timeout: 3))
+        XCTAssertEqual(
+            app.descendants(matching: .any)["panel-filter-menu"].firstMatch.value as? String,
+            "Links")
+
+        // ⇧↓ focuses the field again: never its filter chip.
+        app.typeKey(.downArrow, modifierFlags: .shift)
+        app.typeText("example")
+        XCTAssertEqual(search.value as? String, "example", "typing must reach the search field")
+    }
+
+    @MainActor
+    func testTabFocusesRailAutoSwitchesBoardsAndOpensNewBoard() throws {
+        let app = launchWithPanel(
+            extraArguments: ["-use-temp-durable-store", "-seed-sample-boards"])
+        defer { app.terminate() }
+        let search = app.textFields["search-field"].firstMatch
+        XCTAssertTrue(search.appears(within: 15))
+        try SynthesizedInput.requireForeground(app)
+
+        let firstBoard = app.buttons.matching(
+            NSPredicate(
+                format: "identifier BEGINSWITH 'board-' AND label BEGINSWITH %@", "Favorites")
+        ).firstMatch
+        XCTAssertTrue(firstBoard.appears(within: 5))
+
+        let boardCount = app.buttons.matching(
+            NSPredicate(
+                format: "identifier BEGINSWITH 'board-' AND identifier != 'board-all'"
+                    + " AND identifier != 'board-new'")
+        ).count
+        XCTAssertGreaterThan(boardCount, 0)
+
+        // Boards, Filters, then out of the search field.
+        for _ in 0..<3 { app.typeKey(.tab, modifierFlags: []) }
+        XCTAssertFalse(
+            SynthesizedInput.hasKeyboardFocus(search), "Tab after Filters must leave the field")
+        search.click()
+
+        app.typeKey(.tab, modifierFlags: [])
+        app.typeKey(.rightArrow, modifierFlags: [])
+        let selected = NSPredicate(format: "isSelected == true OR value == %@", "Selected")
+        XCTAssertEqual(
+            XCTWaiter().wait(
+                for: [XCTNSPredicateExpectation(predicate: selected, object: firstBoard)],
+                timeout: 3),
+            .completed,
+            "moving right in the board rail must activate the focused board without Enter")
+
+        // Walk past the remaining boards onto "+" (board-new) and open the prompt via Return.
+        for _ in 0..<boardCount {
+            app.typeKey(.rightArrow, modifierFlags: [])
+        }
+        app.typeKey(.return, modifierFlags: [])
+        let promptField = app.sheets.textFields.firstMatch
+        XCTAssertTrue(
+            promptField.appears(within: 5),
+            "pressing Return on '+' in the board rail must open the New Board prompt")
+        app.typeKey(.escape, modifierFlags: [])
     }
 }

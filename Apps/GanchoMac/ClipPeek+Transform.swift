@@ -84,7 +84,7 @@ extension ClipPeek {
             openActionPanel(returningTo: defaultFocus)
         } label: {
             HStack(spacing: 6) {
-                Text("Actions").panelFont(size: 12.5, .medium).lineLimit(1)
+                Text("Actions").panelFont(size: 12.5, .regular).lineLimit(1)
                 KeyCap("⌘K").accessibilityHidden(true)
             }
             .padding(.horizontal, 7)
@@ -108,13 +108,11 @@ extension ClipPeek {
         if showsActionPanel {
             let actions = dockActions
             ZStack(alignment: .topTrailing) {
-                Color.clear
-                    .contentShape(.rect)
-                    .onTapGesture { closeActionPanel() }
-                    .accessibilityHidden(true)
+                ActionPanelScrim(onClose: { closeActionPanel() })
                 PeekActionPanel(
                     groups: panelGroups(actions),
                     title: { transformTitle($0) }, groupTitle: groupTitle,
+                    groupCount: groupCount,
                     symbol: { transformSymbol($0, dock: actions) },
                     key: { rowKey($0, dock: actions) }, footnote: panelFootnote,
                     isEnabled: canRun,
@@ -396,10 +394,17 @@ extension ClipPeek {
         switch group.kind {
         case .clip: Text("Clip")
         case .clipKind(let clipKind): Text(clipKind.cardName)
-        case .text: Text("Text · \(group.rows.count) transforms")
+        case .text: Text("Text")
         case .moreDevActions: Text("More dev actions")
         case .recipes: Text("Recipes")
         case .smartPaste: Text("Smart paste · on-device")
+        }
+    }
+
+    private func groupCount(_ group: TransformGroup) -> Int? {
+        switch group.kind {
+        case .text, .moreDevActions: group.rows.count
+        default: nil
         }
     }
 
@@ -407,13 +412,60 @@ extension ClipPeek {
         switch row {
         case .verb(let verb): verbSymbol(verb, dock: dock)
         case .recipes: "list.bullet.rectangle"
-        case .step(.text): "textformat"
-        case .step(.dev): "chevron.left.forwardslash.chevron.right"
+        case .step(.text(let transform)): textTransformSymbol(transform)
+        case .step(.dev(let id)): devActionSymbol(id)
         case .smartPaste(let action): action.symbolName
         case .translate: "globe"
         case .describeChange: "text.bubble"
         case .savedPrompt: "bookmark"
         }
+    }
+
+    private func textTransformSymbol(_ transform: PasteTransform) -> String {
+        switch transform {
+        case .plainText: "doc.plaintext"
+        case .lowercase, .uppercase, .titleCase: "textformat"
+        case .trimmed, .collapseSpaces: "scissors"
+        case .singleLine: "text.line.first.and.arrowtriangle.forward"
+        case .sortLines: "arrow.up.arrow.down"
+        case .dedupeLines: "line.3.horizontal.decrease"
+        case .urlEncode, .urlDecode: "percent"
+        case .sha256Hex: "number.square"
+        }
+    }
+
+    private static let devActionSymbols: [DevActions.ActionID: String] = [
+        .decodeJWT: "key.horizontal",
+        .jsonPretty: "curlybraces",
+        .jsonMinify: "curlybraces",
+        .jsonSortKeys: "curlybraces",
+        .jsonEscape: "curlybraces",
+        .jsonUnescape: "curlybraces",
+        .base64Encode: "arrow.left.arrow.right.square",
+        .base64Decode: "arrow.left.arrow.right.square",
+        .parseURL: "link",
+        .convertColor: "paintpalette",
+        .uuidFormats: "number",
+        .sha256Hex: "number.square",
+        .sha1Hex: "number.square",
+        .md5Hex: "number.square",
+        .urlEncode: "percent",
+        .urlDecode: "percent",
+        .caseConvert: "textformat",
+        .epochToDate: "calendar.badge.clock",
+        .dateToEpoch: "calendar.badge.clock",
+        .sortLines: "arrow.up.arrow.down",
+        .dedupeLines: "line.3.horizontal.decrease",
+        .reverseLines: "arrow.uturn.up",
+        .countStats: "chart.bar.doc.horizontal",
+        .htmlEntityEncode: "chevron.left.forwardslash.chevron.right",
+        .htmlEntityDecode: "chevron.left.forwardslash.chevron.right",
+        .slugify: "link.badge.plus",
+        .numberBaseConvert: "function"
+    ]
+
+    private func devActionSymbol(_ id: DevActions.ActionID) -> String {
+        Self.devActionSymbols[id] ?? "chevron.left.forwardslash.chevron.right"
     }
 
     private func verbSymbol(_ verb: ClipVerb, dock: [PeekAction]) -> String {
@@ -518,6 +570,19 @@ extension ClipPeek {
                 }
             }
         }
+    }
+}
+
+/// Subtle backdrop scrim behind the action panel so it separates cleanly from the peek.
+private struct ActionPanelScrim: View {
+    let onClose: () -> Void
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        Color.black.opacity(colorScheme == .dark ? 0.22 : 0.08)
+            .contentShape(.rect)
+            .onTapGesture { onClose() }
+            .accessibilityHidden(true)
     }
 }
 
