@@ -12,8 +12,9 @@ public struct FindingSelection: Sendable, Equatable {
     }
 
     public func canConfirm(_ findings: [Finding]) -> Bool {
-        isFull(of: findings)
-            || findings.contains { $0.allowsFragmentException && ids.contains($0.id) }
+        let chosen = findings.filter { ids.contains($0.id) }
+        return !chosen.isEmpty
+            && (chosen.count == findings.count || chosen.allSatisfy(\.allowsFragmentException))
     }
 
     /// True when the checked findings can only be allowed together with the rest.

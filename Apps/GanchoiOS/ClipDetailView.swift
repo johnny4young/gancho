@@ -142,6 +142,8 @@ struct ClipDetailView: View {
     /// Live replacement after "Not a secret" or "Mark as secret".
     @State var updatedItem: ClipItem?
     @State var pendingNotSecretDialog: IOSAppModel.PendingNotSecret?
+    /// A dialog that waits for the checklist sheet to finish closing.
+    @State var queuedNotSecretDialog: IOSAppModel.PendingNotSecret?
     @State var notSecretRequestToken = UUID()
     @State var detectedSecretSummary: ClipSecretDemotionController.DetectedSummary?
     @State var notSecretNotice: LocalizedStringKey?
@@ -219,7 +221,7 @@ struct ClipDetailView: View {
                 }
             }
         }
-        .sheet(item: $activeSheet) { sheet in
+        .sheet(item: $activeSheet, onDismiss: presentQueuedNotSecretDialog) { sheet in
             switch sheet {
             case .move:
                 MoveToBoardSheet(item: item)
@@ -275,6 +277,7 @@ struct ClipDetailView: View {
             updatedItem = nil
             detectedSecretSummary = nil
             pendingNotSecretDialog = nil
+            queuedNotSecretDialog = nil
             notSecretRequestToken = UUID()
             notSecretNotice = nil
             if case .notSecret = activeSheet { activeSheet = nil }
@@ -410,12 +413,7 @@ struct ClipDetailView: View {
                         .foregroundStyle(.secondary)
                         .accessibilityIdentifier("detail-secret-reason")
                 }
-                if let notSecretNotice {
-                    Text(notSecretNotice)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .accessibilityIdentifier("detail-not-secret-notice")
-                }
+                notSecretNoticeText
                 Button("Reveal", systemImage: "eye") { revealed = true }
                     .accessibilityIdentifier("detail-reveal")
                 if activeItem.isSensitive, activeItem.kind != .image {
@@ -457,6 +455,7 @@ struct ClipDetailView: View {
                         .accessibilityIdentifier("detail-content")
                 }
                 if requiresMasking {
+                    notSecretNoticeText
                     Button("Hide", systemImage: "eye.slash") {
                         fullText = ""
                         hasLoadedFullText = false

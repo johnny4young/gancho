@@ -6596,18 +6596,18 @@
         }
       }
     },
-    "Exception key is unavailable. Allow all findings or unlock Keychain.": {
+    "Single findings can’t be remembered right now. This clip stays protected.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Exception key is unavailable. Allow all findings or unlock Keychain."
+            "value": "Single findings can’t be remembered right now. This clip stays protected."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "La clave de excepciones no está disponible. Permite todos los hallazgos o desbloquea el Llavero."
+            "value": "Por ahora no se pueden recordar hallazgos por separado. Este clip sigue protegido."
           }
         }
       }

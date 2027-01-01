@@ -4,6 +4,8 @@ import GanchoKit
 struct MatchedSpan: Sendable, Equatable {
     let range: Range<String.Index>
     let fragment: String
+    /// The value alone, for password matches, whose span also holds the text around it.
+    var password: String?
 }
 
 struct LocatedFinding: Sendable, Equatable {
@@ -11,6 +13,7 @@ struct LocatedFinding: Sendable, Equatable {
     let category: SensitiveDataDetector.Category
     let matchedFragment: String
     let range: Range<String.Index>
+    let password: String?
 }
 
 extension SensitiveDataDetector {
@@ -27,7 +30,8 @@ extension SensitiveDataDetector {
 
     /// Groups un-allowed findings into transitive connected components:
     /// two findings merge when their spans overlap or when both permit
-    /// fragment exceptions and share the same trimmed fragment.
+    /// fragment exceptions and share the same trimmed fragment. A password match
+    /// that merely encloses another secret (`password=a&key=b`) stays separate.
     public func findingGroups(
         _ text: String, policy: SecretDetectionPolicy = .default
     ) -> [FindingGroup] {
@@ -48,30 +52,30 @@ extension SensitiveDataDetector {
             }
         }
 
-        // Sweep indices sorted by start bound so disjoint and heavily overlapping
-        // inputs both group connected overlap components in O(n log n).
+        // Ties put the longest first, so an enclosing span precedes what it holds.
         let orderedByStart = located.indices.sorted { lhs, rhs in
-            let lhsRange = located[lhs].range
-            let rhsRange = located[rhs].range
-            if lhsRange.lowerBound != rhsRange.lowerBound {
-                return lhsRange.lowerBound < rhsRange.lowerBound
-            }
-            return lhsRange.upperBound < rhsRange.upperBound
+            let (left, right) = (located[lhs].range, located[rhs].range)
+            return left.lowerBound != right.lowerBound
+                ? left.lowerBound < right.lowerBound : left.upperBound > right.upperBound
         }
-        var activeIndex: Int?
-        var activeUpper: String.Index?
-        for j in orderedByStart {
-            let rangeJ = located[j].range
-            guard !rangeJ.isEmpty else { continue }
-            if let current = activeIndex, let upper = activeUpper, rangeJ.lowerBound < upper {
-                unionFind.union(current, j)
-                if rangeJ.upperBound > upper {
-                    activeIndex = j
-                    activeUpper = rangeJ.upperBound
+        let enclosing = Self.passwordsEnclosingOtherSecrets(
+            in: text, located: located, orderedByStart: orderedByStart)
+        for members in [
+            orderedByStart.filter { !enclosing.contains($0) },
+            orderedByStart.filter(enclosing.contains)
+        ] {
+            var active: Int?
+            for next in members {
+                guard let current = active,
+                    located[next].range.lowerBound < located[current].range.upperBound
+                else {
+                    active = next
+                    continue
                 }
-            } else {
-                activeIndex = j
-                activeUpper = rangeJ.upperBound
+                unionFind.union(current, next)
+                if located[next].range.upperBound > located[current].range.upperBound {
+                    active = next
+                }
             }
         }
 
@@ -86,6 +90,29 @@ extension SensitiveDataDetector {
             Self.makeGroup(from: members, in: text, lineStarts: lineStarts)
         }
         return built.sorted { $0.sortKey < $1.sortKey }.map(\.group)
+    }
+
+    private static func passwordsEnclosingOtherSecrets(
+        in text: String, located: [LocatedFinding], orderedByStart: [Int]
+    ) -> Set<Int> {
+        var enclosing: Set<Int> = []
+        for (position, index) in orderedByStart.enumerated() {
+            guard let password = located[index].password else { continue }
+            let holdsAnother = orderedByStart[(position + 1)...]
+                .prefix { located[$0].range.lowerBound < located[index].range.upperBound }
+                .contains {
+                    located[$0].password == nil
+                        && !isSameValue(password, as: String(text[located[$0].range]))
+                }
+            if holdsAnother { enclosing.insert(index) }
+        }
+        return enclosing
+    }
+
+    /// `password="ghp_…",` is one value under two rules, whatever punctuation is around it.
+    private static func isSameValue(_ password: String, as secret: String) -> Bool {
+        secret.contains(password)
+            || !password.replacing(secret, with: "").contains { $0.isLetter || $0.isNumber }
     }
 
     static func trimmingSubrange(_ substring: Substring, in set: CharacterSet) -> Substring {

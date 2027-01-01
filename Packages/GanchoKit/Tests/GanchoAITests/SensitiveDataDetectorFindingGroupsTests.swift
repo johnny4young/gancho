@@ -167,4 +167,61 @@ struct SensitiveDataDetectorFindingGroupsTests {
         }
         #expect(detector.shouldConceal("endpoint=\(url)", policy: policy))
     }
+
+    private func allowing(
+        _ group: SensitiveDataDetector.FindingGroup
+    ) throws
+        -> SecretDetectionPolicy
+    {
+        var policy = SecretDetectionPolicy(
+            exceptionKey: SecretExceptionKey(
+                bytes: Data(repeating: 9, count: SecretExceptionKey.byteCount)))
+        policy.allow(
+            try #require(
+                policy.makeException(
+                    fullText: "x", matchedFragments: group.fragments, allowsFullText: false)))
+        return policy
+    }
+
+    @Test(
+        "An allowed query password never hides the login of another URL",
+        arguments: [
+            ("postgres://", "@db.local/x?sslpassword=changeit123"),
+            ("https://", "@db.example.com/?password=Hunter2xyz9")
+        ])
+    func queryPasswordKeepsURLLogin(scheme: String, rest: String) throws {
+        let detector = SensitiveDataDetector()
+        let first = scheme + "app:" + "S3cretPass9" + rest
+        let second = scheme + "root:" + "Pr0dR3alPw77" + rest
+        let groups = detector.findingGroups(first)
+        #expect(groups.count == 1)
+        #expect(groups[0].fragments.contains(first))
+        #expect(detector.shouldConceal(second, policy: try allowing(groups[0])))
+    }
+
+    @Test(
+        "A password match that encloses another secret is a separate finding",
+        arguments: ["password=hunter2xyz&key=", "https://app:Hunter2xyz9@db.example.com/?key="])
+    func enclosingPasswordStaysSeparate(prefix: String) throws {
+        let detector = SensitiveDataDetector()
+        let groups = detector.findingGroups(prefix + awsKey)
+        #expect(Set(groups.map(\.primaryCategory)) == [.awsAccessKey, .probablePassword])
+        #expect(groups.count == 2)
+        let aws = try #require(groups.first { $0.primaryCategory == .awsAccessKey })
+        let password = try #require(groups.first { $0.primaryCategory == .probablePassword })
+        #expect(aws.fragments == [awsKey])
+        #expect(detector.shouldConceal(awsKey, policy: try allowing(password)))
+        #expect(detector.shouldConceal(prefix + awsKey, policy: try allowing(aws)))
+    }
+
+    @Test("A token used as the password is one finding, not two")
+    func tokenAsPasswordIsOneFinding() {
+        for text in [
+            "password=\(githubTok)", "password: \"\(githubTok)\",", "password=\(githubTok),",
+            "https://app:\(githubTok)@github.com/a/b"
+        ] {
+            let groups = SensitiveDataDetector().findingGroups(text)
+            #expect(groups.map(\.categories) == [[.githubToken, .probablePassword]], "\(text)")
+        }
+    }
 }

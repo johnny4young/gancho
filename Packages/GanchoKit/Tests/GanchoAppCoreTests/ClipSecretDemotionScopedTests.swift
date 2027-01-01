@@ -277,4 +277,21 @@ struct ClipSecretDemotionScopedTests {
         #expect(updated.kind == .url)
         #expect(!exception.fragmentHashes.isEmpty)
     }
+
+    @Test("A partial selection holding a fixed header allows nothing")
+    func partialSelectionWithFixedHeaderAllowsNothing() async throws {
+        let store = try makeStore()
+        let sync = ScopedRecordingSyncEngine()
+        let pem = "-----BEGIN PRIV" + "ATE KEY-----"
+        let pgp = "-----BEGIN PGP PRIV" + "ATE KEY BLOCK-----"
+        let item = try await ingest("\(pem)\n\(pgp)\nkey=\(awsKey)", into: store, sync: sync)
+        let (summaries, hash) = try await loadSummaries(item, policy: keyed, store: store)
+        #expect(summaries.count == 3)
+
+        let chosen = summaries.filter { $0.primaryCategory != .pgpPrivateKey }.map(\.id)
+        let outcome = await ClipSecretDemotionController().markNotSecret(
+            item, selectedGroupIDs: Set(chosen), expectedContentHash: hash,
+            policy: keyed, store: store, syncEngine: sync)
+        #expect(outcome == .requiresFullClipSelection)
+    }
 }

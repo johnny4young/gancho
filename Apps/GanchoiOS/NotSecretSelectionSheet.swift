@@ -153,7 +153,7 @@ struct NotSecretSelectionSheet: View {
             case .keyUnavailableForPartialAllow:
                 isSubmitting = false
                 inlineError =
-                    "Exception key is unavailable. Allow all findings or unlock Keychain."
+                    "Single findings can’t be remembered right now. This clip stays protected."
             case .requiresFullClipSelection, .noSelection:
                 isSubmitting = false
             case .demoted, .partiallyAllowed, .findingsChanged, .unavailable, .failed:

@@ -40,4 +40,17 @@ struct FindingSelectionTests {
         selection.toggle(all[1], among: all)
         #expect(selection.canConfirm(all) && !selection.needsEveryFinding(of: all))
     }
+
+    @Test("Checking one fixed header of several asks for the rest instead of dropping it")
+    func fixedHeaderIsNeverSilentlyDropped() {
+        let all = [
+            finding("aws", alone: true), finding("pem", alone: false), finding("pgp", alone: false)
+        ]
+        var selection = FindingSelection()
+        selection.toggle(all[0], among: all)
+        selection.toggle(all[1], among: all)
+        #expect(selection.needsEveryFinding(of: all) && !selection.canConfirm(all))
+        selection.toggle(all[2], among: all)
+        #expect(selection.canConfirm(all))
+    }
 }

@@ -262,12 +262,13 @@ public struct ClipSecretDemotionController: Sendable {
         let selectedGroups = zip(scan.summaries, scan.groups).compactMap { pair in
             selectedGroupIDs.contains(pair.0.id) ? pair.1 : nil
         }
-        let fragments = selectedGroups.filter(\.allowsFragmentException).flatMap(\.fragments)
-        guard !fragments.isEmpty else { return .requiresFullClipSelection }
+        guard selectedGroups.allSatisfy(\.allowsFragmentException) else {
+            return .requiresFullClipSelection
+        }
         guard
             let exception = policy.makeException(
                 fullText: scan.canonical,
-                matchedFragments: fragments,
+                matchedFragments: selectedGroups.flatMap(\.fragments),
                 clipID: clipID,
                 allowsFullText: false)
         else {

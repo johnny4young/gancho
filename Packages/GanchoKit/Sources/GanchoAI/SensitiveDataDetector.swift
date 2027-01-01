@@ -156,7 +156,8 @@ public struct SensitiveDataDetector: Sendable {
                         ruleIndex: ruleIndex,
                         category: category,
                         matchedFragment: match.fragment,
-                        range: match.range))
+                        range: match.range,
+                        password: match.password))
                 if stopAfterFirst { return true }
             }
             return false
@@ -477,7 +478,10 @@ extension SensitiveDataDetector {
         let combined =
             contextMatches
             + urls.filter { url in
-                !contextMatches.contains { $0.range.overlaps(url.range) }
+                !contextMatches.contains {
+                    $0.range.lowerBound <= url.range.lowerBound
+                        && url.range.upperBound <= $0.range.upperBound
+                }
             }
         if !combined.isEmpty { return combined }
 
@@ -501,7 +505,8 @@ extension SensitiveDataDetector {
             token.contains(where: \.isNumber),
             token.contains { !$0.isLetter && !$0.isNumber }
         ]
-        let span = MatchedSpan(range: trimmed.startIndex..<trimmed.endIndex, fragment: token)
+        let span = MatchedSpan(
+            range: trimmed.startIndex..<trimmed.endIndex, fragment: token, password: token)
         if classes.allSatisfy({ $0 }), shannonEntropy(token) > 3.0 {
             return [span]
         }
@@ -528,7 +533,8 @@ extension SensitiveDataDetector {
             if Self.isNonSecretContextValue(cleaned, wasQuoted: wasQuoted) { continue }
 
             let range = keyRange.lowerBound..<valueRange.upperBound
-            results.append(MatchedSpan(range: range, fragment: String(text[range])))
+            results.append(
+                MatchedSpan(range: range, fragment: String(text[range]), password: cleaned))
         }
         return results
     }
@@ -561,7 +567,7 @@ extension SensitiveDataDetector {
         if isPlaceholderValue(value) || isTemplateOrPath(value) { return true }
         let lowered = value.lowercased()
         if lowered.hasPrefix("http://") || lowered.hasPrefix("https://"),
-            !isURLWithEmbeddedCredential(value)
+            embeddedCredential(in: value) == nil
         {
             return true
         }
@@ -597,23 +603,26 @@ extension SensitiveDataDetector {
             let trimmed = trimmingSubrange(capped, in: trimSet)
             guard !trimmed.isEmpty else { return nil }
             let url = String(trimmed)
-            return isURLWithEmbeddedCredential(url)
-                ? MatchedSpan(range: trimmed.startIndex..<trimmed.endIndex, fragment: url)
-                : nil
+            return embeddedCredential(in: url).map {
+                MatchedSpan(
+                    range: trimmed.startIndex..<trimmed.endIndex, fragment: url, password: $0)
+            }
         }
     }
 
-    private static func isURLWithEmbeddedCredential(_ token: String) -> Bool {
+    private static func embeddedCredential(in token: String) -> String? {
         let lowered = token.lowercased()
         let isService = serviceURISchemes.contains { lowered.hasPrefix($0) }
         guard
             isService
                 || urlSchemes.contains(where: { $0.hasSuffix("://") && lowered.hasPrefix($0) }),
             let password = embeddedPassword(in: token, isService: isService)
-        else { return false }
-        return !exampleURLPasswords.contains(password.lowercased())
+        else { return nil }
+        let isReal =
+            !exampleURLPasswords.contains(password.lowercased())
             && !matches(templateSlotPattern, in: password)
             && !isNonSecretContextValue(password, wasQuoted: false)
+        return isReal ? password : nil
     }
 
     /// The URL's password when it is long enough to be one. A database login is
@@ -661,7 +670,7 @@ extension SensitiveDataDetector {
         if let eq = token.firstIndex(of: "=") {
             let lhs = token[..<eq]
             let rhs = String(token[token.index(after: eq)...])
-            if isURLWithEmbeddedCredential(rhs) { return false }
+            if embeddedCredential(in: rhs) != nil { return false }
             // A value made only of `=` is base64 padding, not an assignment.
             if !lhs.isEmpty, lhs.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "_" }),
                 rhs.contains(where: { $0 != "=" }),

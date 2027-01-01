@@ -93,6 +93,8 @@ struct PanelView: View {
     /// The board a destructive "Delete board" is awaiting confirmation on.
     @State private var boardPendingDeletion: Pinboard?
     @State private var presentedSheet: PanelSheetPresentations.Sheet?
+    /// Stays true while a dismissed sheet is still animating out.
+    @State private var sheetIsOnScreen = false
     /// "Ask your clipboard": the grounded answer + its source clips, and whether
     /// the on-device model is currently answering.
     @State private var answer: AppModel.ClipboardAnswer?
@@ -636,6 +638,10 @@ struct PanelView: View {
             boardNameField: $boardNameField,
             boardPendingDeletion: $boardPendingDeletion,
             presentedSheet: $presentedSheet,
+            sheetDismissed: {
+                sheetIsOnScreen = presentedSheet != nil
+                presentNotSecretSheet()
+            },
             commitBoardSheet: commitBoardSheet,
             deleteBoard: { board in
                 Task {
@@ -665,10 +671,22 @@ struct PanelView: View {
     }
 
     private var notSecretDialogPending: AppModel.PendingNotSecret? {
-        guard let pending = model.pendingNotSecret, pending.summaries.count <= 1 else {
-            return nil
-        }
+        guard !sheetIsOnScreen, let pending = model.pendingNotSecret,
+            pending.summaries.count <= 1
+        else { return nil }
         return pending
+    }
+
+    /// A detached peek can start the flow while the panel shows another sheet, which
+    /// may hold typed text: the checklist waits for that sheet to close.
+    private func presentNotSecretSheet() {
+        let showsChecklist = if case .notSecret = presentedSheet { true } else { false }
+        if let pending = model.pendingNotSecret, pending.summaries.count >= 2 {
+            guard showsChecklist || !sheetIsOnScreen else { return }
+            presentedSheet = .notSecret(pending)
+        } else if showsChecklist {
+            presentedSheet = nil
+        }
     }
 
     private var notSecretPresented: Binding<Bool> {
@@ -679,14 +697,9 @@ struct PanelView: View {
 
     private var panelDialogContent: some View {
         panelSheetContent
-            .onChange(of: model.pendingNotSecret) { _, pending in
-                if let pending, pending.summaries.count >= 2 {
-                    presentedSheet = .notSecret(pending)
-                } else if case .notSecret = presentedSheet {
-                    presentedSheet = nil
-                }
-            }
+            .onChange(of: model.pendingNotSecret) { presentNotSecretSheet() }
             .onChange(of: presentedSheet?.id) { oldID, newID in
+                if newID != nil { sheetIsOnScreen = true }
                 guard let pending = model.pendingNotSecret,
                     oldID == PanelSheetPresentations.Sheet.notSecret(pending).id,
                     newID != oldID

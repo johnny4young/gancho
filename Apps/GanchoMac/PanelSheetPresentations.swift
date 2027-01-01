@@ -48,6 +48,8 @@ struct PanelSheetPresentations: ViewModifier {
     @Binding var boardNameField: String
     @Binding var boardPendingDeletion: Pinboard?
     @Binding var presentedSheet: Sheet?
+    /// Runs once a sheet is gone, when the next one or a dialog can present.
+    let sheetDismissed: () -> Void
     let commitBoardSheet: () -> Void
     /// Also clears a board filter still pointing at the deleted board, which is
     /// why the caller supplies this rather than the modifier calling the model.
@@ -77,7 +79,7 @@ struct PanelSheetPresentations: ViewModifier {
             } message: { _ in
                 Text("Your clips stay in history — only the board is removed.")
             }
-            .sheet(item: $presentedSheet) { sheet in
+            .sheet(item: $presentedSheet, onDismiss: sheetDismissed) { sheet in
                 switch sheet {
                 case .snippet(let request):
                     SnippetFillSheet(request: request) { values, dates in

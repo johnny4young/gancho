@@ -233,12 +233,28 @@ extension ClipDetailView {
         .foregroundStyle(.secondary)
     }
 
+    @ViewBuilder var notSecretNoticeText: some View {
+        if let notSecretNotice {
+            Text(notSecretNotice)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .accessibilityIdentifier("detail-not-secret-notice")
+        }
+    }
+
+    func presentQueuedNotSecretDialog() {
+        guard let queued = queuedNotSecretDialog else { return }
+        queuedNotSecretDialog = nil
+        pendingNotSecretDialog = queued
+    }
+
     func beginNotSecretFlow() {
         let targetID = activeItem.id
         let targetItem = activeItem
         let requestToken = UUID()
         notSecretRequestToken = requestToken
         notSecretNotice = nil
+        queuedNotSecretDialog = nil
         Task { @MainActor in
             let result = await model.loadNotSecretFindings(for: targetItem)
             guard notSecretRequestToken == requestToken, activeItem.id == targetID else { return }
@@ -250,8 +266,10 @@ extension ClipDetailView {
                 if summaries.count >= 2 {
                     pendingNotSecretDialog = nil
                     activeSheet = .notSecret(pending)
+                } else if case .notSecret = activeSheet {
+                    queuedNotSecretDialog = pending
+                    activeSheet = nil
                 } else {
-                    if case .notSecret = activeSheet { activeSheet = nil }
                     pendingNotSecretDialog = pending
                 }
             case .unavailable:
