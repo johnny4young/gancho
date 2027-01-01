@@ -101,8 +101,8 @@ final class PeekDockUITests: XCTestCase {
         XCTAssertTrue(app.buttons["preview-paste"].firstMatch.isHittable, "Paste stays first")
     }
 
-    /// The pointer takes the highlight when it moves onto a row, and a row the
-    /// keyboard moves away from stays unhighlighted under a resting pointer.
+    /// The pointer takes the highlight when it moves onto a row. At rest it leaves
+    /// the keyboard's highlight alone, even while the list scrolls under it.
     @MainActor
     func testActionPanelHighlightFollowsThePointer() throws {
         continueAfterFailure = false
@@ -142,6 +142,16 @@ final class PeekDockUITests: XCTestCase {
         XCTAssertEqual(
             XCTWaiter.wait(for: [left], timeout: 5), .completed,
             "a resting pointer leaves the keyboard's highlight alone")
+
+        // Scrolling reports a hover for each row that passes under the pointer.
+        let board = app.buttons["action-row-board"].firstMatch
+        XCTAssertTrue(board.isSelected)
+        let top = pin.frame.minY
+        pin.scroll(byDeltaX: 0, deltaY: -90)
+        let scrolled = XCTNSPredicateExpectation(
+            predicate: NSPredicate { _, _ in pin.frame.minY < top - 31 }, object: pin)
+        XCTAssertEqual(XCTWaiter.wait(for: [scrolled], timeout: 5), .completed)
+        XCTAssertTrue(board.isSelected, "a row scrolled under the pointer does not take it")
     }
 
     /// ⌘K and ⌘T open the action panel over the peek while a transform runs:
