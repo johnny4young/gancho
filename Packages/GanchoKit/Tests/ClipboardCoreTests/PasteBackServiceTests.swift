@@ -67,8 +67,12 @@
             lock.withLock { current }
         }
 
-        func clear(ifUnchangedSince changeCount: Int) {
-            lock.withLock { _clears.append(changeCount) }
+        @discardableResult
+        func clear(ifUnchangedSince changeCount: Int) -> Bool {
+            lock.withLock {
+                _clears.append(changeCount)
+                return _changeCount == changeCount
+            }
         }
     }
 

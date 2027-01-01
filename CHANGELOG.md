@@ -7,6 +7,15 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Auto-clear externally copied secrets from the clipboard** (macOS): on by
+  default in **Settings > Privacy**, Gancho clears detected secrets, card
+  numbers, and bare JWTs from the system clipboard after 60 seconds unless you
+  copy something else first or turn the setting off. Marking a detected secret as
+  not a secret also keeps it; a bare JWT has no such action. Quitting Gancho never
+  clears another app's copy.
+
 ### Changed
 
 - **Update Gancho on every device before you keep using sync** (macOS, iOS): JWTs,
