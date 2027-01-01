@@ -37,7 +37,7 @@
         private var secretChange: Int?
         /// Delayed clear for an externally copied secret; kept separate from
         /// `secretChange` so quitting Gancho never wipes another app's copy.
-        private var externalSecretClear: Task<Void, Never>?
+        private var externalSecretClear: (clipID: UUID, task: Task<Void, Never>)?
 
         /// A copy written concealed whose check has not ended.
         private struct PendingCheck {
@@ -47,7 +47,7 @@
         }
 
         var check: Task<Void, Never>? { pending?.task }
-        var externalSecretClearTask: Task<Void, Never>? { externalSecretClear }
+        var externalSecretClearTask: Task<Void, Never>? { externalSecretClear?.task }
 
         /// The app uses the initializer in GanchoAppCore, which brings the detector.
         /// - Parameters:
@@ -194,29 +194,29 @@
             }
         }
 
-        /// Clears an externally copied secret after `lifetime`, unless something
-        /// else was copied meanwhile. Cancels any prior external clear task so
-        /// consecutive secret copies never race. Never hooks into quit cleanup.
+        /// Clears a secret another app copied after `lifetime`, unless something
+        /// else was copied. A change that is already stale is ignored, so a slow
+        /// save never replaces a newer secret's timer. Quitting never runs it.
         public func scheduleExternalSecretClear(
-            at changeCount: Int,
+            of clipID: UUID, at changeCount: Int,
             after lifetime: Duration = PasteBackService.defaultConcealedLifetime,
-            onCleared: (@MainActor () -> Void)? = nil
+            onCleared: @escaping @MainActor () -> Void
         ) {
-            externalSecretClear?.cancel()
-            externalSecretClear = Task { [weak self] in
-                guard let self else { return }
-                await self.sleep(lifetime)
+            guard writer.changeCount == changeCount else { return }
+            externalSecretClear?.task.cancel()
+            let task = Task {
+                await sleep(lifetime)
                 guard !Task.isCancelled else { return }
-                self.externalSecretClear = nil
-                guard self.writer.changeCount == changeCount else { return }
-                self.writer.clear(ifUnchangedSince: changeCount)
-                onCleared?()
+                externalSecretClear = nil
+                if writer.clear(ifUnchangedSince: changeCount) { onCleared() }
             }
+            externalSecretClear = (clipID, task)
         }
 
-        /// Cancels any pending external-secret clipboard clear.
-        public func cancelExternalSecretClear() {
-            externalSecretClear?.cancel()
+        /// Cancels the pending external clear; given a clip, only if it is that clip's.
+        public func cancelExternalSecretClear(of clipID: UUID? = nil) {
+            guard clipID == nil || clipID == externalSecretClear?.clipID else { return }
+            externalSecretClear?.task.cancel()
             externalSecretClear = nil
         }
 

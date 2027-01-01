@@ -64,7 +64,8 @@ public struct CapturePreferences: Sendable, Equatable, Codable {
     }
 
     /// Blobs saved before the Private Mode timer, the merge switches, the
-    /// copy actions or the notch shelf decode with their defaults.
+    /// copy actions, the notch shelf or external-secret auto-clear decode
+    /// with their defaults.
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         captureImages = try container.decode(Bool.self, forKey: .captureImages)

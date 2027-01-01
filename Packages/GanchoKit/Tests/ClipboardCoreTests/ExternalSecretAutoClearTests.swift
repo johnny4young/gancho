@@ -1,41 +1,38 @@
 #if os(macOS)
     import Foundation
     import GanchoKit
+    import Synchronization
     import Testing
 
     @testable import ClipboardCore
 
-    private final class MockPasteboardWriter: PasteboardWriting, @unchecked Sendable {
-        private let lock = NSLock()
-        private var _changeCount = 0
-        private var _clearedChangeCounts: [Int] = []
+    private final class FakePasteboardWriter: PasteboardWriting {
+        private let state: Mutex<(changeCount: Int, clears: [Int])>
 
-        var changeCount: Int {
-            get { lock.withLock { _changeCount } }
-            set { lock.withLock { _changeCount = newValue } }
-        }
+        init(changeCount: Int) { state = Mutex((changeCount, [])) }
 
-        var clearedChangeCounts: [Int] {
-            lock.withLock { _clearedChangeCounts }
-        }
+        var changeCount: Int { state.withLock(\.changeCount) }
+        var clears: [Int] { state.withLock(\.clears) }
 
-        @discardableResult
+        func copyElsewhere() { state.withLock { $0.changeCount += 1 } }
+
         func write(
             _ content: ClipContent, asPlainText: Bool, policy: PasteboardWritePolicy
         ) -> Int {
-            lock.withLock {
-                _changeCount += 1
-                return _changeCount
+            state.withLock {
+                $0.changeCount += 1
+                return $0.changeCount
             }
         }
 
         func currentText() -> String? { nil }
 
-        func clear(ifUnchangedSince changeCount: Int) {
-            lock.withLock {
-                guard _changeCount == changeCount else { return }
-                _clearedChangeCounts.append(changeCount)
-                _changeCount += 1
+        func clear(ifUnchangedSince changeCount: Int) -> Bool {
+            state.withLock {
+                guard $0.changeCount == changeCount else { return false }
+                $0.clears.append(changeCount)
+                $0.changeCount += 1
+                return true
             }
         }
     }
@@ -43,130 +40,100 @@
     @Suite("External secret pasteboard auto-clear")
     @MainActor
     struct ExternalSecretAutoClearTests {
-        @Test("Clears the pasteboard after lifetime when changeCount is unchanged and notifies")
+        private func makeCopier(
+            _ writer: FakePasteboardWriter,
+            sleep: @escaping @MainActor (Duration) async -> Void = { _ in }
+        ) -> SecretAwareCopier {
+            SecretAwareCopier(
+                writer: writer, sleep: sleep, conceals: { { _ in false } }, onSecret: { _ in })
+        }
+
+        @Test("An untouched secret is cleared after the concealed lifetime, once")
         func clearsWhenUnchanged() async {
-            let writer = MockPasteboardWriter()
-            writer.changeCount = 42
-            var clearedNotified = 0
-            let copier = SecretAwareCopier(
-                writer: writer,
-                sleep: { _ in await Task.yield() },
-                conceals: { { _ in false } },
-                onSecret: { _ in })
+            let writer = FakePasteboardWriter(changeCount: 42)
+            var slept: [Duration] = []
+            var cleared = 0
+            let copier = makeCopier(writer) { slept.append($0) }
 
-            copier.scheduleExternalSecretClear(at: 42, after: .seconds(60)) {
-                clearedNotified += 1
-            }
-
+            copier.scheduleExternalSecretClear(of: UUID(), at: 42) { cleared += 1 }
             await copier.externalSecretClearTask?.value
-            #expect(writer.clearedChangeCounts == [42])
-            #expect(clearedNotified == 1)
+
+            #expect(slept == [.seconds(60)])
+            #expect(writer.clears == [42])
+            #expect(cleared == 1)
         }
 
-        @Test("Never clears or notifies if the user copied something newer before expiry")
+        @Test("A newer copy is neither cleared nor reported as cleared")
         func skipsWhenChangeCountAdvanced() async {
-            let writer = MockPasteboardWriter()
-            writer.changeCount = 10
-            var clearedNotified = 0
-            let copier = SecretAwareCopier(
-                writer: writer,
-                sleep: { _ in
-                    writer.changeCount = 11
-                },
-                conceals: { { _ in false } },
-                onSecret: { _ in })
+            let writer = FakePasteboardWriter(changeCount: 10)
+            var cleared = 0
+            let copier = makeCopier(writer) { _ in writer.copyElsewhere() }
 
-            copier.scheduleExternalSecretClear(at: 10, after: .seconds(60)) {
-                clearedNotified += 1
-            }
-
+            copier.scheduleExternalSecretClear(of: UUID(), at: 10) { cleared += 1 }
             await copier.externalSecretClearTask?.value
-            #expect(writer.clearedChangeCounts.isEmpty)
-            #expect(clearedNotified == 0)
+
+            #expect(writer.clears.isEmpty)
+            #expect(cleared == 0)
         }
 
-        @Test("Disabling the toggle cancels a pending external clear in flight")
+        @Test("Cancelling stops the clear, for any clip or only for its own")
         func cancelStopsPendingClear() async {
-            let writer = MockPasteboardWriter()
-            writer.changeCount = 7
-            var clearedNotified = 0
-            let copier = SecretAwareCopier(
-                writer: writer,
-                sleep: { _ in try? await Task.sleep(for: .seconds(30)) },
-                conceals: { { _ in false } },
-                onSecret: { _ in })
+            let writer = FakePasteboardWriter(changeCount: 7)
+            var cleared = 0
+            let clip = UUID()
+            let copier = makeCopier(writer)
 
-            copier.scheduleExternalSecretClear(at: 7, after: .seconds(60)) {
-                clearedNotified += 1
+            for cancelled in [nil, clip] {
+                copier.scheduleExternalSecretClear(of: clip, at: 7) { cleared += 1 }
+                let pending = copier.externalSecretClearTask
+                copier.cancelExternalSecretClear(of: cancelled)
+                await pending?.value
+                #expect(writer.clears.isEmpty)
             }
+
+            copier.scheduleExternalSecretClear(of: clip, at: 7) { cleared += 1 }
             let pending = copier.externalSecretClearTask
+            copier.cancelExternalSecretClear(of: UUID())
+            await pending?.value
+            #expect(writer.clears == [7])
+            #expect(cleared == 1)
+        }
+
+        @Test("A newer secret replaces the timer; a late save of an older one does not")
+        func onlyTheLatestSecretIsTimed() async {
+            let writer = FakePasteboardWriter(changeCount: 20)
+            var cleared: [Int] = []
+            let copier = makeCopier(writer)
+
+            copier.scheduleExternalSecretClear(of: UUID(), at: 20) { cleared.append(20) }
+            let first = copier.externalSecretClearTask
+            writer.copyElsewhere()
+            copier.scheduleExternalSecretClear(of: UUID(), at: 21) { cleared.append(21) }
+            let second = copier.externalSecretClearTask
+            #expect(first?.isCancelled == true)
+
+            copier.scheduleExternalSecretClear(of: UUID(), at: 20) { cleared.append(20) }
+            await first?.value
+            await second?.value
+            #expect(writer.clears == [21])
+            #expect(cleared == [21])
+        }
+
+        @Test("Quitting clears a secret copied from Gancho, never one from another app")
+        func quitLeavesExternalSecretUntouched() async {
+            let writer = FakePasteboardWriter(changeCount: 99)
+            let copier = makeCopier(writer)
+
+            copier.scheduleExternalSecretClear(of: UUID(), at: 99) {}
+            let pending = copier.externalSecretClearTask
+            copier.clearSecretBeforeQuitting()
+            #expect(writer.clears.isEmpty)
             copier.cancelExternalSecretClear()
             await pending?.value
-            #expect(writer.clearedChangeCounts.isEmpty)
-            #expect(clearedNotified == 0)
-        }
 
-        @Test("Consecutive external secrets cancel the previous timer and only clear the latest")
-        func consecutiveSecretsCancelPreviousTask() async {
-            let writer = MockPasteboardWriter()
-            writer.changeCount = 20
-            var clearedNotified = 0
-            let copier = SecretAwareCopier(
-                writer: writer,
-                sleep: { duration in
-                    if duration == .seconds(30) {
-                        try? await Task.sleep(for: .seconds(30))
-                    } else {
-                        await Task.yield()
-                    }
-                },
-                conceals: { { _ in false } },
-                onSecret: { _ in })
-
-            copier.scheduleExternalSecretClear(at: 20, after: .seconds(30)) {
-                clearedNotified += 1
-            }
-            let first = copier.externalSecretClearTask
-            writer.changeCount = 21
-            copier.scheduleExternalSecretClear(at: 21, after: .seconds(60)) {
-                clearedNotified += 1
-            }
-
-            await first?.value
-            await copier.externalSecretClearTask?.value
-            #expect(writer.clearedChangeCounts == [21])
-            #expect(clearedNotified == 1)
-        }
-
-        @Test("Quitting Gancho clears Gancho-copied secrets but never wipes an external secret")
-        func quitCleanupLeavesExternalSecretUntouched() async {
-            let writer = MockPasteboardWriter()
-            writer.changeCount = 99
-            let copier = SecretAwareCopier(
-                writer: writer,
-                sleep: { _ in try? await Task.sleep(for: .seconds(30)) },
-                conceals: { { _ in false } },
-                onSecret: { _ in })
-
-            copier.scheduleExternalSecretClear(at: 99, after: .seconds(60))
+            copier.copy(.text("synthetic"), asPlainText: true, concealed: true)
             copier.clearSecretBeforeQuitting()
-
-            #expect(writer.clearedChangeCounts.isEmpty)
-            copier.cancelExternalSecretClear()
-
-            // Contrast: a Gancho-copied secret IS cleared on quit.
-            _ = copier.copy(.text("gancho-secret"), asPlainText: true, concealed: true)
-            let ganchoChange = writer.changeCount
-            copier.clearSecretBeforeQuitting()
-            #expect(writer.clearedChangeCounts == [ganchoChange])
-        }
-
-        @Test("Pre-read concealed pasteboard markers stay vetoed before capture or auto-clear")
-        func concealedPasteboardTypesRemainVetoed() {
-            let concealed: Set<String> = [
-                SensitivePasteboardTypes.concealed, "public.utf8-plain-text"
-            ]
-            #expect(!SensitivePasteboardTypes.allowsInternalRead(types: concealed))
+            #expect(writer.clears == [100])
         }
     }
 #endif

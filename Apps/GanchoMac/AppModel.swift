@@ -29,7 +29,8 @@ import SwiftUI
         func write(_ content: ClipContent, asPlainText: Bool, policy: PasteboardWritePolicy) -> Int
         { 0 }
         func currentText() -> String? { nil }
-        func clear(ifUnchangedSince changeCount: Int) {}
+        @discardableResult
+        func clear(ifUnchangedSince changeCount: Int) -> Bool { false }
     }
 
     /// UI-test paste sink: posts no ⌘V, so a test can never type into another app.
@@ -306,13 +307,10 @@ final class AppModel {
         get { captureLifecycle.preferences }
         set {
             let shelfChanged = newValue.notchShelf != captureLifecycle.preferences.notchShelf
-            let autoClearDisabled =
-                captureLifecycle.preferences.autoClearExternalSecrets
-                && !newValue.autoClearExternalSecrets
             captureLifecycle.preferences = newValue
             if newValue.isPrivateModePaused { copyMerger.reset() }
             if shelfChanged { notchShelf.setEnabled(newValue.notchShelf) }
-            if autoClearDisabled { copier.cancelExternalSecretClear() }
+            if !newValue.autoClearExternalSecrets { copier.cancelExternalSecretClear() }
         }
     }
 
@@ -923,20 +921,22 @@ final class AppModel {
         }
     }
 
-    /// Schedules a 60-second `changeCount`-safe pasteboard clear when an
-    /// unflagged secret or masked kind is captured from another app on macOS.
+    /// Empties the clipboard later when another app copied a secret into it.
     private func scheduleExternalSecretClearIfNeeded(
         for outcome: ClipIngestionCoordinator.Outcome, capture: PasteboardCapture
     ) {
-        guard preferences.autoClearExternalSecrets,
-            !capture.isFromUniversalClipboard,
-            let changeCount = capture.change?.count,
-            ClipSafePresentation.requiresMasking(outcome.item)
+        guard
+            let changeCount = ExternalSecretAutoClearPolicy.changeCountToClear(
+                for: outcome.item, capture: capture, enabled: preferences.autoClearExternalSecrets)
         else { return }
-        copier.scheduleExternalSecretClear(
-            at: changeCount, after: PasteBackService.defaultConcealedLifetime
-        ) { [weak self] in
-            self?.toasts.show(GanchoToast(message: "Secret cleared from clipboard"))
+        copier.scheduleExternalSecretClear(of: outcome.item.id, at: changeCount) { [weak self] in
+            guard let self,
+                ExternalSecretAutoClearPolicy.shouldShowClearedToast(
+                    privateMode: preferences.isPrivateModePaused,
+                    sharingScreen: sharingAppName != nil,
+                    hasVisibleUndo: toasts.visibleUndo != nil)
+            else { return }
+            toasts.show(GanchoToast(message: "Secret cleared from clipboard"))
         }
     }
 
@@ -2369,6 +2369,7 @@ final class AppModel {
             case .demoted(let updated, let content, let exception):
                 // The demotion is committed, so an Undo of a delete restores it.
                 if let exception { intelligence.secretDetection.allow(exception) }
+                copier.cancelExternalSecretClear(of: updated.id)
                 await refreshRecents()
                 notifyStoreChanged(for: .clips)
                 guard !pendingDeletionIDs.contains(updated.id) else { return }
