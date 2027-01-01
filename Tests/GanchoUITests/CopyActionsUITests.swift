@@ -14,7 +14,7 @@ final class CopyActionsUITests: XCTestCase {
                 "-seed-copy-actions", kind, "-ui-test-keep-copy-hud", "-force-free-tier",
                 "-start-capture-paused", "-ui-test-paste-sink", "copy-only",
                 "-opaque-panel-for-ui-test", "-place-panel-for-ui-test", "-AppleLanguages", "(en)",
-                "-suppress-storage-notice-for-ui-test", "-telemetry-consent", "disabled",
+                "-suppress-storage-notice-for-ui-test",
                 "-panel-content-width", "720", "-panel-content-height", "460",
                 "-appearance", appearance, "-ui-test-defaults-suite",
                 "com.johnny4young.gancho.uitests.copy-actions.\(UUID().uuidString)"

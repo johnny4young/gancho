@@ -84,7 +84,7 @@ final class DevActionChainingUITests: XCTestCase {
             "-open-panel-on-launch", "-use-temp-durable-store",
             "-seed-dev-action-chaining", "-force-free-tier", "-start-capture-paused",
             "-AppleLanguages", "(en)", "-opaque-panel-for-ui-test", "-place-panel-for-ui-test",
-            "-suppress-storage-notice-for-ui-test", "-telemetry-consent", "disabled",
+            "-suppress-storage-notice-for-ui-test",
             "-panel-content-width", "720", "-panel-content-height", "640",
             "-ui-test-paste-sink", "copy-only",
             "-ui-test-defaults-suite",

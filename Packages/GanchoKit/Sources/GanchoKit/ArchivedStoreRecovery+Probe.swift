@@ -86,10 +86,8 @@ extension ArchivedStoreRecovery {
         in temporary: URL = FileManager.default.temporaryDirectory
     ) {
         let manager = FileManager.default
-        for name in (try? manager.contentsOfDirectory(atPath: temporary.path)) ?? []
-        where name.hasPrefix(probeFolderPrefix)
-            && UUID(uuidString: String(name.dropFirst(probeFolderPrefix.count))) != nil
-        {
+        for name in probeFolderNames(in: temporary)
+        where UUID(uuidString: String(name.dropFirst(probeFolderPrefix.count))) != nil {
             let folder = temporary.appendingPathComponent(name, isDirectory: true)
             let descriptor = open(folder.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
             guard descriptor >= 0 else { continue }
@@ -102,26 +100,58 @@ extension ArchivedStoreRecovery {
         }
     }
 
-    /// Runs `body` with a locked folder for a probe's copy, then removes it. The
-    /// default is the process's own temporary folder, never the shared container.
+    /// A delete waits for this. `FileManager` takes seconds to list a temporary
+    /// folder with 100,000 entries, so only the matching names become strings.
+    private static func probeFolderNames(in temporary: URL) -> [String] {
+        guard let stream = opendir(temporary.path) else { return [] }
+        defer { closedir(stream) }
+        var names: [String] = []
+        while let entry = readdir(stream) {
+            let length = Int(entry.pointee.d_namlen)
+            withUnsafeBytes(of: &entry.pointee.d_name) { bytes in
+                let name = bytes.prefix(length)
+                if name.starts(with: probeFolderPrefix.utf8),
+                    let match = String(bytes: name, encoding: .utf8)
+                {
+                    names.append(match)
+                }
+            }
+        }
+        return names
+    }
+
+    /// Runs `body` with a locked folder for a probe or merge temp copy, then
+    /// removes it. Defaults to the process's own temporary folder.
+    static func withProbeFolder<T>(
+        in temporary: URL = FileManager.default.temporaryDirectory,
+        _ body: (URL) throws -> T
+    ) throws -> T {
+        let manager = FileManager.default
+        let folder = temporary.appendingPathComponent(
+            probeFolderPrefix + UUID().uuidString, isDirectory: true)
+        try manager.createDirectory(
+            at: folder, withIntermediateDirectories: true,
+            attributes: [.posixPermissions: 0o700])
+        defer { try? manager.removeItem(at: folder) }
+        let descriptor = open(folder.path, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
+        guard descriptor >= 0 else {
+            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+        }
+        defer { close(descriptor) }
+        guard flock(descriptor, LOCK_SH) == 0 else {
+            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+        }
+        return try body(folder)
+    }
+
+    /// Non-throwing `KeyProbe` convenience wrapper over `withProbeFolder`.
     static func withProbeFolder(
         in temporary: URL = FileManager.default.temporaryDirectory,
         _ body: (URL) -> KeyProbe
     ) -> KeyProbe {
-        let manager = FileManager.default
-        let folder = temporary.appendingPathComponent(
-            probeFolderPrefix + UUID().uuidString, isDirectory: true)
-        guard
-            (try? manager.createDirectory(
-                at: folder, withIntermediateDirectories: true,
-                attributes: [.posixPermissions: 0o700])) != nil
-        else { return .undetermined }
-        defer { try? manager.removeItem(at: folder) }
-        let descriptor = open(folder.path, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
-        guard descriptor >= 0 else { return .undetermined }
-        defer { close(descriptor) }
-        guard flock(descriptor, LOCK_SH) == 0 else { return .undetermined }
-        return body(folder)
+        (try? withProbeFolder(in: temporary) { (folder: URL) throws -> KeyProbe in
+            body(folder)
+        }) ?? .undetermined
     }
 
     private static func queryClipCountViaTempCopy(

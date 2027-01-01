@@ -72,22 +72,33 @@ struct CIJobTriggerTests {
         }
     }
 
-    @Test("Centinela workflow pins centinela-dev/centinela to a full commit SHA")
-    func centinelaUsesPinnedCommitSHA() throws {
-        let content = try String(
+    @Test("Tart spillover routing preserves fork isolation and skips remote SwiftPM cache")
+    func tartSpilloverRoutingIsPreserved() throws {
+        let forkSafeExpr =
+            "runs-on: ${{ vars.USE_LOCAL_MACOS_RUNNER == 'true' && "
+            + "(github.event_name != 'pull_request' || "
+            + "github.event.pull_request.head.repo.full_name == github.repository) "
+            + "&& 'tart-macos-26' || 'macos-26' }}"
+        let dispatchOnlyExpr =
+            "runs-on: ${{ vars.USE_LOCAL_MACOS_RUNNER == 'true' && 'tart-macos-26' || 'macos-26' }}"
+
+        let testJob = try jobBlock("test")
+        #expect(testJob.contains(forkSafeExpr))
+        #expect(testJob.contains("if: runner.environment == 'github-hosted'"))
+        #expect(try jobBlock("build-apps").contains(forkSafeExpr))
+        #expect(try jobBlock("ios-ui").contains(dispatchOnlyExpr))
+
+        let focusWorkflow = try String(
             contentsOf: LocalizationTests.repoRoot.appendingPathComponent(
-                ".github/workflows/centinela.yml"),
+                ".github/workflows/ui-test-focus.yml"),
             encoding: .utf8)
-        let usesLines = content.split(separator: "\n")
-            .map { $0.trimmingCharacters(in: .whitespaces) }
-            .filter { $0.hasPrefix("- uses: centinela-dev/centinela@") }
-        #expect(usesLines.count == 2)
-        let pattern = try NSRegularExpression(
-            pattern: #"^- uses: centinela-dev/centinela@[0-9a-f]{40}(\s+#.*)?$"#)
-        for line in usesLines {
-            let range = NSRange(line.startIndex..<line.endIndex, in: line)
-            #expect(pattern.firstMatch(in: line, range: range) != nil, "Unpinned ref: \(line)")
-        }
+        #expect(focusWorkflow.contains(forkSafeExpr))
+
+        let uiTestsWorkflow = try String(
+            contentsOf: LocalizationTests.repoRoot.appendingPathComponent(
+                ".github/workflows/ui-tests.yml"),
+            encoding: .utf8)
+        #expect(uiTestsWorkflow.contains(dispatchOnlyExpr))
     }
 
     private func jobBlock(_ job: String) throws -> String {

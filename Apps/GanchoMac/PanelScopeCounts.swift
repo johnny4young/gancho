@@ -1,4 +1,5 @@
 import Foundation
+import GanchoAppCore
 import GanchoKit
 
 /// Clip totals behind the panel's rail: every visible clip, each board's
@@ -27,4 +28,20 @@ struct PanelScopeCountsKey: Equatable {
     let storeRevision: Int
     let pendingDeletions: Set<UUID>
     let opened: Int
+}
+
+/// What the list is narrowed to, apart from the typed query.
+struct PanelListScope: Equatable {
+    let boardID: UUID?
+    let kind: ClipKindFilter
+    let sourceApp: String?
+    let mode: PanelSearchMode
+
+    @MainActor
+    init(_ search: PanelSearchModel) {
+        boardID = search.selectedBoardID
+        kind = search.kindFilter
+        sourceApp = search.selectedSourceAppBundleID
+        mode = search.searchMode
+    }
 }

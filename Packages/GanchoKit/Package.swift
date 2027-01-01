@@ -1,11 +1,10 @@
 // swift-tools-version: 6.2
 // GanchoKit — the engine room. All feature/core code lives here; the app
-// targets in Apps/ are thin shells. Eight library products plus a CLI:
+// targets in Apps/ are thin shells. Seven library products plus a CLI:
 //   GanchoKit      — models, store protocols, sync boundary
 //   ClipboardCore  — platform pasteboard adapters (macOS capture, iOS intent-based)
 //   GanchoAI       — local classification, OCR, models, and text embeddings
 //   GanchoDesign   — design tokens shared across platforms
-//   GanchoTelemetry — bucket-only analytics transport (kept outside the core)
 //   GanchoSync     — CloudKit sync adapter (the only CloudKit importer)
 //   GanchoAppCore  — platform-neutral app-layer coordinators shared by both shells
 //   GanchoMCP      — local MCP server protocol + tools
@@ -24,9 +23,6 @@ let package = Package(
         .library(name: "ClipboardCore", targets: ["ClipboardCore"]),
         .library(name: "GanchoAI", targets: ["GanchoAI"]),
         .library(name: "GanchoDesign", targets: ["GanchoDesign"]),
-        // Telemetry transport, deliberately OUTSIDE the engine room so the
-        // core never links a network SDK (threat-model boundary).
-        .library(name: "GanchoTelemetry", targets: ["GanchoTelemetry"]),
         // CloudKit sync adapter — the ONLY target allowed to import
         // CloudKit; the core stays behind the `SyncEngine` boundary.
         .library(name: "GanchoSync", targets: ["GanchoSync"]),
@@ -49,10 +45,7 @@ let package = Package(
             revision: "55926b2ec8768c085ce14e18741c4fc61a0766f0"),
         // Layout-aware keycodes for the synthetic ⌘V (covers Dvorak-QWERTY⌘).
         // Inherited practice from years of Maccy/community plumbing (MIT).
-        .package(url: "https://github.com/Clipy/Sauce.git", from: "2.4.0"),
-        // Privacy-first product analytics (bucket-only events). Confined to
-        // the GanchoTelemetry target.
-        .package(url: "https://github.com/TelemetryDeck/SwiftSDK", from: "2.0.0")
+        .package(url: "https://github.com/Clipy/Sauce.git", from: "2.4.0")
     ],
     targets: [
         .target(
@@ -72,12 +65,6 @@ let package = Package(
             name: "GanchoDesign", dependencies: ["GanchoKit"],
             // The bundled typefaces (OFL 1.1), registered at launch.
             resources: [.process("Resources")]),
-        .target(
-            name: "GanchoTelemetry",
-            dependencies: [
-                "GanchoKit",
-                .product(name: "TelemetryDeck", package: "SwiftSDK")
-            ]),
         .target(name: "GanchoSync", dependencies: ["GanchoKit"]),
         .target(
             name: "GanchoAppCore",

@@ -152,7 +152,6 @@ final class PanelFreshOpenEscapeUITests: XCTestCase {
             "-seed-visual-library", "-seed-sample-boards", "-force-free-tier",
             "-start-capture-paused", "-opaque-panel-for-ui-test",
             "-place-panel-for-ui-test", "-ui-test-paste-sink", "pasted",
-            "-telemetry-consent", "disabled",
             "-suppress-storage-notice-for-ui-test", "-AppleLanguages", "(en)",
             "-ui-test-defaults-suite",
             "com.johnny4young.gancho.uitests.\(suitePrefix).\(UUID().uuidString)"

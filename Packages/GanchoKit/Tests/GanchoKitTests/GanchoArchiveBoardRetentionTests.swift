@@ -537,13 +537,13 @@ extension GanchoArchiveBoardRetentionTests {
         let target = try makeStore()
         func offers(
             ageInDays: Double, window: RetentionPolicy.Window, tier: UserTier,
-            syncEnabled: Bool = false
+            syncEnabled: Bool = false, extra: [ClipRow] = []
         ) async throws
             -> Bool
         {
             try? FileManager.default.removeItem(at: dir)
             try writeV1Archive(
-                rows: [makeRow(preview: "old", age: ageInDays * 86_400)], to: dir)
+                rows: [makeRow(preview: "old", age: ageInDays * 86_400)] + extra, to: dir)
             return try await GanchoArchive.inspectRestore(
                 from: dir, into: target, policy: RetentionPolicy(global: window), now: now
             ).offersKeepForever(tier: tier, syncEnabled: syncEnabled)
@@ -567,6 +567,18 @@ extension GanchoArchiveBoardRetentionTests {
             }
         }
         #expect(try await !offers(ageInDays: 60, window: .month, tier: .free))
+
+        // A JWT with time left takes no room on Free, here or in the archive.
+        try await target.writer.write { db in
+            try db.execute(
+                sql: "UPDATE clip SET kind = 'jwt', expiresAt = ? WHERE contentHash = 'seed-0'",
+                arguments: [now.addingTimeInterval(600)])
+        }
+        var token = makeRow(preview: "token")
+        token.kind = ClipContentKind.jwt.rawValue
+        token.expiresAt = now.addingTimeInterval(600)
+        #expect(
+            try await offers(ageInDays: 60, window: .month, tier: .free, extra: [token]))
     }
 
     @Test("A deleted board comes back with its clips; one still here keeps the local choice")

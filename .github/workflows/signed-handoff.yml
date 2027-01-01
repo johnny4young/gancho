@@ -115,7 +115,7 @@ jobs:
           suite="com.johnny4young.gancho.uitests.warmup.$(uuidgen)"
           start=$(date +%s)
           open -n -g "$app" --args -force-ephemeral-store -start-capture-paused \
-            -has-seen-welcome YES -telemetry-consent disabled \
+            -has-seen-welcome YES \
             -suppress-storage-notice-for-ui-test -seed-sample-clips -ui-test-wait-for-fixtures \
             -ui-test-defaults-suite "$suite" -isolate-ui-test-system-clipboard \
             -force-free-tier -AppleLanguages "(en)"

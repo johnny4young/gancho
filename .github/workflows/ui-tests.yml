@@ -29,7 +29,7 @@ jobs:
   macos-ui:
     if: ${{ inputs.scope != 'ios-interaction-stress' && inputs.scope != 'ios-full' && inputs.scope != 'ipad-full' }}
     name: ${{ inputs.scope == 'feature-stress' && 'macOS feature stress (10x)' || inputs.scope == 'interaction-stress' && 'macOS interaction stress (10x)' || 'macOS UI tests' }}
-    runs-on: macos-26
+    runs-on: ${{ vars.USE_LOCAL_MACOS_RUNNER == 'true' && 'tart-macos-26' || 'macos-26' }}
     # The full suite outgrew 45 minutes, and ten stress rounds need as long.
     # Interaction timeouts and performance budgets stay unchanged.
     timeout-minutes: 90
@@ -173,7 +173,7 @@ jobs:
     # Stress is additional evidence, never a replacement for a full platform run.
     if: ${{ inputs.scope != 'interaction-stress' && inputs.scope != 'ipad-full' }}
     name: ${{ inputs.scope == 'feature-stress' && 'iOS feature stress (10x)' || inputs.scope == 'ios-interaction-stress' && 'iOS context interaction stress (10x)' || 'iOS UI tests' }}
-    runs-on: macos-26
+    runs-on: ${{ vars.USE_LOCAL_MACOS_RUNNER == 'true' && 'tart-macos-26' || 'macos-26' }}
     timeout-minutes: 45
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
@@ -339,7 +339,7 @@ jobs:
   ipad-ui:
     if: ${{ inputs.scope == 'ipad-full' }}
     name: iPad UI tests
-    runs-on: macos-26
+    runs-on: ${{ vars.USE_LOCAL_MACOS_RUNNER == 'true' && 'tart-macos-26' || 'macos-26' }}
     timeout-minutes: 45
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
