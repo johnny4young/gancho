@@ -18700,6 +18700,296 @@
           }
         }
       }
+    },
+    "Global": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Globales"
+          }
+        }
+      }
+    },
+    "Cyclic paste": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pegado cíclico"
+          }
+        }
+      }
+    },
+    "Skip in stack": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Omitir en la pila"
+          }
+        }
+      }
+    },
+    "Back in stack": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Retroceder en la pila"
+          }
+        }
+      }
+    },
+    "Paste through last transform": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pegar con la última transformación"
+          }
+        }
+      }
+    },
+    "Recall": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Búsqueda"
+          }
+        }
+      }
+    },
+    "Paste & Stack": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pegar y pila"
+          }
+        }
+      }
+    },
+    "Paste the selection": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pegar la selección"
+          }
+        }
+      }
+    },
+    "Paste the selection without formatting": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pegar la selección sin formato"
+          }
+        }
+      }
+    },
+    "Paste the Up next clip": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pegar el clip de Siguiente"
+          }
+        }
+      }
+    },
+    "Paste (in Quick Paste)": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pegar (en Pegado rápido)"
+          }
+        }
+      }
+    },
+    "Paste without formatting (in Quick Paste)": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pegar sin formato (en Pegado rápido)"
+          }
+        }
+      }
+    },
+    "Peek & Transforms": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vista previa y transformaciones"
+          }
+        }
+      }
+    },
+    "Convert a color or paste the result (in actions)": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Convertir un color o pegar el resultado (en acciones)"
+          }
+        }
+      }
+    },
+    "Pick a color from an image (in actions)": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tomar un color de una imagen (en acciones)"
+          }
+        }
+      }
+    },
+    "Library & Boards": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Biblioteca y tableros"
+          }
+        }
+      }
+    },
+    "OCR & Privacy": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "OCR y privacidad"
+          }
+        }
+      }
+    },
+    "Escape": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escape"
+          }
+        }
+      }
+    },
+    "Tab": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tabulador"
+          }
+        }
+      }
+    },
+    "Delete key": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tecla Borrar"
+          }
+        }
+      }
+    },
+    "Up Arrow": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Flecha arriba"
+          }
+        }
+      }
+    },
+    "Down Arrow": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Flecha abajo"
+          }
+        }
+      }
+    },
+    "Left Arrow": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Flecha izquierda"
+          }
+        }
+      }
+    },
+    "Right Arrow": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Flecha derecha"
+          }
+        }
+      }
+    },
+    "Left Bracket": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corchete izquierdo"
+          }
+        }
+      }
+    },
+    "Right Bracket": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corchete derecho"
+          }
+        }
+      }
+    },
+    "Slash": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Barra"
+          }
+        }
+      }
+    },
+    "Plus or minus": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Más o menos"
+          }
+        }
+      }
+    },
+    "Save or cancel your edit to see the shortcuts.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Guarda o cancela tu edición para ver los atajos."
+          }
+        }
+      }
     }
   },
   "version": "1.1"

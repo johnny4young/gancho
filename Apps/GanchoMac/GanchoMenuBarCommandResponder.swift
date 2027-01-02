@@ -6,6 +6,8 @@ import AppKit
 /// tests' content-free command notifications here, so both paths stay aligned.
 @MainActor
 extension GanchoMenuBarCommand {
+    // One case per command.
+    // swiftlint:disable:next cyclomatic_complexity
     func perform(on model: AppModel) {
         switch self {
         case .copyScreenText:
@@ -28,6 +30,8 @@ extension GanchoMenuBarCommand {
             model.privacyCenterWindow.show(model: model)
         case .wrapped:
             model.exportWrapped()
+        case .keyboardShortcuts:
+            model.panel.showShortcuts(model: model)
         case .fixClipboardAccess:
             model.permissionWindow.show(model: model)
         case .quit:

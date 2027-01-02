@@ -10,7 +10,7 @@ public struct MenuBarMenuPlan: Equatable, Sendable {
     public enum Command: Equatable, Sendable, CaseIterable {
         case openPanel, library, copyScreenText
         case toggleCapture, togglePrivateMode, ignoreNextCopy
-        case settings, privacyCenter, welcome, wrapped
+        case settings, privacyCenter, welcome, wrapped, keyboardShortcuts
         case fixClipboardAccess, quit
     }
 
@@ -79,7 +79,9 @@ public struct MenuBarMenuPlan: Equatable, Sendable {
                 Entry.command))
         entries.append(.separator)
         entries.append(
-            contentsOf: [Command.settings, .privacyCenter, .welcome, .wrapped].map(Entry.command))
+            contentsOf: [
+                Command.settings, .privacyCenter, .welcome, .wrapped, .keyboardShortcuts
+            ].map(Entry.command))
         entries.append(.separator)
         entries.append(.command(.quit))
         self.entries = entries
