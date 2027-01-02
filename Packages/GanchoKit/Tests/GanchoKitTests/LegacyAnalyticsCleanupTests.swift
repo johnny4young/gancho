@@ -105,20 +105,9 @@ struct LegacyAnalyticsCleanupTests {
         }
     }
 
-    @Test("No file means nothing is left to do and clears stored attempts")
+    @Test("No file means nothing is left to do")
     func missing() throws {
-        let url = FileManager.default.temporaryDirectory
-            .appendingPathComponent("signals-\(UUID().uuidString)")
-        for priorAttempts: Int? in [nil, 1] {
-            try withDefaults { defaults, _ in
-                if let priorAttempts {
-                    defaults.set(priorAttempts, forKey: LegacyAnalyticsCleanup.signalsAttemptsKey)
-                }
-                LegacyAnalyticsCleanup.cleanSignalCache(at: url, defaults: defaults)
-                #expect(defaults.bool(forKey: LegacyAnalyticsCleanup.signalsDoneKey))
-                #expect(defaults.object(forKey: LegacyAnalyticsCleanup.signalsAttemptsKey) == nil)
-            }
-        }
+        #expect(try clean(nil).isDone)
     }
 
     @Test("Signals another app writes meanwhile survive, and the next launch retries")
@@ -153,17 +142,26 @@ struct LegacyAnalyticsCleanupTests {
             LegacyAnalyticsCleanup.cleanSignalCache(
                 at: FileManager.default.temporaryDirectory, defaults: defaults)
             #expect(!defaults.bool(forKey: LegacyAnalyticsCleanup.signalsDoneKey))
-            #expect(defaults.integer(forKey: LegacyAnalyticsCleanup.signalsAttemptsKey) == 1)
         }
+    }
 
-        let dir = FileManager.default.temporaryDirectory
-            .appendingPathComponent("signals-dir-\(UUID().uuidString)", isDirectory: false)
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: dir) }
+    @Test(
+        "A file that never parses is deleted on the third launch",
+        arguments: [#"[{"appID":"47011A23-EF67"#, #"{"appID":"47011A23-EF67"}"#])
+    func unparseable(contents: String) throws {
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("signals-\(UUID().uuidString)")
+        try Data(contents.utf8).write(to: url)
+        defer { try? FileManager.default.removeItem(at: url) }
         try withDefaults { defaults, _ in
-            LegacyAnalyticsCleanup.cleanSignalCache(at: dir, defaults: defaults)
-            #expect(!defaults.bool(forKey: LegacyAnalyticsCleanup.signalsDoneKey))
-            #expect(defaults.integer(forKey: LegacyAnalyticsCleanup.signalsAttemptsKey) == 1)
+            for launch in 1...3 {
+                LegacyAnalyticsCleanup.cleanSignalCache(at: url, defaults: defaults)
+                #expect(FileManager.default.fileExists(atPath: url.path) == (launch < 3))
+                #expect(
+                    defaults.bool(forKey: LegacyAnalyticsCleanup.signalsDoneKey) == (launch == 3))
+                let failures = defaults.object(forKey: LegacyAnalyticsCleanup.parseFailuresKey)
+                #expect((failures == nil) == (launch == 3))
+            }
         }
     }
 
@@ -207,227 +205,5 @@ struct LegacyAnalyticsCleanupTests {
             LegacyAnalyticsCleanup.cleanSignalCache(at: url, defaults: defaults)
         }
         #expect(try Data(contentsOf: url) == contents)
-    }
-
-    @Test("Non-array JSON stops retrying after the attempt cap")
-    func nonArrayCapsRetries() throws {
-        for contents in [Data("{}".utf8), Data("42".utf8)] {
-            let url = FileManager.default.temporaryDirectory
-                .appendingPathComponent("signals-\(UUID().uuidString)")
-            try contents.write(to: url)
-            defer { try? FileManager.default.removeItem(at: url) }
-            try withDefaults { defaults, _ in
-                for attempt in 1..<LegacyAnalyticsCleanup.maxAttempts {
-                    LegacyAnalyticsCleanup.cleanSignalCache(at: url, defaults: defaults)
-                    #expect(!defaults.bool(forKey: LegacyAnalyticsCleanup.signalsDoneKey))
-                    #expect(
-                        defaults.integer(forKey: LegacyAnalyticsCleanup.signalsAttemptsKey)
-                            == attempt)
-                    let actual = try Data(contentsOf: url)
-                    #expect(actual == contents)
-                }
-                LegacyAnalyticsCleanup.cleanSignalCache(at: url, defaults: defaults)
-                #expect(defaults.bool(forKey: LegacyAnalyticsCleanup.signalsDoneKey))
-                #expect(defaults.object(forKey: LegacyAnalyticsCleanup.signalsAttemptsKey) == nil)
-                let final = try Data(contentsOf: url)
-                #expect(final == contents)
-            }
-        }
-    }
-
-    @Test("An oversized file is left untouched and stops retrying after the cap")
-    func oversizedFileCapsRetries() throws {
-        let contents = try Self.signals(Self.gancho, Self.other)
-        #expect(contents.count > 64)
-        let url = FileManager.default.temporaryDirectory
-            .appendingPathComponent("signals-\(UUID().uuidString)")
-        try contents.write(to: url)
-        defer { try? FileManager.default.removeItem(at: url) }
-        try withDefaults { defaults, _ in
-            for attempt in 1..<LegacyAnalyticsCleanup.maxAttempts {
-                LegacyAnalyticsCleanup.cleanSignalCache(at: url, defaults: defaults, maxBytes: 64)
-                #expect(!defaults.bool(forKey: LegacyAnalyticsCleanup.signalsDoneKey))
-                #expect(
-                    defaults.integer(forKey: LegacyAnalyticsCleanup.signalsAttemptsKey) == attempt)
-                let actual = try Data(contentsOf: url)
-                #expect(actual == contents)
-            }
-            LegacyAnalyticsCleanup.cleanSignalCache(at: url, defaults: defaults, maxBytes: 64)
-            #expect(defaults.bool(forKey: LegacyAnalyticsCleanup.signalsDoneKey))
-            #expect(defaults.object(forKey: LegacyAnalyticsCleanup.signalsAttemptsKey) == nil)
-            let final = try Data(contentsOf: url)
-            #expect(final == contents)
-        }
-    }
-
-    @Test("A file whose size equals maxBytes is still cleaned")
-    func exactMaxBytesIsCleaned() throws {
-        let contents = try Self.signals(Self.gancho, Self.other)
-        let url = FileManager.default.temporaryDirectory
-            .appendingPathComponent("signals-\(UUID().uuidString)")
-        try contents.write(to: url)
-        defer { try? FileManager.default.removeItem(at: url) }
-        try withDefaults { defaults, _ in
-            LegacyAnalyticsCleanup.cleanSignalCache(
-                at: url, defaults: defaults, maxBytes: contents.count)
-            #expect(defaults.bool(forKey: LegacyAnalyticsCleanup.signalsDoneKey))
-            #expect(defaults.object(forKey: LegacyAnalyticsCleanup.signalsAttemptsKey) == nil)
-        }
-        let kept = try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? NSArray
-        let expected = try JSONSerialization.jsonObject(with: Self.signals(Self.other)) as? NSArray
-        #expect(kept == expected)
-    }
-
-    @Test("Transient malformed JSON recovers and clears stored attempts")
-    func transientMalformedJSONRecovers() throws {
-        let valid = try Self.signals(Self.gancho, Self.other)
-        let partial = Data(valid.dropLast(4))
-        let url = FileManager.default.temporaryDirectory
-            .appendingPathComponent("signals-\(UUID().uuidString)")
-        defer { try? FileManager.default.removeItem(at: url) }
-        try withDefaults { defaults, _ in
-            try partial.write(to: url)
-            for attempt in 1..<LegacyAnalyticsCleanup.maxAttempts {
-                LegacyAnalyticsCleanup.cleanSignalCache(at: url, defaults: defaults)
-                #expect(!defaults.bool(forKey: LegacyAnalyticsCleanup.signalsDoneKey))
-                #expect(
-                    defaults.integer(forKey: LegacyAnalyticsCleanup.signalsAttemptsKey) == attempt)
-            }
-            try valid.write(to: url)
-            LegacyAnalyticsCleanup.cleanSignalCache(at: url, defaults: defaults)
-            #expect(defaults.bool(forKey: LegacyAnalyticsCleanup.signalsDoneKey))
-            #expect(defaults.object(forKey: LegacyAnalyticsCleanup.signalsAttemptsKey) == nil)
-        }
-        let kept = try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? NSArray
-        let expected = try JSONSerialization.jsonObject(with: Self.signals(Self.other)) as? NSArray
-        #expect(kept == expected)
-    }
-
-    @Test("Concurrent modification or removal does not exhaust the retry budget")
-    func concurrentChangePreservesAttemptBudget() throws {
-        let before = try Self.signals(Self.gancho)
-        let written = try Self.signals(Self.gancho, Self.other)
-        let url = FileManager.default.temporaryDirectory
-            .appendingPathComponent("signals-\(UUID().uuidString)")
-        defer { try? FileManager.default.removeItem(at: url) }
-        try withDefaults { defaults, _ in
-            for _ in 0...LegacyAnalyticsCleanup.maxAttempts {
-                try before.write(to: url)
-                LegacyAnalyticsCleanup.cleanSignalCache(at: url, defaults: defaults) {
-                    try? written.write(to: url)
-                }
-                #expect(try Data(contentsOf: url) == written)
-                #expect(!defaults.bool(forKey: LegacyAnalyticsCleanup.signalsDoneKey))
-                #expect(defaults.object(forKey: LegacyAnalyticsCleanup.signalsAttemptsKey) == nil)
-            }
-            for _ in 0...LegacyAnalyticsCleanup.maxAttempts {
-                try before.write(to: url)
-                LegacyAnalyticsCleanup.cleanSignalCache(at: url, defaults: defaults) {
-                    try? FileManager.default.removeItem(at: url)
-                }
-                #expect(!defaults.bool(forKey: LegacyAnalyticsCleanup.signalsDoneKey))
-                #expect(defaults.object(forKey: LegacyAnalyticsCleanup.signalsAttemptsKey) == nil)
-            }
-        }
-    }
-
-    @Test("A file growing past maxBytes before write aborts as a concurrent change")
-    func fileGrowingPastMaxBytesDuringBeforeWriteAborts() throws {
-        let before = try Self.signals(Self.gancho)
-        let grown = try Self.signals(Self.gancho, Self.other, Self.other)
-        #expect(grown.count > before.count)
-        let url = FileManager.default.temporaryDirectory
-            .appendingPathComponent("signals-\(UUID().uuidString)")
-        try before.write(to: url)
-        defer { try? FileManager.default.removeItem(at: url) }
-        try withDefaults { defaults, _ in
-            LegacyAnalyticsCleanup.cleanSignalCache(
-                at: url, defaults: defaults, maxBytes: before.count
-            ) {
-                try? grown.write(to: url)
-            }
-            let actual = try Data(contentsOf: url)
-            #expect(actual == grown)
-            #expect(!defaults.bool(forKey: LegacyAnalyticsCleanup.signalsDoneKey))
-            #expect(defaults.object(forKey: LegacyAnalyticsCleanup.signalsAttemptsKey) == nil)
-        }
-    }
-
-    @Test("Negative and overflowing stored attempt counts are handled safely")
-    func clampsAndGuardsStoredAttempts() throws {
-        let contents = Data("{}".utf8)
-        let url = FileManager.default.temporaryDirectory
-            .appendingPathComponent("signals-\(UUID().uuidString)")
-        try contents.write(to: url)
-        defer { try? FileManager.default.removeItem(at: url) }
-
-        try withDefaults { defaults, _ in
-            defaults.set(-5, forKey: LegacyAnalyticsCleanup.signalsAttemptsKey)
-            LegacyAnalyticsCleanup.cleanSignalCache(at: url, defaults: defaults)
-            #expect(!defaults.bool(forKey: LegacyAnalyticsCleanup.signalsDoneKey))
-            #expect(defaults.integer(forKey: LegacyAnalyticsCleanup.signalsAttemptsKey) == 1)
-        }
-
-        try withDefaults { defaults, _ in
-            defaults.set(Int.max, forKey: LegacyAnalyticsCleanup.signalsAttemptsKey)
-            LegacyAnalyticsCleanup.cleanSignalCache(at: url, defaults: defaults)
-            #expect(defaults.bool(forKey: LegacyAnalyticsCleanup.signalsDoneKey))
-            #expect(defaults.object(forKey: LegacyAnalyticsCleanup.signalsAttemptsKey) == nil)
-        }
-    }
-
-    @Test("Oversized symlinks and negative maxBytes fail safely without cleaning")
-    func oversizedSymlinkAndNegativeLimit() throws {
-        let contents = try Self.signals(Self.gancho, Self.other)
-        #expect(contents.count > 64)
-        let folder = FileManager.default.temporaryDirectory
-            .appendingPathComponent("signals-link-\(UUID().uuidString)")
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: folder) }
-        let target = folder.appendingPathComponent("target")
-        let link = folder.appendingPathComponent("link")
-        try contents.write(to: target)
-        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: target)
-
-        try withDefaults { defaults, _ in
-            LegacyAnalyticsCleanup.cleanSignalCache(at: link, defaults: defaults, maxBytes: 64)
-            #expect(!defaults.bool(forKey: LegacyAnalyticsCleanup.signalsDoneKey))
-            #expect(defaults.integer(forKey: LegacyAnalyticsCleanup.signalsAttemptsKey) == 1)
-            let targetBytes = try Data(contentsOf: target)
-            #expect(targetBytes == contents)
-        }
-
-        try withDefaults { defaults, _ in
-            LegacyAnalyticsCleanup.cleanSignalCache(at: target, defaults: defaults, maxBytes: -1)
-            #expect(!defaults.bool(forKey: LegacyAnalyticsCleanup.signalsDoneKey))
-            #expect(defaults.integer(forKey: LegacyAnalyticsCleanup.signalsAttemptsKey) == 1)
-            let targetBytes = try Data(contentsOf: target)
-            #expect(targetBytes == contents)
-        }
-    }
-}
-
-extension LegacyAnalyticsCleanupTests {
-    @Test("A broken symlink retries until the attempt cap instead of marking missing")
-    func brokenSymlinkCapsRetries() throws {
-        let folder = FileManager.default.temporaryDirectory
-            .appendingPathComponent("signals-broken-\(UUID().uuidString)")
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: folder) }
-        let missingTarget = folder.appendingPathComponent("missing")
-        let link = folder.appendingPathComponent("link")
-        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: missingTarget)
-
-        try withDefaults { defaults, _ in
-            for attempt in 1..<LegacyAnalyticsCleanup.maxAttempts {
-                LegacyAnalyticsCleanup.cleanSignalCache(at: link, defaults: defaults)
-                #expect(!defaults.bool(forKey: LegacyAnalyticsCleanup.signalsDoneKey))
-                #expect(
-                    defaults.integer(forKey: LegacyAnalyticsCleanup.signalsAttemptsKey) == attempt)
-            }
-            LegacyAnalyticsCleanup.cleanSignalCache(at: link, defaults: defaults)
-            #expect(defaults.bool(forKey: LegacyAnalyticsCleanup.signalsDoneKey))
-            #expect(defaults.object(forKey: LegacyAnalyticsCleanup.signalsAttemptsKey) == nil)
-        }
     }
 }

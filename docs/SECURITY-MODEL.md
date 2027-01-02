@@ -146,8 +146,9 @@ At launch, `LegacyAnalyticsCleanup` deletes what those versions left on the
 device: the saved choice, the first-use dates, the paywall, purchase and developer-action
 counters, the SDK's own defaults suite, and any unsent Gancho signals in its cache
 file. Outside a sandbox other apps share that file, so it is cleaned once and left
-alone when it changes meanwhile. Events
-already delivered to the provider cannot be recalled by the app.
+alone when it changes meanwhile. A file that still does not parse on the third launch
+is deleted whole, since no SDK can load it. Events already delivered to the provider
+cannot be recalled by the app.
 
 ## Threat table
 

@@ -7,15 +7,7 @@ public enum LegacyAnalyticsCleanup {
     /// The SDK names its suite after the last 12 hex digits of the app ID's SHA-256.
     static let sdkSuite = "com.telemetrydeck.055cef3030b6"
     static let signalsDoneKey = "legacy-signal-cache-cleaned"
-    static let signalsAttemptsKey = "legacy-signal-cache-attempts"
-    static let maxFileBytes = 16 * 1024 * 1024
-    static let maxAttempts = 3
-
-    private enum RemoveOutcome {
-        case done
-        case concurrentChange
-        case retryableFailure
-    }
+    static let parseFailuresKey = "legacy-signal-cache-parse-failures"
 
     private static let keys =
         [
@@ -47,98 +39,45 @@ public enum LegacyAnalyticsCleanup {
     }
 
     static func cleanSignalCache(
-        at url: URL, defaults: UserDefaults, maxBytes: Int = maxFileBytes,
-        beforeWrite: () -> Void = {}
+        at url: URL, defaults: UserDefaults, beforeWrite: () -> Void = {}
     ) {
         guard !defaults.bool(forKey: signalsDoneKey) else { return }
         do {
-            switch try removeSignals(at: url, maxBytes: maxBytes, beforeWrite: beforeWrite) {
-            case .done:
-                markDone(in: defaults)
-            case .concurrentChange:
-                break
-            case .retryableFailure:
-                recordFailure(in: defaults)
+            if try removeSignals(at: url, defaults: defaults, beforeWrite: beforeWrite) {
+                defaults.set(true, forKey: signalsDoneKey)
+                defaults.removeObject(forKey: parseFailuresKey)
             }
-        } catch CocoaError.fileNoSuchFile, CocoaError.fileReadNoSuchFile {
-            if (try? FileManager.default.attributesOfItem(atPath: url.path)) != nil {
-                recordFailure(in: defaults)
-            } else {
-                markDone(in: defaults)
-            }
+        } catch CocoaError.fileReadNoSuchFile {
+            defaults.set(true, forKey: signalsDoneKey)
         } catch {
-            recordFailure(in: defaults)
-        }
-    }
-
-    private static func markDone(in defaults: UserDefaults) {
-        defaults.set(true, forKey: signalsDoneKey)
-        defaults.removeObject(forKey: signalsAttemptsKey)
-    }
-
-    private static func recordFailure(in defaults: UserDefaults) {
-        let prior = max(0, defaults.integer(forKey: signalsAttemptsKey))
-        if prior >= maxAttempts - 1 {
-            markDone(in: defaults)
-        } else {
-            defaults.set(prior + 1, forKey: signalsAttemptsKey)
-        }
-    }
-
-    private static func fileSize(at url: URL) -> Int? {
-        var resolved = url.resolvingSymlinksInPath()
-        resolved.removeCachedResourceValue(forKey: .fileSizeKey)
-        return (try? resolved.resourceValues(forKeys: [.fileSizeKey]))?.fileSize
-    }
-
-    /// Reads at most `maxBytes`, returning `nil` if the file exceeds the ceiling.
-    private static func readBounded(at url: URL, maxBytes: Int) throws -> Data? {
-        guard maxBytes >= 0 else { return nil }
-        if let size = fileSize(at: url), size > maxBytes { return nil }
-        let handle = try FileHandle(forReadingFrom: url)
-        defer { try? handle.close() }
-        var buffer = Data()
-        while true {
-            let remaining = maxBytes - buffer.count
-            let chunkSize = remaining > 0 ? min(64 << 10, remaining) : 1
-            let reachedEnd = try autoreleasepool { () throws -> Bool in
-                guard let chunk = try handle.read(upToCount: chunkSize), !chunk.isEmpty else {
-                    return true
-                }
-                buffer.append(chunk)
-                return false
-            }
-            if buffer.count > maxBytes { return nil }
-            if reachedEnd { return buffer }
+            // Not marked as done, so the next launch tries again.
         }
     }
 
     /// Outside a sandbox every app using the SDK shares this file, so only
-    /// Gancho's signals go. `.concurrentChange` leaves the retry budget untouched.
+    /// Gancho's signals go. False when the file has to wait for a later launch.
     private static func removeSignals(
-        at url: URL, maxBytes: Int, beforeWrite: () -> Void
-    ) throws -> RemoveOutcome {
-        guard let data = try readBounded(at: url, maxBytes: maxBytes),
-            let signals = try JSONSerialization.jsonObject(with: data) as? [[String: Any]]
-        else {
-            return .retryableFailure
+        at url: URL, defaults: UserDefaults, beforeWrite: () -> Void
+    ) throws -> Bool {
+        let data = try Data(contentsOf: url)
+        var others: [[String: Any]] = []
+        if let signals = (try? JSONSerialization.jsonObject(with: data)) as? [[String: Any]] {
+            others = signals.filter { $0["appID"] as? String != appID }
+            guard others.count < signals.count else { return true }
+        } else {
+            // No SDK can load this, but its writes aren't atomic: allow a few launches, then delete.
+            let failures = defaults.integer(forKey: parseFailuresKey) + 1
+            defaults.set(failures, forKey: parseFailuresKey)
+            guard failures >= 3 else { return false }
         }
-        let others = signals.filter { $0["appID"] as? String != appID }
-        guard others.count < signals.count else { return .done }
-        let originalDigest = GanchoArchive.sha256(data)
         let kept = others.isEmpty ? nil : try JSONSerialization.data(withJSONObject: others)
         beforeWrite()
-        if let size = fileSize(at: url), size > maxBytes {
-            return .concurrentChange
-        }
-        guard (try? GanchoArchive.fileDigest(url)) == originalDigest else {
-            return .concurrentChange
-        }
+        guard (try? Data(contentsOf: url)) == data else { return false }
         if let kept {
             try kept.write(to: url, options: .atomic)
         } else {
             try FileManager.default.removeItem(at: url)
         }
-        return .done
+        return true
     }
 }
