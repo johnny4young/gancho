@@ -116,6 +116,7 @@ extension ClipPeek {
                     symbol: { transformSymbol($0, dock: actions) },
                     key: { rowKey($0, dock: actions) }, footnote: panelFootnote,
                     isEnabled: canRun,
+                    onFilterFocus: { actionFilterTookKeyboard = true },
                     onSelect: { runTransformRow($0, dock: actions) },
                     onClose: { closeActionPanel() }
                 )
@@ -138,6 +139,7 @@ extension ClipPeek {
         actionPanelReturnFocus = returnFocus ?? focus.wrappedValue ?? defaultFocus
         // Released first, or the panel's own focus keeps the search field and takes esc.
         focus.wrappedValue = nil
+        actionFilterTookKeyboard = false
         actionPanelOpenCount &+= 1
         showsActionPanel = true
     }

@@ -70,6 +70,11 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Actions stays open when you click it in the peek** (macOS): right after you
+  cancelled an edit or closed the board picker, the list could flash and close
+  because the search field took the keyboard back.
+- **Every part of a "Not a secret" finding row is clickable** (macOS), not only
+  its checkbox and text.
 - **Pro stays yours after its update year** (macOS, direct download): an expiry
   date on a license key no longer removes Pro. A refund or a revoked key still does.
 - **Large copies no longer stall while they are classified** (macOS, iOS): a

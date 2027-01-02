@@ -18,6 +18,8 @@ struct PeekActionPanel: View {
     let footnote: String
     /// False for a row that has to wait, such as a new transform while one runs.
     let isEnabled: (TransformRow) -> Bool
+    /// The filter has the keyboard; a later focus change is the person leaving.
+    let onFilterFocus: () -> Void
     let onSelect: (TransformRow) -> Void
     let onClose: () -> Void
 
@@ -57,10 +59,15 @@ struct PeekActionPanel: View {
             pointer = PointerRest(at: NSEvent.mouseLocation)
             highlighted = rows.firstIndex(where: isEnabled) ?? 0
         }
-        // A field inserted this frame drops an immediate focus request.
+        // A field still being inserted drops a focus request, so ask until it takes.
         .task {
-            await Task.yield()
-            filterFocused = true
+            for _ in 0..<100 where !filterFocused {
+                filterFocused = true
+                await Task.yield()
+            }
+        }
+        .onChange(of: filterFocused) { _, focused in
+            if focused { onFilterFocus() }
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(Text("Actions"))

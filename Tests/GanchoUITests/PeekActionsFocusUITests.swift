@@ -1,0 +1,62 @@
+import XCTest
+
+/// Actions closes when the person takes the keyboard elsewhere, not before.
+final class PeekActionsFocusUITests: XCTestCase {
+    @MainActor
+    func testActionsCloseOnceTheKeyboardGoesElsewhere() throws {
+        continueAfterFailure = false
+        let app = GanchoUITestApplication()
+        app.launchArguments = [
+            "-open-panel-on-launch", "-force-ephemeral-store", "-seed-sample-clips",
+            "-force-free-tier", "-start-capture-paused", "-AppleLanguages", "(en)",
+            "-opaque-panel-for-ui-test", "-place-panel-for-ui-test",
+            "-suppress-storage-notice-for-ui-test", "-ui-test-paste-sink", "pasted"
+        ]
+        app.launch()
+        defer { app.terminate() }
+        app.activate()
+        let search = app.textFields["search-field"].firstMatch
+        XCTAssertTrue(search.appears(within: 15))
+        try SynthesizedInput.requireForeground(app)
+        let rows = app.descendants(matching: .any).matching(identifier: "clip-row")
+        XCTAssertTrue(rows.element(boundBy: 1).appears(within: 5))
+        // Actions is modal, so what is behind it can only be clicked by position.
+        let searchPoint = point(of: search, in: app)
+        let rowPoint = point(of: rows.element(boundBy: 1), in: app)
+
+        let actions = try openActions(in: app)
+        searchPoint.click()
+        XCTAssertTrue(actions.waitForNonexistence(timeout: 5), "a click in search closes Actions")
+        XCTAssertTrue(SynthesizedInput.waitForKeyboardFocus(search, timeout: 5))
+
+        _ = try openActions(in: app)
+        app.typeKey(.tab, modifierFlags: [])
+        XCTAssertTrue(actions.waitForNonexistence(timeout: 5), "Tab out of the filter closes it")
+
+        _ = try openActions(in: app)
+        rowPoint.click()
+        XCTAssertTrue(actions.waitForNonexistence(timeout: 5), "another clip closes Actions")
+        XCTAssertTrue(app.dialogs["history-panel"].firstMatch.exists, "the panel stays open")
+    }
+
+    @MainActor
+    private func openActions(in app: XCUIApplication) throws -> XCUIElement {
+        app.typeKey("k", modifierFlags: .command)
+        let actions = app.descendants(matching: .any)["transform-popover"].firstMatch
+        XCTAssertTrue(actions.appears(within: 5))
+        XCTAssertTrue(
+            SynthesizedInput.waitForKeyboardFocus(
+                app.textFields["transform-filter"].firstMatch, timeout: 5),
+            "the filter takes the keyboard")
+        return actions
+    }
+
+    @MainActor
+    private func point(of element: XCUIElement, in app: XCUIApplication) -> XCUICoordinate {
+        let panel = app.dialogs["history-panel"].firstMatch
+        return panel.coordinate(withNormalizedOffset: .zero).withOffset(
+            CGVector(
+                dx: element.frame.midX - panel.frame.minX,
+                dy: element.frame.midY - panel.frame.minY))
+    }
+}
