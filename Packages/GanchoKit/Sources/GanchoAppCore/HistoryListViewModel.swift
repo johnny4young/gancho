@@ -31,6 +31,8 @@ public typealias HistoryListSource = ClipListSource
     }
     /// Deleted while the current search was running: its answers may predate them.
     @ObservationIgnored private var removedIDs: Set<UUID> = []
+    /// How many rows of the loaded answer deletes took out of `captures`.
+    @ObservationIgnored private var removedRowCount = 0
     public var query = "" {
         didSet { if query != oldValue { requestChanged() } }
     }
@@ -173,7 +175,9 @@ public typealias HistoryListSource = ClipListSource
     public func remove(_ ids: Set<UUID>) {
         removedIDs.formUnion(ids)
         relatedResults.removeAll { ids.contains($0.id) }
+        let loaded = captures.count
         captures.removeAll { ids.contains($0.id) }
+        removedRowCount += loaded - captures.count
         rebuildSections()
     }
 
@@ -196,11 +200,13 @@ public typealias HistoryListSource = ClipListSource
             clearRelated()
             searchFailure = failure
             captures = []
+            removedRowCount = 0
             reachedEnd = true
             rebuildSections()
             return
         }
         captures = page.items.filter { !removedIDs.contains($0.id) }
+        removedRowCount = page.items.count - captures.count
         reachedEnd = page.reachedEnd
         rebuildSections()
         startMeaning(generation: generation)
@@ -281,7 +287,7 @@ public typealias HistoryListSource = ClipListSource
             return false
         }
         // A clip deleted since still filled a place in the search's answer.
-        return captures.count + removedIDs.count >= ceiling
+        return captures.count + removedRowCount >= ceiling
     }
 
     /// Rebuild the cached date sections — after a load, or when the kind filter
