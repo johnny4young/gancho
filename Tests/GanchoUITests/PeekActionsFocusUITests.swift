@@ -31,6 +31,28 @@ final class PeekActionsFocusUITests: XCTestCase {
     }
 
     @MainActor
+    func testActionsCloseOnAClickThatMovesNoFocusAndOnEscape() throws {
+        let app = launchPanel()
+        defer { app.terminate() }
+        let search = app.textFields["search-field"].firstMatch
+        XCTAssertTrue(search.appears(within: 15))
+        try SynthesizedInput.requireForeground(app)
+        let panel = app.dialogs["history-panel"].firstMatch
+        let footer = panel.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: panel.frame.width / 2, dy: panel.frame.height - 14))
+
+        let actions = try openActions(in: app)
+        footer.click()
+        XCTAssertTrue(actions.waitForNonexistence(timeout: 5), "a click in the footer closes it")
+        XCTAssertTrue(SynthesizedInput.waitForKeyboardFocus(search, timeout: 5))
+
+        _ = try openActions(in: app)
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(actions.waitForNonexistence(timeout: 5), "Escape closes Actions")
+        XCTAssertTrue(panel.exists, "Escape keeps the panel")
+    }
+
+    @MainActor
     func testReturnInActionsPastesTheClip() throws {
         let app = launchPanel()
         defer { app.terminate() }

@@ -28,7 +28,6 @@ struct PeekActionPanel: View {
     @State private var query = ""
     @State private var highlighted = 0
     @State private var pointer = PointerRest(at: .zero)
-    @State private var frame = CGRect.zero
     @FocusState private var filterFocused: Bool
 
     private var filtered: [TransformGroup] {
@@ -62,27 +61,12 @@ struct PeekActionPanel: View {
             pointer = PointerRest(at: NSEvent.mouseLocation)
             highlighted = rows.firstIndex(where: isEnabled) ?? 0
         }
+        .background { ClickOutsideMonitor { if isOpen() { onClose() } } }
         // A field still being inserted drops a focus request, so ask until it takes:
-        // about two seconds, longer while the main thread is busy. A click elsewhere ends it.
-        .onGeometryChange(for: CGRect.self) {
-            $0.frame(in: .global)
-        } action: {
-            frame = $0
-        }
+        // about two seconds, longer while the main thread is busy.
         .task {
-            var clickedAway = false
-            let clicks = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { event in
-                let height = event.window?.contentView?.frame.height ?? 0
-                let point = event.locationInWindow
-                if isOpen(), !frame.contains(CGPoint(x: point.x, y: height - point.y)) {
-                    clickedAway = true
-                    onFilterSettled(false)
-                }
-                return event
-            }
-            defer { clicks.map(NSEvent.removeMonitor) }
             for _ in 0..<120 {
-                guard isOpen(), !Task.isCancelled, !filterFocused, !clickedAway else { return }
+                guard isOpen(), !Task.isCancelled, !filterFocused else { return }
                 filterFocused = true
                 try? await Task.sleep(for: .milliseconds(16))
             }
@@ -263,5 +247,34 @@ struct PeekActionPanel: View {
             highlighted, by: delta, count: rows.count
         ) { isEnabled(rows[$0]) }
         return .handled
+    }
+}
+
+/// Reports a click beside this view in its own window, even one that moves no focus.
+private struct ClickOutsideMonitor: NSViewRepresentable {
+    let action: () -> Void
+
+    func makeNSView(context: Context) -> MonitorView { MonitorView() }
+    func updateNSView(_ view: MonitorView, context: Context) { view.action = action }
+
+    final class MonitorView: NSView {
+        var action: () -> Void = {}
+        private var monitor: Any?
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            monitor.map(NSEvent.removeMonitor)
+            monitor = nil
+            guard window != nil else { return }
+            monitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) {
+                [weak self] event in
+                guard let self, event.window === window,
+                    !bounds.contains(convert(event.locationInWindow, from: nil))
+                else { return event }
+                // Next turn, so the scrim still keeps this click from the peek under it.
+                Task { @MainActor in self.action() }
+                return event
+            }
+        }
     }
 }

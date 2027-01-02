@@ -286,7 +286,8 @@ struct PanelView: View {
             Button("") { handleEscape() }
                 .keyboardShortcut(.cancelAction)
                 .disabled(
-                    focus == .peek || peekIsEditingInline || showBoardPicker || showFilterPopover
+                    focus == .peek || (peekIsEditingInline && !peekActionPanelIsOpen)
+                        || showBoardPicker || showFilterPopover
                         || presentedSheet != nil || boardSheet != nil
                         || boardPendingDeletion != nil
                 )
