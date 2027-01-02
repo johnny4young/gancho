@@ -141,6 +141,26 @@ struct StoreDedupeTests {
         #expect(abs(stored.createdAt.timeIntervalSince(recopyDate)) < 1)
     }
 
+    @Test("InMemoryClipboardStore adopts incoming expiry when recopying an un-expiring bare JWT")
+    func inMemoryRecopyAdoptsExpiryForProtectedRow() async throws {
+        let store = InMemoryClipboardStore()
+        let oldDate = Date.now.addingTimeInterval(-3_600)
+        let original = ClipItem(
+            createdAt: oldDate, kind: .jwt, preview: "●●●● w5c", contentHash: "h-jwt",
+            isSensitive: false, expiresAt: nil)
+        try await store.insert(original, content: .text("synthetic-jwt"))
+
+        let incomingExpiry = Date.now.addingTimeInterval(1_800)
+        let stored = try await store.insert(
+            ClipItem(
+                createdAt: Date.now, kind: .jwt, preview: "●●●● w5c", contentHash: "h-jwt",
+                isSensitive: false, expiresAt: incomingExpiry),
+            content: .text("synthetic-jwt"))
+
+        #expect(stored.id == original.id)
+        #expect(stored.expiresAt == incomingExpiry)
+    }
+
     @Test("Re-copy floats the item back to the top of the list")
     func recopyMovesToTop() async throws {
         let store = try makeStore()

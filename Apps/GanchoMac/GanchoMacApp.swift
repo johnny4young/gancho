@@ -478,6 +478,7 @@ final class GanchoAppDelegate: NSObject, NSApplicationDelegate {
             DistributedNotificationCenter.default().removeObserver(self)
         #endif
         GanchoRuntime.model?.copier.clearSecretBeforeQuitting()
+        GanchoRuntime.model?.commitDeletionsBeforeQuitting()
         GanchoRuntime.model?.stopStoreKeyBroker()
         GanchoRuntime.menuBarLifecycleGuard.stop()
     }
@@ -492,10 +493,9 @@ final class GanchoAppDelegate: NSObject, NSApplicationDelegate {
         didFailToRegisterForRemoteNotificationsWithError error: Error
     ) {
         GanchoRuntime.model?.diagnostics.record(
-            String(localized: "Sync"),
-            String(
-                localized:
-                    "Couldn’t subscribe to iCloud change notifications; inbound sync may lag."))
+            AppLanguage.localizedString("Sync"),
+            AppLanguage.localizedString(
+                "Couldn’t subscribe to iCloud change notifications; inbound sync may lag."))
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {

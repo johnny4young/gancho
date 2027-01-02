@@ -16,7 +16,7 @@ final class SuggestedSnippetsUITests: XCTestCase {
                 "-seed-snippet-suggestions", "-force-free-tier", "-start-capture-paused",
                 "-suppress-storage-notice-for-ui-test", "-place-panel-for-ui-test",
                 "-opaque-panel-for-ui-test", "-place-library-for-ui-test", "-AppleLanguages",
-                "(en)", "-appearance", appearance, "-telemetry-consent", "disabled",
+                "(en)", "-appearance", appearance,
                 "-command-nonce", token, "-ui-test-defaults-suite",
                 "com.johnny4young.gancho.uitests.suggested.\(UUID().uuidString)"
             ]

@@ -112,7 +112,7 @@ final class QuickOpenActionsUITests: XCTestCase {
         app.launchArguments = [
             "-open-panel-on-launch", "-use-temp-durable-store",
             "-seed-quick-open-clips", "-start-capture-paused",
-            "-ui-test-paste-sink", "pasted", "-telemetry-consent", "disabled",
+            "-ui-test-paste-sink", "pasted",
             "-opaque-panel-for-ui-test", "-place-panel-for-ui-test",
             "-suppress-storage-notice-for-ui-test", "-AppleLanguages", "(en)",
             "-ui-test-defaults-suite",

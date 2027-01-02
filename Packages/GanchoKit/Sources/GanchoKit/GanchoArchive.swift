@@ -155,6 +155,7 @@ public enum GanchoArchive {
         replacement: ReplacementPolicy,
         checkpoint: @Sendable (ExportCheckpoint) throws -> Void
     ) async throws -> Manifest {
+        try Task.checkCancellation()
         try AtomicArchivePublication.requirePublishable(directory, replacement: replacement)
         let stage = try AtomicArchivePublication.makeStage(beside: directory)
         defer { try? FileManager.default.removeItem(at: stage) }
@@ -283,7 +284,7 @@ public enum GanchoArchive {
             }
             if reachedEnd { break }
         }
-        return hex(hasher.finalize())
+        return hasher.finalize().lowercasedHex
     }
 
     // MARK: - Restore (merge with dedupe; transactional rollback)
@@ -311,11 +312,7 @@ public enum GanchoArchive {
     }
 
     static func sha256(_ data: Data) -> String {
-        hex(SHA256.hash(data: data))
-    }
-
-    static func hex(_ digest: some Sequence<UInt8>) -> String {
-        digest.map { String(format: "%02x", $0) }.joined()
+        ContentDigest.sha256Hex(of: data)
     }
 
     /// Streams every exported clip row to `destination` and captures boards and
@@ -354,33 +351,14 @@ public enum GanchoArchive {
             }
             try emit(Data("]".utf8))
 
-            // Leave out sync stubs, not blank-named boards the person made.
-            let boardRows = try PinboardRow.filter(
-                sql: "NOT (isSystem = 0 AND name = '' AND needsUpload = 0 "
-                    + "AND syncSystemFields IS NULL)"
-            ).order(
-                Column("isSystem").desc, Column("sortIndex").asc,
-                Column("createdAt").asc, Column("id").asc
-            ).fetchAll(db)
-            let boards = boardRows.map(BoardArchiveRow.init(row:))
-            let exportedBoardIDs = Set(boards.map(\.id))
-
-            let membershipRows = try Row.fetchAll(
-                db,
-                sql: "SELECT clipID, boardID FROM clip_board ORDER BY clipID ASC, boardID ASC")
-            let memberships = membershipRows.compactMap { row -> BoardMembershipRow? in
-                let clipID: String = row["clipID"]
-                let boardID: String = row["boardID"]
-                guard exportedClipIDs.contains(clipID), exportedBoardIDs.contains(boardID) else {
-                    return nil
-                }
-                return BoardMembershipRow(clipID: clipID, boardID: boardID)
-            }
+            let boards = try BoardArchiveRow.fetchAll(db)
+            let memberships = try BoardMembershipRow.fetchAll(
+                db, clipIDs: exportedClipIDs, boardIDs: Set(boards.map(\.id)))
 
             return StreamedSnapshot(
                 clipCount: count,
                 blobs: blobs,
-                clipsDigest: hasher.finalize().map { String(format: "%02x", $0) }.joined(),
+                clipsDigest: hasher.finalize().lowercasedHex,
                 boards: boards,
                 memberships: memberships)
         }

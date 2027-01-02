@@ -77,16 +77,21 @@ enum RetentionBackgroundTask {
         let token = StoreSuspension.beginBackgroundWindow()
         StoreSuspension.resumeForBackgroundWork()
         let work = Task { @MainActor in
+            await model.commitPendingDeletions()
             // No list to refresh with the app in the background, and the
             // ten-minute foreground throttle must not skip a run the OS granted
             // hours later.
             await model.runMaintenance(refreshingList: false, ignoringThrottle: true)
+            // The purge is done here; a scrub cut short resumes later.
+            let purged = !Task.isCancelled
+            await model.grdbForEngines?.waitForDeletedTextScrub()
+            await model.waitForSpotlight()
             // Back to where we found it: still backgrounded means still
             // suspended, or the next process suspension is a 0xDEAD10CC. This
             // runs on both exits because expiration only cancels, leaving the
             // completion path below to do the cleanup exactly once.
             StoreSuspension.endWindow(token)
-            task.setTaskCompleted(success: !Task.isCancelled)
+            task.setTaskCompleted(success: purged)
         }
         // Cancel only. Unlike `beginBackgroundTask`, whose expiration handler
         // UIKit documents as running on the main thread, `BGTask` does not

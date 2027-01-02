@@ -39,9 +39,33 @@ struct BackupRestoreSessionTests {
 
         // The dialog clears the question before its action runs.
         session.cancel()
-        await session.confirm(in: 0) { _ in summary }
+        let ran = await session.confirm(in: 0) { _ in summary }
+        #expect(ran)
         #expect(session.pending == nil)
         #expect(!session.isBusy)
+        #expect(session.outcome == .restored(summary))
+    }
+
+    @Test("A second confirm while a restore is running returns false without clearing outcome")
+    func concurrentConfirmReturnsFalse() async {
+        let session = BackupRestoreSession()
+        var resumeRestore: CheckedContinuation<GanchoArchive.RestoreSummary, Never>?
+        let first = Task {
+            await session.confirm(in: 0) { _ in
+                await withCheckedContinuation { continuation in
+                    resumeRestore = continuation
+                }
+            }
+        }
+        while resumeRestore == nil { await Task.yield() }
+        let duplicate = await session.confirm(in: 0) { _ in
+            Issue.record("duplicate confirm must not run")
+            return summary
+        }
+        #expect(!duplicate)
+        #expect(session.outcome == nil)
+        resumeRestore?.resume(returning: summary)
+        #expect(await first.value)
         #expect(session.outcome == .restored(summary))
     }
 

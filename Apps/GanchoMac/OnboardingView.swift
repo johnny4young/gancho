@@ -11,6 +11,7 @@ import SwiftUI
 struct OnboardingView: View {
     @Environment(AppModel.self) var model
     @Environment(\.locale) var locale
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State var step = Self.initialStep
     @State var accessibilityGranted = Self.isAccessibilityTrusted()
     @State var showMigrationImporter = false
@@ -18,15 +19,20 @@ struct OnboardingView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Group {
-                switch step {
-                case .promise: promiseStep
-                case .permission: permissionStep
-                case .shortcuts: OnboardingShortcutsStep()
-                case .firstCopy: firstCopyStep
+            ZStack(alignment: .topLeading) {
+                Group {
+                    switch step {
+                    case .promise: promiseStep
+                    case .permission: permissionStep
+                    case .shortcuts: OnboardingShortcutsStep()
+                    case .firstCopy: firstCopyStep
+                    }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .id(step)
+                .transition(GanchoMotion.replaceUnscaled(reduceMotion: reduceMotion))
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .animation(GanchoMotion.smooth(reduceMotion: reduceMotion), value: step)
             Spacer(minLength: 0)
             footer
         }
@@ -41,8 +47,10 @@ struct OnboardingView: View {
         .sheet(isPresented: $showMigrationImporter) {
             MigrationImportView()
         }
-        .onReceive(NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)) {
-            _ in
+        .onReceive(
+            NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)
+                .receive(on: DispatchQueue.main)
+        ) { _ in
             panelShortcut = KeyboardShortcuts.getShortcut(for: .togglePanel)
         }
     }
@@ -94,11 +102,11 @@ struct OnboardingView: View {
         case .advance:
             if let next = step.next { step = next }
         case .close:
-            model.finishOnboarding(completed: false, openPanel: false)
+            model.finishOnboarding(openPanel: false)
         case .openAccessibilitySettings:
             model.requestAccessibilityPrompt()
         case .openPanel:
-            model.finishOnboarding(completed: true, openPanel: true)
+            model.finishOnboarding(openPanel: true)
         }
     }
 
@@ -115,6 +123,7 @@ struct OnboardingView: View {
                     .frame(width: 6, height: 6)
             }
         }
+        .animation(GanchoMotion.quick(reduceMotion: reduceMotion), value: step)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text("Step \(step.rawValue + 1) of \(count)"))
         .accessibilityIdentifier("onboarding-page-dots")
@@ -157,13 +166,12 @@ struct OnboardingStepHeader<Icon: View>: View {
         VStack(alignment: .leading, spacing: GanchoTokens.Spacing.xs) {
             icon.accessibilityHidden(true)
             Text(title)
-                .font(.system(size: 19, weight: .heavy))
-                .tracking(-0.19)
+                .panelFont(size: 27, design: .serif)
                 .accessibilityAddTraits(.isHeader)
             message
-                .font(.system(size: 12.5))
+                .panelFont(size: 12.5)
                 .foregroundStyle(.secondary)
-                .lineSpacing(3)
+                .lineSpacing(2)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -215,6 +223,6 @@ final class WelcomeWindowController: NSObject, NSWindowDelegate {
         let model = self.model
         self.model = nil
         window?.contentViewController = nil
-        model?.finishOnboarding(completed: false, openPanel: false)
+        model?.finishOnboarding(openPanel: false)
     }
 }

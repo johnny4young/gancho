@@ -72,6 +72,55 @@ struct CIJobTriggerTests {
         }
     }
 
+    @Test("Tart spillover routing preserves fork isolation and skips remote SwiftPM cache")
+    func tartSpilloverRoutingIsPreserved() throws {
+        let forkSafeExpr =
+            "runs-on: ${{ vars.USE_LOCAL_MACOS_RUNNER == 'true' && "
+            + "(github.event_name != 'pull_request' || "
+            + "github.event.pull_request.head.repo.full_name == github.repository) "
+            + "&& 'tart-macos-26' || 'macos-26' }}"
+        let dispatchOnlyExpr =
+            "runs-on: ${{ vars.USE_LOCAL_MACOS_RUNNER == 'true' && 'tart-macos-26' || 'macos-26' }}"
+
+        let testJob = try jobBlock("test")
+        #expect(testJob.contains(forkSafeExpr))
+        #expect(testJob.contains("if: runner.environment == 'github-hosted'"))
+        #expect(try jobBlock("build-apps").contains(forkSafeExpr))
+        #expect(try jobBlock("ios-ui").contains(dispatchOnlyExpr))
+
+        let focusWorkflow = try String(
+            contentsOf: LocalizationTests.repoRoot.appendingPathComponent(
+                ".github/workflows/ui-test-focus.yml"),
+            encoding: .utf8)
+        #expect(focusWorkflow.contains(forkSafeExpr))
+
+        let uiTestsWorkflow = try String(
+            contentsOf: LocalizationTests.repoRoot.appendingPathComponent(
+                ".github/workflows/ui-tests.yml"),
+            encoding: .utf8)
+        #expect(uiTestsWorkflow.contains(dispatchOnlyExpr))
+    }
+
+    @Test("No workflow runs a job or step on an event it never receives")
+    func eventConditionsMatchTriggers() throws {
+        let directory = LocalizationTests.repoRoot.appendingPathComponent(".github/workflows")
+        let files = try FileManager.default.contentsOfDirectory(
+            at: directory, includingPropertiesForKeys: nil
+        ).filter { $0.pathExtension == "yml" }
+        try #require(!files.isEmpty)
+        for file in files {
+            let source = try String(contentsOf: file, encoding: .utf8)
+            let afterOn = try #require(source.components(separatedBy: "\non:\n").dropFirst().first)
+            let triggers = afterOn.split(separator: "\n", omittingEmptySubsequences: false)
+                .prefix { $0.hasPrefix(" ") || $0.hasPrefix("#") || $0.isEmpty }
+            for match in source.matches(of: /event_name == '(\w+)'/) {
+                #expect(
+                    triggers.contains { $0.hasPrefix("  \(match.1):") },
+                    "\(file.lastPathComponent) waits for \(match.1), which never triggers it")
+            }
+        }
+    }
+
     private func jobBlock(_ job: String) throws -> String {
         let source = try Self.workflowSource()
         let block = try #require(source.components(separatedBy: "\n  \(job):\n").dropFirst().first)
