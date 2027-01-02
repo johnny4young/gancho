@@ -107,6 +107,7 @@ extension ClipPeek {
     @ViewBuilder var actionPanelLayer: some View {
         if showsActionPanel {
             let actions = dockActions
+            let opening = actionPanelOpenCount
             ZStack(alignment: .topTrailing) {
                 ActionPanelScrim(onClose: { closeActionPanel() })
                 PeekActionPanel(
@@ -116,7 +117,13 @@ extension ClipPeek {
                     symbol: { transformSymbol($0, dock: actions) },
                     key: { rowKey($0, dock: actions) }, footnote: panelFootnote,
                     isEnabled: canRun,
-                    onFilterFocus: { actionFilterTookKeyboard = true },
+                    isOpen: { showsActionPanel && actionPanelOpenCount == opening },
+                    onFilterSettled: { hasKeyboard in
+                        settledActionPanel = opening
+                        if !hasKeyboard, focus.wrappedValue != nil {
+                            closeActionPanel(restoringFocus: false)
+                        }
+                    },
                     onSelect: { runTransformRow($0, dock: actions) },
                     onClose: { closeActionPanel() }
                 )
@@ -139,7 +146,6 @@ extension ClipPeek {
         actionPanelReturnFocus = returnFocus ?? focus.wrappedValue ?? defaultFocus
         // Released first, or the panel's own focus keeps the search field and takes esc.
         focus.wrappedValue = nil
-        actionFilterTookKeyboard = false
         actionPanelOpenCount &+= 1
         showsActionPanel = true
     }

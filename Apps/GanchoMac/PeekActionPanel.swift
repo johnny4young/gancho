@@ -18,8 +18,10 @@ struct PeekActionPanel: View {
     let footnote: String
     /// False for a row that has to wait, such as a new transform while one runs.
     let isEnabled: (TransformRow) -> Bool
-    /// The filter has the keyboard; a later focus change is the person leaving.
-    let onFilterFocus: () -> Void
+    /// False once this panel is closing or another opening replaced it.
+    let isOpen: () -> Bool
+    /// Whether the filter got the keyboard; a later focus change is the person leaving.
+    let onFilterSettled: (Bool) -> Void
     let onSelect: (TransformRow) -> Void
     let onClose: () -> Void
 
@@ -59,15 +61,18 @@ struct PeekActionPanel: View {
             pointer = PointerRest(at: NSEvent.mouseLocation)
             highlighted = rows.firstIndex(where: isEnabled) ?? 0
         }
-        // A field still being inserted drops a focus request, so ask until it takes.
+        // A field still being inserted drops a focus request, so ask until it takes:
+        // about two seconds, longer while the main thread is busy.
         .task {
-            for _ in 0..<100 where !filterFocused {
+            for _ in 0..<120 {
+                guard isOpen(), !Task.isCancelled, !filterFocused else { return }
                 filterFocused = true
-                await Task.yield()
+                try? await Task.sleep(for: .milliseconds(16))
             }
+            if isOpen(), !filterFocused { onFilterSettled(false) }
         }
         .onChange(of: filterFocused) { _, focused in
-            if focused { onFilterFocus() }
+            if focused, isOpen() { onFilterSettled(true) }
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(Text("Actions"))

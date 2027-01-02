@@ -62,7 +62,8 @@ struct ClipPeek: View {
     @State var actionPanelReturnFocus: PanelFocus = .search
     /// A fresh identity for each opening of the action panel.
     @State var actionPanelOpenCount = 0
-    @State var actionFilterTookKeyboard = false
+    /// The opening whose filter has had its turn at the keyboard.
+    @State var settledActionPanel = 0
     /// The dock verbs the row has room for; empty until the dock reports.
     @State var visibleDockIDs: [String] = []
     @Environment(\.panelTypeScale) var typeScale
@@ -593,8 +594,8 @@ extension ClipPeek {
             .onChange(of: focus.wrappedValue) { _, newValue in
                 if newValue == .peek { actionIndex = 0 }
                 // A click into the search field or the list leaves the action panel. Until
-                // its filter holds the keyboard, focus can land there by itself.
-                if newValue != nil, showsActionPanel, actionFilterTookKeyboard {
+                // its filter settles, focus can land there by itself.
+                if newValue != nil, showsActionPanel, settledActionPanel == actionPanelOpenCount {
                     closeActionPanel(restoringFocus: false)
                 }
             }
