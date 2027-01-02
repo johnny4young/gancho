@@ -3,8 +3,9 @@
 # Real codesign and plutil run on a throwaway bundle; the shim only swaps the identity
 # for an ad-hoc one and reports TESTTEAM for what was signed with that identity.
 set -euo pipefail
-# shellcheck disable=SC2046
-unset $(git rev-parse --local-env-vars) CODE_SIGN_IDENTITY "${!MACOS_@}"
+# Start over without the caller's build, signing and git variables.
+[ "${CLEAN_ENV:-}" = 1 ] \
+	|| exec env -i CLEAN_ENV=1 PATH=/usr/bin:/bin:/usr/sbin:/sbin TMPDIR="${TMPDIR:-/tmp}" /bin/bash "$0"
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/gancho-signing-test.XXXXXX")"
@@ -101,6 +102,8 @@ entitlements_of() { /usr/bin/codesign -d --entitlements - --xml "$1" 2>/dev/null
 for explicit in "" "$tmp/app.plist"; do
 	reset_app
 	printf '<plist version="1.0"><dict><key>com.example.explicit</key><true/></dict></plist>' >"$tmp/app.plist"
+	# A profile is data even when it was downloaded with an executable mode.
+	install -m 755 /dev/null "$app/Contents/embedded.provisionprofile"
 	finalize "$app" "$IDENTITY" ${explicit:+"$explicit"} || fail "a complete bundle must sign"
 	/usr/bin/codesign --verify --deep --strict "$app" || fail "the bundle was not sealed inside-out"
 	expected=com.example.keep
@@ -132,10 +135,19 @@ reset_app
 cp "$version/Autoupdate" "$app/Contents/Frameworks/Sparkle.framework/Versions/B/NewHelper"
 expect_failure "NewHelper has team 'not set'" finalize "$app" "$IDENTITY"
 reset_app
+install -m 644 "$version/Autoupdate" "$app/Contents/Frameworks/libExtra.dylib"
+expect_failure "libExtra.dylib has team 'not set'" finalize "$app" "$IDENTITY"
+reset_app
+rm -rf "$app/Contents/Frameworks" "$app/Contents/MacOS/gancho-cli"
+printf '#!/bin/sh\n' >"$app/Contents/MacOS/Gancho"
+/usr/bin/codesign --force --sign - "$app" 2>/dev/null
+expect_failure "no Mach-O file found" finalize "$app" "$IDENTITY"
+reset_app
 expect_failure "Updater has team 'OTHERTEAM'" env OTHER_TEAM_FOR=Updater bash -c \
 	'TMPDIR="$1" "$2" "$3" "$IDENTITY" >"$4" 2>&1' _ "$tmp/tmpdir" "$root/scripts/finalize-app-signing.sh" "$app" "$tmp/out"
 
 # The signed ZIP path, with the build, the download and notarization stubbed.
+git init -q "$tmp/repo"
 cp "$root/scripts/package-macos-zip.sh" "$root/scripts/finalize-app-signing.sh" "$tmp/repo/scripts"
 printf '#!/bin/sh\n' | tee "$tmp/repo/scripts/fetch-sparkle.sh" >"$tmp/bin/xcodegen"
 printf '' >"$tmp/repo/scripts/check-cli-signature.py"

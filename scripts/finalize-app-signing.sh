@@ -69,17 +69,17 @@ else
 	resign_without_get_task_allow "$app"
 fi
 
-printf '%s\n' "$app/Contents/MacOS/Gancho" >"$work_tmp/executables"
-find "$app/Contents" -type f -perm -u+x >>"$work_tmp/executables"
-
-# `codesign --verify --deep` accepts ad-hoc nested code, so check each executable,
-# including any helper a later Sparkle adds.
-app_team=""
-while IFS= read -r exe; do
+# `codesign --verify --deep` accepts ad-hoc nested code, so check every Mach-O file,
+# whatever its mode, including any helper a later Sparkle adds.
+app_team="$(codesign --display --verbose=2 "$app" 2>&1 | sed -n 's/^TeamIdentifier=//p')"
+checked=0
+find "$app/Contents" -type f -print0 >"$work_tmp/files"
+while IFS= read -r -d '' exe; do
+	kind="$(file -E -b --mime-type "$exe")"
+	[[ "$kind" == *application/x-mach-binary* ]] || continue
 	info="$(codesign --display --verbose=2 "$exe" 2>&1)" \
 		|| { echo "error: $exe is not signed" >&2; exit 1; }
 	team="$(sed -n 's/^TeamIdentifier=//p' <<<"$info")"
-	app_team="${app_team:-$team}"
 	if [[ ! "$team" =~ ^[A-Z0-9]+$ ]] || [ "$team" != "$app_team" ]; then
 		echo "error: $exe has team '$team', expected the app's team '$app_team'" >&2
 		exit 1
@@ -91,5 +91,7 @@ while IFS= read -r exe; do
 		echo "error: $exe still has get-task-allow" >&2
 		exit 1
 	fi
-done <"$work_tmp/executables"
-printf '✓ Every executable is signed by team %s with the hardened runtime\n' "$app_team"
+	checked=$((checked + 1))
+done <"$work_tmp/files"
+[ "$checked" -gt 0 ] || { echo "error: no Mach-O file found in $app" >&2; exit 1; }
+printf '✓ All %s Mach-O files are signed by team %s with the hardened runtime\n' "$checked" "$app_team"
