@@ -12,7 +12,7 @@ import Observation
     /// the panel offers a one-keystroke insert, iOS has no equivalent surface.
     func snippet(matchingKeyword keyword: String) async -> ClipItem?
     /// Whether a clip's delete is in its undo window — such rows hide at once.
-    /// macOS only: iOS deletes immediately, with no undo window to hide behind.
+    /// macOS only: the iOS list hides them through `HistoryListViewModel.hiddenIDs`.
     func isDeletionPending(_ id: UUID) -> Bool
     /// Clips last copied inside `range`, oldest first (durable stores only).
     func clipsCreated(in range: ClosedRange<Date>) async -> [ClipItem]

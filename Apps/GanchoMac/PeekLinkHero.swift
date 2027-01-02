@@ -21,10 +21,10 @@ struct PeekLinkHero: View {
         let pasteRows: CGFloat
 
         static let regular = Metrics(
-            stack: GanchoTokens.Spacing.md, headline: 30, segmentGap: 3, bracketGap: 10,
+            stack: GanchoTokens.Spacing.md, headline: 24, segmentGap: 3, bracketGap: 10,
             pasteRows: 10)
         static let compact = Metrics(
-            stack: GanchoTokens.Spacing.xs, headline: 24, segmentGap: 2, bracketGap: 8,
+            stack: GanchoTokens.Spacing.xs, headline: 20, segmentGap: 2, bracketGap: 8,
             pasteRows: 6)
     }
 
@@ -54,7 +54,7 @@ struct PeekLinkHero: View {
     private var headline: AttributedString {
         let size = metrics.headline * scale
         var host = AttributedString(parts.host)
-        host.font = GanchoType.font(.ui, size: size, weight: .semibold)
+        host.font = GanchoType.font(.ui, size: size, weight: .medium)
         host.foregroundColor = GanchoTokens.Palette.ink
         var path = AttributedString(anatomy?.path ?? "")
         path.font = GanchoType.font(.ui, size: size)
@@ -72,7 +72,7 @@ struct PeekLinkHero: View {
                 VStack(alignment: .leading, spacing: metrics.segmentGap) {
                     Text(verbatim: segment.text)
                         .panelFont(
-                            size: 12.5, segment.part == .host ? .semibold : .regular,
+                            size: 12.5, segment.part == .host ? .medium : .regular,
                             design: .monospaced
                         )
                         .foregroundStyle(

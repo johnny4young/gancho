@@ -934,7 +934,7 @@
       <div class="card">
         <div class="ic" style="background:color-mix(in srgb,var(--kind-secret) 14%,transparent);color:var(--kind-secret)"><svg aria-hidden="true" class="i" width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M17 9V7a5 5 0 0 0-10 0v2H5v13h14V9h-2zM9 7a3 3 0 0 1 6 0v2H9V7z"/></svg></div>
         <h3 data-i18n="priv.c1.t">Veto antes de leer</h3>
-        <p data-i18n="priv.c1.p">Los tipos de gestores de contraseñas, transitorios, ocultos y autogenerados se rechazan antes de que gancho lea el contenido.</p>
+        <p data-i18n="priv.c1.p">Los tipos sensibles del portapapeles se rechazan antes de leer el contenido. En el Mac, también las copias que gancho detecta con una app excluida en primer plano: gestores de contraseñas y bancos preconfigurados, más las que tú añadas.</p>
         <span class="tag" data-i18n="priv.c1.tag">Sensible → omitido</span>
       </div>
       <div class="card">
@@ -1044,7 +1044,7 @@
 </section>
 
 <!-- ============ SMART ACTIONS ============ -->
-<section class="band band-tint" id="smart-actions">
+<section class="band" id="smart-actions">
   <div class="wrap">
     <div class="sec-head">
       <span class="kicker" data-i18n="sa.kicker">Acciones de desarrollador</span>
@@ -1262,7 +1262,7 @@
         <p data-i18n="intel.f2.p">Tier 1 — Apple Intelligence (Foundation Models en el dispositivo) escribe un título corto y específico. <b>Recurre</b> a heurísticas deterministas ante cualquier fallo, y nunca pone una contraseña o tarjeta en un título.</p>
         <div class="ba">
           <div class="line"><span class="tag" data-i18n="intel.f2.l1">Crudo</span><span class="raw">Subject: Re: Q3 planning — can we move…</span></div>
-          <div class="line"><span class="tag" data-i18n="intel.f2.l2">Título</span><svg class="arrow i" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h13M12 6l6 6-6 6"/></svg><span class="good" data-i18n="intel.f2.title">Email: reprogramar planning Q3</span></div>
+          <div class="line"><span class="tag" data-i18n="intel.f2.l2">Título</span><svg aria-hidden="true" class="arrow i" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h13M12 6l6 6-6 6"/></svg><span class="good" data-i18n="intel.f2.title">Email: reprogramar planning Q3</span></div>
         </div>
       </div>
 
@@ -1288,7 +1288,7 @@
         <p data-i18n="intel.f4.p">El OCR en el dispositivo (Vision) lee el texto de los clips de imagen y lo adjunta al mismo índice de texto completo — así una captura se encuentra por las palabras que contiene. Sin red, como en cada etapa. Copiar texto manualmente desde imágenes o una región de pantalla es gratis en v0.16.0 y no activa esta indexación.</p>
         <div class="ba">
           <div class="line"><span class="tag" data-i18n="intel.f4.l1">Imagen</span><span class="raw">screenshot.png · 1640×1024</span></div>
-          <div class="line"><span class="tag" data-i18n="intel.f4.l2">Texto OCR</span><svg class="arrow i" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h13M12 6l6 6-6 6"/></svg><span class="good" data-i18n="intel.f4.ocr">“Release checklist · v0.6”</span></div>
+          <div class="line"><span class="tag" data-i18n="intel.f4.l2">Texto OCR</span><svg aria-hidden="true" class="arrow i" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h13M12 6l6 6-6 6"/></svg><span class="good" data-i18n="intel.f4.ocr">“Release checklist · v0.6”</span></div>
         </div>
       </div>
     </div>
@@ -1297,12 +1297,12 @@
       <div class="top">
         <span class="ic" style="background:color-mix(in srgb,var(--accent) 14%,transparent);color:var(--accent-text)"><svg aria-hidden="true" class="i" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4h14"/><path d="M12 20V8"/><path d="M7 13l5-5 5 5"/></svg></span>
         <span class="t" data-i18n="intel.f5.t">Siguiente (Up next)</span>
-        <span class="tier" data-i18n="intel.f5.tier">Desactivado por defecto · determinista</span>
+        <span class="tier" data-i18n="intel.f5.tier">Desactivado por defecto</span>
       </div>
-      <p data-i18n="intel.f5.p">En Mac, desactivado por defecto en <b>Ajustes › Captura › Abrir Inteligencia…</b>. Mientras está activo, sugiere el clip pegado al menos dos veces en la app en frente, muestra el motivo y se pega con <b>⌘↩</b>. Heurística local de recencia y frecuencia (sin Apple Intelligence ni nube): guarda solo IDs y fechas durante 30 días en este Mac, omite secretos y tipos enmascarados, nunca sincroniza ni exporta y se borra al desactivarlo.</p>
+      <p data-i18n="intel.f5.p">En Mac, sugiere un clip que ya pegaste desde gancho al menos dos veces en la app que tienes delante, dice por qué y lo pega con <b>⌘↩</b>. Sin Apple Intelligence ni nube. Guarda solo IDs y fechas durante 30 días en este Mac, omite secretos y tipos enmascarados, nunca sincroniza ni exporta y se borra al desactivarlo. Actívalo en <b>Ajustes › Captura › Abrir Inteligencia…</b>.</p>
       <div class="ba">
-        <div class="line"><span class="tag" data-i18n="intel.f5.l1">App</span><span class="raw" data-i18n="intel.f5.reason">Slack · pegado 3× hoy</span></div>
-        <div class="line"><span class="tag" data-i18n="intel.f5.l2">Sugiere</span><svg class="arrow i" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h13M12 6l6 6-6 6"/></svg><span class="good" data-i18n="intel.f5.out">Siguiente · en el dispositivo (⌘↩)</span></div>
+        <div class="line"><span class="tag" data-i18n="intel.f5.l1">Motivo</span><span class="raw" data-i18n="intel.f5.reason">Pegado en Slack 3× hoy</span></div>
+        <div class="line"><span class="tag" data-i18n="intel.f5.l2">Sugiere</span><svg class="arrow i" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h13M12 6l6 6-6 6"/></svg><span class="good">meet.example.com/standup · ⌘↩</span></div>
       </div>
     </div>
 
@@ -1319,7 +1319,7 @@
     <div class="sec-head">
       <span class="kicker" data-i18n="int.kicker">Integraciones locales</span>
       <h2 class="h2" data-i18n="int.title">Tu portapapeles ayuda a tus herramientas sin volverse un servicio en la nube.</h2>
-      <p class="lede" data-i18n="int.lede">La CLI <span class="mono">gancho</span> y el servidor MCP local exponen contexto aprobado por ti a agentes y editores. Cada cliente usa un permiso independiente, revocable y con caducidad; los clips sensibles siempre quedan excluidos. En Mac cada lectura en vivo es visible: punto en la barra de menú, aviso con cliente, cantidad, alcance y <b>Revocar</b>, e insignia <b>Expuesto a agentes</b> en los boards expuestos de la Biblioteca.</p>
+      <p class="lede" data-i18n="int.lede">La CLI <span class="mono">gancho</span> y el servidor MCP local exponen contexto aprobado por ti a agentes y editores. Cada cliente usa un permiso independiente, revocable y con caducidad; los clips sensibles siempre quedan excluidos. En Mac, cuando un cliente MCP lee clips, un punto en la barra de menú y un aviso con <b>Revocar</b> te lo muestran (se callan en modo privado y al compartir pantalla), y los boards expuestos llevan la insignia <b>Expuesto a agentes</b>.</p>
     </div>
     <div class="codewrap">
       <div class="code-bar">
@@ -1336,28 +1336,6 @@
 <span class="c" data-i18n="int.demo.2"># el servidor MCP es opt-in y registra solo metadatos</span>
 <span class="g">$</span> gancho mcp status --json
 { <span class="p">"server"</span>: <span class="b">"off"</span>, <span class="p">"scope"</span>: <span class="b">"metadata"</span>, <span class="p">"sensitive"</span>: <span class="b">"vetoed"</span> }</pre>
-    </div>
-    <div class="grid f2" style="margin-top:22px">
-      <div class="card">
-        <div class="ic" style="background:color-mix(in srgb,var(--kind-secret) 16%,transparent);color:var(--kind-secret)"><svg aria-hidden="true" class="i" width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M17 9V7a5 5 0 0 0-10 0v2H5v13h14V9h-2zM9 7a3 3 0 0 1 6 0v2H9V7z"/></svg></div>
-        <h3 data-i18n="int.d1.t">Historial cifrado con SQLCipher</h3>
-        <p data-i18n="int.d1.p">El historial local se cifra con SQLCipher y los binarios usan sobres sellados. Los clips sensibles nunca se sincronizan.</p>
-      </div>
-      <div class="card">
-        <div class="ic" style="background:color-mix(in srgb,var(--sync-ok) 16%,transparent);color:var(--accent-text)"><svg aria-hidden="true" class="i" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 15a4 4 0 0 1 1-7.7A5.5 5.5 0 0 1 16 6.6 4 4 0 0 1 19 15Z"/><path d="M12 11v7M9 15l3 3 3-3"/></svg></div>
-        <h3 data-i18n="int.d2.t">Sync privado por iCloud (opt-in)</h3>
-        <p data-i18n="int.d2.p">CKSyncEngine en tu cuenta privada de iCloud, sin servidor intermediario. La matriz firmada entre dos Mac sigue pendiente.</p>
-      </div>
-      <div class="card">
-        <div class="ic" style="background:color-mix(in srgb,var(--kind-url) 16%,transparent);color:var(--kind-url)"><svg aria-hidden="true" class="i" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v4l2.5 2.5"/></svg></div>
-        <h3 data-i18n="int.d3.t">Auditoría MCP en vivo</h3>
-        <p data-i18n="int.d3.p">Punto en la barra de menú por 2 min, aviso con cliente, alcance y <b>Revocar</b>, e insignia <b>Expuesto a agentes</b>. Configurable en <b>Ajustes › Integraciones</b>.</p>
-      </div>
-      <div class="card">
-        <div class="ic" style="background:color-mix(in srgb,var(--kind-image) 16%,transparent);color:var(--kind-image)"><svg aria-hidden="true" class="i" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2.5"/><circle cx="8.5" cy="9.5" r="1.6"/><path d="M21 16l-5-5L5 20"/></svg></div>
-        <h3 data-i18n="int.d4.t">OCR manual gratuito</h3>
-        <p data-i18n="int.d4.p">Extrae texto de imágenes o una región de pantalla sin red, sin guardado ni pegado automático y reteniendo secretos detectados.</p>
-      </div>
     </div>
   </div>
 </section>
@@ -1405,7 +1383,7 @@
         </div>
       </aside>
       <div class="price-free">
-        <svg class="mk i" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v5c0 4.5-3 7.6-7 9-4-1.4-7-4.5-7-9V6l7-3Z"/></svg>
+        <svg aria-hidden="true" class="mk i" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v5c0 4.5-3 7.6-7 9-4-1.4-7-4.5-7-9V6l7-3Z"/></svg>
         <span data-i18n="pro.free">El DMG v0.16.0 mantiene gratis el historial local y el OCR manual. Pro desbloquea hoy historial, pins, boards, OCR automático e IA on-device, e incluye sincronización iCloud y las apps de iOS/iPadOS sin costo extra al salir.</span>
       </div>
     </div>
@@ -1586,7 +1564,7 @@
         </summary>
         <div class="log-body"><ul>
           <li data-i18n="log.3.1"><b>La superficie de gancho Pro quedó preparada</b>: el paywall y la activación existen, pero las ventas públicas permanecen cerradas hasta mover la emisión de licencias fuera de la app.</li>
-          <li data-i18n="log.3.2">El DMG v0.5.0 está firmado, notarizado y stapled; Gatekeeper acepta el artefacto publicado.</li>
+          <li data-i18n="log.3.2">El DMG v0.3.1 está firmado, notarizado y stapled; Gatekeeper acepta el artefacto publicado.</li>
         </ul></div>
       </details>
       <details class="release-detail" id="release-0-3-0">
@@ -1706,6 +1684,8 @@
       <a href="#pricing" data-i18n="nav.pricing">Precios</a>
       <a href="#changelog" data-i18n="nav.changelog">Novedades</a>
       <a href="https://github.com/johnny4young/gancho">GitHub</a>
+      <a href="https://github.com/johnny4young/gancho/blob/main/docs/README.md" data-i18n="foot.docs">Docs</a>
+      <a href="https://github.com/johnny4young/gancho/blob/main/SECURITY.md" data-i18n="foot.security">Seguridad</a>
       <a href="https://github.com/johnny4young/gancho/blob/main/CHANGELOG.md">CHANGELOG</a>
       <a href="/rss.xml">RSS</a>
       <a href="https://johnny4young.github.io/gancho/appcast.xml">Sparkle appcast</a>
@@ -1826,7 +1806,7 @@
       "evo.lede": "0.14.0 brought back macOS 15 Sequoia with compact density, floating peeks, and chained actions, and 0.15.0 sharpened cursor-first recall, lossless JSON, and paste-back privacy; on that base, 0.16.0 removes all analytics, makes iCloud sync opt-in, and adds board-preserving backups and archived-history merge.",
       "priv.kicker": "Privacy invariants", "priv.title": "It earns your trust before it earns your convenience.",
       "priv.lede": "gancho treats what you copy as private data. It observes metadata first, vetoes sensitive pasteboards before reading them, and keeps logs and diagnostics content-free.",
-      "priv.c1.t": "Veto before read", "priv.c1.p": "Password-manager, transient, concealed, and auto-generated types are rejected before gancho reads a payload.", "priv.c1.tag": "Sensitive → skipped",
+      "priv.c1.t": "Veto before read", "priv.c1.p": "Sensitive pasteboard types are rejected before gancho reads the content. On the Mac, so is a copy gancho detects while an excluded app is in front: preloaded password managers and banking apps, plus any you add.", "priv.c1.tag": "Sensitive → skipped",
       "priv.c2.t": "Encrypted local store", "priv.c2.p": "History lives on your devices with SQLCipher-backed storage and encrypted binary blobs for image-heavy workflows.", "priv.c2.tag": "SQLCipher · on disk",
       "priv.c3.t": "No analytics", "priv.c3.p": "gancho ships no analytics SDK. Clipboard bodies never appear in logs, crash reports, or support bundles.", "priv.c3.tag": "Zero usage events",
       "feat.kicker": "Features", "feat.title": "Everything you copy, understood — and one shortcut away.",
@@ -1867,9 +1847,9 @@
       "intel.f4.t": "Searchable screenshots", "intel.f4.tier": "Vision · OCR",
       "intel.f4.p": "On-device OCR (Vision) reads text out of image clips and attaches it to the same full-text index — so a screenshot is findable by the words inside it. No network, like every tier. Manually copying text from images or a screen region is free in v0.16.0 and does not enable this indexing.",
       "intel.f4.l1": "Image", "intel.f4.l2": "OCR text", "intel.f4.ocr": "“Release checklist · v0.6”",
-      "intel.f5.t": "Up next", "intel.f5.tier": "Off by default · deterministic",
-      "intel.f5.p": "On Mac, off by default in <b>Settings › Capture › Open Intelligence…</b>. While on, it offers the clip pasted at least twice into the app in front, shows the reason, and pastes with <b>⌘↩</b>. Deterministic local recency and frequency heuristic (no Apple Intelligence or cloud): logs clip IDs and times for 30 days on this Mac only, skips secrets and masked kinds, never syncs or exports, and erases when turned off.",
-      "intel.f5.l1": "App", "intel.f5.l2": "Offers", "intel.f5.reason": "Slack · pasted 3× today", "intel.f5.out": "Up next · on-device (⌘↩)",
+      "intel.f5.t": "Up next", "intel.f5.tier": "Off by default",
+      "intel.f5.p": "On Mac, it offers a clip you have pasted from gancho at least twice into the app in front, says why, and pastes it with <b>⌘↩</b>. No Apple Intelligence or cloud. It keeps only IDs and times for 30 days on this Mac, skips secrets and masked kinds, never syncs or exports, and erases when turned off. Turn it on in <b>Settings › Capture › Open Intelligence…</b>.",
+      "intel.f5.l1": "Why", "intel.f5.l2": "Offers", "intel.f5.reason": "Pasted into Slack 3× today",
       "intel.foot": "Every intelligence stage runs on this device. Model processing sends no clip text to AI servers.",
       "sa.kicker": "Developer actions", "sa.title": "The right clip knows what you can do with it.",
       "sa.lede": "gancho detects the kind and offers pure, offline transforms — no network, ever. Decode a JWT, pretty-print JSON, parse a URL, or convert a color, and the result drops into a box you copy with one click. On the Mac they sit under <b>More actions</b> in the peek, which remembers your choice.",
@@ -1882,13 +1862,9 @@
       "sa.k.colornm": "Color", "sa.k.uuid": "Formats", "sa.k.uuid.opts": "upper/lowercase · no hyphens", "sa.k.textnm": "Text / Code", "sa.k.text": "Base64", "sa.k.text.opts": "encode / decode",
       "sa.note": "Transforms run locally. Nothing leaves the device.",
       "int.kicker": "Local integrations", "int.title": "Your clipboard helps your tools without becoming a cloud service.",
-      "int.lede": "The gancho CLI and local MCP server expose user-approved context to local agents and editors. Every client uses its own expiring, revocable grant, and sensitive clips are always excluded. On Mac every live read stays visible: a menu-bar dot, a HUD with client, count, scope, and <b>Revoke</b>, and an <b>Exposed to agents</b> badge on exposed Library boards.",
+      "int.lede": "The gancho CLI and local MCP server expose user-approved context to local agents and editors. Every client uses its own expiring, revocable grant, and sensitive clips are always excluded. On Mac, when an MCP client reads clips, a menu-bar dot and a notice with <b>Revoke</b> show it (both stay quiet in Private Mode and screen sharing), and exposed boards carry an <b>Exposed to agents</b> badge.",
       "int.demo.1": "# metadata-scoped search · no sensitive content",
       "int.demo.2": "# the MCP server is opt-in and logs metadata only",
-      "int.d1.t": "SQLCipher-encrypted history", "int.d1.p": "Local history is encrypted with SQLCipher and binary blobs use sealed envelopes. Sensitive clips never sync.",
-      "int.d2.t": "Opt-in private iCloud sync", "int.d2.p": "CKSyncEngine in your private iCloud account with no intermediary server. The signed two-Mac matrix remains pending.",
-      "int.d3.t": "Live MCP read audit", "int.d3.p": "Menu-bar dot for 2 min, a HUD with client, scope, and <b>Revoke</b>, and an <b>Exposed to agents</b> badge. Toggle in <b>Settings › Integrations</b>.",
-      "int.d4.t": "Free manual OCR", "int.d4.p": "Extract text from images or a screen region offline, with no automatic save or paste, holding back detected secrets.",
       "log.kicker": "Changelog", "log.title": "The full journey, without turning the page into a wall of text.",
       "log.lede": "Explore every release from newest to first. Open only the milestone you want to know; its metadata and artifacts are verified together in CI.",
       "log.v080.d": "Jul 2026 · daily driver", "log.v080.t": "A panel that fits your day and a distribution lane that fails closed",
@@ -1934,7 +1910,7 @@
       "log.2.3": "<b>VoiceOver announcements</b> for confirmations (copy, paste, save, pin, delete, “Synced”) on Mac, iPhone, and the keyboard; plus pluralized counts (“1 clip”, not “1 clips”).",
       "log.3.d": "Jun 2026", "log.3.t": "Direct-download Pro",
       "log.3.1": "<b>The gancho Pro surface is prepared</b>: paywall and activation plumbing exist, but public sales stay closed until license issuance moves outside the distributed app.",
-      "log.3.2": "The v0.5.0 DMG is signed, notarized, and stapled; Gatekeeper accepts the published artifact.",
+      "log.3.2": "The v0.3.1 DMG is signed, notarized, and stapled; Gatekeeper accepts the published artifact.",
       "log.4.d": "Jun 2026", "log.4.t": "iOS backup, iPad keyboard & error log",
       "log.4.1": "<b>Back up &amp; restore</b> your history on iPhone/iPad — a portable <span class=\"mono\">.ganchoarchive</span> that imports across devices.",
       "log.4.2": "<b>iPad hardware-keyboard shortcuts</b>: ⌘F to search, ⌘1–9 to copy, ⌘↩ for the selected clip.",
@@ -1974,6 +1950,8 @@
       "updates.privacy": "Your email goes to updates.johnny4young.dev, run by the maintainer, and is only used for release updates (Cloudflare Turnstile loads on interaction for spam protection). Every email has an unsubscribe link.",
       "cta.title": "Try gancho today.", "cta.lede1": "A ", "cta.lede2": " notarized DMG of a native Swift app, local-first out of the box. TestFlight and the App Store launch remain in preparation.",
       "cta.1": "Download for macOS", "cta.2": "View on GitHub",
+      "foot.docs": "Docs",
+      "foot.security": "Security",
       "foot.note": "Source-available under FSL-1.1-MIT · public v0.16. No analytics or ad trackers."
     }
   };
@@ -2419,7 +2397,12 @@
       for (const { a, sec } of spyTargets) {
         if (sec.offsetTop <= mid) current = a.getAttribute("href");
       }
-      navLinks.forEach(a => a.classList.toggle("active", a.getAttribute("href") === current));
+      navLinks.forEach(a => {
+        const isCurrent = a.getAttribute("href") === current;
+        a.classList.toggle("active", isCurrent);
+        if (isCurrent) a.setAttribute("aria-current", "location");
+        else a.removeAttribute("aria-current");
+      });
       syncNavPill();
     };
     const queueNav = () => { if (!raf) raf = requestAnimationFrame(syncNav); };

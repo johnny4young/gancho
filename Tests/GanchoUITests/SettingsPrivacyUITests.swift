@@ -90,4 +90,35 @@ final class SettingsPrivacyUITests: XCTestCase {
             app.descendants(matching: .any)["privacy-center"].firstMatch
                 .appears(within: 5))
     }
+
+    @MainActor
+    func testAutoClearExternalSecretsToggleDefaultsOnAndCapturesEvidence() throws {
+        let app = try launchSettingsWindow(extraArguments: [
+            "-use-temp-durable-store", "-start-capture-paused", "-appearance", "light",
+            "-ui-test-defaults-suite",
+            "com.johnny4young.gancho.uitests.settings-auto-clear.\(UUID().uuidString)"
+        ])
+        defer { app.terminate() }
+        let settings = app.windows["Settings"].firstMatch
+
+        let privacyTab = settings.buttons["settings-tab-privacy"].firstMatch
+        XCTAssertTrue(privacyTab.appears(within: 3))
+        privacyTab.click()
+
+        let toggle = settings.switches["privacy-auto-clear-external-secrets"].firstMatch
+        XCTAssertTrue(toggle.appears(within: 3))
+        XCTAssertEqual(toggle.value as? Int, 1)
+
+        let privacySettings = settings.scrollViews
+            .containing(.any, identifier: "privacy-auto-clear-external-secrets").firstMatch
+        XCTAssertTrue(privacySettings.exists)
+        privacySettings.scroll(byDeltaX: 0, deltaY: -120)
+
+        try keepRender(of: "Settings", in: app, named: "settings-auto-clear-external-secrets")
+
+        toggle.click()
+        XCTAssertEqual(toggle.value as? Int, 0)
+        toggle.click()
+        XCTAssertEqual(toggle.value as? Int, 1)
+    }
 }
