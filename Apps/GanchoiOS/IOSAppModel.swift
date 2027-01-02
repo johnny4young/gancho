@@ -524,11 +524,9 @@ final class IOSAppModel {
     @discardableResult
     func saveAsSnippet(_ item: ClipItem) async -> Bool {
         guard let full else { return false }
-        var outcome = await curationController.promoteToSnippet(item, tier: tier, store: full)
-        if outcome == .freeLimitReached, await releasePendingSlot(where: { await isSnippet($0) }) {
-            outcome = await curationController.promoteToSnippet(item, tier: tier, store: full)
-        }
-        switch outcome {
+        switch await curationController.promoteToSnippet(
+            item, tier: tier, store: full, deletions: deletions)
+        {
         case .promoted:
             await search()
             refreshSpotlight()
@@ -1078,14 +1076,9 @@ final class IOSAppModel {
 
     func togglePin(_ item: ClipItem) async {
         guard let full else { return }
-        let engine = syncController.engine
-        var outcome = await curationController.togglePin(
-            item, tier: tier, store: full, engine: engine)
-        if outcome == .freeLimitReached, await releasePendingSlot(where: \.isPinned) {
-            outcome = await curationController.togglePin(
-                item, tier: tier, store: full, engine: engine)
-        }
-        switch outcome {
+        switch await curationController.togglePin(
+            item, tier: tier, store: full, engine: syncController.engine, deletions: deletions)
+        {
         case .pinned, .unpinned:
             Haptic.toggle.play()
             await reloadAfterPinChange()
@@ -1099,17 +1092,6 @@ final class IOSAppModel {
             diagnostics.record(
                 String(localized: "Pins"), String(localized: "Couldn’t update the pin."))
         }
-    }
-
-    /// A clip waiting for Undo still holds its free-tier slot. When one of them
-    /// does, commits the deletes and returns true so the caller can try again.
-    private func releasePendingSlot(where holdsSlot: (ClipItem) async -> Bool) async -> Bool {
-        for id in deletions.pendingIDs {
-            guard let item = try? await full?.item(id: id), await holdsSlot(item) else { continue }
-            await commitPendingDeletions()
-            return true
-        }
-        return false
     }
 
     private func reloadAfterPinChange() async {
@@ -1162,17 +1144,13 @@ final class IOSAppModel {
     /// sync starts, which then sends the tombstones it finds.
     private func finishInterruptedDeletions() async {
         guard store.isDurable else { return }
-        await deletions.commitInterrupted { [weak self] ids in
-            guard let self else { return Set(ids) }
-            let failed = await commitDeletion(ids)
-            await reconcileAfterDeletion(ids)
-            return failed
-        }
+        history.hiddenIDs = deletions.pendingIDs
+        await deletions.commitInterrupted(
+            performDelete: { [weak self] ids in await self?.commitDeletion(ids) },
+            didFinish: { [weak self] ids in await self?.reconcileAfterDeletion(ids) })
     }
 
-    /// Returns the ids it could not delete.
-    @discardableResult
-    private func commitDeletion(_ ids: [UUID]) async -> Set<UUID> {
+    private func commitDeletion(_ ids: [UUID]) async {
         // The window is closed: the banner can't offer an Undo any more.
         if undoableDeletion?.clipIDs == ids { undoableDeletion = nil }
         let outcome = await deletionWorkflow.delete(
@@ -1188,18 +1166,10 @@ final class IOSAppModel {
         // facet the workflow deletes locally and reports `propagated: false`,
         // which is a success. Anything else means a row survived locally, and
         // the list refresh after the commit puts it back on screen.
-        let failed: Set<UUID> =
-            switch outcome {
-            case .deleted: []
-            case .partial(let failed): Set(failed)
-            case .failed: Set(ids)
-            }
-        if !failed.isEmpty {
-            diagnostics.record(
-                String(localized: "History"),
-                String(localized: "Couldn’t delete this clip."))
-        }
-        return failed
+        if outcome.failedIDs(of: ids).isEmpty { return }
+        diagnostics.record(
+            String(localized: "History"),
+            String(localized: "Couldn’t delete this clip."))
     }
 
     private func reconcileAfterDeletion(_ ids: [UUID]) async {
