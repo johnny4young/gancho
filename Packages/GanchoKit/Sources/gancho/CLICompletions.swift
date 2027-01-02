@@ -148,13 +148,20 @@ enum CLICompletions {
 
     // MARK: - fish
 
+    /// Fish's own `__fish_seen_subcommand_from` also matches later words, such as a query.
     private static var fish: String {
         var lines = [
+            """
+            function __gancho_verb
+                set -l words (commandline -poc)
+                test "$words[2]" = "$argv"
+            end
+            """,
             "complete -c gancho -f",
-            "complete -c gancho -n __fish_use_subcommand -a '\(names)'"
+            "complete -c gancho -n __gancho_verb -a '\(names)'"
         ]
         for command in commands {
-            let prefix = "complete -c gancho -n '__fish_seen_subcommand_from \(command.name)'"
+            let prefix = "complete -c gancho -n '__gancho_verb \(command.name)"
             for option in command.options {
                 let name = option.flag.dropFirst(2)
                 let value =
@@ -164,10 +171,12 @@ enum CLICompletions {
                     case .path: " -r -F"
                     case .text: " -x"
                     }
-                lines.append("\(prefix) -l \(name)\(value)")
+                lines.append("\(prefix)' -l \(name)\(value)")
             }
             if case .choices(let choices) = command.operand {
-                lines.append("\(prefix) -a '\(choices.joined(separator: " "))'")
+                let words = choices.joined(separator: " ")
+                lines.append(
+                    "\(prefix); and not __fish_seen_subcommand_from \(words)' -a '\(words)'")
             }
         }
         return lines.joined(separator: "\n")
