@@ -26,7 +26,6 @@ final class KeyboardModel: ObservableObject {
     @Published var note: LocalizedStringResource?
     @Published private(set) var saving = false
     @Published private(set) var inserted = KeyboardInsertedMarks()
-    @Published private(set) var pendingSharedCount = 0
     /// Board filter (a higher axis than search). nil = all clips; otherwise the
     /// selected board, including the always-present Favorites. Synced boards
     /// made on other devices appear here too.
@@ -53,15 +52,11 @@ final class KeyboardModel: ObservableObject {
     /// The store surface the keyboard needs: read + search the history, list a
     /// board's members, and sync-delete an entry. Held as facets so the keyboard
     /// depends on capabilities, not the concrete store.
-    private var store:
-        (
-            any ClipReading & ClipSearching & BoardStoring & ClipMutating & PasteEventLogging
-                & InboxClipIngesting & ClipEnriching & StoreStatsProviding
-        )?
+    private let store:
+        (any ClipReading & ClipSearching & BoardStoring & ClipMutating & PasteEventLogging)?
     private var noteTask: Task<Void, Never>?
     /// The one in-flight list reload; each keystroke or board switch replaces it.
     private var reloadTask: Task<Void, Never>?
-    private var drainTask: Task<Void, Never>?
 
     init(
         hasFullAccess: Bool,
@@ -178,15 +173,10 @@ final class KeyboardModel: ObservableObject {
     /// Refresh on every keyboard appearance so warm-reused instances pick up
     /// external saves/deletes and drop `upNext` immediately when disabled.
     func refreshOnAppear() {
-        if hasFullAccess, store == nil {
-            store = try? IntentStore.open()
-        }
         if !KeyboardUpNextPreference.isEnabled() {
             upNext = nil
         }
-        refreshPendingSharedCount()
         scheduleReload()
-        startDrain()
     }
 
     private func scheduleReload() {
@@ -374,38 +364,4 @@ struct KeyboardClipSection: Identifiable, Equatable {
     let section: ClipSection
     let entries: [WidgetClipEntry]
     var id: UUID { entries.first?.id ?? UUID() }
-}
-
-extension KeyboardModel {
-    func cancelDrain() {
-        drainTask?.cancel()
-        drainTask = nil
-    }
-
-    private func refreshPendingSharedCount() {
-        pendingSharedCount = hasFullAccess ? SharedInbox.pendingFileCountInAppGroup() : 0
-    }
-
-    private func startDrain() {
-        drainTask?.cancel()
-        drainTask = nil
-        guard hasFullAccess else { return }
-        let drainStore = store
-        drainTask = Task { [weak self] in
-            var outcome: SharedInboxAccess.DrainOutcome = .noPending
-            if let drainStore {
-                outcome = await SharedInboxAccess.drain(
-                    store: drainStore,
-                    maxDeliveries: SharedInboxAccess.keyboardMaxDeliveries,
-                    maxFileBytes: SharedInboxAccess.keyboardMaxFileBytes,
-                    timeBudget: SharedInboxAccess.keyboardTimeBudget)
-            }
-            guard !Task.isCancelled, let self else { return }
-            self.refreshPendingSharedCount()
-            if case .drained(let report) = outcome, report.acknowledged > 0 {
-                self.scheduleReload()
-                WidgetCenter.shared.reloadAllTimelines()
-            }
-        }
-    }
 }

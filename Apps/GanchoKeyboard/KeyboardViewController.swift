@@ -65,11 +65,6 @@ final class KeyboardViewController: UIInputViewController {
         model?.refreshOnAppear()
     }
 
-    override func viewWillDisappear(_ animated: Bool) {
-        super.viewWillDisappear(animated)
-        model?.cancelDrain()
-    }
-
     // Fires for edits in the field too; only a new document id clears the marks.
     override func textDidChange(_ textInput: (any UITextInput)?) {
         super.textDidChange(textInput)

@@ -63,11 +63,6 @@ struct RecentClipsProvider: TimelineProvider {
         guard let store = try? IntentStore.open() else {
             return RecentClipsEntry(date: .now, clips: [])
         }
-        _ = await SharedInboxAccess.drain(
-            store: store,
-            maxDeliveries: SharedInboxAccess.widgetMaxDeliveries,
-            maxFileBytes: SharedInboxAccess.widgetMaxFileBytes,
-            timeBudget: SharedInboxAccess.widgetTimeBudget)
         guard large else {
             let items = (try? await store.items(offset: 0, limit: 3)) ?? []
             return RecentClipsEntry(date: .now, clips: WidgetClips.entries(from: items, limit: 3))

@@ -9,10 +9,9 @@ import UniformTypeIdentifiers
 /// show what will be saved (title, boards, pin) or, with the instant switch
 /// on, drop them in the App Group inbox at once.
 ///
-/// Extensions live for seconds and avoid contending for SQLite during a share;
-/// the sealed inbox hands captures off to the host app and other iOS surfaces
-/// under a cross-process lock (see `SharedInbox`), and boards come from the
-/// app's sealed snapshot.
+/// Extensions live for seconds and must never own the store; the inbox file
+/// handoff keeps GRDB single-owner in the host app (see `SharedInbox`), and
+/// the boards come from the app's sealed snapshot.
 final class ShareViewController: UIViewController {
     private var started = false
 

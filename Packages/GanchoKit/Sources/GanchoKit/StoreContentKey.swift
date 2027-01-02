@@ -24,20 +24,8 @@ public enum StoreContentKey {
     ///   unreachable. Callers that write content MUST treat a throw as "do not
     ///   write" rather than falling back to plaintext.
     public static func load(keychainAccessGroup: String? = nil) throws -> Data {
-        try load(using: KeychainPassphraseStore(accessGroup: keychainAccessGroup))
-    }
-
-    static func load(using store: KeychainPassphraseStore) throws -> Data {
-        BlobStore.encryptionKeyData(for: try store.loadOrCreateKey())
-    }
-
-    /// Loads an existing content key without creating one. Extensions use this
-    /// so a missing or locked keychain fails closed instead of minting a key.
-    public static func loadExisting(keychainAccessGroup: String? = nil) throws -> Data? {
-        try loadExisting(using: KeychainPassphraseStore(accessGroup: keychainAccessGroup))
-    }
-
-    static func loadExisting(using store: KeychainPassphraseStore) throws -> Data? {
-        try store.loadExistingKey().map(BlobStore.encryptionKeyData(for:))
+        let passphrase = try KeychainPassphraseStore(accessGroup: keychainAccessGroup)
+            .loadOrCreateKey()
+        return BlobStore.encryptionKeyData(for: passphrase)
     }
 }

@@ -39,10 +39,6 @@ struct KeyboardView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .transition(.opacity)
             }
-            if model.pendingSharedCount > 0 {
-                pendingSharedBanner(count: model.pendingSharedCount)
-                    .transition(.opacity)
-            }
             if model.expanded {
                 HStack(spacing: 8) {
                     if model.boards.isEmpty { Spacer(minLength: 0) } else { boardRow }
@@ -55,9 +51,6 @@ struct KeyboardView: View {
         }
         .padding(10)
         .animation(GanchoMotion.smooth(reduceMotion: reduceMotion), value: model.note != nil)
-        .animation(
-            GanchoMotion.smooth(reduceMotion: reduceMotion), value: model.pendingSharedCount > 0
-        )
         .animation(GanchoMotion.smooth(reduceMotion: reduceMotion), value: model.expanded)
         .animation(GanchoMotion.quick(reduceMotion: reduceMotion), value: model.entries)
     }
@@ -410,28 +403,6 @@ struct KeyboardView: View {
         Text("Nothing here yet")
             .font(.caption)
             .foregroundStyle(.tertiary)
-    }
-}
-
-extension KeyboardView {
-    fileprivate func pendingSharedBanner(count: Int) -> some View {
-        HStack(spacing: 6) {
-            Image(systemName: "tray.and.arrow.down")
-                .font(.caption2)
-                .accessibilityHidden(true)
-            if count == 1 {
-                Text("1 item waiting — open Gancho")
-            } else {
-                Text("\(count) items waiting — open Gancho")
-            }
-            Spacer(minLength: 0)
-        }
-        .font(.caption2.weight(.medium))
-        .foregroundStyle(GanchoTokens.Palette.ink2)
-        .padding(.horizontal, 10)
-        .padding(.vertical, 6)
-        .background(GanchoTokens.Palette.controlFill, in: .rect(cornerRadius: 8))
-        .accessibilityIdentifier("keyboard-pending-shared-banner")
     }
 
     /// Leading tile, as the app's rows draw it: an image's thumbnail, a

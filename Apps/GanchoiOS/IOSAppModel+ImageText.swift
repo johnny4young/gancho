@@ -48,7 +48,7 @@ extension IOSAppModel {
     func copyRecognizedText(_ text: String) async -> Bool {
         guard let validated = await manualOCR.reviewedText(text) else { return false }
         UIPasteboard.general.string = validated
-        UINotificationFeedbackGenerator().notificationOccurred(.success)
+        Haptic.success.play()
         return true
     }
 

@@ -5,7 +5,6 @@ import GanchoDesign
 import GanchoKit
 import GanchoSync
 import SwiftUI
-import Synchronization
 import UIKit
 import UniformTypeIdentifiers
 import WidgetKit
@@ -54,6 +53,8 @@ final class IOSAppModel {
     /// The clip the Paste button just saved, which the card offers to open
     /// for a few seconds.
     var recentPasteSave: RecentPasteSave?
+    /// The delete the banner can still undo; nil once it commits or is undone.
+    private(set) var undoableDeletion: DeletionTransaction?
     /// How many clips the active scope holds (All clips or the selected board),
     /// for its chip on the rail. Refreshed with every list load.
     var activeScopeCount: Int?
@@ -142,8 +143,15 @@ final class IOSAppModel {
     /// enriched results that ride the clip record (title/OCR/sensitive) do.
     /// Stored in the App Group so the keyboard and Save Clipboard read the same.
     var intelligence: IntelligencePreferences {
-        didSet { intelligence.save(to: SharedCapture.preferences) }
+        didSet {
+            intelligence.save(to: SharedCapture.preferences)
+            if intelligence.secretDetection != oldValue.secretDetection {
+                secretPolicyRevision += 1
+            }
+        }
     }
+
+    var secretPolicyRevision = 0
 
     @ObservationIgnored private var secretExceptionKeyLoad: SecretExceptionKeyStore.KeyLoad
 
@@ -247,6 +255,8 @@ final class IOSAppModel {
                 await self.refreshBoards()
                 await self.search()
                 self.reloadWidgets()
+                // Another device may have deleted a snippet or a pin.
+                self.refreshSpotlight()
             }
         }
         syncController.onIdle = { [weak self] in
@@ -261,6 +271,7 @@ final class IOSAppModel {
             Task { await self.applyTier(tier) }
         }
         Task {
+            await finishInterruptedDeletions()
             let resolved: UserTier
             if forceFreeTier {
                 resolved = .free
@@ -503,12 +514,19 @@ final class IOSAppModel {
         return (try? await full.count(inBoard: board.id)) ?? 0
     }
 
+    /// Every scope's count for the boards home, without the clips being deleted.
+    func visibleScopeCounts() async -> ScopeCountSnapshot? {
+        try? await full?.scopeCounts(excluding: deletions.pendingIDs)
+    }
+
     /// Promote a clip to a reusable snippet — the peek's "Save as snippet".
     /// Honors the shared free-tier gate and only confirms a durable write.
     @discardableResult
     func saveAsSnippet(_ item: ClipItem) async -> Bool {
         guard let full else { return false }
-        switch await curationController.promoteToSnippet(item, tier: tier, store: full) {
+        switch await curationController.promoteToSnippet(
+            item, tier: tier, store: full, deletions: deletions)
+        {
         case .promoted:
             await search()
             refreshSpotlight()
@@ -530,7 +548,8 @@ final class IOSAppModel {
     /// The snippets, newest first, for the boards home.
     func snippetList() async -> [ClipItem] {
         guard let full else { return [] }
-        return (try? await full.snippets()) ?? []
+        let snippets = (try? await full.snippets()) ?? []
+        return snippets.filter { !deletions.isPending($0.id) }
     }
 
     /// The Privacy Center's Verify: re-reads the store on this iPhone, no network.
@@ -610,21 +629,59 @@ final class IOSAppModel {
         }
     }
 
-    /// Identifies the detector rule that matched a sensitive clip (content-free).
-    func detectedSecretCategory(for item: ClipItem) async -> SensitiveDataDetector.Category? {
+    enum NotSecretResult: Sendable, Equatable {
+        case demoted(ClipItem)
+        case partiallyAllowed(remainingCount: Int)
+        case requiresFullClipSelection
+        case keyUnavailableForPartialAllow
+        case findingsChanged
+        case noSelection
+        case unavailable
+        case failed
+    }
+
+    struct PendingNotSecret: Identifiable, Equatable {
+        let id = UUID()
+        let item: ClipItem
+        let summaries: [ClipSecretDemotionController.FindingSummary]
+        let contentHash: String
+    }
+
+    /// Identifies the first matched category and remaining count (content-free).
+    func detectedSecretSummary(
+        for item: ClipItem
+    ) async -> ClipSecretDemotionController.DetectedSummary? {
         guard let full else { return nil }
-        return await secretDemotionController.detectedCategory(
+        return await secretDemotionController.detectedSummary(
             for: item, policy: intelligence.secretDetection, store: full)
     }
 
-    /// Demotes a false-positive sensitive clip back to normal history, remembers
-    /// its exception hash for future copies, and queues it for sync.
-    @discardableResult
-    func markNotSecret(_ item: ClipItem) async -> ClipItem? {
-        guard let full else { return nil }
+    /// Loads content-free finding groups after retrying a locked Keychain key.
+    func loadNotSecretFindings(
+        for item: ClipItem
+    ) async
+        -> ClipSecretDemotionController
+        .FindingsLoadResult
+    {
+        guard let full else { return .unavailable }
+        retrySecretExceptionKeyIfLocked()
+        return await secretDemotionController.findingSummaries(
+            for: item, policy: intelligence.secretDetection, store: full)
+    }
+
+    /// Applies a scoped "Not a secret" selection and returns a typed result so
+    /// the detail screen can show inline guidance or refresh remaining findings.
+    func markNotSecret(
+        _ item: ClipItem,
+        selectedGroupIDs: Set<String>,
+        expectedContentHash: String
+    ) async -> NotSecretResult {
+        guard let full else { return .unavailable }
         retrySecretExceptionKeyIfLocked()
         switch await secretDemotionController.markNotSecret(
             item,
+            selectedGroupIDs: selectedGroupIDs,
+            expectedContentHash: expectedContentHash,
             policy: intelligence.secretDetection,
             store: full,
             syncEngine: syncController.engine)
@@ -638,18 +695,26 @@ final class IOSAppModel {
                 for: updated, content: content,
                 configuration: ingestionConfiguration(precomputedKind: nil))
             enrich(outcome)
-            return updated
-        case .alreadyNotSensitive:
+            return .demoted(updated)
+        case .partiallyAllowed(let exception, let remainingCount):
+            intelligence.secretDetection.allow(exception)
+            return .partiallyAllowed(remainingCount: remainingCount)
+        case .requiresFullClipSelection:
+            return .requiresFullClipSelection
+        case .keyUnavailableForPartialAllow:
+            return .keyUnavailableForPartialAllow
+        case .findingsChanged:
+            return .findingsChanged
+        case .noSelection:
+            return .noSelection
+        case .alreadyNotSensitive, .clipUnavailable:
             await search()
-            return nil
-        case .clipUnavailable:
-            await search()
-            return nil
+            return .unavailable
         case .failed:
             diagnostics.record(
                 String(localized: "Secrets"),
                 String(localized: "Couldn’t update this clip."))
-            return nil
+            return .failed
         }
     }
 
@@ -842,16 +907,16 @@ final class IOSAppModel {
         guard let full else { return }
         scopeCountsRequest += 1
         let request = scopeCountsRequest
-        guard let counts = try? await full.scopeCounts(excluding: []),
+        guard let counts = try? await full.scopeCounts(excluding: deletions.pendingIDs),
             request == scopeCountsRequest
         else { return }
         scopeCounts = counts
     }
 
-    private func refreshActiveScopeCount() async {
+    private func refreshActiveScopeCount(force: Bool = false) async {
         // Typing doesn't change a scope's total: count when the scope changes,
         // or on a load with no query (which every store change triggers).
-        guard query.isEmpty || countedScope != .some(selectedBoardID) else { return }
+        guard force || query.isEmpty || countedScope != .some(selectedBoardID) else { return }
         scopeCountRequest += 1
         let request = scopeCountRequest
         let board = selectedBoardID.flatMap { id in boards.first { $0.id == id } }
@@ -859,7 +924,10 @@ final class IOSAppModel {
         if let board { count = await clipCount(in: board) } else { count = await clipCount() }
         // Only the newest count lands, and only for the scope still shown.
         guard request == scopeCountRequest, board?.id == selectedBoardID else { return }
-        activeScopeCount = count
+        // A delete awaiting Undo is still stored, and already off the list.
+        let held = deletions.pendingIDs
+        let hidden = board == nil ? held.count : captures.count { held.contains($0.id) }
+        activeScopeCount = max(0, count - hidden)
         countedScope = .some(selectedBoardID)
     }
 
@@ -895,7 +963,7 @@ final class IOSAppModel {
             return
         }
         UIPasteboard.general.setClip(content)
-        UINotificationFeedbackGenerator().notificationOccurred(.success)
+        Haptic.success.play()
         // Frecency signal: iOS's "use" is the Copy tap (there's no paste-back).
         // The atomic return contains metadata only and never flags a re-upload.
         let suggestion = try? await full?.recordUseAndSnippetSuggestion(
@@ -990,7 +1058,8 @@ final class IOSAppModel {
     /// live in the facade; only these strings are iOS's own.
     func askClipboard(_ question: String) async -> ClipboardAnswer? {
         switch await intelligenceFacade.ask(
-            question, store: full, useSemantic: intelligence.semanticSearch)
+            question, store: full, useSemantic: intelligence.semanticSearch,
+            excluding: deletions.pendingIDs)
         {
         case .unavailable:
             return nil
@@ -1008,42 +1077,122 @@ final class IOSAppModel {
     func togglePin(_ item: ClipItem) async {
         guard let full else { return }
         switch await curationController.togglePin(
-            item, tier: tier, store: full, engine: syncController.engine)
+            item, tier: tier, store: full, engine: syncController.engine, deletions: deletions)
         {
-        case .pinned, .unpinned, .alreadyPinned, .alreadyUnpinned, .clipUnavailable:
-            await search()
-            refreshSpotlight()
-            reloadWidgets()
+        case .pinned, .unpinned:
+            Haptic.toggle.play()
+            await reloadAfterPinChange()
+        case .alreadyPinned, .alreadyUnpinned, .clipUnavailable:
+            await reloadAfterPinChange()
         case .freeLimitReached:
+            Haptic.limit.play()
             proGateTick += 1
         case .failed:
+            Haptic.failure.play()
             diagnostics.record(
                 String(localized: "Pins"), String(localized: "Couldn’t update the pin."))
         }
     }
 
-    func delete(_ item: ClipItem) async {
+    private func reloadAfterPinChange() async {
+        await search()
+        refreshSpotlight()
+        reloadWidgets()
+    }
+
+    /// Hides the clip at once and deletes it, here and on every synced device,
+    /// when the undo window closes. Deletes still inside their window fold
+    /// into one, so a single Undo restores them all.
+    func delete(_ item: ClipItem) {
+        let transaction = deletions.beginDeletion(
+            (undoableDeletion?.clipIDs ?? []) + [item.id],
+            savedAt: [item.id: item.createdAt],
+            performDelete: { [weak self] ids in await self?.commitDeletion(ids) },
+            didFinish: { [weak self] ids in await self?.reconcileAfterDeletion(ids) })
+        // Empty when the clip is already being deleted for good.
+        guard !transaction.clipIDs.isEmpty else { return }
+        undoableDeletion = transaction
+        history.hiddenIDs = deletions.pendingIDs
+        if reuseSuggestion?.item.id == item.id { reuseSuggestion = nil }
+        if recentPasteSave?.clipID == item.id { recentPasteSave = nil }
+        Haptic.removal.play()
+        UIAccessibility.post(
+            notification: .announcement, argument: String(localized: "Clip deleted"))
+        Task { await refreshCountsAroundDeletion() }
+    }
+
+    func undoDeletion() {
+        guard let transaction = undoableDeletion else { return }
+        undoableDeletion = nil
+        let wasOpen = transaction.clipIDs.contains(where: deletions.isPending)
+        deletions.undo(transaction) { [weak self] _ in await self?.refreshCountsAroundDeletion() }
+        history.hiddenIDs = deletions.pendingIDs
+        guard wasOpen else { return }
+        Haptic.restore.play()
+        UIAccessibility.post(
+            notification: .announcement, argument: String(localized: "Delete undone"))
+    }
+
+    /// Closes every undo window now. iOS suspends a backgrounded app, and a
+    /// deleted clip must not survive because its timer never ran. A save calls it
+    /// too: the same content would land on the hidden row and be deleted with it.
+    func commitPendingDeletions() async {
+        await deletions.commitPending()
+    }
+
+    /// Deletes what an earlier launch hid but did not live to delete. Runs before
+    /// sync starts, which then sends the tombstones it finds.
+    private func finishInterruptedDeletions() async {
+        guard store.isDurable else { return }
+        history.hiddenIDs = deletions.pendingIDs
+        await deletions.commitInterrupted(
+            performDelete: { [weak self] ids in await self?.commitDeletion(ids) },
+            didFinish: { [weak self] ids in await self?.reconcileAfterDeletion(ids) })
+    }
+
+    private func commitDeletion(_ ids: [UUID]) async {
+        // The window is closed: the banner can't offer an Undo any more.
+        if undoableDeletion?.clipIDs == ids { undoableDeletion = nil }
         let outcome = await deletionWorkflow.delete(
-            ids: [item.id],
+            ids: ids,
             store: store,
             syncStore: full,
             engine: syncController.engine,
-            syncEnabled: syncController.isEnabled)
+            // Not `isEnabled`: at launch the sync engine is not configured yet, and
+            // a row whose upload was never confirmed would leave no tombstone.
+            syncEnabled: syncOptIn.allowsSync,
+            cutoffs: deletions.cutoffs)
         // Match on the case, not on `propagated`: with sync on but no durable
         // facet the workflow deletes locally and reports `propagated: false`,
-        // which is a success. Anything else means the row survived locally, and
-        // the list refresh below puts it back on screen.
-        switch outcome {
-        case .deleted:
-            break
-        case .partial, .failed:
-            diagnostics.record(
-                String(localized: "History"),
-                String(localized: "Couldn’t delete this clip."))
+        // which is a success. Anything else means a row survived locally, and
+        // the list refresh after the commit puts it back on screen.
+        if outcome.failedIDs(of: ids).isEmpty { return }
+        diagnostics.record(
+            String(localized: "History"),
+            String(localized: "Couldn’t delete this clip."))
+    }
+
+    private func reconcileAfterDeletion(_ ids: [UUID]) async {
+        var removed = Set<UUID>()
+        for id in ids {
+            do {
+                if try await store.item(id: id) == nil { removed.insert(id) }
+            } catch {
+                // A failed read proves nothing: the reload below settles it.
+            }
         }
-        await search()
+        history.remove(removed)
+        // The delete failed, or the same content was saved again meanwhile.
+        if removed.count < ids.count { await search() }
+        history.hiddenIDs = deletions.pendingIDs
+        await refreshCountsAroundDeletion()
         reloadWidgets()
         refreshSpotlight()
+    }
+
+    private func refreshCountsAroundDeletion() async {
+        await refreshActiveScopeCount(force: true)
+        if tracksScopeCounts { await refreshScopeCounts() }
     }
 
     /// How many clips without a sync record this iPhone's key can't open. A
@@ -1099,26 +1248,35 @@ final class IOSAppModel {
     /// the toggle is off). Fire-and-forget at utility priority — a reconcile
     /// recomputes the whole small curated set, so it never needs to know WHAT
     /// changed and never rides a user interaction's critical path.
-    func refreshSpotlight() {
-        guard let full else { return }
-        let enabled = spotlightIndexing
-        Task(priority: .utility) {
-            let landed = await LibrarySpotlightService(index: CoreSpotlightIndexer())
-                .reconcile(store: full, enabled: enabled)
-            if !landed {
-                diagnostics.record(
+    func refreshSpotlight() { spotlightCoordinator.requestReconcile() }
+
+    /// Reads the store and the toggle when a pass runs, not when it was asked for.
+    private func makeSpotlightCoordinator() -> SpotlightCoordinator {
+        let spotlight = LibrarySpotlightService(index: CoreSpotlightIndexer())
+        return SpotlightCoordinator(
+            coalescer: SpotlightCoordinator.defaultCoalescer,
+            reconcile: { [weak self] in
+                guard let self, let full else { return nil }
+                return await spotlight.reconcile(store: full, enabled: spotlightIndexing)
+            },
+            onFailure: { [weak self] in
+                self?.diagnostics.record(
                     String(localized: "Spotlight"),
                     String(localized: "Couldn’t update the Spotlight index."))
-            }
-        }
+            })
     }
+
+    /// The background path waits for the newest update before the store suspends.
+    func waitForSpotlight() async { await spotlightCoordinator.waitUnlessCancelled() }
 
     private let source = IntentionalPasteboardSource()
     private let inboxDrainer = SharedInboxDrainer()
-    @ObservationIgnored private let inboxLockSignal = DrainLockSignal()
-    @ObservationIgnored private var activeInboxDrainCancelers: [UUID: () -> Void] = [:]
     private let curationController = ClipCurationController()
     private let deletionWorkflow = ClipDeletionWorkflow()
+    /// Deletes inside their undo window: still stored, held out of the lists.
+    private let deletions = DeletionCoordinator(
+        grace: IOSAppModel.undoWindow(), journal: PendingDeletionJournal(defaults: .standard))
+    @ObservationIgnored private lazy var spotlightCoordinator = makeSpotlightCoordinator()
     private let secretDemotionController = ClipSecretDemotionController()
     private let ingestionCoordinator = ClipIngestionCoordinator()
     private let enrichmentScheduler = EnrichmentScheduler()
@@ -1210,6 +1368,7 @@ final class IOSAppModel {
     /// lock-in, never auto-uploaded.
     func makeBackupArchive() async -> URL? {
         guard let grdb = grdbForEngines else { return nil }
+        await commitPendingDeletions()
         // Stage in a per-export directory so a cancelled export can never
         // delete a newer export's archive while keeping the user-visible name.
         let staging = FileManager.default.temporaryDirectory
@@ -1237,6 +1396,8 @@ final class IOSAppModel {
         let store = grdbForEngines
         let policy = RetentionPolicy.load(from: SharedCapture.preferences)
         Task {
+            // A restore skips content the store already holds, hidden rows too.
+            await commitPendingDeletions()
             await backupRestore.begin(url, in: store) { grdb in
                 try await Self.accessing(url) {
                     try await GanchoArchive.inspectRestore(from: url, into: grdb, policy: policy)
@@ -1254,6 +1415,7 @@ final class IOSAppModel {
         let store = grdbForEngines
         let policy = RetentionPolicy.load(from: SharedCapture.preferences)
         Task {
+            await commitPendingDeletions()
             await backupRestore.confirm(in: store) { grdb in
                 try await Self.accessing(url) {
                     try await GanchoArchive.restore(
@@ -1276,6 +1438,7 @@ final class IOSAppModel {
         await refreshBoards()
         await search()
         reloadWidgets()
+        refreshSpotlight()
         syncController.syncNow()
     }
 
@@ -1335,6 +1498,7 @@ final class IOSAppModel {
     private func flashNote(_ text: String, kind: CaptureStatusNote.Kind) {
         saveNoteTask?.cancel()
         saveNote = CaptureStatusNote(text: text, kind: kind)
+        kind.haptic.play()
         // The note is a transient overlay VoiceOver won't focus on its own; speak
         // it so a blind user gets the same confirmation a sighted one sees.
         UIAccessibility.post(notification: .announcement, argument: text)
@@ -1344,6 +1508,12 @@ final class IOSAppModel {
             saveNote = nil
             saveNoteTask = nil
         }
+    }
+
+    private enum InboxDrainEvent {
+        case insertedNew
+        case insertedExisting
+        case skippedOversized
     }
 
     private enum PersistResult {
@@ -1357,9 +1527,8 @@ final class IOSAppModel {
         var sawNew = false
         var sawExisting = false
         var sawOversized = false
-        var sawChoices = false
 
-        func record(_ event: InboxDrainCoordinator.Event) {
+        func record(_ event: InboxDrainEvent) {
             switch event {
             case .insertedNew: sawNew = true
             case .insertedExisting: sawExisting = true
@@ -1368,167 +1537,38 @@ final class IOSAppModel {
         }
     }
 
-    func cancelInboxDrain() {
-        let cancelers = activeInboxDrainCancelers.values
-        activeInboxDrainCancelers.removeAll()
-        for cancel in cancelers { cancel() }
-    }
-
-    func awaitInboxDrainLockRelease() async {
-        await inboxLockSignal.waitUntilReleased()
-    }
-
     /// Captures handed over by the share extension through the App Group.
-    /// Foreground mode commits under `.drain.lock`, releases the lock, enriches
-    /// (OCR/titles), and only then acknowledges the sealed file.
-    @discardableResult
-    func drainSharedInbox() async -> Bool {
-        guard !Task.isCancelled,
-            store.isDurable, let inboxStore = store as? InboxDrainCoordinator.Store,
+    /// The extension already classified (tier 0); reuse its verdict.
+    func drainSharedInbox() async {
+        // No key or App Group means no reachable inbox, not a failed share.
+        guard store.isDurable, let inboxStore = store as? any InboxClipIngesting,
             let key = try? StoreContentKey.load(
                 keychainAccessGroup: KeychainPassphraseStore.iosSharedAccessGroup),
             let inbox = SharedInbox.inAppGroup(key: key)
-        else { return false }
+        else { return }
         let flags = InboxDrainFlags()
-        let coordinator = foregroundInboxCoordinator(inbox: inbox, store: inboxStore, flags: flags)
-        let taskID = UUID()
-        let task = Task { [weak self] in
-            do {
-                let summary = try await coordinator.drainRetryingContention()
-                await self?.reportInboxDrain(summary)
-            } catch is CancellationError {
-                // No acknowledgement: the next foreground activation retries.
-            } catch {
-                await MainActor.run {
-                    self?.diagnostics.record(
-                        String(localized: "Sharing"),
-                        String(
-                            localized: "Shared items could not be saved and were kept for later."))
-                }
+        do {
+            let summary = try await inboxDrainer.drain(inbox) { [weak self] delivery in
+                guard let self else { throw CancellationError() }
+                try await self.ingestInbox(delivery, store: inboxStore, flags: flags)
             }
+            reportInboxDrain(summary)
+            if !summary.isBusy, (try? inbox.hasPendingFiles()) == false {
+                _ = try? await inboxStore.pruneInboxReceipts(
+                    committedBefore: Date(timeIntervalSinceNow: -InboxReceiptRetention.lifetime))
+            }
+        } catch is CancellationError {
+            // No acknowledgement: the next foreground activation retries.
+        } catch {
+            diagnostics.record(
+                String(localized: "Sharing"),
+                String(localized: "Shared items could not be saved and were kept for later."))
         }
-        activeInboxDrainCancelers[taskID] = { task.cancel() }
-        await withTaskCancellationHandler(
-            operation: { await task.value },
-            onCancel: { task.cancel() })
-        activeInboxDrainCancelers.removeValue(forKey: taskID)
-        return flags.sawChoices
-    }
-
-    private func foregroundInboxCoordinator(
-        inbox: SharedInbox, store inboxStore: InboxDrainCoordinator.Store, flags: InboxDrainFlags
-    ) -> InboxDrainCoordinator {
-        return InboxDrainCoordinator(
-            inbox: inbox,
-            drainer: inboxDrainer,
-            store: inboxStore,
-            syncEngine: syncController.engine,
-            ingestionCoordinator: ingestionCoordinator,
-            configurationProvider: { [weak self] prepared in
-                guard let self else {
-                    return ClipIngestionCoordinator.Configuration(
-                        precomputedKind: prepared.kind, tier: .free, intelligence: .init())
-                }
-                return await MainActor.run {
-                    self.ingestionConfiguration(precomputedKind: prepared.kind)
-                }
-            },
-            resolveConfirmedTier: { await Self.confirmedTier() },
-            deferHostEnrichment: false,
-            postLockEnrich: { [weak self] outcome in
-                await self?.enrichInbox(outcome)
-            },
-            hooks: foregroundInboxHooks(flags: flags))
-    }
-
-    private func foregroundInboxHooks(flags: InboxDrainFlags) -> InboxDrainCoordinator.Hooks {
-        InboxDrainCoordinator.Hooks(
-            onEvent: { [weak self] event in
-                await self?.noteInboxDrain(event, flags: flags)
-            },
-            onInserted: { [weak self] outcome, capture in
-                await self?.presentIngestion(
-                    outcome, capture: capture, scheduleEnrichment: false)
-            },
-            onOversized: { [weak self] capture in
-                guard let self else { return }
-                try? await self.full?.recordPrivateSkippedCapture(
-                    isProtected: false, count: 1, at: capture.capturedAt)
-                await MainActor.run {
-                    self.diagnostics.record(
-                        String(localized: "Sharing"),
-                        String(localized: "Skipped a shared item larger than the capture limit."))
-                }
-            },
-            onLimitNote: { [weak self] note in
-                await MainActor.run {
-                    guard let self else { return }
-                    switch note {
-                    case .pinLimitReached:
-                        self.proGateTick += 1
-                    case .boardLimitReached:
-                        self.flashNote(
-                            String(localized: "Upgrade to Pro for more boards"), kind: .limit)
-                    }
-                }
-            },
-            onChoicesApplied: {
-                await MainActor.run { flags.sawChoices = true }
-            },
-            onLockChange: { [inboxLockSignal] held in
-                inboxLockSignal.setHeld(held)
-            },
-            prunesReceipts: true)
-    }
-
-    /// Background-safe drain for `BGAppRefreshTask`: no enrichment, no UI
-    /// notes, no Live Activity, no list refreshes. Returns landed count so the
-    /// caller can run a second retention pass for newly drained secrets.
-    func drainSharedInboxForBackground() async -> Int {
-        guard !Task.isCancelled,
-            store.isDurable, let inboxStore = store as? InboxDrainCoordinator.Store,
-            let key = try? StoreContentKey.loadExisting(
-                keychainAccessGroup: KeychainPassphraseStore.iosSharedAccessGroup),
-            let inbox = SharedInbox.inAppGroup(key: key)
-        else { return 0 }
-        let coordinator = InboxDrainCoordinator(
-            inbox: inbox,
-            drainer: SharedInboxDrainer(
-                batchSize: 1, maxDeliveries: 16, maxFailedCommits: 4, order: .newestFirst),
-            store: inboxStore,
-            syncEngine: syncController.engine,
-            ingestionCoordinator: ingestionCoordinator,
-            configurationProvider: { [weak self] prepared in
-                guard let self else {
-                    return ClipIngestionCoordinator.Configuration(
-                        precomputedKind: prepared.kind, tier: .free, intelligence: .init())
-                }
-                return await MainActor.run {
-                    self.ingestionConfiguration(precomputedKind: prepared.kind)
-                }
-            },
-            resolveConfirmedTier: { await Self.confirmedTier() },
-            deferHostEnrichment: true,
-            hooks: .init(
-                onLockChange: { [inboxLockSignal] held in
-                    inboxLockSignal.setHeld(held)
-                },
-                prunesReceipts: false))
-        let taskID = UUID()
-        let task = Task<Int, Never> {
-            (try? await coordinator.drain().acknowledged) ?? 0
-        }
-        activeInboxDrainCancelers[taskID] = { task.cancel() }
-        let landed = await withTaskCancellationHandler(
-            operation: { await task.value },
-            onCancel: { task.cancel() })
-        activeInboxDrainCancelers.removeValue(forKey: taskID)
-        return landed
     }
 
     /// Flashes as each item lands, not after its enrichment; the flags only
     /// keep a later "Saved" from replacing "Too large to save".
-    private func noteInboxDrain(_ event: InboxDrainCoordinator.Event, flags: InboxDrainFlags) {
+    private func noteInboxDrain(_ event: InboxDrainEvent, flags: InboxDrainFlags) {
         flags.record(event)
         if flags.sawOversized {
             flashNote(String(localized: "Too large to save"), kind: .limit)
@@ -1560,6 +1600,51 @@ final class IOSAppModel {
                 String(localized: "Sharing"),
                 String(localized: "A shared item couldn’t be cleared and may arrive again."))
         }
+    }
+
+    private func ingestInbox(
+        _ delivery: SharedInbox.Delivery, store: any InboxClipIngesting, flags: InboxDrainFlags
+    ) async throws {
+        await commitPendingDeletions()
+        let configuration = ingestionConfiguration(precomputedKind: delivery.prepared.kind)
+        let result = try await ingestionCoordinator.ingestInbox(
+            delivery, configuration: configuration, store: store,
+            syncEngine: syncController.engine)
+        switch result {
+        case .inserted(let outcome):
+            await presentIngestion(
+                outcome, capture: delivery.prepared.capture, scheduleEnrichment: false)
+            if let choices = delivery.prepared.choices {
+                await applyShareChoices(choices, to: outcome.item, isNew: outcome.isNew)
+            }
+            noteInboxDrain(outcome.isNew ? .insertedNew : .insertedExisting, flags: flags)
+            await enrichInbox(outcome)
+        case .replayed(let outcome):
+            if let outcome, let choices = delivery.prepared.choices {
+                await applyShareChoices(choices, to: outcome.item, isNew: outcome.isNew)
+            }
+            if let outcome { await enrichInbox(outcome) }
+        case .skippedOversized:
+            try? await full?.recordPrivateSkippedCapture(
+                isProtected: false, count: 1, at: delivery.prepared.capture.capturedAt)
+            diagnostics.record(
+                String(localized: "Sharing"),
+                String(localized: "Skipped a shared item larger than the capture limit."))
+            noteInboxDrain(.skippedOversized, flags: flags)
+        }
+    }
+
+    /// The share sheet's title, boards and pin, through the same paths as the
+    /// app's own controls (membership and pins sync), and safe to repeat.
+    private func applyShareChoices(
+        _ choices: SharedInbox.ShareChoices, to item: ClipItem, isNew: Bool
+    ) async {
+        await refreshBoards()
+        let plan = ShareChoicesPlan(choices, existing: boards, item: item, isNew: isNew)
+        if let title = plan.title { _ = await updateClipTitle(item, title: title) }
+        if plan.pins { await togglePin(item) }
+        if let name = plan.newBoardName { _ = await createBoard(named: name, filing: item) }
+        for board in plan.boards { await setBoardMembership(item, board: board, member: true) }
     }
 
     /// Keep the inbox file until post-commit work has run. A crash before this
@@ -1676,6 +1761,7 @@ final class IOSAppModel {
 
     /// The durable write plus its side effects.
     private func persist(_ capture: PasteboardCapture) async -> PersistResult {
+        await commitPendingDeletions()
         let configuration = ingestionConfiguration(precomputedKind: nil)
         // Same boundary as macOS — the insert, not the end of `ingest`, which
         // also awaits the sync enqueue. The two platforms have to stop at the

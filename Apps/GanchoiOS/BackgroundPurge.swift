@@ -30,9 +30,6 @@ enum BackgroundPurge {
     }
 
     static func run(model: IOSAppModel) {
-        // Cancel any in-flight inbox drain first so `.drain.lock` releases
-        // before suspension or maintenance begins.
-        model.cancelInboxDrain()
         let assertion = Assertion()
         let application = UIApplication.shared
         let token = StoreSuspension.beginBackgroundWindow()
@@ -40,21 +37,22 @@ enum BackgroundPurge {
             // Out of time. Release the locks immediately — a killed process is
             // worse than a skipped purge.
             MainActor.assumeIsolated {
-                model.cancelInboxDrain()
                 finish(assertion, application: application, token: token)
             }
         }
         // No assertion granted (rare, but possible): fall back to the exact
         // behavior this replaced rather than risking a delayed suspend.
         guard assertion.identifier != .invalid else {
-            model.cancelInboxDrain()
             StoreSuspension.suspendWithoutWindow()
             return
         }
         Task {
-            await model.awaitInboxDrainLockRelease()
+            // First, while the store is surely still open: what the user
+            // deleted goes before anything that merely expired.
+            await model.commitPendingDeletions()
             await model.runMaintenance(refreshingList: false, ignoringThrottle: true)
             await model.grdbForEngines?.waitForDeletedTextScrub()
+            await model.waitForSpotlight()
             finish(assertion, application: application, token: token)
         }
     }

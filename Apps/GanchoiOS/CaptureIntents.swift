@@ -41,6 +41,8 @@ enum ClipKindFilterAppEnum: String, AppEnum {
 struct SearchClipIntent: AppIntent {
     static let title: LocalizedStringResource = "Search Clips"
     static let description = IntentDescription("Finds clips in your Gancho history.")
+    /// No clip preview is shown from a locked iPhone.
+    static let authenticationPolicy: IntentAuthenticationPolicy = .requiresLocalDeviceAuthentication
 
     @Parameter(title: "Search for")
     var query: String
@@ -52,9 +54,7 @@ struct SearchClipIntent: AppIntent {
     var maxResults: Int
 
     func perform() async throws -> some IntentResult & ReturnsValue<[ClipEntity]> {
-        let store = try await IntentStore.openDraining(
-            maxDeliveries: nil, retryContention: true
-        ).store
+        let store = try IntentStore.open()
         // Clamp so a shortcut can't ask for a runaway or empty result set.
         let limit = min(max(maxResults, 1), 100)
         let hits = try await store.search(
@@ -73,9 +73,7 @@ struct CopyLastURLIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
-        let store = try await IntentStore.openDraining(
-            maxDeliveries: nil, retryContention: true
-        ).store
+        let store = try IntentStore.open()
         // A filter-only search reaches every non-sensitive URL, not just a recent window.
         let item = try await store.search(
             ClipSearchQuery(text: "", kinds: [.url], excludesSensitive: true), limit: 1
@@ -95,27 +93,16 @@ struct CopyLastURLIntent: AppIntent {
 }
 
 /// Panic button: wipe everything sensitive, now.
+/// Runs while the device is locked, since it deletes and shows no clip.
 struct ClearSensitiveIntent: AppIntent {
     static let title: LocalizedStringResource = "Clear Sensitive Clips"
     static let description = IntentDescription(
         "Deletes every clip Gancho marked as sensitive (keys, cards, passwords).")
 
     func perform() async throws -> some IntentResult & ProvidesDialog {
-        let opened = try await IntentStore.openDraining(
-            maxDeliveries: nil, retryContention: true)
-        let removed = try await opened.store.deleteAllSensitive()
+        let store = try IntentStore.open()
+        let removed = try await store.deleteAllSensitive()
         if removed > 0 { WidgetCenter.shared.reloadAllTimelines() }
-        let drainBlocked: Bool =
-            switch opened.drainOutcome {
-            case .busy, .unavailable: true
-            case .noPending, .drained: false
-            }
-        if drainBlocked || SharedInbox.pendingFileCountInAppGroup() > 0 {
-            return .result(
-                dialog:
-                    "Removed \(removed) sensitive clips. Shared items are still waiting — open Gancho to finish clearing them."
-            )
-        }
         return .result(dialog: "Removed \(removed) sensitive clips.")
     }
 }
@@ -127,6 +114,8 @@ struct AskClipboardIntent: AppIntent {
     static let title: LocalizedStringResource = "Ask Your Clipboard"
     static let description = IntentDescription(
         "Answers a question grounded only in your clip history, on-device.")
+    /// The answer quotes the history, so a locked iPhone never gives one.
+    static let authenticationPolicy: IntentAuthenticationPolicy = .requiresLocalDeviceAuthentication
 
     @Parameter(title: "Question")
     var question: String
@@ -140,9 +129,7 @@ struct AskClipboardIntent: AppIntent {
         guard ClipboardQA.isAvailable else {
             return .result(dialog: "Ask needs Apple Intelligence on this device.")
         }
-        let store = try await IntentStore.openDraining(
-            maxDeliveries: nil, retryContention: true
-        ).store
+        let store = try IntentStore.open()
         // The same device-local toggle the app's Ask uses.
         let useSemantic = await MainActor.run {
             IntelligencePreferences.load(from: SharedCapture.preferences).semanticSearch
@@ -167,6 +154,8 @@ struct AskClipboardIntent: AppIntent {
 /// raw clipboard history to Spotlight.
 struct ClipEntity: AppEntity, Identifiable {
     static let typeDisplayRepresentation: TypeDisplayRepresentation = "Clip"
+    /// Siri and Shortcuts can list clips before an intent runs. iOS reads this from 27.3 on.
+    static let authenticationPolicy: IntentAuthenticationPolicy = .requiresLocalDeviceAuthentication
     static let defaultQuery = ClipEntityQuery()
 
     let id: UUID
@@ -188,16 +177,12 @@ struct ClipEntity: AppEntity, Identifiable {
 
 struct ClipEntityQuery: EntityQuery {
     func entities(for identifiers: [UUID]) async throws -> [ClipEntity] {
-        let store = try await IntentStore.openDraining(
-            maxDeliveries: nil, retryContention: true
-        ).store
+        let store = try IntentStore.open()
         return try await store.items(ids: identifiers).map(ClipEntity.init)
     }
 
     func suggestedEntities() async throws -> [ClipEntity] {
-        let store = try await IntentStore.openDraining(
-            maxDeliveries: nil, retryContention: true
-        ).store
+        let store = try IntentStore.open()
         return try await store.items(offset: 0, limit: 10).map(ClipEntity.init)
     }
 }

@@ -24,6 +24,8 @@ enum PinClipActionAppEnum: String, AppEnum {
 struct PinClipIntent: AppIntent {
     static let title: LocalizedStringResource = "Pin Clip"
     static let description = IntentDescription("Pins or unpins a clip.")
+    /// No clip is pinned or unpinned from a locked iPhone.
+    static let authenticationPolicy: IntentAuthenticationPolicy = .requiresLocalDeviceAuthentication
 
     @Parameter(title: "Clip")
     var clip: ClipEntity
@@ -32,9 +34,7 @@ struct PinClipIntent: AppIntent {
     var action: PinClipActionAppEnum
 
     func perform() async throws -> some IntentResult & ProvidesDialog {
-        let store = try await IntentStore.openDraining(
-            maxDeliveries: nil, retryContention: true
-        ).store
+        let store = try IntentStore.open()
         let tier = await StoreKitEntitlement.currentTier()
         switch try await ClipPinning.perform(
             action.action, clipID: clip.id, tier: tier, store: store)

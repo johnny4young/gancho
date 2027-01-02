@@ -49,6 +49,47 @@ final class ImageTextUITests: XCTestCase {
         let app = try launchSeededApp()
         defer { app.terminate() }
 
+        saveImageText(in: app)
+
+        let saved = savedRow(in: app)
+        XCTAssertTrue(saved.appears(within: 5), "the saved text clip")
+        XCTAssertFalse(saved.label.contains("AKIA"), saved.label)
+    }
+
+    /// The second save dedupes against the stored row, so a delete still waiting
+    /// for its undo window would take the new save with it.
+    @MainActor
+    func testSavingADeletedTextAgainKeepsIt() throws {
+        // A window no runner can outlast: only the save may close it.
+        let app = try launchSeededApp(extraArguments: ["-ui-test-undo-window", "600"])
+        defer { app.terminate() }
+        saveImageText(in: app)
+        let saved = savedRow(in: app)
+        try saved.requireHittable(within: 5, "the saved text clip")
+        saved.tap()
+        let delete = app.buttons["detail-delete"].firstMatch
+        try delete.requireHittable(within: 5, "the detail docks Delete")
+        delete.tap()
+        XCTAssertTrue(saved.waitForNonexistence(timeout: 5), "the row leaves the list at once")
+        let undo = app.buttons["deletion-undo-action"].firstMatch
+        XCTAssertTrue(undo.appears(within: 5), "the delete can still be undone")
+
+        saveImageText(in: app)
+
+        XCTAssertTrue(saved.appears(within: 5), "the new save must be listed")
+        XCTAssertFalse(undo.exists, "the save closed the undo window")
+    }
+
+    @MainActor
+    private func savedRow(in app: XCUIApplication) -> XCUIElement {
+        app.descendants(matching: .any).matching(
+            NSPredicate(format: "identifier == 'clip-row' AND label CONTAINS 'Hola Gancho'")
+        ).firstMatch
+    }
+
+    /// Opens the first clip, which must be the image, and saves its text.
+    @MainActor
+    private func saveImageText(in app: XCUIApplication) {
         app.descendants(matching: .any).matching(identifier: "clip-row").firstMatch.tap()
         XCTAssertTrue(
             app.descendants(matching: .any)["detail-ocr-region-4"].firstMatch
@@ -60,11 +101,6 @@ final class ImageTextUITests: XCTestCase {
         }
         save.tap()
         app.buttons["Done"].firstMatch.tap()
-        let saved = app.descendants(matching: .any).matching(
-            NSPredicate(format: "identifier == 'clip-row' AND label CONTAINS 'Hola Gancho'")
-        ).firstMatch
-        XCTAssertTrue(saved.appears(within: 5), "the saved text clip")
-        XCTAssertFalse(saved.label.contains("AKIA"), saved.label)
     }
 
     /// Raises the detail sheet, then scrolls it, by screen fraction.
@@ -76,15 +112,18 @@ final class ImageTextUITests: XCTestCase {
     }
 
     @MainActor
-    private func launchSeededApp() throws -> XCUIApplication {
+    private func launchSeededApp(
+        extraArguments: [String] = []
+    ) throws -> XCUIApplication {
         try requirePhoneIdiom("detail sheet drag flow is iPhone only")
         let app = XCUIApplication()
         for _ in 0..<2 {
             app.terminate()
-            app.launchArguments = [
-                "-skip-welcome-on-launch", "-use-temp-durable-store", "-seed-image-text",
-                "-force-free-tier", "-AppleLanguages", "(en)"
-            ]
+            app.launchArguments =
+                [
+                    "-skip-welcome-on-launch", "-use-temp-durable-store", "-seed-image-text",
+                    "-force-free-tier", "-AppleLanguages", "(en)"
+                ] + extraArguments
             app.launch()
             let row = app.descendants(matching: .any).matching(identifier: "clip-row").firstMatch
             if row.appears(within: 8) { return app }

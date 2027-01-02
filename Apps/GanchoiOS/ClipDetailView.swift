@@ -103,11 +103,28 @@ struct ClipDetailView: View {
     @State var translationTask: Task<Void, Never>?
     @State var translationRequestID = UUID()
     @State var isThinking = false
+    enum DetailSheet: Identifiable {
+        case move
+        case notSecret(IOSAppModel.PendingNotSecret)
+
+        var id: String {
+            switch self {
+            case .move: "move"
+            case .notSecret(let pending): "not-secret-\(pending.id.uuidString)"
+            }
+        }
+    }
+
+    private struct SecretReasonKey: Hashable {
+        let version: ClipContentVersion
+        let policyRevision: Int
+    }
+
     /// Sensitive clips stay masked until the user taps Reveal (the design's
     /// secret peek); never auto-revealed.
     @State var revealed = false
-    /// Whether the move-to-board sheet (Board, or + Add) is open.
-    @State var showMoveSheet = false
+    /// Unified sheet slot for board move and multi-finding "Not a secret".
+    @State var activeSheet: DetailSheet?
     /// Whether the tapped image is open full-screen for pinch-zoom (screenshots
     /// are often small text the 340pt preview can't make legible).
     @State var showFullImage = false
@@ -124,8 +141,12 @@ struct ClipDetailView: View {
     @State var ocrLinks: [Int: URL] = [:]
     /// Live replacement after "Not a secret" or "Mark as secret".
     @State var updatedItem: ClipItem?
-    @State var confirmsNotSecret = false
-    @State var detectedSecretCategory: SensitiveDataDetector.Category?
+    @State var pendingNotSecretDialog: IOSAppModel.PendingNotSecret?
+    /// A dialog that waits for the checklist sheet to finish closing.
+    @State var queuedNotSecretDialog: IOSAppModel.PendingNotSecret?
+    @State var notSecretRequestToken = UUID()
+    @State var detectedSecretSummary: ClipSecretDemotionController.DetectedSummary?
+    @State var notSecretNotice: LocalizedStringKey?
 
     /// The locally updated copy until the caller passes a newer item.
     var activeItem: ClipItem {
@@ -200,14 +221,27 @@ struct ClipDetailView: View {
                 }
             }
         }
-        .sheet(isPresented: $showMoveSheet) {
-            MoveToBoardSheet(item: item)
+        .sheet(item: $activeSheet, onDismiss: presentQueuedNotSecretDialog) { sheet in
+            switch sheet {
+            case .move:
+                MoveToBoardSheet(item: item)
+            case .notSecret(let pending):
+                NotSecretSelectionSheet(
+                    pending: pending,
+                    onConfirm: { selectedIDs in
+                        await applyNotSecret(pending, selectedGroupIDs: selectedIDs)
+                    },
+                    onCancel: {
+                        notSecretRequestToken = UUID()
+                        activeSheet = nil
+                    })
+            }
         }
         .fullScreenCover(isPresented: $showFullImage) {
             FullScreenImageView(item: item).environment(model)
         }
-        .onChange(of: showMoveSheet) { _, open in
-            if !open {
+        .onChange(of: activeSheet?.id) { oldID, newID in
+            if oldID == DetailSheet.move.id, newID == nil {
                 Task { boardIDs = await model.boardMembership(for: item) }
             }
         }
@@ -218,7 +252,7 @@ struct ClipDetailView: View {
         }
         .onDisappear {
             translationTask?.cancel()
-            if !showFullImage, !showMoveSheet { model.endImageText(for: item.id) }
+            if !showFullImage, activeSheet == nil { model.endImageText(for: item.id) }
         }
         .task(id: item.id) { model.readImageText(item) }
         .onChange(of: model.manualOCR.requestID) { _, _ in
@@ -241,7 +275,12 @@ struct ClipDetailView: View {
         // revealed secret or a draft from carrying over if one ever doesn't.
         .onChange(of: item.id) { _, _ in
             updatedItem = nil
-            detectedSecretCategory = nil
+            detectedSecretSummary = nil
+            pendingNotSecretDialog = nil
+            queuedNotSecretDialog = nil
+            notSecretRequestToken = UUID()
+            notSecretNotice = nil
+            if case .notSecret = activeSheet { activeSheet = nil }
             revealed = false
             showsRawMarkdown = false
             editableText = nil
@@ -278,14 +317,18 @@ struct ClipDetailView: View {
                 editableText = nil
             }
         }
-        .task(id: ClipContentVersion(activeItem)) {
+        .task(
+            id: SecretReasonKey(
+                version: ClipContentVersion(activeItem),
+                policyRevision: model.secretPolicyRevision)
+        ) {
             guard activeItem.isSensitive else {
-                detectedSecretCategory = nil
+                detectedSecretSummary = nil
                 return
             }
-            let category = await model.detectedSecretCategory(for: activeItem)
+            let summary = await model.detectedSecretSummary(for: activeItem)
             guard !Task.isCancelled else { return }
-            detectedSecretCategory = category
+            detectedSecretSummary = summary
         }
         .task(id: ClipContentVersion(item)) { await model.detailImages.ensureLoaded(item) }
         .task(id: item.id) {
@@ -356,18 +399,25 @@ struct ClipDetailView: View {
                 Text(ClipSafePresentation.masked)
                     .font(activeItem.kind == .code ? .body.monospaced() : .body)
                     .foregroundStyle(.secondary)
-                if let detectedSecretCategory {
-                    Text(
-                        "Detected as \(Text(LocalizedStringKey(detectedSecretCategory.title)))"
-                    )
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .accessibilityIdentifier("detail-secret-reason")
+                if let detectedSecretSummary {
+                    let categoryText = Text(
+                        LocalizedStringKey(detectedSecretSummary.primaryCategory.title))
+                    let label: Text =
+                        detectedSecretSummary.additionalCount > 0
+                        ? Text(
+                            "Detected as \(categoryText) +\(detectedSecretSummary.additionalCount) more"
+                        )
+                        : Text("Detected as \(categoryText)")
+                    label
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .accessibilityIdentifier("detail-secret-reason")
                 }
+                notSecretNoticeText
                 Button("Reveal", systemImage: "eye") { revealed = true }
                     .accessibilityIdentifier("detail-reveal")
                 if activeItem.isSensitive, activeItem.kind != .image {
-                    Button("Not a secret", systemImage: "lock.open") { confirmsNotSecret = true }
+                    Button("Not a secret", systemImage: "lock.open") { beginNotSecretFlow() }
                         .accessibilityIdentifier("detail-not-secret")
                 }
             } else if requiresMasking, !hasLoadedFullText {
@@ -405,6 +455,7 @@ struct ClipDetailView: View {
                         .accessibilityIdentifier("detail-content")
                 }
                 if requiresMasking {
+                    notSecretNoticeText
                     Button("Hide", systemImage: "eye.slash") {
                         fullText = ""
                         hasLoadedFullText = false
@@ -413,26 +464,34 @@ struct ClipDetailView: View {
                     .foregroundStyle(.secondary)
                     if activeItem.isSensitive, activeItem.kind != .image {
                         Button("Not a secret", systemImage: "lock.open") {
-                            confirmsNotSecret = true
+                            beginNotSecretFlow()
                         }
                         .accessibilityIdentifier("detail-not-secret")
                     }
                 }
             }
         }
-        .confirmationDialog("Treat this clip as not a secret?", isPresented: $confirmsNotSecret) {
+        .confirmationDialog(
+            "Treat this clip as not a secret?",
+            isPresented: Binding(
+                get: { pendingNotSecretDialog != nil },
+                set: { if !$0 { pendingNotSecretDialog = nil } }),
+            presenting: pendingNotSecretDialog
+        ) { pending in
             Button("Not a secret") {
                 Task {
-                    if let updated = await model.markNotSecret(activeItem) {
-                        updatedItem = updated
-                        revealed = false
-                    }
+                    _ = await applyNotSecret(
+                        pending, selectedGroupIDs: Set(pending.summaries.map(\.id)))
                 }
             }
             .accessibilityIdentifier("detail-not-secret-confirm")
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("It will sync, and copies of the same text won’t be masked.")
+            Button("Cancel", role: .cancel) { pendingNotSecretDialog = nil }
+        } message: { pending in
+            if pending.summaries.first?.allowsFragmentException == true {
+                Text("It will sync, and this value will be ignored in other clips too.")
+            } else {
+                Text("It will sync, and copies of the same text won’t be masked.")
+            }
         }
     }
 

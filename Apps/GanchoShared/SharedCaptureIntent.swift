@@ -12,11 +12,6 @@ import GanchoKit
 /// must have target membership in BOTH). Opens the App Group store and runs
 /// the same classification pipeline the UI uses, so there is one capture path.
 enum IntentStore {
-    struct DrainingOpen {
-        let store: GRDBClipboardStore
-        let drainOutcome: SharedInboxAccess.DrainOutcome
-    }
-
     nonisolated static func open() throws -> GRDBClipboardStore {
         // Extensions fail closed as `.auxiliary` so a locked Keychain never lets
         // them mint a fresh key or archive the host app's unreadable store.
@@ -28,20 +23,6 @@ enum IntentStore {
             directory: SharedStorageLocation.storeDirectory(appGroupID: SharedInbox.appGroupID),
             keychainAccessGroup: KeychainPassphraseStore.iosSharedAccessGroup,
             role: role)
-    }
-
-    nonisolated static func openDraining(
-        maxDeliveries: Int? = nil,
-        retryContention: Bool = true
-    ) async throws -> DrainingOpen {
-        let store = try open()
-        let outcome = await SharedInboxAccess.drain(
-            store: store,
-            maxDeliveries: maxDeliveries,
-            maxFileBytes: nil,
-            timeBudget: nil,
-            retryContention: retryContention)
-        return DrainingOpen(store: store, drainOutcome: outcome)
     }
 }
 
