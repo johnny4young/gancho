@@ -266,6 +266,42 @@ struct MCPRecognizedTextToolTests {
             #expect(hits.first?["title"]?.stringValue == "Deploy note")
         }
     }
+
+    @Test("Mid-word fallback respects metadata and reviewed bodyOnly MCP scopes")
+    func midWordFallbackRespectsScopes() async throws {
+        let fixture = try await makeFixture()
+        func ids(_ query: String, scope: MCPAccessScope) async throws -> [String?] {
+            let result = await runner(fixture, scope: scope).call(
+                tool: "search_clips", arguments: searchArguments(query, mode: .fuzzy))
+            #expect(!result.isError)
+            return try resultJSON(result)["clips"]?.arrayValue?.map { $0["id"]?.stringValue } ?? []
+        }
+
+        // Metadata scope matches mid-word title/preview ("Deploy") but never body ("body").
+        #expect(try await ids("eploy", scope: .metadata) == [fixture.note.id.uuidString])
+        #expect(try await ids("ody", scope: .metadata).isEmpty)
+
+        // Reviewed bodyOnly scope matches mid-word OCR text ("workers") but never title ("roadmap").
+        #expect(try await ids("orkers", scope: .all) == [fixture.image.id.uuidString])
+        #expect(try await ids("oadmap", scope: .all).isEmpty)
+    }
+
+    @Test("A mid-word match never takes the place of a word match in a reviewed clip")
+    func midWordMatchesYieldToReviewedClips() async throws {
+        let base = try await makeFixture()
+        let note = ClipItem(
+            updatedAt: base.note.updatedAt, title: "Teamwork", preview: "Teamwork",
+            contentHash: "mid-word-note")
+        try await base.store.insert(note, content: .text("Teamwork"))
+        let fixture = Fixture(store: base.store, image: base.image, note: note)
+        for (limit, expected) in [(1, [base.image.id]), (5, [base.image.id, note.id])] {
+            let result = await runner(fixture).call(
+                tool: "search_clips", arguments: searchArguments("work", mode: .fuzzy, limit: limit)
+            )
+            let ids = try resultJSON(result)["clips"]?.arrayValue?.map { $0["id"]?.stringValue }
+            #expect(ids == expected.map(\.uuidString))
+        }
+    }
 }
 
 /// Rewrites the image's recognized text after the runner's preliminary checks

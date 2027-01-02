@@ -208,16 +208,17 @@ test-ui-ipad: ## Run the iOS XCUITest suite on an iPad simulator, where iPhone-o
 
 format: ## Format Swift sources in place
 	swift format --in-place --recursive Apps $(PACKAGE)/Sources $(PACKAGE)/Tests Tests \
-		scripts/check-dependency-resolution.swift
+		scripts/check-dependency-resolution.swift scripts/smoke-launch-macos.swift
 
 lint: dependency-check ## Verify formatting, SwiftLint rules, and dependency locks
 	python3 scripts/classify-ci-changes.py --self-test
+	python3 scripts/check-macos-floor-links.py --self-test
 	python3 scripts/prepare-hosted-handoff-permissions.py --self-test
 	python3 scripts/restore-xcode-catalog-noise.py --self-test
 	python3 scripts/check-cli-signature.py --self-test
 	./scripts/test-hook-git-environment.sh
 	swift format lint --strict --recursive Apps $(PACKAGE)/Sources $(PACKAGE)/Tests Tests \
-		scripts/check-dependency-resolution.swift
+		scripts/check-dependency-resolution.swift scripts/smoke-launch-macos.swift
 	$(MAKE) swiftlint
 
 swiftlint: ## Run SwiftLint with the Portavoz-compatible strict rule set

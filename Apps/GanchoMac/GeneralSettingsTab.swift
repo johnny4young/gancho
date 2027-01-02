@@ -345,6 +345,7 @@ extension GeneralSettingsTab {
         // archive on disk is permanent plaintext.
         transferNote = nil
         Task {
+            await model.deletions.commitPending()
             do {
                 try await GanchoArchive.export(
                     from: store, to: url, options: .init(excludeSensitive: true),

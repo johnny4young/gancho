@@ -100,7 +100,7 @@ struct PeekActionButton: View {
                     .accessibilityHidden(true)
             }
             Text(labelKey)
-                .panelFont(size: isPrimary ? 13 : 12.5, isPrimary ? .semibold : .medium)
+                .panelFont(size: isPrimary ? 13 : 12.5, isPrimary ? .medium : .regular)
                 .lineLimit(1)
                 .fixedSize(horizontal: true, vertical: false)
             if let shortcut = action.shortcut {
@@ -118,7 +118,7 @@ struct PeekActionButton: View {
     private var inlineLabel: some View {
         HStack(spacing: 6) {
             Image(systemName: action.symbol).panelFont(size: 12)
-            Text(action.title).panelFont(size: 12.5, .medium).lineLimit(1)
+            Text(action.title).panelFont(size: 12.5, .regular).lineLimit(1)
             if let shortcut = action.shortcut {
                 KeyCap(shortcut).accessibilityHidden(true)
             }

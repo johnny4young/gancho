@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -9,11 +9,15 @@ const GENERATOR = new URL('./generate-rss.mjs', import.meta.url).pathname;
 
 function generate(changelog, tags = 'v1.0.0,v2.0.0') {
   const dir = mkdtempSync(join(tmpdir(), 'rss-'));
-  const input = join(dir, 'CHANGELOG.md');
-  const output = join(dir, 'rss.xml');
-  writeFileSync(input, changelog);
-  const run = spawnSync('node', [GENERATOR, '--input', input, '--output', output, '--tags', tags], { encoding: 'utf8' });
-  return { run, xml: existsSync(output) ? readFileSync(output, 'utf8') : null };
+  try {
+    const input = join(dir, 'CHANGELOG.md');
+    const output = join(dir, 'rss.xml');
+    writeFileSync(input, changelog);
+    const run = spawnSync('node', [GENERATOR, '--input', input, '--output', output, '--tags', tags], { encoding: 'utf8' });
+    return { run, xml: existsSync(output) ? readFileSync(output, 'utf8') : null };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 }
 
 test('link labels keep inline code and bold, and URLs keep balanced parentheses', () => {

@@ -98,8 +98,9 @@ struct ProSettingsTab: View {
                                 .foregroundStyle(.secondary)
                         }
                         // A previous provider's slot can't be released from here,
-                        // and its key can't be activated again.
-                        if !model.needsLicenseMigration {
+                        // and its key can't be activated again. A build without Polar
+                        // identifiers can do neither.
+                        if !model.needsLicenseMigration, !model.holdsUnverifiableLicense {
                             Button("Deactivate this Mac") {
                                 Task { await deactivate() }
                             }

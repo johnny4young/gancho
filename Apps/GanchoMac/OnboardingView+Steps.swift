@@ -38,7 +38,7 @@ extension OnboardingView {
             .padding(.top, GanchoTokens.Spacing.xxs)
             Button("Open Privacy Center") { model.privacyCenterWindow.show(model: model) }
                 .ganchoTextButton()
-                .font(.system(size: 12, weight: .bold))
+                .panelFont(size: 12, .bold)
                 .accessibilityIdentifier("onboarding-open-privacy-center")
         }
     }
@@ -50,19 +50,18 @@ extension OnboardingView {
                 .foregroundStyle(GanchoTokens.Palette.ink2)
                 .frame(width: 14)
                 .accessibilityHidden(true)
-            text.font(.system(size: 12)).fixedSize(horizontal: false, vertical: true)
+            text.panelFont(size: 12).fixedSize(horizontal: false, vertical: true)
         }
         .accessibilityElement(children: .combine)
     }
 
-    /// Step 2: Accessibility as a with/without choice, with the live status.
+    /// Step 2: the paste-back permission as a with/without choice, with the live status.
     var permissionStep: some View {
         VStack(alignment: .leading, spacing: GanchoTokens.Spacing.xs) {
             OnboardingStepHeader(
                 title: "One permission for instant pasting",
                 message: Text(
-                    // swiftlint:disable:next line_length
-                    "Gancho presses ⌘V for you in the app you came from. That needs Accessibility — the only permission it asks for, and never used to read your screen."
+                    "Gancho presses ⌘V for you in the app you came from. That needs \(PastePermissionPane().settingsName) under Privacy & Security, never used to read your screen."
                 )
             ) {
                 Image(systemName: accessibilityGranted ? "checkmark.circle.fill" : "hand.raised")
@@ -103,7 +102,7 @@ extension OnboardingView {
             Text(title).fontWeight(.bold)
             Text(detail).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
-        .font(.system(size: 11.5))
+        .panelFont(size: 11.5)
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .topLeading)
         .background(.background, in: RoundedRectangle(cornerRadius: GanchoTokens.Radius.md))
@@ -127,7 +126,7 @@ extension OnboardingView {
                 .foregroundStyle(GanchoTokens.Palette.warningInk)
             }
         }
-        .font(.system(size: 12, weight: .semibold))
+        .panelFont(size: 12, .semibold)
         .accessibilityIdentifier("onboarding-accessibility-status")
     }
 
@@ -154,7 +153,7 @@ extension OnboardingView {
             firstCopyStatus
             Button("Import from Maccy or CSV…") { showMigrationImporter = true }
                 .ganchoTextButton()
-                .font(.system(size: 11.5, weight: .bold))
+                .panelFont(size: 11.5, .bold)
                 .accessibilityIdentifier("onboarding-open-migration-importer")
         }
     }
@@ -165,7 +164,7 @@ extension OnboardingView {
                 ClipCard(item: latest, previewsHidden: model.previewsHidden)
             }
             Text("Your next copy lands here")
-                .font(.system(size: 12))
+                .panelFont(size: 12)
                 .foregroundStyle(.tertiary)
                 .frame(maxWidth: .infinity)
                 .padding(GanchoTokens.Spacing.sm)
@@ -197,8 +196,21 @@ extension OnboardingView {
                     .foregroundStyle(GanchoTokens.Palette.ink2)
             }
         }
-        .font(.system(size: 11.5, weight: .semibold))
+        .panelFont(size: 11.5, .semibold)
         .lineLimit(1)
         .accessibilityIdentifier("onboarding-capture-status")
+    }
+}
+
+extension PastePermissionPane {
+    /// The entry's name as System Settings shows it, in the app's language.
+    var settingsName: String {
+        switch self {
+        case .accessibility: AppLanguage.localizedString("Accessibility")
+        case .deviceControlAndDataAccess:
+            AppLanguage.localizedString("Device Control and Data Access")
+        case .systemAndAppProtectionOverride:
+            AppLanguage.localizedString("System & App Protection Override")
+        }
     }
 }
