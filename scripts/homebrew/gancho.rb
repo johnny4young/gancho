@@ -25,6 +25,7 @@ class Gancho < Formula
     system "swift", "build", "--disable-sandbox", "--configuration", "release",
            "--package-path", "Packages/GanchoKit", "--product", "gancho"
     bin.install ".build/release/gancho"
+    generate_completions_from_executable(bin/"gancho", "completions")
   end
 
   test do
