@@ -9,8 +9,9 @@ no account, no network, works offline.
 
 1. Select code (or nothing, to save the whole file).
 2. Run **“Gancho: Save Selection”** from the Command Palette.
-3. The selection + the document's `languageId` are base64-encoded and passed to
-   `gancho save --title <file> --language <id> --content-base64 <…>`.
+3. The selection is piped over `stdin` to
+   `gancho save --title <file> --language <id>` so snippet text never appears
+   in process arguments and large selections avoid `ARG_MAX`.
 4. The snippet appears in the Gancho Library, searchable, with its language.
 
 If `gancho` isn't on your `PATH`, the extension offers a **Download Gancho**

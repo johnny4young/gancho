@@ -16,6 +16,14 @@ extension AppModel {
         configureSync()
     }
 
+    /// Promotes an untouched fresh-install 30-day default to 1 year, in memory
+    /// and in `defaults`, before iCloud sync pulls older history.
+    func promoteAutoAssignedRetentionIfNeeded() {
+        if let promoted = RetentionPolicy.promoteAutoAssignedDefaultIfNeeded(in: defaults) {
+            retentionPolicy = promoted
+        }
+    }
+
     private var shouldAskAboutSync: Bool {
         #if DEBUG
             // UI-test hook: test builds have no iCloud entitlement to offer sync with.

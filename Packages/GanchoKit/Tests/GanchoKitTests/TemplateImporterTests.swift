@@ -285,8 +285,9 @@ struct ClipImporterTests {
             _ = try await ClipImporter.readMaccy(databaseAt: dbURL, busyTimeout: 0.05)
         }
 
-        // Off Swift's thread pool: the waiting read holds one of its threads.
-        DispatchQueue.global().asyncAfter(deadline: .now() + 0.1) {
+        // A thread of its own: a global queue waits while busy tests hold every core.
+        Thread.detachNewThread {
+            Thread.sleep(forTimeInterval: 0.1)
             try? maccy.writeWithoutTransaction { try $0.execute(sql: "ROLLBACK") }
         }
         let document = try await ClipImporter.readMaccy(databaseAt: dbURL, busyTimeout: 30)

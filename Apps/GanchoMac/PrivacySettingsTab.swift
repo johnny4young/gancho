@@ -64,6 +64,11 @@ struct PrivacySettingsTab: View {
                     Text("Zoom, Teams and Screen Sharing are detected.")
                 }
                 .accessibilityIdentifier("privacy-auto-pause-screen-share")
+                Toggle(isOn: $model.preferences.autoClearExternalSecrets) {
+                    Text("Clear copied secrets from the clipboard")
+                    Text("Removes detected secrets after 60 s unless you copy something else.")
+                }
+                .accessibilityIdentifier("privacy-auto-clear-external-secrets")
                 footnote("Secrets and card numbers stay masked; revealing one takes a click.")
             }
 

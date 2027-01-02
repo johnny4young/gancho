@@ -188,6 +188,10 @@ public protocol ClipMutating: Sendable {
     /// deletion can propagate before the row is forgotten.
     func deleteForSync(id: UUID, now: Date) async throws
 
+    /// `deleteForSync` for a delete that waited: in the same transaction, leaves
+    /// a row captured again after `cutoff` alone. Returns whether it deleted.
+    func deleteForSync(id: UUID, now: Date, unlessSavedAfter cutoff: Date) async throws -> Bool
+
     /// Removes every sensitive clip immediately ("Clear Sensitive" intent and
     /// panic actions). Returns how many were removed.
     @discardableResult

@@ -245,6 +245,15 @@ check_polar_key() {
 	fi
 }
 
+section "Minimum macOS"
+if python3 ./scripts/check-macos-floor-links.py "$APP"; then
+	pass "No binary needs a newer macOS, FoundationModels is weak and bundled libraries resolve"
+elif [ "$SIGNED" -eq 1 ] || [ "${REQUIRE_PRODUCTION_RELEASE:-0}" = "1" ]; then
+	fail_app "the minimum macOS or library link check failed"
+else
+	warn "the minimum macOS or library link check failed (development artifact only)"
+fi
+
 section "Direct-download licensing (Polar)"
 REQUIRE_POLAR=0
 if [ "$SIGNED" -eq 1 ] \
