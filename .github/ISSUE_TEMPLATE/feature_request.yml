@@ -6,7 +6,6 @@ body:
     id: problem
     attributes:
       label: What problem does this solve?
-      description: The use case or friction behind the request.
     validations:
       required: true
 
@@ -14,46 +13,22 @@ body:
     id: solution
     attributes:
       label: Proposed solution
-      description: What you would like Gancho to do.
-    validations:
-      required: true
-
-  - type: textarea
-    id: alternatives
-    attributes:
-      label: Alternatives considered
-      description: Other approaches or workarounds you thought about.
 
   - type: textarea
     id: privacy_scope
     attributes:
-      label: Local-first and privacy scope
-      description: How does this fit Gancho's local-first, privacy-by-default model? Flag anything that touches capture, storage, sync, or sending data off device.
-    validations:
-      required: true
-
-  - type: dropdown
-    id: area
-    attributes:
-      label: Platform / area
-      options:
-        - macOS
-        - iOS / iPadOS
-        - CLI / MCP
-        - Docs / Site
-        - Sync
-        - Other
+      label: Privacy and scope
+      description: Say if it touches capture, storage, sync or sends data off the device.
 
   - type: textarea
     id: context
     attributes:
-      label: Additional context
-      description: Mockups, references, or related issues (no sensitive data).
+      label: Alternatives and other context
 
   - type: checkboxes
     id: privacy_confirm
     attributes:
       label: Privacy check
       options:
-        - label: I confirm this request contains no real clipboard contents, credentials, tokens, or sensitive screenshots.
+        - label: This request contains no real clipboard contents, credentials, tokens or sensitive screenshots.
           required: true

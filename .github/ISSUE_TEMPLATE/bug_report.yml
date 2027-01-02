@@ -5,16 +5,14 @@ body:
   - type: markdown
     attributes:
       value: |
-        **Privacy reminder:** Please do **not** paste real clipboard contents, credentials, tokens, or screenshots of sensitive data. Describe the behavior with synthetic examples instead.
+        Never paste clipboard contents, credentials, tokens or screenshots of sensitive data. Use made-up examples.
 
-        To report a security vulnerability privately, follow the [security policy](https://github.com/johnny4young/gancho/security/policy) instead of opening a public issue.
+        Do not report vulnerabilities in an issue. Follow the [security policy](https://github.com/johnny4young/gancho/security/policy).
 
   - type: textarea
     id: description
     attributes:
-      label: What happened?
-      description: A clear and concise description of the bug.
-      placeholder: Describe the unexpected behavior.
+      label: What happened, and what did you expect?
     validations:
       required: true
 
@@ -22,19 +20,6 @@ body:
     id: reproduction
     attributes:
       label: Steps to reproduce
-      description: Minimal steps to trigger the issue.
-      placeholder: |
-        1. Open Gancho with ...
-        2. Copy synthetic text such as "example"
-        3. Press ...
-    validations:
-      required: true
-
-  - type: textarea
-    id: expected
-    attributes:
-      label: Expected behavior
-      description: What you expected to happen instead.
     validations:
       required: true
 
@@ -43,33 +28,20 @@ body:
     attributes:
       label: Operating system
       options:
-        - macOS 26 (Tahoe)
-        - macOS 15 (Sequoia)
-        - iOS 26
-        - iPadOS 26
+        - macOS 27
+        - macOS 26
+        - macOS 15
+        - iOS or iPadOS 27
+        - iOS or iPadOS 26
         - Other
     validations:
       required: true
 
   - type: input
-    id: os_version
+    id: app_version
     attributes:
-      label: OS version (optional)
-      description: Exact point release if known.
-      placeholder: e.g. 15.4, 26.2
-
-  - type: dropdown
-    id: chip
-    attributes:
-      label: Chip / device family
-      options:
-        - Apple Silicon M1
-        - Apple Silicon M2
-        - Apple Silicon M3
-        - Apple Silicon M4
-        - Apple Silicon M5
-        - Other / iOS / iPadOS
-        - Intel (legacy v0.10.2)
+      label: Gancho version
+      description: "Mac: Settings > About. iPhone or iPad: the release tag or commit you built."
     validations:
       required: true
 
@@ -79,32 +51,28 @@ body:
       label: Install channel
       options:
         - Direct DMG
-        - Homebrew cask
+        - Homebrew
         - Built from source
         - Other
     validations:
       required: true
 
   - type: input
-    id: app_version
+    id: device
     attributes:
-      label: Gancho version
-      description: From Gancho > About Gancho (or the build you compiled).
-      placeholder: e.g. 0.16.0
-    validations:
-      required: true
+      label: OS point release and chip or device
+      placeholder: e.g. macOS 15.3, Apple M2
 
   - type: textarea
     id: context
     attributes:
-      label: Additional context
-      description: Non-sensitive logs, sanitized screenshots, or related details.
-      placeholder: Paste only redacted logs with no clipboard content.
+      label: Diagnostics and other context
+      description: "If Privacy Center > Recent issues lists anything, Copy for support gives a report without clipboard content."
 
   - type: checkboxes
     id: privacy_confirm
     attributes:
       label: Privacy check
       options:
-        - label: I confirm this report contains no real clipboard contents, credentials, tokens, or sensitive screenshots.
+        - label: This report contains no real clipboard contents, credentials, tokens or sensitive screenshots.
           required: true
