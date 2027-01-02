@@ -44,6 +44,8 @@ grep -Fq '.bundle-card[hidden] { display: none; }' site/index.html \
 	|| fail "site/index.html must enforce display: none when .bundle-card is hidden"
 grep -Fq 'data-mac-bundle-cta href="__POLAR_CHECKOUT_MAC_BUNDLE__"' site/index.html \
 	|| fail "site/index.html must include the Mac bundle checkout placeholder"
+grep -Fq 'data-polar-checkout href="https://github.com/johnny4young/gancho/releases/latest"' site/index.html \
+	|| fail "site/index.html must include the Pro checkout placeholder that pages.yml replaces"
 ! grep -Eiq '<script[^>]+polar' site/index.html \
 	|| fail "site/index.html must use direct Polar links, not a Polar embed script"
 ! grep -Eiq '<script[^>]+src="https://challenges\.cloudflare\.com/turnstile' site/index.html \
