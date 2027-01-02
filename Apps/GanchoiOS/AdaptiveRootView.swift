@@ -1,42 +1,47 @@
+import GanchoAppCore
 import GanchoKit
 import SwiftUI
 
-/// The root on every device: the split view where the width is regular, the
-/// stack where it is compact (iPhone, a folded phone, a narrow iPad window).
-/// Each shell goes away when the width changes, so what the user is doing lives
-/// here: the open clip and its unsaved edit, the sheet and the list's place.
+/// The root on every device: the split view where both size classes are regular
+/// (iPad, an open iPhone Duo), the stack elsewhere, a large iPhone in landscape
+/// included. Each shell goes away when the size changes, so what the user is
+/// doing lives here: the open clip, the sheet and the list's place.
 struct AdaptiveRootView: View {
     @Environment(IOSAppModel.self) private var model
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
-    @State private var openClipID: UUID?
-    /// A clip opened from a link, which the current list may not hold.
-    @State private var linkedClip: ClipItem?
-    @State private var draft = ClipDraft()
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+    @State private var session: OpenClipSession?
     @State private var activeSheet: CaptureSheet?
     @State private var scrollAnchor = HistoryScrollAnchor()
     /// Bound to the history search field so ⌘F can focus it from a hardware
     /// keyboard (Magic Keyboard / Smart Keyboard Folio).
     @FocusState private var searchFocused: Bool
 
-    private var isSplit: Bool { horizontalSizeClass == .regular }
+    /// Read from the window, which the keyboard and sheets do not resize.
+    private var isSplit: Bool {
+        horizontalSizeClass == .regular && verticalSizeClass == .regular
+    }
+
+    private var openClipID: Binding<UUID?> {
+        Binding(get: { session?.clipID }, set: { open($0) })
+    }
 
     var body: some View {
         Group {
             if isSplit {
                 IPadSplitView(
-                    selectedID: $openClipID, linkedClip: $linkedClip, draft: $draft,
-                    activeSheet: $activeSheet, searchFocused: $searchFocused,
-                    scrollAnchor: scrollAnchor)
+                    selectedID: openClipID, session: session, activeSheet: $activeSheet,
+                    searchFocused: $searchFocused, scrollAnchor: scrollAnchor)
             } else {
                 CaptureView(
-                    openClipID: $openClipID, linkedClip: linkedClip, draft: $draft,
-                    activeSheet: $activeSheet, searchFocused: $searchFocused,
-                    scrollAnchor: scrollAnchor)
+                    openClipID: openClipID, session: session, activeSheet: $activeSheet,
+                    searchFocused: $searchFocused, scrollAnchor: scrollAnchor)
             }
         }
-        .onChange(of: openClipID) { _, id in
-            draft = ClipDraft()
-            if linkedClip?.id != id { linkedClip = nil }
+        .fullScreenCover(
+            item: Binding(get: { session?.fullImage }, set: { session?.fullImage = $0 })
+        ) { item in
+            FullScreenImageView(item: item).environment(model)
         }
         // Hardware-keyboard shortcuts: ⌘F focus search, ⌘⏎ copy the open clip,
         // ⌘1–9 copy the Nth recent clip. ↑↓ row navigation comes free from the
@@ -48,10 +53,18 @@ struct AdaptiveRootView: View {
                 activeSheet = .peek(clip)
             } else {
                 activeSheet = nil
-                linkedClip = isSplit ? nil : clip
-                openClipID = clip.id
+                open(clip.id, linked: isSplit ? nil : clip)
             }
         }
+    }
+
+    private func open(_ id: UUID?, linked: ClipItem? = nil) {
+        guard id != session?.clipID else {
+            if let linked { session?.linkedClip = linked }
+            return
+        }
+        session?.isHeld = false
+        session = id.map { OpenClipSession(clipID: $0, linkedClip: linked, isHeld: true) }
     }
 
     /// Invisible buttons whose only job is to carry `.keyboardShortcut`s for a
@@ -73,11 +86,11 @@ struct AdaptiveRootView: View {
     }
 
     private func copyOpenClip() {
-        guard let openClipID else { return }
-        let linked = linkedClip.flatMap { $0.id == openClipID ? $0 : nil }
-        guard let item = model.visibleClips.first(where: { $0.id == openClipID }) ?? linked
+        guard let session,
+            let item = model.visibleClips.first(where: { $0.id == session.clipID })
+                ?? session.linkedClip
         else { return }
-        Task { await model.copyToPasteboard(item) }
+        Task { await model.copyToPasteboard(session.current(item)) }
     }
 
     /// Copy the Nth clip in the visible history (⌘1–9). Beside the detail it is
@@ -85,7 +98,7 @@ struct AdaptiveRootView: View {
     private func copyClip(at index: Int) {
         let clips = model.visibleClips
         guard clips.indices.contains(index) else { return }
-        if isSplit { openClipID = clips[index].id }
+        if isSplit { open(clips[index].id) }
         Task { await model.copyToPasteboard(clips[index]) }
     }
 }

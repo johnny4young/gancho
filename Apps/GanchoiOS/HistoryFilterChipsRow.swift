@@ -7,11 +7,13 @@ import SwiftUI
 /// remove it, or Clear filters to remove both. The board stays as it is.
 struct HistoryFilterChipsRow: View {
     @Environment(IOSAppModel.self) private var model
+    /// The split view's sidebar already names the other filters.
+    var onlyKind = false
 
     private var chips: [HistoryFilterChip] {
         HistoryFilterChip.chips(
-            kind: model.kindFilter, group: model.kindGroup,
-            appBundleID: model.selectedSourceAppBundleID)
+            kind: model.kindFilter, group: onlyKind ? .all : model.kindGroup,
+            appBundleID: onlyKind ? nil : model.selectedSourceAppBundleID)
     }
 
     var body: some View {
@@ -38,28 +40,32 @@ struct HistoryFilterChipsRow: View {
                         .accessibilityLabel(Text("Remove \(name(chip)) filter"))
                         .accessibilityIdentifier(identifier(chip))
                     }
-                    Button {
-                        model.kindFilter = nil
-                        model.kindGroup = .all
-                        model.selectedSourceAppBundleID = nil
-                    } label: {
-                        Text("Clear filters")
-                            .font(.subheadline.weight(.medium))
-                            .foregroundStyle(.secondary)
-                            .padding(.horizontal, GanchoTokens.Spacing.sm)
-                            .padding(.vertical, GanchoTokens.Spacing.xs)
-                            .background(.quaternary, in: Capsule())
-                            .frame(minHeight: GanchoTokens.HitTarget.touch)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("filter-clear")
+                    if !onlyKind { clearButton }
                 }
                 .padding(.horizontal, GanchoTokens.Spacing.md)
             }
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("filter-chips")
         }
+    }
+
+    private var clearButton: some View {
+        Button {
+            model.kindFilter = nil
+            model.kindGroup = .all
+            model.selectedSourceAppBundleID = nil
+        } label: {
+            Text("Clear filters")
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, GanchoTokens.Spacing.sm)
+                .padding(.vertical, GanchoTokens.Spacing.xs)
+                .background(.quaternary, in: Capsule())
+                .frame(minHeight: GanchoTokens.HitTarget.touch)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("filter-clear")
     }
 
     private func remove(_ chip: HistoryFilterChip) {

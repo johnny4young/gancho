@@ -78,13 +78,13 @@ struct ClipDetailView: View {
     @Environment(IOSAppModel.self) var model
     @Environment(\.dismiss) var dismiss
     let item: ClipItem
+    @State var session: OpenClipSession
+    /// The root's sheet, which outlives this view; nil where there is none.
+    var hostSheet: Binding<CaptureSheet?>?
     /// Shows ⌘⏎ on Copy where a hardware keyboard can press it.
     var showsCopyShortcut = false
     /// The hero lifts into another app; only the iPad has one beside Gancho.
     var allowsDragOut = false
-    /// Where the unsaved edit lives when it must outlive this view.
-    var sharedDraft: Binding<ClipDraft>?
-    @State private var ownDraft = ClipDraft()
     /// Closes a peek; the bar shows Done only when set.
     var onDone: (() -> Void)?
     @State var fullText = ""
@@ -128,9 +128,6 @@ struct ClipDetailView: View {
     @State var revealed = false
     /// Unified sheet slot for board move and multi-finding "Not a secret".
     @State var activeSheet: DetailSheet?
-    /// Whether the tapped image is open full-screen for pinch-zoom (screenshots
-    /// are often small text the 340pt preview can't make legible).
-    @State var showFullImage = false
     /// The board auto-board thinks this clip belongs to (a suggestion, never
     /// auto-filed); nil until computed or once accepted/dismissed.
     @State var suggestedBoard: Pinboard?
@@ -142,8 +139,6 @@ struct ClipDetailView: View {
     @State var ocrRevealed: Set<Int> = []
     @State var ocrCopiedLine: Int?
     @State var ocrLinks: [Int: URL] = [:]
-    /// Live replacement after "Not a secret" or "Mark as secret".
-    @State var updatedItem: ClipItem?
     @State var pendingNotSecretDialog: IOSAppModel.PendingNotSecret?
     /// A dialog that waits for the checklist sheet to finish closing.
     @State var queuedNotSecretDialog: IOSAppModel.PendingNotSecret?
@@ -152,10 +147,7 @@ struct ClipDetailView: View {
     @State var notSecretNotice: LocalizedStringKey?
 
     /// The locally updated copy until the caller passes a newer item.
-    var activeItem: ClipItem {
-        guard let updatedItem, updatedItem.updatedAt >= item.updatedAt else { return item }
-        return updatedItem
-    }
+    var activeItem: ClipItem { session.current(item) }
 
     /// Text-like clips (not image / file / colour) — what snippets, Smart Paste
     /// and most dev actions apply to.
@@ -175,8 +167,6 @@ struct ClipDetailView: View {
     var canSmartPaste: Bool {
         model.smartPasteAvailable && hasLoadedFullText && !requiresMasking && isTextLike
     }
-
-    var draft: Binding<ClipDraft> { sharedDraft ?? $ownDraft }
 
     /// The boards this clip currently belongs to — shown as chips in the peek.
     var currentBoards: [Pinboard] {
@@ -242,11 +232,12 @@ struct ClipDetailView: View {
                     })
             }
         }
-        .fullScreenCover(isPresented: $showFullImage) {
+        // The root presents it for a clip it holds.
+        .fullScreenCover(item: session.isHeld ? .constant(nil) : $session.fullImage) { item in
             FullScreenImageView(item: item).environment(model)
         }
-        .onChange(of: activeSheet?.id) { oldID, newID in
-            if oldID == DetailSheet.move.id, newID == nil {
+        .onChange(of: activeSheet?.id ?? hostSheet?.wrappedValue?.id) { _, newID in
+            if newID == nil {
                 Task { boardIDs = await model.boardMembership(for: item) }
             }
         }
@@ -257,7 +248,9 @@ struct ClipDetailView: View {
         }
         .onDisappear {
             translationTask?.cancel()
-            if !showFullImage, activeSheet == nil { model.endImageText(for: item.id) }
+            if !session.isHeld, session.fullImage == nil, activeSheet == nil {
+                model.endImageText(for: item.id)
+            }
         }
         .task(id: item.id) { model.readImageText(item) }
         .onChange(of: model.manualOCR.requestID) { _, _ in
@@ -266,6 +259,9 @@ struct ClipDetailView: View {
         }
         .onChange(of: model.manualOCR.state, initial: true) { _, state in
             ocrLinks = state == .ready ? ImageTextLineStyle.links(in: model.manualOCR.lines) : [:]
+        }
+        .onChange(of: session.savedText) { _, text in
+            if let text { editableTextBinding.wrappedValue = text }
         }
         .onChange(of: fullText) { _, _ in
             translationTargets = []
@@ -279,7 +275,6 @@ struct ClipDetailView: View {
         // Call sites also reset identity with `.id(item.id)`; this keeps a
         // revealed secret or a draft from carrying over if one ever doesn't.
         .onChange(of: item.id) { _, _ in
-            updatedItem = nil
             detectedSecretSummary = nil
             pendingNotSecretDialog = nil
             queuedNotSecretDialog = nil
@@ -300,7 +295,8 @@ struct ClipDetailView: View {
         }
         .task(
             id: ContentRequest(
-                clipID: activeItem.id, revealed: revealed, isSensitive: activeItem.isSensitive)
+                clipID: activeItem.id, revealed: revealed, isSensitive: activeItem.isSensitive,
+                savedText: session.savedText)
         ) {
             let store = model.store
             let payload = await ClipPreviewLoader().load(
@@ -351,23 +347,28 @@ struct ClipDetailView: View {
     private var detailList: some View {
         List {
             if colorValue == nil { provenanceRow }
-            ClipTitleEditor(
-                title: activeItem.title, draft: draft[title: item.id], prominent: true
-            ) { title in
-                await model.updateClipTitle(activeItem, title: title)
+            ClipTitleEditor(title: activeItem.title, session: session, prominent: true) {
+                [session] title in
+                let saved = await model.updateClipTitle(activeItem, title: title)
+                if saved { await refreshItem(in: session) }
+                return saved
             }
             .id(item.id)
             if let colorValue { colorFormats(colorValue) }
-            if let linkParts, !editingLink, draft.wrappedValue[content: item.id] == nil {
+            if let linkParts, !editingLink, session.content.draft == nil {
                 linkHero(linkParts)
             } else if colorValue != nil {
                 // The hero and the format rows already show the value.
             } else if editableText != nil {
                 ClipTextEditor(
-                    text: editableTextBinding, draft: draft[content: item.id], kind: activeItem.kind
-                ) { text in
+                    text: editableTextBinding, session: session, kind: activeItem.kind
+                ) { [session] text in
                     let saved = await model.updateClipText(activeItem, text: text)
-                    if saved { editingLink = false }
+                    if saved {
+                        await refreshItem(in: session)
+                        session.savedText = text
+                        editingLink = false
+                    }
                     return saved
                 }
                 .id(item.id)
@@ -502,12 +503,20 @@ struct ClipDetailView: View {
         }
     }
 
+    /// The caller's copy may be a snapshot, so a saved change is read back.
+    private func refreshItem(in session: OpenClipSession) async {
+        if let saved = try? await model.store.item(id: item.id) { session.updatedItem = saved }
+    }
+
     func markClipAsSecret() {
+        // This view may be gone when the write ends; its session is not.
+        let session = session
         Task { @MainActor in
             if let updated = await model.markSecret(activeItem) {
-                updatedItem = updated
+                session.updatedItem = updated
                 editableText = nil
-                draft.wrappedValue[content: item.id] = nil
+                session.content = OpenClipSession.Edit()
+                session.savedText = nil
                 editingLink = false
                 showsRawMarkdown = false
                 revealed = false
@@ -518,10 +527,11 @@ struct ClipDetailView: View {
     }
 }
 
-/// What the detail's content load depends on: a new clip, a reveal toggle, or
-/// demotion out of sensitivity.
+/// What the detail's content load depends on: a new clip, a reveal toggle,
+/// demotion out of sensitivity, or a save another layout started.
 private struct ContentRequest: Hashable {
     let clipID: UUID
     let revealed: Bool
     let isSensitive: Bool
+    let savedText: String?
 }

@@ -41,7 +41,7 @@ extension ClipDetailView {
                 .background(GanchoTokens.Palette.controlFill.ignoresSafeArea(edges: .top))
                 .contentShape(Rectangle())
                 .clipDragSource(activeItem, model: model, enabled: allowsDragOut)
-                .onTapGesture { showFullImage = true }
+                .onTapGesture { session.fullImage = item }
                 .accessibilityAddTraits(.isButton)
                 .accessibilityHint(Text("Open full screen to zoom"))
         }

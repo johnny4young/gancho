@@ -1,4 +1,5 @@
 import ClipboardCore
+import GanchoAppCore
 import GanchoDesign
 import GanchoKit
 import SwiftUI
@@ -124,7 +125,9 @@ private struct CaptureSheetContent: View {
             // drag-to-dismiss isn't discoverable. The row resolves live so a
             // pin or an edit shows without reopening the peek.
             NavigationStack {
-                ClipDetailView(item: model.liveClip(clip), onDone: close)
+                ClipDetailView(
+                    item: model.liveClip(clip), session: OpenClipSession(clipID: clip.id),
+                    onDone: close)
             }
         case .move(let clip): MoveToBoardSheet(item: clip)
         case .pro:

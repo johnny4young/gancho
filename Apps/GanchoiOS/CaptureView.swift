@@ -11,10 +11,7 @@ import WidgetKit
 struct CaptureView: View {
     @Environment(IOSAppModel.self) var model
     @Binding var openClipID: UUID?
-    /// A deep-linked clip, so the pushed detail survives a list refresh that no
-    /// longer contains it.
-    let linkedClip: ClipItem?
-    @Binding var draft: ClipDraft
+    let session: OpenClipSession?
     /// One sheet at a time; see `CaptureShell`.
     @Binding var activeSheet: CaptureSheet?
     var searchFocused: FocusState<Bool>.Binding
@@ -71,7 +68,11 @@ struct CaptureView: View {
                         UIDevice.current.userInterfaceIdiom == .pad ? .inline : .automatic
                     )
                     .navigationDestination(for: UUID.self) { id in
-                        ClipDetailDestination(id: id, fallback: linkedClip, draft: $draft)
+                        ClipDetailDestination(
+                            session: session ?? OpenClipSession(clipID: id),
+                            activeSheet: $activeSheet
+                        )
+                        .id(id)
                     }
                     .toolbar {
                         CaptureToolbar(layout: .compact, model: model, activeSheet: $activeSheet)
@@ -449,13 +450,15 @@ struct CaptureView: View {
 /// deep-linked snapshot when the current list doesn't hold it.
 private struct ClipDetailDestination: View {
     @Environment(IOSAppModel.self) private var model
-    let id: UUID
-    let fallback: ClipItem?
-    @Binding var draft: ClipDraft
+    /// Kept as first passed, so the clip stays drawn while it is popped.
+    @State var session: OpenClipSession
+    @Binding var activeSheet: CaptureSheet?
 
     var body: some View {
-        if let item = model.captures.first(where: { $0.id == id }) ?? fallback {
-            ClipDetailView(item: item, sharedDraft: $draft)
+        if let item = model.captures.first(where: { $0.id == session.clipID })
+            ?? session.linkedClip
+        {
+            ClipDetailView(item: item, session: session, hostSheet: $activeSheet)
         } else {
             ContentUnavailableView("This clip is no longer available", systemImage: "tray")
         }

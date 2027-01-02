@@ -3,15 +3,13 @@ import GanchoDesign
 import GanchoKit
 import SwiftUI
 
-/// The regular-width layout: boards, types and apps in the sidebar with the
+/// The layout for a regular size: boards, types and apps in the sidebar with the
 /// pasteboard docked under them, history in the content column, the clip's
 /// detail on the right. The same model and shell the compact stack drives.
 struct IPadSplitView: View {
     @Environment(IOSAppModel.self) private var model
     @Binding var selectedID: UUID?
-    /// A clip opened from a link at a compact width; shown until the list changes.
-    @Binding var linkedClip: ClipItem?
-    @Binding var draft: ClipDraft
+    let session: OpenClipSession?
     @Binding var activeSheet: CaptureSheet?
     var searchFocused: FocusState<Bool>.Binding
     let scrollAnchor: HistoryScrollAnchor
@@ -28,6 +26,12 @@ struct IPadSplitView: View {
                 SyncStatusSection()
                 // The docked card's status moves here with its Paste control.
                 if !sidebarVisible { PasteboardSection() }
+                // The sidebar has no row for a single kind picked in the stack.
+                if model.kindFilter != nil {
+                    HistoryFilterChipsRow(onlyKind: true)
+                        .listRowInsets(EdgeInsets())
+                        .listRowSeparator(.hidden)
+                }
                 historyRows
             }
             .overlay {
@@ -50,7 +54,7 @@ struct IPadSplitView: View {
             // longer in it so the detail pane's empty state is intentional,
             // not a ghost of a filtered-out clip.
             .onChange(of: model.visibleClips) { _, clips in
-                guard let id = selectedID, linkedClip?.id != id else { return }
+                guard let id = selectedID, session?.linkedClip == nil else { return }
                 if !clips.contains(where: { $0.id == id }) { selectedID = nil }
             }
             .onChange(of: model.undoableDeletion) { _, deletion in
@@ -76,12 +80,12 @@ struct IPadSplitView: View {
             }
             .refreshable { await model.forceSync() }
         } detail: {
-            if let item = openClip {
+            if let session, let item = openClip {
                 // The id gives every clip fresh detail state: a revealed secret
                 // or a draft must never carry over to the next selection.
                 ClipDetailView(
-                    item: item, showsCopyShortcut: keyboard.isConnected, allowsDragOut: true,
-                    sharedDraft: $draft
+                    item: item, session: session, hostSheet: $activeSheet,
+                    showsCopyShortcut: keyboard.isConnected, allowsDragOut: true
                 )
                 .id(item.id)
             } else {
@@ -97,12 +101,12 @@ struct IPadSplitView: View {
 
     private var openClip: ClipItem? {
         model.visibleClips.first { $0.id == selectedID }
-            ?? linkedClip.flatMap { $0.id == selectedID ? model.liveClip($0) : nil }
+            ?? session?.linkedClip.map(model.liveClip)
     }
 
     /// The list decides again what stays open, a linked clip included.
     private func filterChanged() {
-        linkedClip = nil
+        session?.linkedClip = nil
         if openClip == nil { selectedID = nil }
         Task { await model.search() }
     }

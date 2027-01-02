@@ -1,3 +1,4 @@
+import GanchoAppCore
 import GanchoDesign
 import SwiftUI
 
@@ -6,28 +7,15 @@ import SwiftUI
 /// durable title. `prominent` shows the title as the detail's heading, with
 /// no section label, and edits it in place.
 struct ClipTitleEditor: View {
-    let onSave: @MainActor (String) async -> Bool
+    let title: String
+    let session: OpenClipSession
     var prominent = false
-    /// Non-nil while editing. The caller keeps it, so it outlives this view.
-    @Binding var draft: String?
+    let onSave: @MainActor (String) async -> Bool
 
-    @State private var presentedTitle: String
-    @State private var isSaving = false
-    @State private var saveFailed = false
-
-    init(
-        title: String, draft: Binding<String?>, prominent: Bool = false,
-        onSave: @escaping @MainActor (String) async -> Bool
-    ) {
-        self.onSave = onSave
-        self.prominent = prominent
-        _presentedTitle = State(initialValue: title)
-        _draft = draft
-    }
-
-    private var isEditing: Bool { draft != nil }
+    private var edit: OpenClipSession.Edit { session.title }
+    private var isEditing: Bool { edit.draft != nil }
     private var draftText: Binding<String> {
-        Binding(get: { draft ?? "" }, set: { if draft != nil { draft = $0 } })
+        Binding(get: { edit.draft ?? "" }, set: { if isEditing { session.title.draft = $0 } })
     }
 
     var body: some View {
@@ -47,19 +35,19 @@ struct ClipTitleEditor: View {
                 .accessibilityIdentifier("detail-title-field")
             HStack {
                 Button("Cancel") { cancel() }
-                    .disabled(isSaving)
+                    .disabled(edit.isSaving)
                     .accessibilityIdentifier("detail-cancel-title")
                 Spacer()
                 Button("Save") { save() }
                     .ganchoButtonStyle(.secondary)
-                    .disabled(isSaving)
+                    .disabled(edit.isSaving)
                     .accessibilityIdentifier("detail-save-title")
             }
         } else {
             HStack {
-                Text(presentedTitle.isEmpty ? String(localized: "Untitled") : presentedTitle)
+                Text(title.isEmpty ? String(localized: "Untitled") : title)
                     .foregroundStyle(
-                        presentedTitle.isEmpty
+                        title.isEmpty
                             ? AnyShapeStyle(.secondary) : AnyShapeStyle(.primary)
                     )
                     .font(
@@ -69,8 +57,8 @@ struct ClipTitleEditor: View {
                     .accessibilityIdentifier("detail-title")
                 if !prominent { Spacer() }
                 Button {
-                    saveFailed = false
-                    draft = presentedTitle
+                    session.title = OpenClipSession.Edit()
+                    session.title.draft = title
                 } label: {
                     if prominent {
                         Image(systemName: "pencil")
@@ -83,7 +71,7 @@ struct ClipTitleEditor: View {
                 if prominent { Spacer(minLength: 0) }
             }
         }
-        if saveFailed {
+        if edit.saveFailed {
             Text("Couldn’t save the title.")
                 .font(.caption)
                 .foregroundStyle(GanchoTokens.Palette.danger)
@@ -91,23 +79,10 @@ struct ClipTitleEditor: View {
     }
 
     private func save() {
-        guard !isSaving, let pending = draft else { return }
-        isSaving = true
-        saveFailed = false
-        Task {
-            let saved = await onSave(pending)
-            isSaving = false
-            guard saved else {
-                saveFailed = true
-                return
-            }
-            presentedTitle = pending.trimmingCharacters(in: .whitespacesAndNewlines)
-            draft = nil
-        }
+        Task { await session.save(\.title, write: onSave) }
     }
 
     private func cancel() {
-        saveFailed = false
-        draft = nil
+        session.title = OpenClipSession.Edit()
     }
 }

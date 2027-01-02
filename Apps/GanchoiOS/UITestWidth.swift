@@ -3,7 +3,7 @@
     import UIKit
 
     /// `-ui-test-width-follows-orientation`: portrait is compact and landscape
-    /// regular on any simulator, so one rotation stands in for a fold or a
+    /// regular, both tall, on any simulator, so one rotation stands in for a fold or a
     /// window resize, which XCUITest cannot drive.
     struct UITestWidthFollowsOrientation: ViewModifier {
         private let isActive = ProcessInfo.processInfo.arguments.contains(
@@ -19,6 +19,7 @@
                 let isLandscape = scene.effectiveGeometry.interfaceOrientation.isLandscape
                 for window in scene.windows {
                     window.traitOverrides.horizontalSizeClass = isLandscape ? .regular : .compact
+                    window.traitOverrides.verticalSizeClass = .regular
                 }
             }
         }

@@ -1,14 +1,14 @@
 import XCTest
 
-/// A fold, a rotation or a window resize swaps the compact home and the split
-/// view under whatever the user is doing. A DEBUG-only hook makes landscape a
-/// regular width on every simulator, so a rotation stands in for all three.
+/// A fold or a window resize swaps the compact home and the split view under
+/// whatever the user is doing. A DEBUG-only hook makes landscape a regular size
+/// on every simulator, so a rotation stands in for both.
 final class WidthChangeUITests: XCTestCase {
     @MainActor
     func testAnUnsavedEditSurvivesEveryWidthChange() throws {
         let app = try launch(.landscapeLeft)
         defer { finish(app) }
-        row("example.com", in: app).tap()
+        row("greeting", in: app).tap()
         let draft = try editTitle(appending: "draft", in: app)
 
         for orientation in [UIDeviceOrientation.portrait, .landscapeLeft] {
@@ -23,7 +23,9 @@ final class WidthChangeUITests: XCTestCase {
     func testAnOpenSheetAndItsEditSurviveAWidthChange() throws {
         let app = try launch(.portrait)
         defer { finish(app) }
-        row("example.com", in: app).tap()
+        let link = row("example.com", in: app)
+        try link.requireAppearance(within: 10, "the link must load")
+        link.tap()
         let draft = try editTitle(appending: "peek", in: app)
 
         try rotate(app, to: .landscapeLeft)
@@ -32,6 +34,58 @@ final class WidthChangeUITests: XCTestCase {
         XCTAssertEqual(fields.count, 1, "the clip is open once")
         XCTAssertEqual(fields.firstMatch.value as? String, draft)
         XCTAssertTrue(app.buttons["Done"].firstMatch.exists)
+    }
+
+    @MainActor
+    func testAPhoneInLandscapeKeepsTheStack() throws {
+        try XCTSkipIf(UIDevice.current.userInterfaceIdiom == .pad, "iPhone only")
+        let app = try launch(.portrait, widthFollowsOrientation: false)
+        defer { finish(app) }
+        XCUIDevice.shared.orientation = .landscapeLeft
+        XCTAssertFalse(app.navigationBars["History"].firstMatch.appears(within: 3))
+        try row("greeting", in: app).requireAppearance(within: 5, "the stack keeps its list")
+    }
+
+    @MainActor
+    func testAFullScreenImageAndItsTextSurviveAWidthChange() throws {
+        let app = try launch(.landscapeLeft, extra: ["-seed-image-text"])
+        defer { finish(app) }
+        // An image row reads its format, not its title.
+        let image = row("PNG", in: app)
+        try image.requireAppearance(within: 10, "the seeded image must load")
+        image.tap()
+        let region = app.descendants(matching: .any)["detail-ocr-region-1"].firstMatch
+        try region.requireAppearance(within: 60, "the image's text is read")
+
+        // Beside the text, where no line takes the tap.
+        region.coordinate(withNormalizedOffset: CGVector(dx: 2.2, dy: 0.5)).tap()
+        let done = app.buttons["Done"].firstMatch
+        try done.requireAppearance(within: 5, "the image opens full screen")
+        XCUIDevice.shared.orientation = .portrait
+        try done.requireHittable(within: 5, "the image stays full screen")
+        done.tap()
+        XCTAssertTrue(region.appears(within: 30), "the clip is still open behind it")
+
+        try rotate(app, to: .landscapeLeft)
+        XCTAssertTrue(region.appears(within: 30), "its text stays")
+    }
+
+    /// The sidebar lists type groups, not single kinds.
+    @MainActor
+    func testAKindPickedInTheStackCanBeClearedInTheSplitView() throws {
+        let app = try launch(.portrait)
+        defer { finish(app) }
+        app.descendants(matching: .any)["history-filter-menu"].firstMatch.tap()
+        let code = app.buttons.matching(NSPredicate(format: "label ==[c] 'code'")).firstMatch
+        try code.requireAppearance(within: 5, "the menu lists the kinds")
+        code.tap()
+        XCTAssertTrue(row("onboarding", in: app).waitForNonexistence(timeout: 5))
+
+        try rotate(app, to: .landscapeLeft)
+        let chip = app.buttons["filter-chip-kind"].firstMatch
+        try chip.requireHittable(within: 5, "an active filter is never hidden")
+        chip.tap()
+        XCTAssertTrue(row("onboarding", in: app).appears(within: 5))
     }
 
     /// The sidebar's filters have no row at a compact width, so they show there
@@ -48,7 +102,7 @@ final class WidthChangeUITests: XCTestCase {
         if !code.appears(within: 2), showSidebar.exists { showSidebar.tap() }
         try code.requireHittable(within: 5, "the sidebar lists the type groups")
         code.tap()
-        XCTAssertTrue(row("example.com", in: app).waitForNonexistence(timeout: 5))
+        XCTAssertTrue(row("onboarding", in: app).waitForNonexistence(timeout: 5))
 
         try rotate(app, to: .portrait)
         XCTAssertTrue(row("greeting", in: app).appears(within: 5), "history stays in reach")
@@ -135,16 +189,19 @@ final class WidthChangeUITests: XCTestCase {
 
     @MainActor
     private func launch(
-        _ orientation: UIDeviceOrientation, extra: [String] = []
+        _ orientation: UIDeviceOrientation, extra: [String] = [],
+        widthFollowsOrientation: Bool = true
     ) throws -> XCUIApplication {
         XCUIDevice.shared.orientation = orientation
         let app = XCUIApplication()
         app.launchArguments =
             [
                 "-skip-welcome-on-launch", "-use-temp-durable-store", "-seed-home-v4",
-                "-ui-test-pasteboard-hints", "link", "-ui-test-width-follows-orientation",
-                "-AppleLanguages", "(en)"
+                "-ui-test-pasteboard-hints", "link", "-AppleLanguages", "(en)"
             ] + extra
+        if widthFollowsOrientation {
+            app.launchArguments.append("-ui-test-width-follows-orientation")
+        }
         app.launch()
         try row("greeting", in: app).requireAppearance(within: 10, "the seeded clips must load")
         return app
