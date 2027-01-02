@@ -48,7 +48,8 @@ public struct ClipboardQA: Sendable {
         if clips.isEmpty {
             // Filtered in the query: six better-ranked protected clips would use up the limit.
             let query = ClipSearchQuery(
-                text: trimmed, kinds: ClipContentKind.unmaskedKinds, excludesSensitive: true)
+                text: trimmed, kinds: ClipContentKind.unmaskedKinds, excludesSensitive: true,
+                wordMatching: .starts)
             clips = ((try? await store.search(query, limit: 6)) ?? [])
                 .filter { !$0.isSensitive && !excluded.contains($0.id) }
         }

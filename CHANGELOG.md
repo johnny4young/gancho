@@ -23,6 +23,12 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Search finds text inside a word** (macOS, iOS, `gancho` CLI, MCP): in Fuzzy,
+  `state` now also finds `useState`, and `渋谷` finds an address that contains it.
+  These clips come after the ones Gancho already found (the Library still sorts by
+  date), and only from the newest 10,000 in your history. Sensitive and masked
+  clips never match this way, and the iOS keyboard and Ask your clipboard search
+  as before.
 - **Lighter panel typography, warm search highlights, and redesigned popovers**
   (macOS): lowers overly heavy Geist font weights across rows, peek titles,
   metadata, and actions; highlights search matches with a soft warm wash

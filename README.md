@@ -178,8 +178,9 @@ stay in reusable modules.
   device-aware dedup, and always-available JSON/CSV export.
 - FTS5 full-text search (exact / fuzzy / regex; filters by kind, source app,
   date) with dedicated short-prefix indexes so fuzzy recall stays responsive
-  while typing. The 100k-item performance harness measures cold startup and
-  reproducible warm rounds separately.
+  while typing. When a fuzzy page has room left, recent clips that hold the text
+  inside a word follow the ranked ones. The 100k-item performance harness
+  measures cold startup and reproducible warm rounds separately.
 - A 512-dimension on-device embedding index used by Ask your clipboard and
   auto-board suggestions. Main history search remains FTS5 exact/fuzzy/regex.
 

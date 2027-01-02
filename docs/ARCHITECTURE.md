@@ -406,6 +406,12 @@ Store shape:
   encrypted in iCloud via `encryptedValues` on sync; the local database is
   whole-database encrypted with SQLCipher (see "Encryption at rest" below).
 - FTS5 tables for searchable text, titles, tags, and snippet bodies.
+  The index only finds word beginnings, so a fuzzy page with room left is filled
+  by a scan of recent clips that applies the same filters and skips sensitive and
+  masked clips. The scan considers the newest 10,000 clips of the history, before
+  filtering, and reads at most 2,000 of them or 1 MB of text. Callers that rerank
+  or merge results ask for the two groups apart (`ClipSearchQuery.WordMatching`),
+  so a mid-word match never goes above a ranked one.
 - embedding tables for on-device semantic retrieval.
 - a `clip_board` junction plus board metadata and board tombstones.
 - `clip_app_stats`: local-only UTC-day integer aggregates for the 13-month,
