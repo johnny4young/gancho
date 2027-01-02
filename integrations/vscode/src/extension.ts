@@ -1,6 +1,6 @@
-import { execFile } from "node:child_process";
 import * as path from "node:path";
 import * as vscode from "vscode";
+import { runGancho } from "./cli";
 
 /// Where to send a developer who doesn't have Gancho yet — the funnel.
 const DOWNLOAD_URL = "https://gancho.app";
@@ -34,31 +34,14 @@ async function saveSelection(): Promise<void> {
 
   const language = document.languageId;
   const title = document.isUntitled ? "Snippet" : path.basename(document.fileName);
-  const encoded = Buffer.from(text, "utf8").toString("base64");
   const cliPath = vscode.workspace.getConfiguration("gancho").get<string>("path", "gancho");
 
   try {
-    await runGancho(cliPath, [
-      "save",
-      "--title",
-      title,
-      "--language",
-      language,
-      "--content-base64",
-      encoded,
-    ]);
+    await runGancho(cliPath, ["save", "--title", title, "--language", language], text);
     void vscode.window.showInformationMessage(`Saved “${title}” to your Gancho Library.`);
   } catch (error) {
     handleError(error);
   }
-}
-
-/// Runs the CLI with an args array (no shell → no injection from file paths
-/// or selection contents).
-function runGancho(cliPath: string, args: string[]): Promise<void> {
-  return new Promise((resolve, reject) => {
-    execFile(cliPath, args, (error) => (error ? reject(error) : resolve()));
-  });
 }
 
 function handleError(error: unknown): void {

@@ -66,4 +66,23 @@ struct RuleClassifierTests {
     func emptyIsText() {
         #expect(classifier.classify("   ") == .text)
     }
+
+    @Test("Classifies JWTs obfuscated with invisible, combining, or filler scalars")
+    func detectsObfuscatedJWT() {
+        let scalars: [Unicode.Scalar] = [
+            "\u{200B}", "\u{200D}", "\u{FE0F}", "\u{0301}",
+            "\u{0600}", "\u{FEFF}", "\u{00AD}", "\u{3164}"
+        ]
+        for scalar in scalars {
+            let obfuscated =
+                "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9"
+                + ".\(scalar)eyJzdWIiOiIxMjMifQ.c2lnbmF0dXJl"
+            #expect(
+                classifier.classify(obfuscated) == .jwt,
+                "failed for U+\(String(scalar.value, radix: 16))")
+        }
+        #expect(classifier.classify("\u{FEFF} \(sampleJWT)") == .jwt)
+        #expect(classifier.classify("\(sampleJWT) \u{200B}") == .jwt)
+        #expect(classifier.classify("👨‍👩‍👧‍👦 cafe\u{0301} note") == .text)
+    }
 }

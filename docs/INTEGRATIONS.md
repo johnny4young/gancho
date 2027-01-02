@@ -163,8 +163,8 @@ as missing by every MCP read. See [docs/SELECTED-CONTEXT.md](SELECTED-CONTEXT.md
 
 At `integrations/vscode/` (TypeScript; not an Xcode target). Adds the
 **“Gancho: Save Selection”** command: it takes the current selection (or the
-whole document) plus its `languageId`, base64-encodes it, and runs
-`gancho save`. If the CLI isn't on `PATH`, it offers a **Download Gancho** link
+whole document) plus its `languageId` and pipes it to `gancho save` on stdin,
+so the text never shows in the process list. If the CLI isn't on `PATH`, it offers a **Download Gancho** link
 instead of failing. The language is always sent, so
 [Literal text](SNIPPETS.md#literal-text-mode) starts on; turn it off in the
 Library to fill `{fields}`.

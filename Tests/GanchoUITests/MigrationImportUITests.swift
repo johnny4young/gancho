@@ -49,6 +49,7 @@ final class MigrationImportUITests: XCTestCase {
         XCTAssertTrue(
             app.buttons["migration-select-maccy"].firstMatch.appears(within: 3),
             "Cancel must discard the in-memory plan and return to source choice")
+        assertInsideSheet(app.sheets.firstMatch.buttons["Done"].firstMatch, in: app)
     }
 
     @MainActor
@@ -83,6 +84,7 @@ final class MigrationImportUITests: XCTestCase {
         let confirm = app.buttons["migration-confirm"].firstMatch
         XCTAssertTrue(confirm.appears(within: 3))
         XCTAssertTrue(confirm.isEnabled, "Free-tier pin notice must stay non-blocking")
+        assertInsideSheet(confirm, in: app)
     }
 
     @MainActor
@@ -109,6 +111,7 @@ final class MigrationImportUITests: XCTestCase {
                 "-open-deep-link-on-launch", "gancho://settings",
                 "-force-ephemeral-store",
                 "-force-capture-active",
+                "-ui-test-paste-sink", "copy-only",
                 "-disable-screen-share-auto-pause",
                 "-show-migration-importer",
                 seedArgument,
@@ -130,6 +133,15 @@ final class MigrationImportUITests: XCTestCase {
         app.activate()
         XCTAssertTrue(app.wait(for: .runningForeground, timeout: 5))
         return app
+    }
+
+    /// A sheet shorter than its content centres it and cuts off both ends.
+    @MainActor
+    private func assertInsideSheet(_ button: XCUIElement, in app: XCUIApplication) {
+        XCTAssertTrue(button.appears(within: 3))
+        XCTAssertGreaterThanOrEqual(
+            app.sheets.firstMatch.frame.maxY - button.frame.maxY, 8,
+            "The import sheet cuts off its footer")
     }
 
     @MainActor

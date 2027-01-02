@@ -56,9 +56,22 @@ and remains the final release for Intel Macs.
 
 ## Runtime evidence
 
-Compiling at the floor is necessary, not sufficient: CI and local gates run on
-macOS 26+, so the pre-26 `#available` branches above never execute there.
-Before the first release at this floor, smoke-test a signed build in macOS
+Compiling at the floor is necessary, not sufficient: pull request CI and local
+gates run on macOS 26+, so the pre-26 `#available` branches above never execute
+there. Two checks look for an app that does not open on macOS 15:
+
+- `scripts/check-macos-floor-links.py`, run by `scripts/qa-release.sh`, rejects
+  a bundle whose binaries need a newer macOS, link `FoundationModels` strongly,
+  or depend on a library that is not in the app.
+- `.github/workflows/macos-15-canary.yml` launches the packaged app on GitHub's
+  `macos-15` runner and waits for the welcome window. `release.yml` requires it
+  before publishing. That gate launches an unsigned build, so a failure caused
+  only by signing shows up in the `release_tag` run, which launches the
+  published DMG. GitHub starts failing `macos-15` jobs on November 1, 2027
+  (brownouts; the image is retired on November 29), and a release fails with
+  them, so replace the lane before then.
+
+The runner is the last macOS 15 release, so smoke-test a signed build in macOS
 15.0, 15.1 and 15.4 VMs on Apple Silicon: capture, paste-back, storage, the
 menu-bar agent, the panel and surfaces without glass, the 15.0–15.1 screen-OCR
 capture fallback, pasteboard access before 15.4, licensing, and a Sparkle

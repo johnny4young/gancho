@@ -95,6 +95,16 @@ and what is already in iCloud. A device that was syncing before the question
 existed keeps syncing and is asked whether to continue. The answer is stored per
 device: it does not sync and is not part of a settings export.
 
+On macOS, fresh installs default to a 30-day global retention window (existing
+installs keep their 1-year window or saved choice). iOS keeps the 1-year default
+because it has no history-limit setting. If a fresh Mac still has that untouched
+30-day default when iCloud sync is enabled, a backup or archived history is
+restored, or clips are imported from another clipboard manager, the app promotes
+its retention window to 1 year first so the first purge pass does not prune or
+tombstone older history. Importing a settings file that carries the untouched
+default keeps this device's own window. A window the user selected is not
+promoted.
+
 ## Sync record: encrypted vs plain, field by field
 
 `ClipRecordMapper` is the only code that knows the CloudKit record shape. The
@@ -142,12 +152,13 @@ already delivered to the provider cannot be recalled by the app.
 | Threat | Mitigation | Verified by |
 | --- | --- | --- |
 | Password-manager copies entering history | `org.nspasteboard` veto BEFORE any read + preloaded bundle denylist | unit tests (manager type shapes), opt-in real-pasteboard test |
-| Secrets copied by accident | on-device detector → masked stored preview + 10-min expiry (never syncs) | 28-pattern suite, `SyncLocalSecretsTests` |
-| Bare JWTs copied for inspection | classifier masks preview + 30-min default expiry while keeping Decode JWT usable; a clip classified as a JWT never syncs to iCloud, and exports leave it out by default | `ClipItemFactoryTests`, `SyncLocalSecretsTests`, `RecopyPolicyTests`, `OutboundPrivacyTests` |
+| Secrets copied by accident | on-device detector → masked stored preview + 10-min expiry (never syncs); on macOS, externally copied unflagged masked items (detected secrets, card numbers, and bare JWTs) are also cleared from `NSPasteboard.general` after 60 s if the pasteboard `changeCount` has not advanced (on by default, configurable in Settings › Privacy; turning off the setting cancels the pending clear, and so does marking a detected secret as not a secret, an action that bare JWTs, and card numbers while secret detection is off, do not offer; quitting Gancho does not wipe another app's copy) | 28-pattern suite, `SyncLocalSecretsTests`, `ExternalSecretAutoClearTests`, `ExternalSecretAutoClearPolicyTests` |
+| Bare JWTs copied for inspection | classifier masks preview + 30-min default expiry while keeping Decode JWT usable; a clip classified as a JWT never syncs to iCloud, and exports leave it out by default; on macOS, the same 60 s pasteboard auto-clear applies while the setting is enabled | `ClipItemFactoryTests`, `SyncLocalSecretsTests`, `RecopyPolicyTests`, `OutboundPrivacyTests`, `ExternalSecretAutoClearPolicyTests` |
 | Screen sharing exposing the panel | private mode + share auto-pause (no `NSWindow.sharingType` — breaks DisplayPort, Maccy #1136) | unit tests on the pause path |
 | The copy-time action HUD showing a copy on screen | off by default; never in Private Mode, while the screen is shared, or for a sensitive or masked clip; a one-time code is always shown masked; it shows only a color's value or a link's host | `CopyActionPolicyTests`, `CopyActionsUITests` |
 | The notch shelf reading a drag the user didn't drop | hover decides from the drag's type list only; content is read once, at the drop, and re-checked against the capture veto; no global event monitor; refused in Private Mode, while the screen is shared or with a denylisted app in front, re-checked before every save or copy; secrets never filed on a board, recognized secrets never copied | `NotchShelfTests`, `NotchShelfUITests` |
 | Content leaking into logs/crashes | NO logging APIs in engine modules; debug prints content-free | automated source sweep (`NoContentLoggingTests`) |
+| Shortcuts, Siri or a widget reading or changing saved clips on a locked iPhone | every iOS intent that returns, copies, pins or answers from clips declares `authenticationPolicy = .requiresLocalDeviceAuthentication`; only saving the current clipboard, switching the widget's board and Clear Sensitive Clips (a panic button that deletes and shows nothing) run while locked. The clip list that Siri or Shortcuts can offer before an intent runs asks for the same from iOS 27.3; earlier versions have no such setting | `IOSIntentAuthenticationTests` |
 | Extensions corrupting/duplicating the store | the share extension uses a sealed inbox; keyboard and App Intent entry points can open the shared encrypted store through `IntentStore`. Cross-process database coordination and app-side dedupe remain required | inbox unit tests, WAL cross-process test |
 | Sync conflicts duplicating or resurrecting clips | hash+device dedupe key, last-writer-wins, tombstones | store tests; on-device verification checklist for the live path |
 | External AI seeing clips | tier 0/1 are fully on-device; tier 2 (PCC/external) is per-action opt-in, off by default | architecture boundary (`ClipAnnotating`) |
