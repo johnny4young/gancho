@@ -375,7 +375,7 @@ final class IOSAppModel {
             }
             return (restored && !forceFreeTier) ? .restored : .nothingToRestore
         } catch {
-            return .failed
+            return RestoreOutcome(restoreError: error)
         }
     }
 

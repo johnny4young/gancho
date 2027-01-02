@@ -41,6 +41,17 @@ extension StoreKitEntitlement {
     }
 }
 
+extension RestoreOutcome {
+    /// `AppStore.sync()` throws on a dismissed sign-in too, which is not a failure.
+    public init(restoreError: any Error) {
+        if case StoreKitError.userCancelled = restoreError {
+            self = .cancelled
+        } else {
+            self = .failed
+        }
+    }
+}
+
 /// Native StoreKit 2 purchase handler — no third-party SDK. Loads products
 /// by the `ProCatalog` IDs, drives the purchase/restore flow, and treats
 /// `Transaction.currentEntitlements` as the authoritative source of the

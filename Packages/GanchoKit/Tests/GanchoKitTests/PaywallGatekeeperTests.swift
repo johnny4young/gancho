@@ -1,3 +1,4 @@
+import StoreKit
 import Testing
 
 @testable import GanchoKit
@@ -64,6 +65,15 @@ struct PaywallGatekeeperTests {
         #expect(messages[0] == "Pro restored — enjoy.")
         #expect(messages[1] == "No purchase to restore on this Apple ID.")
         #expect(messages[2] == "Couldn’t restore purchases.")
-        #expect(!messages.contains { $0.localizedCaseInsensitiveContains("gancho.app") })
+        #expect(!messages.contains { $0?.localizedCaseInsensitiveContains("gancho.app") == true })
+    }
+
+    @Test("A dismissed App Store sign-in is a cancellation, not a failed restore")
+    func cancelledRestoreStaysSilent() {
+        let cancelled = RestoreOutcome(restoreError: StoreKitError.userCancelled)
+        #expect(cancelled == .cancelled)
+        #expect(StorePurchaseFeedback.message(for: cancelled) == nil)
+        let offline = RestoreOutcome(restoreError: URLError(.notConnectedToInternet))
+        #expect(offline == .failed)
     }
 }

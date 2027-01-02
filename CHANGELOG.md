@@ -9,6 +9,8 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Buy Gancho Pro inside the app** (iOS): the Pro screen now buys and restores
+  through the App Store instead of linking to the website.
 - **MCP 2026-07-28** (`gancho mcp`): clients can use the stateless protocol and
   `server/discover`. Clients that start with `initialize` keep working; a
   revision the server does not speak is now answered with 2025-11-25, and

@@ -7,7 +7,6 @@ import UIKit
 import UniformTypeIdentifiers
 import WidgetKit
 
-/// iOS settings: honest capture explainer + the Shortcuts gallery link.
 /// The honest Pro screen for iOS — what Pro unlocks, the current free/Pro
 /// state, and native StoreKit 2 purchase/restore controls so a free-tier limit
 /// no longer dead-ends on a note that vanishes.

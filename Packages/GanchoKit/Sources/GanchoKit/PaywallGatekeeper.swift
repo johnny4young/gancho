@@ -133,6 +133,8 @@ public enum RestoreOutcome: Sendable, Equatable {
     case restored
     /// Sync succeeded with no active Pro entitlement on this Apple ID.
     case nothingToRestore
+    /// The person dismissed the App Store sign-in.
+    case cancelled
     /// Sync failed before entitlements could be checked.
     case failed
 }
@@ -150,12 +152,14 @@ public enum StorePurchaseFeedback {
         }
     }
 
-    public static func message(for outcome: RestoreOutcome) -> String {
+    public static func message(for outcome: RestoreOutcome) -> String? {
         switch outcome {
         case .restored:
             "Pro restored — enjoy."
         case .nothingToRestore:
             "No purchase to restore on this Apple ID."
+        case .cancelled:
+            nil
         case .failed:
             "Couldn’t restore purchases."
         }
