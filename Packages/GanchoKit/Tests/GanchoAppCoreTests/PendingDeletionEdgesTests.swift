@@ -188,6 +188,10 @@ struct MacPendingDeletionShellTests {
                 "await finishInterruptedDeletions()"
             ),
             (
+                "AppModel.swift", "func commitDeletionsBeforeQuitting()", "return failed",
+                "spotlight.remove("
+            ),
+            (
                 "GanchoMacApp.swift", "func applicationWillTerminate(", "stopStoreKeyBroker()",
                 "commitDeletionsBeforeQuitting()"
             )

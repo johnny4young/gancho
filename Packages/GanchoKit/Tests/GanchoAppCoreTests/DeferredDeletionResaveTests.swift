@@ -120,12 +120,12 @@ struct DeferredDeletionResaveTests {
             .beginDeletion([item.id], performDelete: { _ in }, didFinish: { _ in })
 
         let relaunched = DeletionCoordinator(journal: journal)
-        await relaunched.commitInterrupted { [engine] ids in
-            _ = await ClipDeletionWorkflow().delete(
-                ids: ids, store: store, syncStore: store, engine: engine,
-                syncEnabled: SyncOptIn.enabled.allowsSync, cutoffs: relaunched.cutoffs)
-            return []
-        }
+        await relaunched.commitInterrupted(
+            performDelete: { [engine] ids in
+                _ = await ClipDeletionWorkflow().delete(
+                    ids: ids, store: store, syncStore: store, engine: engine,
+                    syncEnabled: SyncOptIn.enabled.allowsSync, cutoffs: relaunched.cutoffs)
+            }, didFinish: { _ in })
         try await store.applyRemoteUpsert(
             item, content: .text("synthetic text"), systemFields: Data([1]))
 

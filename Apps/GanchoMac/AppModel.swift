@@ -173,6 +173,7 @@ final class AppModel {
     /// argument context). `@ObservationIgnored` — it is infrastructure, never
     /// observed.
     @ObservationIgnored private var spotlightCoordinator: SpotlightCoordinator?
+    private let spotlight = LibrarySpotlightService(index: CoreSpotlightIndexer())
     let welcomeWindow = WelcomeWindowController()
     let privacyCenterWindow = PrivacyCenterWindowController()
     let paywallWindow = PaywallWindowController()
@@ -796,7 +797,6 @@ final class AppModel {
         // launch repair and the bus-driven refresh. Reads the store and toggle
         // at reconcile time via `[weak self]`, so it always donates the current
         // set (and stays correct across a store re-key).
-        let spotlight = LibrarySpotlightService(index: CoreSpotlightIndexer())
         let coordinator = SpotlightCoordinator(
             coalescer: SpotlightCoordinator.defaultCoalescer,
             reconcile: { [weak self] in
@@ -1926,9 +1926,7 @@ final class AppModel {
         undoToast = (transaction.clipIDs, toast)
     }
 
-    /// Returns the ids it could not delete.
-    @discardableResult
-    private func commitDeletion(_ ids: [UUID]) async -> Set<UUID> {
+    private func commitDeletion(_ ids: [UUID]) async {
         let outcome = await deletionWorkflow.delete(
             ids: ids,
             store: store,
@@ -1942,19 +1940,20 @@ final class AppModel {
         // After the COMMIT, not the intent — an undone delete must
         // keep its Spotlight entry.
         notifyStoreChanged(for: .clips)
-        return outcome.failedIDs(of: ids)
     }
 
     /// Quitting closes every undo window. Sync is stopping too, so its next start
     /// sends the tombstones.
     func commitDeletionsBeforeQuitting() {
         let (workflow, store, fullStore) = (deletionWorkflow, store, fullStore)
-        let syncEnabled = syncOptIn.allowsSync
+        let (syncEnabled, spotlight) = (syncOptIn.allowsSync, spotlight)
         deletions.commitPendingBeforeExit { ids, cutoffs in
-            await workflow.delete(
+            let failed = await workflow.delete(
                 ids: ids, store: store, syncStore: fullStore, engine: NoopSyncEngine(),
                 syncEnabled: syncEnabled, cutoffs: cutoffs
             ).failedIDs(of: ids)
+            await spotlight.remove(ids.filter { !failed.contains($0) })
+            return failed
         }
     }
 
@@ -1962,12 +1961,9 @@ final class AppModel {
     /// sync starts, which then sends the tombstones it finds.
     private func finishInterruptedDeletions() async {
         guard fullStore != nil else { return }
-        await deletions.commitInterrupted { [weak self] ids in
-            guard let self else { return Set(ids) }
-            let failed = await commitDeletion(ids)
-            await refreshRecents()
-            return failed
-        }
+        await deletions.commitInterrupted(
+            performDelete: { [weak self] ids in await self?.commitDeletion(ids) },
+            didFinish: { [weak self] _ in await self?.refreshRecents() })
     }
 
     func togglePause() {

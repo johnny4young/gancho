@@ -11,6 +11,7 @@ private actor FakeIndex: SpotlightIndexing {
     private(set) var removeAllCalls = 0
 
     func replaceAll(with entries: [SpotlightEntry]) async throws { replaced.append(entries) }
+    func remove(_ ids: [UUID]) async throws {}
     func removeAll() async throws { removeAllCalls += 1 }
 }
 
@@ -18,6 +19,7 @@ private actor FakeIndex: SpotlightIndexing {
 private struct BrokenIndex: SpotlightIndexing {
     struct Failure: Error {}
     func replaceAll(with entries: [SpotlightEntry]) async throws { throw Failure() }
+    func remove(_ ids: [UUID]) async throws { throw Failure() }
     func removeAll() async throws { throw Failure() }
 }
 
@@ -27,6 +29,7 @@ private actor HangingIndex: SpotlightIndexing {
     private(set) var entered = false
 
     func replaceAll(with entries: [SpotlightEntry]) async throws { await hang() }
+    func remove(_ ids: [UUID]) async throws { await hang() }
     func removeAll() async throws { await hang() }
     private func hang() async {
         entered = true
@@ -41,7 +44,8 @@ private actor HangingIndex: SpotlightIndexing {
 /// Shows what it was last given. One write can fail or wait.
 private actor ScriptedIndex: SpotlightIndexing {
     struct Failure: Error {}
-    private(set) var titles: Set<String> = []
+    private var entries: [UUID: String] = [:]
+    var titles: Set<String> { Set(entries.values) }
     private(set) var writes = 0
     private var failsNext = false
     private var holdNext: SearchGate?
@@ -51,17 +55,20 @@ private actor ScriptedIndex: SpotlightIndexing {
 
     func replaceAll(with entries: [SpotlightEntry]) async throws {
         writes += 1
-        titles = []
+        self.entries = [:]
         if failsNext {
             failsNext = false
             throw Failure()
         }
         await holdIfAsked()
-        titles.formUnion(entries.map(\.title))
+        for entry in entries { self.entries[entry.id] = entry.title }
     }
     func removeAll() async throws {
         await holdIfAsked()
-        titles = []
+        entries = [:]
+    }
+    func remove(_ ids: [UUID]) async throws {
+        for id in ids { entries[id] = nil }
     }
     private func holdIfAsked() async {
         guard let gate = holdNext else { return }
@@ -324,6 +331,27 @@ struct LibrarySpotlightServiceTests {
         await service.reconcile(store: store, enabled: true)
 
         #expect(await index.titles == ["Kept"])
+    }
+
+    @Test("Quitting takes a deleted snippet out of the index without the main actor")
+    @MainActor
+    func quittingRemovesDeletedClips() async {
+        let (kept, gone) = (clip("kept", title: "Kept"), clip("gone", title: "Gone"))
+        let store = FakeCuratedStore(snippets: [kept, gone], browse: [])
+        let index = ScriptedIndex()
+        let service = LibrarySpotlightService(index: index)
+        await service.reconcile(store: store, enabled: true)
+        let deletions = DeletionCoordinator(grace: .seconds(600))
+        deletions.beginDeletion([gone.id], performDelete: { _ in }, didFinish: { _ in })
+
+        deletions.commitPendingBeforeExit(upTo: .seconds(30)) { ids, _ in
+            await service.remove(ids)
+            return []
+        }
+
+        #expect(await index.titles == ["Kept"])
+        await service.reconcile(store: store, enabled: true)
+        #expect(await index.titles == ["Kept", "Gone"], "a later pass still writes the whole set")
     }
 
     @Test("A sensitive pinned clip is dropped at the mapping layer")

@@ -1144,17 +1144,13 @@ final class IOSAppModel {
     /// sync starts, which then sends the tombstones it finds.
     private func finishInterruptedDeletions() async {
         guard store.isDurable else { return }
-        await deletions.commitInterrupted { [weak self] ids in
-            guard let self else { return Set(ids) }
-            let failed = await commitDeletion(ids)
-            await reconcileAfterDeletion(ids)
-            return failed
-        }
+        history.hiddenIDs = deletions.pendingIDs
+        await deletions.commitInterrupted(
+            performDelete: { [weak self] ids in await self?.commitDeletion(ids) },
+            didFinish: { [weak self] ids in await self?.reconcileAfterDeletion(ids) })
     }
 
-    /// Returns the ids it could not delete.
-    @discardableResult
-    private func commitDeletion(_ ids: [UUID]) async -> Set<UUID> {
+    private func commitDeletion(_ ids: [UUID]) async {
         // The window is closed: the banner can't offer an Undo any more.
         if undoableDeletion?.clipIDs == ids { undoableDeletion = nil }
         let outcome = await deletionWorkflow.delete(
@@ -1170,13 +1166,10 @@ final class IOSAppModel {
         // facet the workflow deletes locally and reports `propagated: false`,
         // which is a success. Anything else means a row survived locally, and
         // the list refresh after the commit puts it back on screen.
-        let failed = outcome.failedIDs(of: ids)
-        if !failed.isEmpty {
-            diagnostics.record(
-                String(localized: "History"),
-                String(localized: "Couldn’t delete this clip."))
-        }
-        return failed
+        if outcome.failedIDs(of: ids).isEmpty { return }
+        diagnostics.record(
+            String(localized: "History"),
+            String(localized: "Couldn’t delete this clip."))
     }
 
     private func reconcileAfterDeletion(_ ids: [UUID]) async {

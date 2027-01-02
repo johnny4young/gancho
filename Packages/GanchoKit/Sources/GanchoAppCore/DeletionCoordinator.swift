@@ -83,26 +83,25 @@ public final class DeletionCoordinator {
         self.grace = grace
         self.journal = journal
         interrupted = journal?.load() ?? [:]
+        pending = Set(interrupted.keys)
     }
 
     private func saveJournal() {
         journal?.save(interrupted.merging(cutoffs) { _, current in current })
     }
 
-    /// Runs the deletes an earlier process hid but did not live to commit.
-    /// `performDelete` returns the ids it could not delete, which stay in the
-    /// journal for the next launch.
+    /// Runs the deletes an earlier process hid but did not live to commit. They
+    /// stay hidden until then. One that fails shows its clip again and is
+    /// forgotten: a later launch must not delete a clip the user may have kept.
     public func commitInterrupted(
-        performDelete: @escaping @MainActor ([UUID]) async -> Set<UUID>
+        performDelete: @escaping @MainActor ([UUID]) async -> Void,
+        didFinish: @escaping @MainActor ([UUID]) async -> Void
     ) async {
         guard !interrupted.isEmpty else { return }
-        let ids = Array(interrupted.keys)
         cutoffs.merge(interrupted) { current, _ in current }
-        let failed = await performDelete(ids)
-        for id in ids {
-            if !pending.contains(id) { cutoffs[id] = nil }
-            if !failed.contains(id) { interrupted[id] = nil }
-        }
+        await run(
+            Commit(performDelete: performDelete, didFinish: didFinish),
+            on: Array(interrupted.keys), as: UUID())
     }
 
     /// Whether `id`'s delete is still in its undo window — drives the reuse
@@ -243,17 +242,19 @@ public final class DeletionCoordinator {
         upTo limit: DispatchTimeInterval = .seconds(2),
         performDelete: @escaping @Sendable ([UUID], [UUID: Date]) async -> Set<UUID>
     ) {
-        guard hasPending else { return }
-        let (ids, cutoffs) = (Array(pending), cutoffs)
+        // What an earlier launch left may belong to a store this one could not open.
+        let ids = pending.filter { interrupted[$0] == nil }
+        guard !ids.isEmpty else { return }
+        let cutoffs = cutoffs
         let failed = Mutex<Set<UUID>>([])
         let done = DispatchSemaphore(value: 0)
         Task.detached(priority: .userInitiated) {
-            let result = await performDelete(ids, cutoffs)
+            let result = await performDelete(Array(ids), cutoffs)
             failed.withLock { $0 = result }
             done.signal()
         }
         guard done.wait(timeout: .now() + limit) == .success else { return }
-        release(Set(ids).subtracting(failed.withLock { $0 }))
+        release(ids.subtracting(failed.withLock { $0 }))
     }
 
     private func commit(_ id: UUID) async {
@@ -264,14 +265,22 @@ public final class DeletionCoordinator {
         transactions[id] = nil
         commits[id] = nil
         sequences[id] = nil
-        inFlight[id] = transaction.clipIDs
+        await run(commit, on: transaction.clipIDs, as: id)
+    }
+
+    private func run(_ commit: Commit, on ids: [UUID], as id: UUID) async {
+        inFlight[id] = ids
         runningCommits += 1
-        await commit.performDelete(transaction.clipIDs)
-        inFlight[id] = nil
-        let stillHeld = Set(transactions.values.flatMap(\.clipIDs))
-            .union(inFlight.values.flatMap { $0 })
-        release(Set(transaction.clipIDs).subtracting(stillHeld))
-        await commit.didFinish(transaction.clipIDs)
+        // Its own task: the caller may be cancelled, and a cancelled store delete
+        // fails, which would bring the clips back.
+        await Task {
+            await commit.performDelete(ids)
+            inFlight[id] = nil
+            let stillHeld = Set(transactions.values.flatMap(\.clipIDs))
+                .union(inFlight.values.flatMap { $0 })
+            release(Set(ids).subtracting(stillHeld))
+            await commit.didFinish(ids)
+        }.value
         runningCommits -= 1
         if runningCommits == 0 {
             for waiter in commitWaiters { waiter.resume() }
