@@ -167,9 +167,7 @@ final class PanelFreshOpenEscapeUITests: XCTestCase {
         XCTAssertTrue(search.appears(within: 15))
         try SynthesizedInput.requireForeground(app)
 
-        let shortcutsButton = app.buttons["panel-shortcuts-button"].firstMatch
-        XCTAssertTrue(shortcutsButton.appears(within: 5))
-        shortcutsButton.click()
+        app.typeKey("/", modifierFlags: .command)
         let shortcuts = app.descendants(matching: .any)["panel-shortcuts"].firstMatch
         XCTAssertTrue(shortcuts.appears(within: 5))
 

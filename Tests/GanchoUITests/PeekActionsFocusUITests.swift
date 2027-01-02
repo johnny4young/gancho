@@ -112,6 +112,15 @@ final class PeekActionsFocusUITests: XCTestCase {
         app.typeKey(.end, modifierFlags: [])
         XCTAssertTrue(lastRow.waitForHittable(timeout: 5))
         XCTAssertLessThanOrEqual(lastRow.frame.maxY, card.frame.maxY, "End shows the last row")
+
+        // No wait in between: a card reopened while it fades out must start over too.
+        app.typeKey(.escape, modifierFlags: [])
+        app.typeKey("/", modifierFlags: .command)
+        XCTAssertTrue(card.appears(within: 3))
+        let firstRow = card.descendants(matching: .any)
+            .matching(NSPredicate(format: "label == 'Open Gancho panel'")).firstMatch
+        XCTAssertTrue(firstRow.waitForHittable(timeout: 5), "the card reopens at its top")
+        XCTAssertGreaterThanOrEqual(firstRow.frame.minY, card.frame.minY)
         app.typeKey(.escape, modifierFlags: [])
         XCTAssertTrue(card.waitForNonexistence(timeout: 3))
         app.typeText("q")

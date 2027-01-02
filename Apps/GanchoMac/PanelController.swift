@@ -542,10 +542,12 @@ final class PanelController: NSObject, NSWindowDelegate {
 extension PanelController {
     /// The menu entries' way in, which opens the panel first.
     func showShortcuts(model: AppModel) {
-        guard panel?.attachedSheet == nil else { return }
         if !isVisible { show(model: model) }
         // A panel on its first open only hears notifications from the next turn.
-        DispatchQueue.main.async { self.requestShortcutsCard() }
+        DispatchQueue.main.async {
+            guard self.panel?.attachedSheet == nil else { return }
+            self.requestShortcutsCard()
+        }
     }
 }
 

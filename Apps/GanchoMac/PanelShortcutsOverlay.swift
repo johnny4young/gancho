@@ -28,6 +28,12 @@ struct PanelShortcutsOverlay: View {
             ]
 
     var body: some View {
+        // Reset from outside the card: one reopened mid-fade is the same view, still scrolled.
+        ZStack { layer }
+            .onChange(of: isPresented) { if isPresented { scroll(.home) } }
+    }
+
+    @ViewBuilder private var layer: some View {
         if isPresented {
             ZStack {
                 Color.black.opacity(0.18)
