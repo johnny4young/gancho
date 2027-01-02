@@ -91,7 +91,7 @@ struct MoveToBoardSheet: View {
                 return
             }
             memberIDs = await model.boardMembership(for: item)
-            UISelectionFeedbackGenerator().selectionChanged()
+            Haptic.toggle.play()
         }
     }
 
@@ -102,7 +102,7 @@ struct MoveToBoardSheet: View {
         Task {
             if await model.createBoard(named: name, filing: item) != nil {
                 memberIDs = await model.boardMembership(for: item)
-                UINotificationFeedbackGenerator().notificationOccurred(.success)
+                Haptic.success.play()
             }
         }
     }
@@ -161,6 +161,7 @@ struct BoardsHomeView: View {
                 }
                 if !snippets.isEmpty { snippetsSection }
             }
+            .deletionUndoInset()
             .navigationTitle("Boards")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -207,6 +208,7 @@ struct BoardsHomeView: View {
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
         .task { await reload() }
+        .onChange(of: model.undoableDeletion) { _, _ in Task { await reload() } }
         // A sync pass while the sheet is open changes what each board says.
         .onChange(of: model.syncStatus) { _, _ in
             Task { awaitingSync = await model.boardsAwaitingSync() }
@@ -309,9 +311,8 @@ struct BoardsHomeView: View {
         await model.refreshBoards()
         awaitingSync = await model.boardsAwaitingSync()
         snippets = await model.snippetList()
-        totalCount = await model.clipCount()
-        var fresh: [UUID: Int] = [:]
-        for board in model.boards { fresh[board.id] = await model.clipCount(in: board) }
-        counts = fresh
+        let visible = await model.visibleScopeCounts()
+        totalCount = visible?.total ?? 0
+        counts = visible?.boards ?? [:]
     }
 }

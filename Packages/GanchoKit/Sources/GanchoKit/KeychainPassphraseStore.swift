@@ -434,7 +434,7 @@ public struct KeychainPassphraseStore: Sendable {
         guard status == errSecSuccess else {
             throw Failure.randomGenerationFailed
         }
-        return bytes.map { String(format: "%02x", $0) }.joined()
+        return bytes.lowercasedHex
     }
 
     /// Service the access-group probe files itself under. Shared by every

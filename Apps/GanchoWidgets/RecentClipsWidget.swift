@@ -60,7 +60,7 @@ struct RecentClipsProvider: TimelineProvider {
     /// Reads the recent clips from the App Group store and masks sensitive
     /// ones: three for small and medium, six (scoped to a board) for large.
     private static func load(large: Bool) async -> RecentClipsEntry {
-        guard let store = try? IntentStore.open() else {
+        guard let store = try? await IntentStore.openWithSharedItems() else {
             return RecentClipsEntry(date: .now, clips: [])
         }
         guard large else {

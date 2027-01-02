@@ -41,8 +41,7 @@ struct PeekProvenanceHeader: View {
                 .padding(.top, GanchoTokens.Spacing.xxs)
 
             Text("Information")
-                .panelFont(.caption, .semibold)
-                .foregroundStyle(GanchoTokens.Palette.ink3)
+                .peekCaps()
 
             VStack(alignment: .leading, spacing: 6) {
                 if disclosure == .full, let bundleID = item.sourceAppBundleID {
@@ -91,7 +90,7 @@ struct PeekProvenanceHeader: View {
                     if let dimensions = ClipPeekMetrics.imageDimensions(for: item) {
                         infoRow("Dimensions") {
                             Text(verbatim: dimensions)
-                                .panelFont(.caption, .medium, digits: true)
+                                .panelFont(.caption, .regular, digits: true)
                                 .accessibilityIdentifier("peek-dimensions")
                         }
                     } else if let counts = textCounts {
@@ -169,7 +168,7 @@ struct PeekProvenanceHeader: View {
             }
             Spacer(minLength: GanchoTokens.Spacing.sm)
             value()
-                .panelFont(.caption, .medium)
+                .panelFont(.caption, .regular)
                 .foregroundStyle(GanchoTokens.Palette.ink2)
                 .lineLimit(1)
         }

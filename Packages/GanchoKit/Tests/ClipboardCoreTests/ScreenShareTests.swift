@@ -12,12 +12,12 @@
             let sharing = ScreenShareDetector(runningProcessNames: {
                 ["Finder", "zoom.us", "CptHost"]
             })
-            #expect(sharing.isScreenSharePresumed())
+            #expect(sharing.sharingAppName() == "Zoom")
 
             let idle = ScreenShareDetector(runningProcessNames: {
                 ["Finder", "zoom.us", "Microsoft Teams"]
             })
-            #expect(!idle.isScreenSharePresumed(), "an OPEN conferencing app is not a share")
+            #expect(idle.sharingAppName() == nil, "an OPEN conferencing app is not a share")
         }
 
         @Test("The detector names the app that is sharing")

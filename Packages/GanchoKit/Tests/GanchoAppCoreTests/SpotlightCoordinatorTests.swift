@@ -3,6 +3,32 @@ import Testing
 
 @testable import GanchoAppCore
 
+/// The library, its toggle and what Spotlight shows, with passes that can hang.
+@MainActor
+private final class FakeLibrary {
+    var isEnabled = true
+    var snippets = ["Kept", "Gone"]
+    var indexed = ["Kept", "Gone"]
+    var holdNextPass: SearchGate?
+    var passTime: Duration = .zero
+    private(set) var started = 0
+    private(set) var finished = 0
+
+    /// Reads the state first and writes last, like the real reconcile.
+    func reconcile() async -> Bool? {
+        started += 1
+        let donated = isEnabled ? snippets : []
+        if let gate = holdNextPass {
+            holdNextPass = nil
+            await gate.hold()
+        }
+        if passTime > .zero { try? await Task.sleep(for: passTime) }
+        indexed = donated
+        finished += 1
+        return true
+    }
+}
+
 @MainActor
 @Suite("SpotlightCoordinator — reconcile policy and failure routing", .timeLimit(.minutes(1)))
 struct SpotlightCoordinatorTests {
@@ -50,6 +76,127 @@ struct SpotlightCoordinatorTests {
             reconcile: { nil }, onFailure: { failures += 1 })
         await coordinator.reconcileNow()
         #expect(failures == 0)
+    }
+
+    enum LaterChange: CaseIterable { case indexingTurnedOff, snippetDeleted }
+
+    @Test("A slow older pass never puts back what was removed", arguments: LaterChange.allCases)
+    func passesLandInOrder(_ change: LaterChange) async {
+        let library = FakeLibrary()
+        let gate = SearchGate()
+        library.holdNextPass = gate
+        let coordinator = coordinator(for: library)
+        let launch = Task { await coordinator.reconcileNow() }
+        #expect(await gate.waitUntilEntered())
+
+        switch change {
+        case .indexingTurnedOff: library.isEnabled = false
+        case .snippetDeleted: library.snippets = ["Kept"]
+        }
+        let bus = Task { await coordinator.reconcileNow() }
+        // Time for a pass that does not wait to finish first.
+        try? await Task.sleep(for: .milliseconds(50))
+        await gate.release()
+        await launch.value
+        await bus.value
+
+        #expect(library.indexed == (change == .indexingTurnedOff ? [] : ["Kept"]))
+    }
+
+    @Test("Changes during a pass share one more, which reads the newest state")
+    func burstsCoalesce() async {
+        let library = FakeLibrary()
+        let gate = SearchGate()
+        library.holdNextPass = gate
+        let coordinator = coordinator(for: library)
+        coordinator.requestReconcile()
+        #expect(await gate.waitUntilEntered())
+
+        for _ in 0..<5 { coordinator.requestReconcile() }
+        library.isEnabled = false
+        await gate.release()
+        await coordinator.waitUnlessCancelled()
+
+        #expect(library.started == 2)
+        #expect(library.indexed.isEmpty)
+    }
+
+    @Test("A pass that hangs neither blocks a wipe nor undoes it when it lands")
+    func hangingPassIsAbandoned() async {
+        let library = FakeLibrary()
+        let gate = SearchGate()
+        library.holdNextPass = gate
+        var failures = 0
+        let coordinator = coordinator(
+            for: library, passLimit: .milliseconds(50), onFailure: { failures += 1 })
+        coordinator.requestReconcile()
+        #expect(await gate.waitUntilEntered())
+
+        library.isEnabled = false
+        coordinator.requestReconcile()
+        #expect(await waitUntil { library.indexed.isEmpty }, "the wipe must not wait forever")
+        #expect(failures >= 1)
+
+        let started = library.started
+        await gate.release()
+        #expect(await waitUntil { library.started > started }, "a late write needs another pass")
+        #expect(await waitUntil { library.indexed.isEmpty })
+    }
+
+    @Test("An index slower than the limit catches up instead of looping")
+    func slowPassesSettle() async {
+        let library = FakeLibrary()
+        library.passTime = .milliseconds(60)
+        let coordinator = coordinator(for: library, passLimit: .milliseconds(20))
+        coordinator.requestReconcile()
+        #expect(await waitUntil { library.started == 1 })
+        coordinator.requestReconcile()
+        #expect(await waitUntil { library.started > 1 && library.finished == library.started })
+    }
+
+    @Test("A pass that lands in time puts the limit back to normal")
+    func limitRecovers() async {
+        let library = FakeLibrary()
+        let gate = SearchGate()
+        library.holdNextPass = gate
+        let coordinator = coordinator(for: library, passLimit: .milliseconds(20))
+        coordinator.requestReconcile()
+        #expect(await waitUntil { coordinator.passesAbandoned == 1 })
+
+        // Asks again each time: a busy machine can abandon a healthy pass too.
+        #expect(
+            await waitUntil {
+                coordinator.requestReconcile()
+                return coordinator.passesAbandoned == 0
+            })
+        await gate.release()
+    }
+
+    @Test("A background run that expires stops waiting for a pass that hangs")
+    func cancelledWaitReturns() async {
+        let library = FakeLibrary()
+        let gate = SearchGate()
+        library.holdNextPass = gate
+        let coordinator = coordinator(for: library)
+        coordinator.requestReconcile()
+        #expect(await gate.waitUntilEntered())
+
+        let background = Task { await coordinator.waitUnlessCancelled() }
+        background.cancel()
+        await background.value
+
+        #expect(library.finished == 0)
+        await gate.release()
+        await coordinator.waitUnlessCancelled()
+    }
+
+    private func coordinator(
+        for library: FakeLibrary, passLimit: Duration = .seconds(600),
+        onFailure: @escaping @MainActor () -> Void = {}
+    ) -> SpotlightCoordinator {
+        SpotlightCoordinator(
+            coalescer: SpotlightCoordinator.defaultCoalescer,
+            reconcile: { await library.reconcile() }, onFailure: onFailure, passLimit: passLimit)
     }
 
     @Test("A relevant burst on the bus drives exactly one reconcile")

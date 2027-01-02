@@ -55,6 +55,7 @@ extension AppModel {
             seedPeekLinkIfRequested(),
             seedPeekSecretIfRequested(),
             seedPeekFalsePositiveSecretIfRequested(),
+            seedPeekMultiSecretIfRequested(),
             seedSnippetsIfRequested(),
             seedUnflaggedSecretIfRequested(),
             seedManualOCRIfRequested(),

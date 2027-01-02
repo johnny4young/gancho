@@ -27,4 +27,12 @@ struct RecopyPolicy: Equatable {
         return RecopyPolicy(
             createdAt: max(existing.createdAt, min(incomingCreatedAt, now)), expiresAt: expiresAt)
     }
+
+    /// Whether a delete that began at `cutoff` must leave the row alone. Only a
+    /// recopy, from any process, advances both dates: using a clip leaves
+    /// `createdAt`, and marking it as a secret leaves `lastUsedAt`.
+    static func isSavedAgain(_ item: ClipItem?, after cutoff: Date?) -> Bool {
+        guard let item, let cutoff, let lastUsedAt = item.lastUsedAt else { return false }
+        return item.createdAt > cutoff && lastUsedAt > cutoff
+    }
 }

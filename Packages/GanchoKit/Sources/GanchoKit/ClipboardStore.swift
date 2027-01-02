@@ -74,6 +74,10 @@ public protocol ClipboardStore: ClipIngesting {
 
     func delete(id: UUID) async throws
 
+    /// `delete(id:)` for a delete that waited: in the same transaction, leaves a
+    /// row captured again after `cutoff` alone. Returns whether it deleted.
+    func delete(id: UUID, unlessSavedAfter cutoff: Date) async throws -> Bool
+
     /// Full content for paste-back/detail — the only blob-loading call.
     func content(for id: UUID) async throws -> ClipContent?
 
@@ -197,6 +201,13 @@ public actor InMemoryClipboardStore: ClipboardStore, ClipImporting {
     public func delete(id: UUID) async throws {
         storage.removeAll { $0.id == id }
         contents[id] = nil
+    }
+
+    public func delete(id: UUID, unlessSavedAfter cutoff: Date) async throws -> Bool {
+        let item = storage.first { $0.id == id }
+        if RecopyPolicy.isSavedAgain(item, after: cutoff) { return false }
+        try await delete(id: id)
+        return true
     }
 
     public func content(for id: UUID) async throws -> ClipContent? {
