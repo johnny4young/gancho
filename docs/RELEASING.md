@@ -718,8 +718,3 @@ make site-check
 
 The Sparkle `SUFeedURL` in `Apps/GanchoMac/Info.plist` stays on github.io and must
 not change — existing installs poll it for updates.
-
-## Security releases
-
-A vulnerability fix ships as a patch release. Intake, the private fix, and
-disclosure are in the [vulnerability runbook](runbooks/vulnerability-report.md).

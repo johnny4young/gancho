@@ -934,7 +934,7 @@
       <div class="card">
         <div class="ic" style="background:color-mix(in srgb,var(--kind-secret) 14%,transparent);color:var(--kind-secret)"><svg aria-hidden="true" class="i" width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M17 9V7a5 5 0 0 0-10 0v2H5v13h14V9h-2zM9 7a3 3 0 0 1 6 0v2H9V7z"/></svg></div>
         <h3 data-i18n="priv.c1.t">Veto antes de leer</h3>
-        <p data-i18n="priv.c1.p">Los tipos sensibles del portapapeles y, en el Mac, las copias hechas con una app excluida en primer plano (gestores de contraseñas y bancos preconfigurados, más las que tú añadas) se rechazan antes de leer el contenido.</p>
+        <p data-i18n="priv.c1.p">Los tipos sensibles del portapapeles se rechazan antes de leer el contenido. En el Mac, también las copias que gancho detecta con una app excluida en primer plano: gestores de contraseñas y bancos preconfigurados, más las que tú añadas.</p>
         <span class="tag" data-i18n="priv.c1.tag">Sensible → omitido</span>
       </div>
       <div class="card">
@@ -1793,7 +1793,7 @@
       "evo.lede": "0.14.0 brought back macOS 15 Sequoia with compact density, floating peeks, and chained actions, and 0.15.0 sharpened cursor-first recall, lossless JSON, and paste-back privacy; on that base, 0.16.0 removes all analytics, makes iCloud sync opt-in, and adds board-preserving backups and archived-history merge.",
       "priv.kicker": "Privacy invariants", "priv.title": "It earns your trust before it earns your convenience.",
       "priv.lede": "gancho treats what you copy as private data. It observes metadata first, vetoes sensitive pasteboards before reading them, and keeps logs and diagnostics content-free.",
-      "priv.c1.t": "Veto before read", "priv.c1.p": "Sensitive pasteboard types and, on the Mac, copies made while an excluded app is in front (preloaded password managers and banking apps, plus any you add) are rejected before gancho reads the content.", "priv.c1.tag": "Sensitive → skipped",
+      "priv.c1.t": "Veto before read", "priv.c1.p": "Sensitive pasteboard types are rejected before gancho reads the content. On the Mac, so is a copy gancho detects while an excluded app is in front: preloaded password managers and banking apps, plus any you add.", "priv.c1.tag": "Sensitive → skipped",
       "priv.c2.t": "Encrypted local store", "priv.c2.p": "History lives on your devices with SQLCipher-backed storage and encrypted binary blobs for image-heavy workflows.", "priv.c2.tag": "SQLCipher · on disk",
       "priv.c3.t": "No analytics", "priv.c3.p": "gancho ships no analytics SDK. Clipboard bodies never appear in logs, crash reports, or support bundles.", "priv.c3.tag": "Zero usage events",
       "feat.kicker": "Features", "feat.title": "Everything you copy, understood — and one shortcut away.",
