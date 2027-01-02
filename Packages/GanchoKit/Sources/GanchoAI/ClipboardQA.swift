@@ -23,7 +23,7 @@ public struct ClipboardQA: Sendable {
     public static var isAvailable: Bool { ClipboardQAService.isAvailable }
 
     /// The grounding set for a question: semantic hits when embeddings are ready,
-    /// else FTS, with sensitive clips removed. Pure retrieval (no model), so the
+    /// else FTS, with protected clips removed. Pure retrieval (no model), so the
     /// "never ground on a secret" contract is unit-testable on its own.
     /// `excluded` holds clips the user deleted that are still in the store.
     public static func retrieve(
@@ -46,7 +46,10 @@ public struct ClipboardQA: Sendable {
                 .filter { !$0.isSensitive && !excluded.contains($0.id) }
         }
         if clips.isEmpty {
-            clips = ((try? await store.search(ClipSearchQuery(text: trimmed), limit: 6)) ?? [])
+            // Filtered in the query: six better-ranked protected clips would use up the limit.
+            let query = ClipSearchQuery(
+                text: trimmed, kinds: ClipContentKind.unmaskedKinds, excludesSensitive: true)
+            clips = ((try? await store.search(query, limit: 6)) ?? [])
                 .filter { !$0.isSensitive && !excluded.contains($0.id) }
         }
         return clips

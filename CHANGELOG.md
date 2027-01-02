@@ -81,6 +81,21 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Panel keyboard focus** (macOS): clearing the search with the keyboard puts
   the cursor back in the field, and Shift-Tab no longer leaves the board or
   filter ring behind.
+- **Shortcuts that read or pin clips ask you to unlock first** (iOS): Search Clips,
+  Ask Your Clipboard and Pin Clip no longer run on a locked iPhone. Clear
+  Sensitive Clips still does.
+- **More secrets hidden from on-device AI and Spotlight** (macOS, iOS): inside an
+  ordinary clip, Gancho now redacts Stripe, GitHub, GitLab, Hugging Face, Google,
+  npm and Azure keys, temporary AWS keys, Slack and Discord webhooks, PGP private
+  keys, `Authorization` headers, logins inside URLs, and passwords, tokens and API
+  keys written as one quoted word. Automatic titles and Spotlight previews no
+  longer show the start of a key that they cut short.
+- **Ask and board suggestions skip protected clips** (macOS, iOS): a JWT or card
+  number is never a source for an answer or a suggestion, and protected clips that
+  match a question no longer crowd out the one that answers it.
+- **Selections sent from VS Code stay out of the process list**: the extension
+  pipes the text to `gancho save` instead of passing it as an argument, which also
+  lifts the size limit.
 - Align post-release documentation, the bilingual website (including the
   zero-analytics public copy), the Sparkle feed mirror, and Homebrew cask
   metadata with the published v0.16.0 DMG. Physical-device and macOS 15 VM

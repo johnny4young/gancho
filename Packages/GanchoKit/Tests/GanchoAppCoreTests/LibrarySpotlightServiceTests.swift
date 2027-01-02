@@ -1,4 +1,5 @@
 import ClipboardCore
+import CryptoKit
 import Foundation
 import GanchoKit
 import Testing
@@ -82,13 +83,18 @@ private actor FakeCuratedStore: ClipReading, SnippetStoring {
     struct ReadFailure: Error {}
     var snippetItems: [ClipItem] = []
     var browse: [ClipItem] = []
+    private let texts: [UUID: String]
+    private let contentFailure: (any Error)?
     private let failsSnippets: Bool
     private let failsBrowse: Bool
 
     init(
-        snippets: [ClipItem], browse: [ClipItem], failsSnippets: Bool = false,
-        failsBrowse: Bool = false
+        snippets: [ClipItem], browse: [ClipItem], texts: [UUID: String] = [:],
+        contentFailure: (any Error)? = nil,
+        failsSnippets: Bool = false, failsBrowse: Bool = false
     ) {
+        self.texts = texts
+        self.contentFailure = contentFailure
         snippetItems = snippets
         self.browse = browse
         self.failsSnippets = failsSnippets
@@ -110,7 +116,10 @@ private actor FakeCuratedStore: ClipReading, SnippetStoring {
     func items(offset: Int, limit: Int) async throws -> [ClipItem] { [] }
     func items(ids: [UUID]) async throws -> [ClipItem] { [] }
     func item(id: UUID) async throws -> ClipItem? { nil }
-    func content(for id: UUID) async throws -> ClipContent? { nil }
+    func content(for id: UUID) async throws -> ClipContent? {
+        if let contentFailure { throw contentFailure }
+        return texts[id].map(ClipContent.text)
+    }
     func count() async throws -> Int { 0 }
     func thumbnailData(for id: UUID) async throws -> Data? { nil }
 
@@ -195,6 +204,59 @@ struct LibrarySpotlightServiceTests {
         #expect(!entry.title.contains("sk-live-gancho-4242424242"))
         #expect(!entry.summary.contains("sk-live-gancho-4242424242"))
         #expect(entry.summary.contains("[redacted]"))
+    }
+
+    @Test("A secret the preview cuts short is recognized in the full text")
+    func cutSecretsNeverReachTheDonation() async throws {
+        let lead = String(repeating: "a ", count: 50)
+        let token = lead + "ghp" + "_" + String(repeating: "fake", count: 10)
+        let pgp =
+            "-----BEGIN PGP PRIVATE KEY" + " BLOCK-----\n" + String(repeating: "fake", count: 50)
+        let clips = [token, pgp].map { clip(String($0.prefix(120)), title: "Note", pinned: true) }
+        let unreadable = clip(String(token.prefix(120)) + " ", title: "Gone", pinned: true)
+        let index = FakeIndex()
+        let store = FakeCuratedStore(
+            snippets: [], browse: clips + [unreadable],
+            texts: [clips[0].id: token, clips[1].id: pgp])
+        #expect(await LibrarySpotlightService(index: index).reconcile(store: store, enabled: true))
+        let entries = try #require(await index.replaced.first)
+        #expect(entries.map(\.summary) == [lead + "[redacted]", "[redacted]"])
+    }
+
+    @Test("A failed text read leaves the index alone; a clip sealed under a lost key is skipped")
+    func contentReadFailures() async throws {
+        let long = clip(String(repeating: "a ", count: 60), title: "Long", pinned: true)
+        let short = clip("short", title: "Short", pinned: true)
+        func titles(failure: any Error) async -> [[String]] {
+            let index = FakeIndex()
+            let store = FakeCuratedStore(
+                snippets: [], browse: [long, short], contentFailure: failure)
+            await LibrarySpotlightService(index: index).reconcile(store: store, enabled: true)
+            return await index.replaced.map { $0.map(\.title) }
+        }
+        #expect(await titles(failure: FakeCuratedStore.ReadFailure()).isEmpty)
+        #expect(await titles(failure: CryptoKitError.authenticationFailure) == [["Short"]])
+    }
+
+    @Test("A cut preview that differs from the text never falls back to the cut")
+    func cutPreviewIsNeverTrusted() throws {
+        let token = "ghp" + "_" + String(repeating: "fake", count: 10)
+        let lead = String(repeating: "a ", count: 50)
+        let cut = String((lead + token).prefix(120))
+        #expect(LibrarySpotlightService.entry(for: clip(cut, title: "Note")) == nil)
+        let edited = try #require(
+            LibrarySpotlightService.entry(for: clip(cut, title: "Note"), text: "b " + lead + token))
+        #expect(edited.summary == "b " + lead + "[redacted]")
+        // A file list is a label, not a cut of a text, so it needs none.
+        let files = String(repeating: "report.pdf, ", count: 12)
+        #expect(
+            LibrarySpotlightService.entry(for: clip(files, kind: .fileReference))?.summary == files)
+        // A generated title may hold half a secret that the preview holds whole.
+        let short = "deploy with " + token
+        let stored = "deploy with " + String(token.prefix(36)) + "…"
+        #expect(
+            LibrarySpotlightService.entry(for: clip(short, title: stored))?.title
+                == "deploy with [redacted]")
     }
 
     @Test("Reconcile donates snippets plus the pinned browse prefix, de-duplicated")

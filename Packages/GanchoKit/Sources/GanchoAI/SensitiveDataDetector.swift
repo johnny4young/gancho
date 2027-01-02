@@ -156,7 +156,7 @@ public struct SensitiveDataDetector: Sendable {
         }
 
         let readings = JoiningScalars.readings(of: text)
-        for (ruleIndex, rule) in detectionRules().enumerated() where policy.isEnabled(rule.0) {
+        for (ruleIndex, rule) in detectionRules().enumerated() where policy.isEnabled(rule.group) {
             let (_, category, matcher) = rule
             let matches = matcher(readings[0])
             if collect(ruleIndex, category, matches) { return findings }
@@ -178,8 +178,9 @@ public struct SensitiveDataDetector: Sendable {
     /// one's exception covers a split copy only where both are in the same text.
     private static let splitSecretMark = "\u{2060}"
 
-    private func detectionRules() -> [(
-        SecretDetectionGroup, Category, (JoiningScalars.Reading) -> [MatchedSpan]
+    func detectionRules() -> [(
+        group: SecretDetectionGroup, category: Category,
+        matches: (JoiningScalars.Reading) -> [MatchedSpan]
     )] {
         [
             (
@@ -404,7 +405,7 @@ extension SensitiveDataDetector {
     /// Bearer/Basic/Token credential, or a bare `Bearer <long opaque token>`
     /// (curl snippets). The 20-char floor on the bare form keeps prose that
     /// merely contains the word "bearer" out of the secret bucket.
-    private func authorizationSecretMatches(in reading: JoiningScalars.Reading) -> [MatchedSpan] {
+    func authorizationSecretMatches(in reading: JoiningScalars.Reading) -> [MatchedSpan] {
         let source = reading.text as NSString
         return [Self.authHeaderPattern, Self.bareBearerPattern].flatMap { pattern in
             reading.matches(of: pattern) {
@@ -476,7 +477,7 @@ extension SensitiveDataDetector {
             .map { source.substring(from: NSMaxRange($0.range)) }
     }
 
-    private func contextPasswordMatches(in text: String) -> [MatchedSpan] {
+    func contextPasswordMatches(in text: String) -> [MatchedSpan] {
         var results: [MatchedSpan] = []
         let source = text as NSString
         let full = NSRange(location: 0, length: source.length)
@@ -551,7 +552,7 @@ extension SensitiveDataDetector {
     /// Every credential URL, wherever it sits: YAML and JSON values, spaced
     /// assignments, command arguments. Returns the URL alone, so a "Not a secret"
     /// exception covers that URL and nothing around it.
-    private static func credentialURLs(in reading: JoiningScalars.Reading) -> [MatchedSpan] {
+    static func credentialURLs(in reading: JoiningScalars.Reading) -> [MatchedSpan] {
         guard reading.text.contains("://") else { return [] }
         return allMatches(of: credentialURLPattern, in: reading).compactMap { match in
             let url = match.fragment.prefix(2_048)
