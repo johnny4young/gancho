@@ -187,7 +187,6 @@ extension LibraryView {
                         title: recovered.title, keyword: recovered.keyword ?? "",
                         body: prepared.text, isLiteralText: recovered.isLiteralText))
                 selection = destination ?? .snippet(recovered.id)
-                model.recordActivationMilestone(.firstSnippetCreated)
                 model.notifyStoreChanged()
             } catch SnippetDraftSaveError.freeLimitReached {
                 model.paywallWindow.show(trigger: .freeLimitReached, model: model)
@@ -272,7 +271,6 @@ extension LibraryView {
                     return
                 }
                 selection = .snippet(item.id)
-                model.recordActivationMilestone(.firstSnippetCreated)
                 model.notifyStoreChanged()
             } catch SnippetDraftSaveError.freeLimitReached {
                 model.paywallWindow.show(trigger: .freeLimitReached, model: model)

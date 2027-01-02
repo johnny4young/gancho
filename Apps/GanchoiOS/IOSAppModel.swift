@@ -4,7 +4,6 @@ import GanchoAppCore
 import GanchoDesign
 import GanchoKit
 import GanchoSync
-import GanchoTelemetry
 import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
@@ -54,6 +53,8 @@ final class IOSAppModel {
     /// The clip the Paste button just saved, which the card offers to open
     /// for a few seconds.
     var recentPasteSave: RecentPasteSave?
+    /// The delete the banner can still undo; nil once it commits or is undone.
+    private(set) var undoableDeletion: DeletionTransaction?
     /// How many clips the active scope holds (All clips or the selected board),
     /// for its chip on the rail. Refreshed with every list load.
     var activeScopeCount: Int?
@@ -142,8 +143,15 @@ final class IOSAppModel {
     /// enriched results that ride the clip record (title/OCR/sensitive) do.
     /// Stored in the App Group so the keyboard and Save Clipboard read the same.
     var intelligence: IntelligencePreferences {
-        didSet { intelligence.save(to: SharedCapture.preferences) }
+        didSet {
+            intelligence.save(to: SharedCapture.preferences)
+            if intelligence.secretDetection != oldValue.secretDetection {
+                secretPolicyRevision += 1
+            }
+        }
     }
+
+    var secretPolicyRevision = 0
 
     @ObservationIgnored private var secretExceptionKeyLoad: SecretExceptionKeyStore.KeyLoad
 
@@ -174,31 +182,8 @@ final class IOSAppModel {
         }
     }
     private let defaults = UserDefaults.standard
-    let telemetry: TelemetryPipeline
-    private let activationTracker: ActivationTracker
-    private(set) var telemetryConsent: TelemetryConsent {
-        didSet {
-            telemetryConsent.save(to: defaults)
-            telemetry.setConsent(telemetryConsent)
-            if telemetryConsent != .notAsked {
-                isTelemetryConsentPromptPresented = false
-            }
-        }
-    }
-    var isTelemetryConsentPromptPresented = false
     @ObservationIgnored var uiTestPrivateActivityReceiptSeedTask: Task<Void, Never>?
     @ObservationIgnored private let keyboardUpNextWrites = OrderedWrites()
-
-    #if DEBUG
-        /// UI-test-only consent pin (see init). Nil when the launch argument
-        /// is absent or malformed, so a normal launch reads real defaults.
-        private static var uiTestTelemetryConsentOverride: TelemetryConsent? {
-            guard let index = CommandLine.arguments.firstIndex(of: "-telemetry-consent"),
-                CommandLine.arguments.indices.contains(index + 1)
-            else { return nil }
-            return TelemetryConsent(rawValue: CommandLine.arguments[index + 1])
-        }
-    #endif
 
     /// CloudKit stays at the platform composition root; GanchoAppCore receives
     /// only this transport-neutral factory closure.
@@ -222,20 +207,14 @@ final class IOSAppModel {
         storeDirectory = opened.durable == nil ? nil : opened.directory
         let forceFreeTier = CommandLine.arguments.contains("-force-free-tier")
         SharedCapture.adoptLegacyPreferences(from: defaults)
+        LegacyAnalyticsCleanup.run(defaults: defaults)
         var loadedIntelligence = IntelligencePreferences.load(from: SharedCapture.preferences)
         secretExceptionKeyLoad = Self.loadSecretExceptionKey()
         loadedIntelligence.secretDetection.exceptionKey = secretExceptionKeyLoad.key
         intelligence = loadedIntelligence
         spotlightIndexing =
             UserDefaults.standard.object(forKey: "spotlightIndexing") as? Bool ?? true
-        var telemetryConsent = TelemetryConsent.load(from: defaults)
         #if DEBUG
-            // UI-test hook: `-telemetry-consent <notAsked|enabled|disabled>`
-            // pins the state so consent-flow tests don't depend on whatever a
-            // previous run left in the runner's real defaults.
-            if let override = Self.uiTestTelemetryConsentOverride {
-                telemetryConsent = override
-            }
             // `-share-saves-instantly YES|NO` pins the share sheet's switch,
             // which outlives a run in the App Group.
             if let index = CommandLine.arguments.firstIndex(of: "-share-saves-instantly"),
@@ -244,12 +223,6 @@ final class IOSAppModel {
                 ShareSheetPreference.setSavesInstantly(CommandLine.arguments[index + 1] == "YES")
             }
         #endif
-        self.telemetryConsent = telemetryConsent
-        activationTracker = ActivationTracker(defaults: defaults)
-        telemetry = TelemetryPipeline(
-            consent: telemetryConsent,
-            senderFactory: { TelemetryDeckSender(appID: GanchoTelemetryConfig.appID) })
-        if telemetryConsent != .disabled { activationTracker.start() }
         // Resolve the capability handles once: feature code holds the facet
         // surface, only engine construction sees the concrete class.
         full = store as? any FullClipStore
@@ -282,6 +255,8 @@ final class IOSAppModel {
                 await self.refreshBoards()
                 await self.search()
                 self.reloadWidgets()
+                // Another device may have deleted a snippet or a pin.
+                self.refreshSpotlight()
             }
         }
         syncController.onIdle = { [weak self] in
@@ -296,6 +271,7 @@ final class IOSAppModel {
             Task { await self.applyTier(tier) }
         }
         Task {
+            await finishInterruptedDeletions()
             let resolved: UserTier
             if forceFreeTier {
                 resolved = .free
@@ -319,12 +295,6 @@ final class IOSAppModel {
             pinLongSaveNoteIfRequested()
         #endif
         uiTestPrivateActivityReceiptSeedTask = seedDurableUITestFixturesIfRequested()
-        telemetry.record(.appLaunched)
-        #if DEBUG
-            if CommandLine.arguments.contains("-show-telemetry-consent") {
-                requestTelemetryConsentAfterFirstValue()
-            }
-        #endif
     }
 
     /// UI-test hook: seed a few KNOWN synthetic clips through the normal capture
@@ -403,38 +373,6 @@ final class IOSAppModel {
             syncController.reset(tier: tier, optIn: syncOptIn)
         }
     #endif
-
-    func setTelemetryConsent(_ consent: TelemetryConsent) {
-        guard consent != .notAsked, consent != telemetryConsent else { return }
-        if consent == .enabled { activationTracker.start() }
-        telemetryConsent = consent
-        if consent == .enabled {
-            telemetry.record(.activationSnapshot(activationTracker.snapshot()))
-        } else {
-            activationTracker.reset()
-        }
-    }
-
-    func recordActivationMilestone(_ milestone: ActivationMilestone) {
-        guard telemetryConsent != .disabled,
-            let receipt = activationTracker.record(milestone)
-        else { return }
-        guard telemetryConsent == .enabled else { return }
-        telemetry.record(
-            .activationMilestone(
-                milestone: receipt.milestone, elapsedBucket: receipt.elapsedBucket))
-    }
-
-    private func recordSuccessfulReuse(_ item: ClipItem) async {
-        try? await full?.recordPrivateReuse(
-            targetAppBundleID: nil, itemCount: 1, at: .now)
-        recordActivationMilestone(.firstSuccessfulReuse)
-        telemetry.record(
-            .successfulReuse(
-                method: .copy, batchSize: .one,
-                ageBucket: .init(age: Date().timeIntervalSince(item.createdAt))))
-        requestTelemetryConsentAfterFirstValue()
-    }
 
     /// Foreground maintenance: purge expired history (the "auto-expires after
     /// 10 minutes" promise for secrets) and apply free-tier ceilings, then
@@ -576,14 +514,22 @@ final class IOSAppModel {
         return (try? await full.count(inBoard: board.id)) ?? 0
     }
 
+    /// Every scope's count for the boards home, without the clips being deleted.
+    func visibleScopeCounts() async -> ScopeCountSnapshot? {
+        try? await full?.scopeCounts(excluding: deletions.pendingIDs)
+    }
+
     /// Promote a clip to a reusable snippet — the peek's "Save as snippet".
     /// Honors the shared free-tier gate and only confirms a durable write.
     @discardableResult
     func saveAsSnippet(_ item: ClipItem) async -> Bool {
         guard let full else { return false }
-        switch await curationController.promoteToSnippet(item, tier: tier, store: full) {
+        var outcome = await curationController.promoteToSnippet(item, tier: tier, store: full)
+        if outcome == .freeLimitReached, await releasePendingSlot(where: { await isSnippet($0) }) {
+            outcome = await curationController.promoteToSnippet(item, tier: tier, store: full)
+        }
+        switch outcome {
         case .promoted:
-            recordActivationMilestone(.firstSnippetCreated)
             await search()
             refreshSpotlight()
             // Refresh first so the two-second confirmation remains visible
@@ -604,7 +550,8 @@ final class IOSAppModel {
     /// The snippets, newest first, for the boards home.
     func snippetList() async -> [ClipItem] {
         guard let full else { return [] }
-        return (try? await full.snippets()) ?? []
+        let snippets = (try? await full.snippets()) ?? []
+        return snippets.filter { !deletions.isPending($0.id) }
     }
 
     /// The Privacy Center's Verify: re-reads the store on this iPhone, no network.
@@ -684,21 +631,59 @@ final class IOSAppModel {
         }
     }
 
-    /// Identifies the detector rule that matched a sensitive clip (content-free).
-    func detectedSecretCategory(for item: ClipItem) async -> SensitiveDataDetector.Category? {
+    enum NotSecretResult: Sendable, Equatable {
+        case demoted(ClipItem)
+        case partiallyAllowed(remainingCount: Int)
+        case requiresFullClipSelection
+        case keyUnavailableForPartialAllow
+        case findingsChanged
+        case noSelection
+        case unavailable
+        case failed
+    }
+
+    struct PendingNotSecret: Identifiable, Equatable {
+        let id = UUID()
+        let item: ClipItem
+        let summaries: [ClipSecretDemotionController.FindingSummary]
+        let contentHash: String
+    }
+
+    /// Identifies the first matched category and remaining count (content-free).
+    func detectedSecretSummary(
+        for item: ClipItem
+    ) async -> ClipSecretDemotionController.DetectedSummary? {
         guard let full else { return nil }
-        return await secretDemotionController.detectedCategory(
+        return await secretDemotionController.detectedSummary(
             for: item, policy: intelligence.secretDetection, store: full)
     }
 
-    /// Demotes a false-positive sensitive clip back to normal history, remembers
-    /// its exception hash for future copies, and queues it for sync.
-    @discardableResult
-    func markNotSecret(_ item: ClipItem) async -> ClipItem? {
-        guard let full else { return nil }
+    /// Loads content-free finding groups after retrying a locked Keychain key.
+    func loadNotSecretFindings(
+        for item: ClipItem
+    ) async
+        -> ClipSecretDemotionController
+        .FindingsLoadResult
+    {
+        guard let full else { return .unavailable }
+        retrySecretExceptionKeyIfLocked()
+        return await secretDemotionController.findingSummaries(
+            for: item, policy: intelligence.secretDetection, store: full)
+    }
+
+    /// Applies a scoped "Not a secret" selection and returns a typed result so
+    /// the detail screen can show inline guidance or refresh remaining findings.
+    func markNotSecret(
+        _ item: ClipItem,
+        selectedGroupIDs: Set<String>,
+        expectedContentHash: String
+    ) async -> NotSecretResult {
+        guard let full else { return .unavailable }
         retrySecretExceptionKeyIfLocked()
         switch await secretDemotionController.markNotSecret(
             item,
+            selectedGroupIDs: selectedGroupIDs,
+            expectedContentHash: expectedContentHash,
             policy: intelligence.secretDetection,
             store: full,
             syncEngine: syncController.engine)
@@ -712,18 +697,26 @@ final class IOSAppModel {
                 for: updated, content: content,
                 configuration: ingestionConfiguration(precomputedKind: nil))
             enrich(outcome)
-            return updated
-        case .alreadyNotSensitive:
+            return .demoted(updated)
+        case .partiallyAllowed(let exception, let remainingCount):
+            intelligence.secretDetection.allow(exception)
+            return .partiallyAllowed(remainingCount: remainingCount)
+        case .requiresFullClipSelection:
+            return .requiresFullClipSelection
+        case .keyUnavailableForPartialAllow:
+            return .keyUnavailableForPartialAllow
+        case .findingsChanged:
+            return .findingsChanged
+        case .noSelection:
+            return .noSelection
+        case .alreadyNotSensitive, .clipUnavailable:
             await search()
-            return nil
-        case .clipUnavailable:
-            await search()
-            return nil
+            return .unavailable
         case .failed:
             diagnostics.record(
                 String(localized: "Secrets"),
                 String(localized: "Couldn’t update this clip."))
-            return nil
+            return .failed
         }
     }
 
@@ -788,7 +781,6 @@ final class IOSAppModel {
                 recordBoardFailure("Couldn’t create the board.")
             }
             guard outcome != .blocked else { return }
-            if case .created = outcome { recordActivationMilestone(.firstBoardCreated) }
             await refreshBoards()
         }
     }
@@ -813,7 +805,6 @@ final class IOSAppModel {
         } else if case .created(_, filedClip: false) = outcome {
             recordBoardFailure("The board was created, but the clip couldn’t be added.")
         }
-        if case .created = outcome { recordActivationMilestone(.firstBoardCreated) }
         await refreshBoards()
         await search()
         guard case .created(let boardID, filedClip: true) = outcome else { return nil }
@@ -907,9 +898,6 @@ final class IOSAppModel {
 
     func search() async {
         let interval = Signpost.queryToResults.begin()
-        if !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            recordActivationMilestone(.firstSearch)
-        }
         await history.search()
         Signpost.queryToResults.end(interval)
         await refreshActiveScopeCount()
@@ -921,16 +909,16 @@ final class IOSAppModel {
         guard let full else { return }
         scopeCountsRequest += 1
         let request = scopeCountsRequest
-        guard let counts = try? await full.scopeCounts(excluding: []),
+        guard let counts = try? await full.scopeCounts(excluding: deletions.pendingIDs),
             request == scopeCountsRequest
         else { return }
         scopeCounts = counts
     }
 
-    private func refreshActiveScopeCount() async {
+    private func refreshActiveScopeCount(force: Bool = false) async {
         // Typing doesn't change a scope's total: count when the scope changes,
         // or on a load with no query (which every store change triggers).
-        guard query.isEmpty || countedScope != .some(selectedBoardID) else { return }
+        guard force || query.isEmpty || countedScope != .some(selectedBoardID) else { return }
         scopeCountRequest += 1
         let request = scopeCountRequest
         let board = selectedBoardID.flatMap { id in boards.first { $0.id == id } }
@@ -938,7 +926,10 @@ final class IOSAppModel {
         if let board { count = await clipCount(in: board) } else { count = await clipCount() }
         // Only the newest count lands, and only for the scope still shown.
         guard request == scopeCountRequest, board?.id == selectedBoardID else { return }
-        activeScopeCount = count
+        // A delete awaiting Undo is still stored, and already off the list.
+        let held = deletions.pendingIDs
+        let hidden = board == nil ? held.count : captures.count { held.contains($0.id) }
+        activeScopeCount = max(0, count - hidden)
         countedScope = .some(selectedBoardID)
     }
 
@@ -974,7 +965,7 @@ final class IOSAppModel {
             return
         }
         UIPasteboard.general.setClip(content)
-        UINotificationFeedbackGenerator().notificationOccurred(.success)
+        Haptic.success.play()
         // Frecency signal: iOS's "use" is the Copy tap (there's no paste-back).
         // The atomic return contains metadata only and never flags a re-upload.
         let suggestion = try? await full?.recordUseAndSnippetSuggestion(
@@ -983,7 +974,7 @@ final class IOSAppModel {
         // Copying a clip is the truest "ready to paste" moment — it's on the
         // pasteboard now — so surface it on the Live Activity too.
         clipActivity.show(item, sync: ClipSyncBadge(syncStatus, for: item))
-        await recordSuccessfulReuse(item)
+        try? await full?.recordPrivateReuse(targetAppBundleID: nil, itemCount: 1, at: .now)
         if let suggestion { await presentReuseSuggestion(suggestion) }
     }
 
@@ -1069,7 +1060,8 @@ final class IOSAppModel {
     /// live in the facade; only these strings are iOS's own.
     func askClipboard(_ question: String) async -> ClipboardAnswer? {
         switch await intelligenceFacade.ask(
-            question, store: full, useSemantic: intelligence.semanticSearch)
+            question, store: full, useSemantic: intelligence.semanticSearch,
+            excluding: deletions.pendingIDs)
         {
         case .unavailable:
             return nil
@@ -1086,43 +1078,151 @@ final class IOSAppModel {
 
     func togglePin(_ item: ClipItem) async {
         guard let full else { return }
-        switch await curationController.togglePin(
-            item, tier: tier, store: full, engine: syncController.engine)
-        {
-        case .pinned, .unpinned, .alreadyPinned, .alreadyUnpinned, .clipUnavailable:
-            await search()
-            refreshSpotlight()
-            reloadWidgets()
+        let engine = syncController.engine
+        var outcome = await curationController.togglePin(
+            item, tier: tier, store: full, engine: engine)
+        if outcome == .freeLimitReached, await releasePendingSlot(where: \.isPinned) {
+            outcome = await curationController.togglePin(
+                item, tier: tier, store: full, engine: engine)
+        }
+        switch outcome {
+        case .pinned, .unpinned:
+            Haptic.toggle.play()
+            await reloadAfterPinChange()
+        case .alreadyPinned, .alreadyUnpinned, .clipUnavailable:
+            await reloadAfterPinChange()
         case .freeLimitReached:
+            Haptic.limit.play()
             proGateTick += 1
         case .failed:
+            Haptic.failure.play()
             diagnostics.record(
                 String(localized: "Pins"), String(localized: "Couldn’t update the pin."))
         }
     }
 
-    func delete(_ item: ClipItem) async {
+    /// A clip waiting for Undo still holds its free-tier slot. When one of them
+    /// does, commits the deletes and returns true so the caller can try again.
+    private func releasePendingSlot(where holdsSlot: (ClipItem) async -> Bool) async -> Bool {
+        for id in deletions.pendingIDs {
+            guard let item = try? await full?.item(id: id), await holdsSlot(item) else { continue }
+            await commitPendingDeletions()
+            return true
+        }
+        return false
+    }
+
+    private func reloadAfterPinChange() async {
+        await search()
+        refreshSpotlight()
+        reloadWidgets()
+    }
+
+    /// Hides the clip at once and deletes it, here and on every synced device,
+    /// when the undo window closes. Deletes still inside their window fold
+    /// into one, so a single Undo restores them all.
+    func delete(_ item: ClipItem) {
+        let transaction = deletions.beginDeletion(
+            (undoableDeletion?.clipIDs ?? []) + [item.id],
+            savedAt: [item.id: item.createdAt],
+            performDelete: { [weak self] ids in await self?.commitDeletion(ids) },
+            didFinish: { [weak self] ids in await self?.reconcileAfterDeletion(ids) })
+        // Empty when the clip is already being deleted for good.
+        guard !transaction.clipIDs.isEmpty else { return }
+        undoableDeletion = transaction
+        history.hiddenIDs = deletions.pendingIDs
+        if reuseSuggestion?.item.id == item.id { reuseSuggestion = nil }
+        if recentPasteSave?.clipID == item.id { recentPasteSave = nil }
+        Haptic.removal.play()
+        UIAccessibility.post(
+            notification: .announcement, argument: String(localized: "Clip deleted"))
+        Task { await refreshCountsAroundDeletion() }
+    }
+
+    func undoDeletion() {
+        guard let transaction = undoableDeletion else { return }
+        undoableDeletion = nil
+        let wasOpen = transaction.clipIDs.contains(where: deletions.isPending)
+        deletions.undo(transaction) { [weak self] _ in await self?.refreshCountsAroundDeletion() }
+        history.hiddenIDs = deletions.pendingIDs
+        guard wasOpen else { return }
+        Haptic.restore.play()
+        UIAccessibility.post(
+            notification: .announcement, argument: String(localized: "Delete undone"))
+    }
+
+    /// Closes every undo window now. iOS suspends a backgrounded app, and a
+    /// deleted clip must not survive because its timer never ran. A save calls it
+    /// too: the same content would land on the hidden row and be deleted with it.
+    func commitPendingDeletions() async {
+        await deletions.commitPending()
+    }
+
+    /// Deletes what an earlier launch hid but did not live to delete. Runs before
+    /// sync starts, which then sends the tombstones it finds.
+    private func finishInterruptedDeletions() async {
+        guard store.isDurable else { return }
+        await deletions.commitInterrupted { [weak self] ids in
+            guard let self else { return Set(ids) }
+            let failed = await commitDeletion(ids)
+            await reconcileAfterDeletion(ids)
+            return failed
+        }
+    }
+
+    /// Returns the ids it could not delete.
+    @discardableResult
+    private func commitDeletion(_ ids: [UUID]) async -> Set<UUID> {
+        // The window is closed: the banner can't offer an Undo any more.
+        if undoableDeletion?.clipIDs == ids { undoableDeletion = nil }
         let outcome = await deletionWorkflow.delete(
-            ids: [item.id],
+            ids: ids,
             store: store,
             syncStore: full,
             engine: syncController.engine,
-            syncEnabled: syncController.isEnabled)
+            // Not `isEnabled`: at launch the sync engine is not configured yet, and
+            // a row whose upload was never confirmed would leave no tombstone.
+            syncEnabled: syncOptIn.allowsSync,
+            cutoffs: deletions.cutoffs)
         // Match on the case, not on `propagated`: with sync on but no durable
         // facet the workflow deletes locally and reports `propagated: false`,
-        // which is a success. Anything else means the row survived locally, and
-        // the list refresh below puts it back on screen.
-        switch outcome {
-        case .deleted:
-            break
-        case .partial, .failed:
+        // which is a success. Anything else means a row survived locally, and
+        // the list refresh after the commit puts it back on screen.
+        let failed: Set<UUID> =
+            switch outcome {
+            case .deleted: []
+            case .partial(let failed): Set(failed)
+            case .failed: Set(ids)
+            }
+        if !failed.isEmpty {
             diagnostics.record(
                 String(localized: "History"),
                 String(localized: "Couldn’t delete this clip."))
         }
-        await search()
+        return failed
+    }
+
+    private func reconcileAfterDeletion(_ ids: [UUID]) async {
+        var removed = Set<UUID>()
+        for id in ids {
+            do {
+                if try await store.item(id: id) == nil { removed.insert(id) }
+            } catch {
+                // A failed read proves nothing: the reload below settles it.
+            }
+        }
+        history.remove(removed)
+        // The delete failed, or the same content was saved again meanwhile.
+        if removed.count < ids.count { await search() }
+        history.hiddenIDs = deletions.pendingIDs
+        await refreshCountsAroundDeletion()
         reloadWidgets()
         refreshSpotlight()
+    }
+
+    private func refreshCountsAroundDeletion() async {
+        await refreshActiveScopeCount(force: true)
+        if tracksScopeCounts { await refreshScopeCounts() }
     }
 
     /// How many clips without a sync record this iPhone's key can't open. A
@@ -1178,24 +1278,35 @@ final class IOSAppModel {
     /// the toggle is off). Fire-and-forget at utility priority — a reconcile
     /// recomputes the whole small curated set, so it never needs to know WHAT
     /// changed and never rides a user interaction's critical path.
-    func refreshSpotlight() {
-        guard let full else { return }
-        let enabled = spotlightIndexing
-        Task(priority: .utility) {
-            let landed = await LibrarySpotlightService(index: CoreSpotlightIndexer())
-                .reconcile(store: full, enabled: enabled)
-            if !landed {
-                diagnostics.record(
+    func refreshSpotlight() { spotlightCoordinator.requestReconcile() }
+
+    /// Reads the store and the toggle when a pass runs, not when it was asked for.
+    private func makeSpotlightCoordinator() -> SpotlightCoordinator {
+        let spotlight = LibrarySpotlightService(index: CoreSpotlightIndexer())
+        return SpotlightCoordinator(
+            coalescer: SpotlightCoordinator.defaultCoalescer,
+            reconcile: { [weak self] in
+                guard let self, let full else { return nil }
+                return await spotlight.reconcile(store: full, enabled: spotlightIndexing)
+            },
+            onFailure: { [weak self] in
+                self?.diagnostics.record(
                     String(localized: "Spotlight"),
                     String(localized: "Couldn’t update the Spotlight index."))
-            }
-        }
+            })
     }
+
+    /// The background path waits for the newest update before the store suspends.
+    func waitForSpotlight() async { await spotlightCoordinator.waitUnlessCancelled() }
 
     private let source = IntentionalPasteboardSource()
     private let inboxDrainer = SharedInboxDrainer()
     private let curationController = ClipCurationController()
     private let deletionWorkflow = ClipDeletionWorkflow()
+    /// Deletes inside their undo window: still stored, held out of the lists.
+    private let deletions = DeletionCoordinator(
+        grace: IOSAppModel.undoWindow(), journal: PendingDeletionJournal(defaults: .standard))
+    @ObservationIgnored private lazy var spotlightCoordinator = makeSpotlightCoordinator()
     private let secretDemotionController = ClipSecretDemotionController()
     private let ingestionCoordinator = ClipIngestionCoordinator()
     private let enrichmentScheduler = EnrichmentScheduler()
@@ -1287,6 +1398,7 @@ final class IOSAppModel {
     /// lock-in, never auto-uploaded.
     func makeBackupArchive() async -> URL? {
         guard let grdb = grdbForEngines else { return nil }
+        await commitPendingDeletions()
         // Stage in a per-export directory so a cancelled export can never
         // delete a newer export's archive while keeping the user-visible name.
         let staging = FileManager.default.temporaryDirectory
@@ -1314,6 +1426,8 @@ final class IOSAppModel {
         let store = grdbForEngines
         let policy = RetentionPolicy.load(from: SharedCapture.preferences)
         Task {
+            // A restore skips content the store already holds, hidden rows too.
+            await commitPendingDeletions()
             await backupRestore.begin(url, in: store) { grdb in
                 try await Self.accessing(url) {
                     try await GanchoArchive.inspectRestore(from: url, into: grdb, policy: policy)
@@ -1331,6 +1445,7 @@ final class IOSAppModel {
         let store = grdbForEngines
         let policy = RetentionPolicy.load(from: SharedCapture.preferences)
         Task {
+            await commitPendingDeletions()
             await backupRestore.confirm(in: store) { grdb in
                 try await Self.accessing(url) {
                     try await GanchoArchive.restore(
@@ -1353,6 +1468,7 @@ final class IOSAppModel {
         await refreshBoards()
         await search()
         reloadWidgets()
+        refreshSpotlight()
         syncController.syncNow()
     }
 
@@ -1412,6 +1528,7 @@ final class IOSAppModel {
     private func flashNote(_ text: String, kind: CaptureStatusNote.Kind) {
         saveNoteTask?.cancel()
         saveNote = CaptureStatusNote(text: text, kind: kind)
+        kind.haptic.play()
         // The note is a transient overlay VoiceOver won't focus on its own; speak
         // it so a blind user gets the same confirmation a sighted one sees.
         UIAccessibility.post(notification: .announcement, argument: text)
@@ -1518,6 +1635,7 @@ final class IOSAppModel {
     private func ingestInbox(
         _ delivery: SharedInbox.Delivery, store: any InboxClipIngesting, flags: InboxDrainFlags
     ) async throws {
+        await commitPendingDeletions()
         let configuration = ingestionConfiguration(precomputedKind: delivery.prepared.kind)
         let result = try await ingestionCoordinator.ingestInbox(
             delivery, configuration: configuration, store: store,
@@ -1673,6 +1791,7 @@ final class IOSAppModel {
 
     /// The durable write plus its side effects.
     private func persist(_ capture: PasteboardCapture) async -> PersistResult {
+        await commitPendingDeletions()
         let configuration = ingestionConfiguration(precomputedKind: nil)
         // Same boundary as macOS — the insert, not the end of `ingest`, which
         // also awaits the sync enqueue. The two platforms have to stop at the
@@ -1719,7 +1838,6 @@ final class IOSAppModel {
         _ outcome: ClipIngestionCoordinator.Outcome, capture: PasteboardCapture,
         scheduleEnrichment: Bool = true
     ) async {
-        if outcome.isNew { recordActivationMilestone(.firstCapture) }
         try? await full?.recordPrivateCapture(
             sourceAppBundleID: capture.sourceAppBundleID,
             count: 1,

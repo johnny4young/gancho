@@ -69,27 +69,24 @@ public enum ClipMatchHighlight {
         }
     }
 
-    /// `text` with every match in ink, emphasised and underlined; its other
-    /// attributes are kept.
-    public static func marked(_ text: AttributedString, match: ClipMatch) -> AttributedString {
+    /// `text` with every match on a soft highlight wash in ink; its other
+    /// attributes are kept. `underlined` adds a mark that needs no colour.
+    public static func marked(
+        _ text: AttributedString, match: ClipMatch, underlined: Bool = false
+    ) -> AttributedString {
         let plain = String(text.characters)
-        let matchRanges = ranges(of: match, in: plain)
-        guard !matchRanges.isEmpty else { return text }
         var marked = text
-        // Advance both cursors linearly across the sorted, non-overlapping ranges.
-        var plainCursor = plain.startIndex
-        var markedCursor = marked.startIndex
-        for range in matchRanges {
-            let gap = plain.distance(from: plainCursor, to: range.lowerBound)
-            let lo = marked.index(markedCursor, offsetByCharacters: gap)
+        for range in ranges(of: match, in: plain) {
+            let lower = plain.distance(from: plain.startIndex, to: range.lowerBound)
             let length = plain.distance(from: range.lowerBound, to: range.upperBound)
+            let lo = marked.index(marked.startIndex, offsetByCharacters: lower)
             let hi = marked.index(lo, offsetByCharacters: length)
             marked[lo..<hi].foregroundColor = GanchoTokens.Palette.ink
-            marked[lo..<hi].inlinePresentationIntent = .stronglyEmphasized
-            marked[lo..<hi].underlineStyle = Text.LineStyle(
-                pattern: .solid, color: GanchoTokens.Palette.ink3)
-            plainCursor = range.upperBound
-            markedCursor = hi
+            marked[lo..<hi].backgroundColor = GanchoTokens.Palette.matchHighlight
+            if underlined {
+                marked[lo..<hi].underlineStyle = Text.LineStyle(
+                    pattern: .solid, color: GanchoTokens.Palette.ink3)
+            }
         }
         return marked
     }

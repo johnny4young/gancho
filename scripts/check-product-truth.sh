@@ -99,10 +99,10 @@ else
 	forbid_regex packaging/Casks/gancho.rb 'macOS 15|:sequoia'
 fi
 
-require_literal README.md 'eight library products + a CLI'
-require_literal README.md 'disabled until explicit consent'
+require_literal README.md 'seven library products + a CLI'
+require_literal README.md 'No analytics SDK and no usage events'
 require_literal README.md 'short-prefix indexes'
-require_literal docs/SECURITY-MODEL.md 'Telemetry is disabled until the user consents'
+require_literal docs/SECURITY-MODEL.md 'Gancho links no analytics SDK'
 require_literal docs/PRODUCT-TRUTH.md '# Product truth contract'
 require_literal docs/INTEGRATIONS.md '**Homebrew cask — published.**'
 require_literal docs/INTEGRATIONS.md 'brew install --cask gancho'
@@ -112,7 +112,7 @@ require_literal site/index.html 'releases/latest'
 require_literal site/index.html 'Boards with their own color and emoji'
 
 library_count="$(grep -Ec '^[[:space:]]*\.library\(name:' Packages/GanchoKit/Package.swift)"
-[[ "$library_count" == 8 ]] || fail "GanchoKit must expose exactly eight library products"
+[[ "$library_count" == 7 ]] || fail "GanchoKit must expose exactly seven library products"
 executable_count="$(grep -Ec '^[[:space:]]*\.executable\(name:' Packages/GanchoKit/Package.swift)"
 [[ "$executable_count" == 1 ]] || fail "GanchoKit must expose exactly one executable product"
 
@@ -149,13 +149,15 @@ require_literal_count site/index.html "<span data-dmg-size>${dmg_size}</span>" 3
 
 # The app embeds Sparkle (Objective-C) and SQLCipher (C), so it is not pure Swift.
 forbid_regex site/index.html '100 ?% (swift nativo|native swift)'
-forbid_regex README.md 'seven library products'
+forbid_regex README.md 'eight library products'
 forbid_regex README.md 'Status:.*pre-release'
 forbid_regex docs/INTEGRATIONS.md 'publisher.*placeholder|confirming/registering that domain'
 forbid_regex site/index.html 'macOS 14\+|iOS 17\+'
 forbid_regex site/index.html 'Content never leaves your devices|El contenido nunca sale de tus dispositivos'
 forbid_regex site/index.html 'floating HUD|HUD flotante|each ⌘V|cada ⌘V'
-forbid_regex site/index.html 'No servers · no telemetry|Sin servidores · sin telemetría'
+require_literal site/index.html '<h3 data-i18n="priv.c3.t">Sin analítica</h3>'
+require_literal site/index.html '"priv.c3.t": "No analytics"'
+forbid_regex site/index.html 'optional anonymous app diagnostics|diagnósticos anónimos de la app|>Diagnósticos opcionales<|>Optional diagnostics<|"Optional diagnostics"|"Diagnósticos opcionales"'
 
 # Internal planning labels are private and become stale quickly. Scan every
 # tracked file; git grep skips binary payloads and the regex itself contains no

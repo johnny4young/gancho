@@ -40,12 +40,6 @@ struct PaywallView: View {
         // Without a container, the identifier replaces every child's own.
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("paywall")
-        .onAppear {
-            // Funnel instrumentation, local counters (telemetry buckets
-            // pick these up): paywall_shown by trigger.
-            let key = "paywall-shown-\(trigger.rawValue)"
-            model.defaults.set(model.defaults.integer(forKey: key) + 1, forKey: key)
-        }
         #if !GANCHO_DIRECT_DOWNLOAD
             .onChange(of: model.tier) { _, newTier in
                 if newTier == .pro { didActivate = true }
@@ -56,7 +50,7 @@ struct PaywallView: View {
     private var paywallBody: some View {
         VStack(spacing: GanchoTokens.Spacing.md) {
             Text(LocalizedStringKey(copy.headline))
-                .font(.title2.bold())
+                .panelFont(size: 27, design: .serif)
                 .multilineTextAlignment(.center)
                 .accessibilityAddTraits(.isHeader)
 
@@ -67,7 +61,7 @@ struct PaywallView: View {
 
             if IntelligenceCapability.current() == .requiresMacOS26 {
                 Text("Model-backed AI features require macOS 26.")
-                    .font(.footnote)
+                    .panelFont(.footnote)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
                     .accessibilityIdentifier("paywall-macos26-ai-note")
@@ -94,7 +88,7 @@ struct PaywallView: View {
                         .accessibilityIdentifier("license-key-field")
                     if let licenseError {
                         Text(LocalizedStringKey(licenseError))
-                            .font(.footnote)
+                            .panelFont(.footnote)
                             .foregroundStyle(GanchoTokens.Palette.danger)
                     }
                     verbButton(
@@ -127,7 +121,7 @@ struct PaywallView: View {
                     .accessibilityIdentifier("restore-button")
                 } else {
                     Text("In-app purchases are unavailable on this device.")
-                        .font(.footnote)
+                        .panelFont(.footnote)
                         .foregroundStyle(.secondary)
                 }
             #endif
@@ -164,32 +158,32 @@ struct PaywallView: View {
             return VStack(spacing: GanchoTokens.Spacing.xxs) {
                 HStack(alignment: .firstTextBaseline, spacing: GanchoTokens.Spacing.xs) {
                     Text(verbatim: offerActive ? "$19.99" : "$25")
-                        .font(.title.bold())
+                        .panelFont(size: 22, .bold)
                         .monospacedDigit()
                     if offerActive {
                         Text(verbatim: "$25")
-                            .font(.title3)
+                            .panelFont(.title3)
                             .monospacedDigit()
                             .strikethrough()
                             .foregroundStyle(.secondary)
                             .accessibilityLabel("Regular price $25")
                         Text("Early Adopter")
-                            .font(.caption.weight(.semibold))
+                            .panelFont(.caption, .semibold)
                             .padding(.horizontal, GanchoTokens.Spacing.xs)
                             .padding(.vertical, GanchoTokens.Spacing.xxs)
                             .ganchoTintedPill(GanchoTokens.Palette.success, wash: 0.14)
                     }
                 }
                 Text("Perpetual Pro license + 1 year of included updates.")
-                    .font(.callout.weight(.medium))
+                    .panelFont(.callout, .medium)
                     .multilineTextAlignment(.center)
                 Text("Renewing after 12 months is optional; Pro and iCloud sync keep working.")
-                    .font(.footnote)
+                    .panelFont(.footnote)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
                 if offerActive {
                     Text("Early Adopter price through March 15, 2027.")
-                        .font(.footnote)
+                        .panelFont(.footnote)
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
                 }
@@ -208,13 +202,13 @@ struct PaywallView: View {
                 "We haven’t been able to confirm your Pro license lately. Reconnect and check again to restore it.",
                 systemImage: "wifi.exclamationmark"
             )
-            .font(.footnote)
+            .panelFont(.footnote)
             .foregroundStyle(.secondary)
             .multilineTextAlignment(.center)
             .accessibilityIdentifier("license-lapsed")
             if let licenseError {
                 Text(LocalizedStringKey(licenseError))
-                    .font(.footnote)
+                    .panelFont(.footnote)
                     .foregroundStyle(GanchoTokens.Palette.danger)
             }
             verbButton(
@@ -295,16 +289,16 @@ struct PaywallView: View {
                 .foregroundStyle(GanchoTokens.Palette.ink2)
                 .accessibilityHidden(true)
             Text("Welcome to Pro")
-                .font(.title2.bold())
+                .panelFont(size: 27, design: .serif)
                 .accessibilityAddTraits(.isHeader)
             Text("Everything is unlocked. Thanks for backing Gancho.")
-                .font(.callout)
+                .panelFont(.callout)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
             VStack(alignment: .leading, spacing: GanchoTokens.Spacing.xs) {
                 ForEach(copy.proPoints, id: \.self) { point in
                     Label(LocalizedStringKey(point), systemImage: "checkmark")
-                        .font(.callout)
+                        .panelFont(.callout)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -319,14 +313,14 @@ struct PaywallView: View {
 
     private func column(title: LocalizedStringKey, points: [String]) -> some View {
         VStack(alignment: .leading, spacing: GanchoTokens.Spacing.xs) {
-            Text(title).font(.headline)
+            Text(title).panelFont(.headline)
             ForEach(points, id: \.self) { point in
                 Label {
                     Text(LocalizedStringKey(point))
                 } icon: {
                     Image(systemName: "checkmark").foregroundStyle(GanchoTokens.Palette.ink2)
                 }
-                .font(.callout)
+                .panelFont(.callout)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

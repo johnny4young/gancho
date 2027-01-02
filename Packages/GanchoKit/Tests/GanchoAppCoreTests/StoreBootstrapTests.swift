@@ -97,6 +97,16 @@ struct StoreBootstrapTests {
         #expect(throws: (any Error).self) { _ = try GRDBClipboardStore(directory: directory) }
     }
 
+    @Test("The app's store finishes a pending search index scrub on its own")
+    func openStartsTheScrub() async throws {
+        let opened = StoreBootstrap.open(.throwaway, configuration: configuration())
+        let directory = try #require(opened.directory)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        // A new store starts with one pending.
+        let store = try #require(opened.durable)
+        #expect(await store.waitForDeletedTextScrub())
+    }
+
     @Test("The location is reported even when the store could not be opened")
     func locationSurvivesAFailedOpen() {
         // A FAILING opener, injected. Two reasons this is not just convenience:

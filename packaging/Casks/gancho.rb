@@ -7,8 +7,8 @@
 # the DMG's SHA-256. See docs/RELEASING.md.
 #
 cask "gancho" do
-  version "0.15.0"
-  sha256 "3b8b1b61e0158b3e248ce618d64fb45b4b85923ae5b8369b981fda2f94936551"
+  version "0.16.0"
+  sha256 "9d9f2789c92dc5482a5947dcbf0b5f44b2e280de9edc68bd5ba450d59509e041"
 
   url "https://github.com/johnny4young/gancho/releases/download/v#{version}/Gancho-#{version}.dmg"
   name "Gancho"

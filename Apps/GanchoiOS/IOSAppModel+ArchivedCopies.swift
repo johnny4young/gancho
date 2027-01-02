@@ -1,5 +1,6 @@
 import Foundation
 import GanchoAppCore
+import GanchoDesign
 import GanchoKit
 
 extension IOSAppModel {
@@ -46,12 +47,12 @@ extension IOSAppModel {
         let deleted = result?.deleted.folders ?? 0
         if deleted == 0 {
             diagnostics.record(
-                String(localized: "Storage"),
-                String(localized: "Couldn’t delete the archived copies."))
+                AppLanguage.localizedString("Storage"),
+                AppLanguage.localizedString("Couldn’t delete the archived copies."))
         } else if deleted < offered.count {
             diagnostics.record(
-                String(localized: "Storage"),
-                String(localized: "Couldn’t delete some archived copies."))
+                AppLanguage.localizedString("Storage"),
+                AppLanguage.localizedString("Couldn’t delete some archived copies."))
         }
         await refreshArchivedCopies()
     }

@@ -222,20 +222,40 @@ extension SyncLocalStore {
 enum UploadMark {
     static let none = 0
     static let pending = 1
+    /// The boards in `clip_board.isRestored`, not the clip's other ones.
     static let restoredBoards = 2
-    /// The boards and the pin.
+    /// Those boards, if any, and the pin.
     static let restoredPin = 3
-    /// SQL that queues a clip without lowering its mark. A flat 1 is only for a
-    /// person changing the pin or taking the clip off a board.
-    static let queued = "MAX(needsUpload, \(pending))"
+    /// SQL that queues a clip without lowering its mark. A protected clip
+    /// never syncs, so it takes no mark.
+    static let queued = """
+        CASE WHEN \(ClipSafePresentation.isUnprotectedSQL())
+            THEN MAX(needsUpload, \(pending)) ELSE \(none) END
+        """
+
+    /// SQL that queues a clip a person unpinned or took off a board: the mark
+    /// drops only what they gave up. Runs after the `clip_board` change.
+    static func queuedKeepingRest(keepsPin: Bool) -> String {
+        """
+        CASE
+            WHEN \(ClipSafePresentation.isProtectedSQL()) THEN \(none)
+            WHEN \(keepsPin) AND needsUpload = \(restoredPin) THEN \(restoredPin)
+            WHEN needsUpload >= \(restoredBoards) AND EXISTS (
+                SELECT 1 FROM clip_board WHERE clipID = clip.id AND isRestored = 1)
+            THEN \(restoredBoards)
+            ELSE \(pending)
+        END
+        """
+    }
 }
 
 extension GRDBClipboardStore: SyncLocalStore {
     /// A clip the cloud has not seen, or has seen an older version of.
-    /// Sensitive clips never leave the device, and a clip too large to sync
-    /// (`needsUpload = -1`) waits for its next edit.
-    static let pendingUploadPredicate =
-        "isSensitive = 0 AND ((syncSystemFields IS NULL AND needsUpload != -1) OR needsUpload > 0)"
+    /// Sensitive and masked-kind clips never leave the device, and a clip too
+    /// large to sync (`needsUpload = -1`) waits for its next edit.
+    static var pendingUploadPredicate: String {
+        "\(ClipSafePresentation.isUnprotectedSQL()) AND ((syncSystemFields IS NULL AND needsUpload != -1) OR needsUpload > 0)"
+    }
 
     public func pendingUploads() async throws -> [(item: ClipItem, content: ClipContent?)] {
         let rows = try await writer.read { db in
@@ -314,15 +334,15 @@ extension GRDBClipboardStore: SyncLocalStore {
                     UPDATE clip
                     SET syncSystemFields = ?,
                         needsUpload = CASE WHEN ? THEN 0 ELSE \(UploadMark.queued) END
-                    WHERE id = ? AND isSensitive = 0
+                    WHERE id = ? AND \(ClipSafePresentation.isUnprotectedSQL())
                     """,
                 arguments: [systemFields, unchanged, id.uuidString])
             guard db.changesCount == 0 else { return }
-            // The upload landed after the clip became a secret: retract it.
+            // The upload landed after the clip became protected: retract it.
             try db.execute(
                 sql: """
                     INSERT OR REPLACE INTO sync_tombstone (recordID, deletedAt)
-                    SELECT id, ? FROM clip WHERE id = ? AND isSensitive = 1
+                    SELECT id, ? FROM clip WHERE id = ? AND \(ClipSafePresentation.isProtectedSQL())
                     """,
                 arguments: [Date.now, id.uuidString])
         }
@@ -345,8 +365,7 @@ extension GRDBClipboardStore: SyncLocalStore {
     public func markNeedsUpload(id: UUID) async throws {
         try await writer.write { db in
             try db.execute(
-                sql:
-                    "UPDATE clip SET needsUpload = \(UploadMark.queued) WHERE id = ? AND isSensitive = 0",
+                sql: "UPDATE clip SET needsUpload = \(UploadMark.queued) WHERE id = ?",
                 arguments: [id.uuidString])
         }
     }
@@ -372,7 +391,7 @@ extension GRDBClipboardStore: SyncLocalStore {
     public func applyRemoteUpsert(
         _ item: ClipItem, content: ClipContent?, systemFields: Data
     ) async throws -> Bool {
-        if item.isSensitive {
+        if ClipSafePresentation.requiresMasking(item) {
             try await writer.write { db in try Self.retractRemoteSecret(item.id, in: db) }
             return false
         }
@@ -448,9 +467,10 @@ extension GRDBClipboardStore: SyncLocalStore {
         in db: Database
     ) throws -> Bool {
         // swiftlint:enable function_body_length
-        // Secrets stay on the device that captured them: a sensitive record
-        // from an older client never lands, and a local secret never changes.
-        if item.isSensitive {
+        // Protected clips stay on the device that captured them: a sensitive
+        // or masked-kind record from an older client never lands, and a local
+        // protected row never changes.
+        if ClipSafePresentation.requiresMasking(item) {
             try Self.retractRemoteSecret(item.id, in: db)
             return false
         }
@@ -587,8 +607,8 @@ extension GRDBClipboardStore: SyncLocalStore {
         var prepared: [(change: RemoteClipChange, row: ClipRow)] = []
         prepared.reserveCapacity(clips.count)
         var summary = RemoteApplySummary()
-        let secrets = clips.filter(\.item.isSensitive).map(\.item.id)
-        for change in clips where !change.item.isSensitive {
+        let secrets = clips.filter { ClipSafePresentation.requiresMasking($0.item) }.map(\.item.id)
+        for change in clips where !ClipSafePresentation.requiresMasking(change.item) {
             do {
                 prepared.append(
                     (change, try preparedRow(for: change.item, content: change.content)))
@@ -661,8 +681,18 @@ extension GRDBClipboardStore: SyncLocalStore {
             guard applied else { continue }
             do {
                 try db.inSavepoint {
-                    let boardIDs = try mergeRestoredBoards(into: change, in: db)
-                    try setBoardMembership(clipID: change.item.id, boardIDs: boardIDs, in: db)
+                    let restored = try restoredBoards(missingFrom: change, in: db)
+                    try setBoardMembership(
+                        clipID: change.item.id, boardIDs: change.boardIDs.union(restored), in: db)
+                    // The rebuild dropped the flags; the copy may arrive again.
+                    for boardID in restored {
+                        try db.execute(
+                            sql: """
+                                UPDATE clip_board SET isRestored = 1
+                                WHERE clipID = ? AND boardID = ?
+                                """,
+                            arguments: [change.item.id.uuidString, boardID.uuidString])
+                    }
                     return .commit
                 }
             } catch {
@@ -671,19 +701,20 @@ extension GRDBClipboardStore: SyncLocalStore {
         }
     }
 
-    /// The remote boards plus the ones a restore put this clip in. Clears the
-    /// mark when the remote already has everything the restore wanted to keep.
-    private func mergeRestoredBoards(
-        into change: RemoteClipChange, in db: Database
+    /// The boards a restore put this clip in. Clears the mark when the remote
+    /// already has everything the restore wanted to keep.
+    private func restoredBoards(
+        missingFrom change: RemoteClipChange, in db: Database
     ) throws -> Set<UUID> {
         let id = change.item.id.uuidString
         let mark =
             try Int.fetchOne(db, sql: "SELECT needsUpload FROM clip WHERE id = ?", arguments: [id])
             ?? UploadMark.none
-        guard mark >= UploadMark.restoredBoards else { return change.boardIDs }
+        guard mark >= UploadMark.restoredBoards else { return [] }
         let restored = Set(
             try String.fetchAll(
-                db, sql: "SELECT boardID FROM clip_board WHERE clipID = ?", arguments: [id]
+                db, sql: "SELECT boardID FROM clip_board WHERE clipID = ? AND isRestored = 1",
+                arguments: [id]
             ).compactMap(UUID.init(uuidString:)))
         let hasPin = mark != UploadMark.restoredPin || change.item.isPinned
         if hasPin, restored.isSubset(of: change.boardIDs) {
@@ -691,7 +722,7 @@ extension GRDBClipboardStore: SyncLocalStore {
                 sql: "UPDATE clip SET needsUpload = ? WHERE id = ?",
                 arguments: [UploadMark.none, id])
         }
-        return change.boardIDs.union(restored)
+        return restored
     }
 
     private func applyRemoteBoards(
@@ -750,25 +781,29 @@ extension GRDBClipboardStore: SyncLocalStore {
         await removeBlobsIfOrphanedAfterCommit(previous)
     }
 
-    /// A remote deletion never removes a local secret; retention owns it.
-    static let remoteClipDeletion = "DELETE FROM clip WHERE id = ? AND isSensitive = 0"
+    /// A remote deletion never removes a local protected clip; retention owns it.
+    static var remoteClipDeletion: String {
+        "DELETE FROM clip WHERE id = ? AND \(ClipSafePresentation.isUnprotectedSQL())"
+    }
 
-    /// A secret uploaded by an older client never lands here, and its record
-    /// is queued for deletion so it leaves iCloud. A local row that is not a
-    /// secret keeps its record.
+    /// A protected clip uploaded by an older client never lands here, and its
+    /// record is queued for deletion so it leaves iCloud. An unprotected local
+    /// row keeps its record.
     static func retractRemoteSecret(_ id: UUID, in db: Database) throws {
         try db.execute(
             sql: """
                 INSERT OR IGNORE INTO sync_tombstone (recordID, deletedAt)
                 SELECT ?, ? WHERE NOT EXISTS (
-                    SELECT 1 FROM clip WHERE id = ? AND isSensitive = 0)
+                    SELECT 1 FROM clip WHERE id = ? AND \(ClipSafePresentation.isUnprotectedSQL()))
                 """,
             arguments: [id.uuidString, Date(), id.uuidString])
     }
 
     static func isLocalSecret(_ id: String, in db: Database) throws -> Bool {
         try Bool.fetchOne(
-            db, sql: "SELECT EXISTS (SELECT 1 FROM clip WHERE id = ? AND isSensitive = 1)",
+            db,
+            sql:
+                "SELECT EXISTS (SELECT 1 FROM clip WHERE id = ? AND \(ClipSafePresentation.isProtectedSQL()))",
             arguments: [id]) ?? false
     }
 
@@ -784,9 +819,7 @@ extension GRDBClipboardStore: SyncLocalStore {
             try db.execute(
                 sql: """
                     UPDATE clip
-                    SET syncSystemFields = NULL,
-                        needsUpload = CASE WHEN isSensitive = 0
-                            THEN \(UploadMark.queued) ELSE 0 END
+                    SET syncSystemFields = NULL, needsUpload = \(UploadMark.queued)
                     """)
         }
     }
@@ -878,16 +911,25 @@ extension GRDBClipboardStore: SyncLocalStore {
     /// instead of `delete(id:)` when sync is active so the deletion can
     /// propagate before the row is forgotten.
     public func deleteForSync(id: UUID, now: Date = .now) async throws {
-        let blobHash = try await writer.write { db -> String? in
-            let hash = try ClipRow
-                .filter(key: id.uuidString)
-                .fetchOne(db)?.contentBlobHash
+        _ = try await deleteForSync(id: id, now: now, cutoff: nil)
+    }
+
+    public func deleteForSync(
+        id: UUID, now: Date, unlessSavedAfter cutoff: Date
+    ) async throws -> Bool {
+        try await deleteForSync(id: id, now: now, cutoff: cutoff)
+    }
+
+    private func deleteForSync(id: UUID, now: Date, cutoff: Date?) async throws -> Bool {
+        let (deleted, blobHash) = try await writer.write { db -> (Bool, String?) in
+            let row = try ClipRow.filter(key: id.uuidString).fetchOne(db)
+            if RecopyPolicy.isSavedAgain(row?.item, after: cutoff) { return (false, nil) }
             try db.execute(
                 sql:
                     "INSERT OR REPLACE INTO sync_tombstone (recordID, deletedAt) VALUES (?, ?)",
                 arguments: [id.uuidString, now])
             try db.execute(sql: "DELETE FROM clip WHERE id = ?", arguments: [id.uuidString])
-            return hash
+            return (true, row?.contentBlobHash)
         }
         // Post-commit maintenance, and non-throwing on purpose: see
         // `removeBlobIfOrphaned`. The tombstone and the row removal are already
@@ -895,6 +937,7 @@ extension GRDBClipboardStore: SyncLocalStore {
         // failed deletion — the caller would then skip propagating a removal
         // that already happened locally.
         await removeBlobIfOrphaned(blobHash)
+        return deleted
     }
 
     /// How many clips have been uploaded to iCloud (carry stored system

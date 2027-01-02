@@ -29,12 +29,15 @@
         private let conceals: @MainActor () -> @Sendable (String) -> Bool
         private let onSecret: @MainActor (_ insteadOfPaste: Bool) -> Void
         private let concealedLifetime: Duration
+        private let sleep: @MainActor (Duration) async -> Void
         private var latestCopy = 0
         private var publishedChanges = 0
         private var pending: PendingCheck?
-        /// The change count of the last secret written, until it is cleared.
+        /// The change count of the last secret written by Gancho, until cleared.
         private var secretChange: Int?
-        private var clearTask: Task<Void, Never>?
+        /// Delayed clear for an externally copied secret; kept separate from
+        /// `secretChange` so quitting Gancho never wipes another app's copy.
+        private var externalSecretClear: (clipID: UUID, task: Task<Void, Never>)?
 
         /// A copy written concealed whose check has not ended.
         private struct PendingCheck {
@@ -44,6 +47,7 @@
         }
 
         var check: Task<Void, Never>? { pending?.task }
+        var externalSecretClearTask: Task<Void, Never>? { externalSecretClear?.task }
 
         /// The app uses the initializer in GanchoAppCore, which brings the detector.
         /// - Parameters:
@@ -53,11 +57,15 @@
         package init(
             writer: any PasteboardWriting,
             concealedLifetime: Duration = PasteBackService.defaultConcealedLifetime,
+            sleep: @escaping @MainActor (Duration) async -> Void = {
+                try? await Task.sleep(for: $0)
+            },
             conceals: @escaping @MainActor () -> @Sendable (String) -> Bool,
             onSecret: @escaping @MainActor (_ insteadOfPaste: Bool) -> Void
         ) {
             self.writer = writer
             self.concealedLifetime = concealedLifetime
+            self.sleep = sleep
             self.conceals = conceals
             self.onSecret = onSecret
         }
@@ -171,8 +179,6 @@
         /// check has not ended stays concealed and on this Mac: it may be clean,
         /// so it is neither thrown away nor made an ordinary copy.
         public func clearSecretBeforeQuitting() {
-            clearTask?.cancel()
-            clearTask = nil
             guard let secretChange else { return }
             writer.clear(ifUnchangedSince: secretChange)
         }
@@ -181,14 +187,37 @@
         /// It runs on the main actor, like every copy, so none can start between
         /// the change-count check and the clear.
         func scheduleClear(ofSecretWrittenAt change: Int, after lifetime: Duration) {
-            clearTask?.cancel()
             secretChange = change
-            let writer = self.writer
-            clearTask = Task {
-                try? await Task.sleep(for: lifetime)
-                guard !Task.isCancelled else { return }
+            Task {
+                await sleep(lifetime)
                 writer.clear(ifUnchangedSince: change)
             }
+        }
+
+        /// Clears a secret another app copied after `lifetime`, unless something
+        /// else was copied. A change that is already stale is ignored, so a slow
+        /// save never replaces a newer secret's timer. Quitting never runs it.
+        public func scheduleExternalSecretClear(
+            of clipID: UUID, at changeCount: Int,
+            after lifetime: Duration = PasteBackService.defaultConcealedLifetime,
+            onCleared: @escaping @MainActor () -> Void
+        ) {
+            guard writer.changeCount == changeCount else { return }
+            externalSecretClear?.task.cancel()
+            let task = Task {
+                await sleep(lifetime)
+                guard !Task.isCancelled else { return }
+                externalSecretClear = nil
+                if writer.clear(ifUnchangedSince: changeCount) { onCleared() }
+            }
+            externalSecretClear = (clipID, task)
+        }
+
+        /// Cancels the pending external clear; given a clip, only if it is that clip's.
+        public func cancelExternalSecretClear(of clipID: UUID? = nil) {
+            guard clipID == nil || clipID == externalSecretClear?.clipID else { return }
+            externalSecretClear?.task.cancel()
+            externalSecretClear = nil
         }
 
         private func keepSecret(_ written: Int, _ onSecret: () -> Void) {

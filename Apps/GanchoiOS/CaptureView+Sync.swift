@@ -80,10 +80,7 @@ struct SyncOptInAlert: ViewModifier {
         content.alert(
             alreadySyncing ? "Keep iCloud sync on?" : "Sync this device with iCloud?",
             isPresented: Binding(
-                // One question at a time.
-                get: {
-                    model.isSyncOptInPromptPresented && !model.isTelemetryConsentPromptPresented
-                },
+                get: { model.isSyncOptInPromptPresented },
                 set: { if !$0 { model.isSyncOptInPromptPresented = false } })
         ) {
             Button(alreadySyncing ? "Keep syncing" : "Turn on sync") {

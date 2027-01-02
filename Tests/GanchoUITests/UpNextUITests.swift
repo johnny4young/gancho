@@ -17,7 +17,7 @@ final class UpNextUITests: XCTestCase {
             "-ui-test-paste-target", "Editor", "-ui-test-paste-sink", "pasted",
             "-force-free-tier", "-start-capture-paused", "-command-nonce", nonce,
             "-opaque-panel-for-ui-test", "-place-panel-for-ui-test", "-AppleLanguages", "(en)",
-            "-appearance", dark ? "dark" : "light", "-telemetry-consent", "disabled",
+            "-appearance", dark ? "dark" : "light",
             "-suppress-storage-notice-for-ui-test",
             "-panel-content-width", "720", "-panel-content-height", "460",
             "-ui-test-defaults-suite",

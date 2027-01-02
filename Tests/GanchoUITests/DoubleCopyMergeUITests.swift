@@ -13,7 +13,7 @@ final class DoubleCopyMergeUITests: XCTestCase {
                 "-ui-test-paste-sink", "copy-only",
                 "-opaque-panel-for-ui-test", "-place-panel-for-ui-test", "-AppleLanguages",
                 "(en)",
-                "-suppress-storage-notice-for-ui-test", "-telemetry-consent", "disabled",
+                "-suppress-storage-notice-for-ui-test",
                 "-panel-content-width", "720", "-panel-content-height", "460",
                 "-appearance", "light", "-ui-test-defaults-suite",
                 "com.johnny4young.gancho.uitests.double-copy.\(UUID().uuidString)"

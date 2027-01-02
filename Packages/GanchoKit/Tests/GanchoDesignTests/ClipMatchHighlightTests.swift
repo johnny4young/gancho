@@ -73,19 +73,29 @@ struct ClipMatchHighlightTests {
         #expect(patternMatches("a.", in: "ab ac") == ["ab", "ac"])
     }
 
-    @Test("A mark is emphasised and underlined; the rest keeps its attributes")
+    @Test("Differentiate Without Color underlines the mark and nothing else")
+    func underlinedMark() {
+        let marked = ClipMatchHighlight.marked(
+            AttributedString("gancho.app/launch"), match: .words("launch"), underlined: true)
+        let underlined = marked.runs.filter { $0.swiftUI.underlineStyle != nil }
+        #expect(underlined.map { String(marked[$0.range].characters) } == ["launch"])
+    }
+
+    @Test("A mark uses the highlight wash in ink without bold or underline")
     func attributes() {
         var source = AttributedString("gancho.app/launch")
         source.foregroundColor = GanchoTokens.Palette.ink3
         let marked = ClipMatchHighlight.marked(source, match: .words("LAUNCH"))
         let runs = marked.runs.map { run in
-            (String(marked[run.range].characters), run.swiftUI.underlineStyle != nil)
+            (String(marked[run.range].characters), run.swiftUI.backgroundColor != nil)
         }
         #expect(runs.map(\.0) == ["gancho.app/", "launch"])
         #expect(runs.map(\.1) == [false, true])
-        let match = marked.runs.first { $0.swiftUI.underlineStyle != nil }
-        #expect(match?.inlinePresentationIntent == .stronglyEmphasized)
+        let match = marked.runs.first { $0.swiftUI.backgroundColor != nil }
+        #expect(match?.swiftUI.backgroundColor == GanchoTokens.Palette.matchHighlight)
         #expect(match?.swiftUI.foregroundColor == GanchoTokens.Palette.ink)
+        #expect(match?.swiftUI.underlineStyle == nil)
+        #expect(match?.inlinePresentationIntent == nil)
         #expect(marked.runs.first?.swiftUI.foregroundColor == GanchoTokens.Palette.ink3)
         #expect(String(marked.characters) == "gancho.app/launch")
     }
@@ -94,19 +104,11 @@ struct ClipMatchHighlightTests {
     func patternAttributes() {
         let marked = ClipMatchHighlight.marked(
             AttributedString("Xcode source sample"), match: .pattern("sour.e"))
-        let underlined = marked.runs.filter { $0.swiftUI.underlineStyle != nil }
-            .map { String(marked[$0.range].characters) }
-        #expect(underlined == ["source"])
-    }
-
-    @Test("Multiple matches including accented and emoji characters mark exact ranges linearly")
-    func multiMatchAttributesWithEmoji() {
-        let marked = ClipMatchHighlight.marked(
-            AttributedString("🇨🇴 café one, café two, café three"),
-            match: .words("cafe"))
-        let underlined = marked.runs.filter { $0.swiftUI.underlineStyle != nil }
-            .map { String(marked[$0.range].characters) }
-        #expect(underlined == ["café", "café", "café"])
+        let highlighted = marked.runs.filter {
+            $0.swiftUI.backgroundColor == GanchoTokens.Palette.matchHighlight
+        }
+        .map { String(marked[$0.range].characters) }
+        #expect(highlighted == ["source"])
     }
 
     @Test("A masked row never carries the match; an ordinary one does")

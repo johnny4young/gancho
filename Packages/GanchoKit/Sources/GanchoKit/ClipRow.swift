@@ -3,7 +3,7 @@ import GRDB
 
 /// Database row ↔ domain mapping. Internal: the row schema is a storage
 /// detail; everything outside speaks `ClipItem` + `ClipContent`.
-struct ClipRow: Codable, FetchableRecord, PersistableRecord, Sendable {
+struct ClipRow: Codable, Equatable, FetchableRecord, PersistableRecord, Sendable {
     static let databaseTableName = "clip"
 
     /// Check only privacy metadata; exporting must not decode tags or create a
@@ -70,6 +70,8 @@ struct ClipRow: Codable, FetchableRecord, PersistableRecord, Sendable {
     var contentTypeIdentifier: String?
     var isArchived: Bool = false
     var isSnippet: Bool = false
+    /// Empty once a person cleared it, so a restore doesn't fill it in again; nil
+    /// when it never had one.
     var keyword: String?
     var uses: Int = 0
     var imageWidth: Int?
@@ -126,7 +128,7 @@ struct ClipRow: Codable, FetchableRecord, PersistableRecord, Sendable {
             isSensitive: isSensitive,
             expiresAt: expiresAt,
             tags: (try? Self.tagsDecoder.decode([String].self, from: Data(tags.utf8))) ?? [],
-            keyword: keyword,
+            keyword: keyword?.isEmpty == true ? nil : keyword,
             uses: uses,
             imageInfo: imageInfo,
             parts: ClipParts(encoded: parts),

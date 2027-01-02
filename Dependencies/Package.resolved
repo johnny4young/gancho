@@ -1,5 +1,5 @@
 {
-  "originHash" : "7f5b8556bacf61c24aa9990905089aff0d19c9eb95f38f254cf6149c977d6dbb",
+  "originHash" : "a86c2185aeb43b5b8aa8a9d2a29fe56f9d7bc5306be4ed277428fd23b21d3f32",
   "pins" : [
     {
       "identity" : "grdb.swift",
@@ -23,8 +23,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/Clipy/Sauce.git",
       "state" : {
-        "revision" : "1fce89ccc9cbb091022c17ef8f9939901d4e951a",
-        "version" : "2.5.2"
+        "revision" : "680d5022fe8d62256a309f4987354c31383ebfa1",
+        "version" : "2.6.0"
       }
     },
     {
@@ -34,15 +34,6 @@
       "state" : {
         "revision" : "356aa093b6b29a66b015f6adb11cf08663504a48",
         "version" : "4.22.0"
-      }
-    },
-    {
-      "identity" : "swiftsdk",
-      "kind" : "remoteSourceControl",
-      "location" : "https://github.com/TelemetryDeck/SwiftSDK",
-      "state" : {
-        "revision" : "ceda59679ed2cea415faef705141d5f0b51715e8",
-        "version" : "2.14.3"
       }
     }
   ],
