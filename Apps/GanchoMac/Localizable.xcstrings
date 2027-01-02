@@ -15179,6 +15179,16 @@
         }
       }
     },
+    "This build has no Polar identifiers; Pro is kept without checking.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta compilación no tiene identificadores de Polar; Pro se conserva sin comprobarlo."
+          }
+        }
+      }
+    },
     "Activate new key": {
       "localizations": {
         "es": {

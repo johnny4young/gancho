@@ -55,9 +55,7 @@ struct LicensePerpetualTests {
         arguments: [
             Reply.key(status: "granted", expiresAt: #""2026-02-01T00:00:00.000000Z""#),
             Reply.key(status: "granted", expiresAt: #""not-a-date""#),
-            Reply.notFound("License key has expired."),
-            Reply(
-                status: 403, body: #"{"error":"NotPermitted","detail":"License key has expired."}"#)
+            Reply.notFound("License key has expired.")
         ])
     func expiryDateKeepsPro(reply: Reply) async throws {
         let store = InMemoryLicenseTokenStore(token: Self.storedRecord)
@@ -84,6 +82,23 @@ struct LicensePerpetualTests {
 
         #expect(await handler.refreshIfNeeded() == .free)
         #expect(store.load() == nil)
+    }
+
+    @Test(
+        "An answer that did not come from Polar keeps Pro and the stored license",
+        arguments: [
+            Reply(status: 403, body: #"{"error":"Access denied by network policy"}"#),
+            Reply(status: 403, body: #"{"error":"NotPermitted","detail":"Blocked"}"#),
+            Reply(status: 404, body: #"{"error":"NotFound","detail":"No such route"}"#),
+            Reply(status: 200, body: #"{"error":"Sign in to this network"}"#)
+        ])
+    func answerFromAProxyChangesNothing(reply: Reply) async {
+        let store = InMemoryLicenseTokenStore(token: Self.storedRecord)
+        let handler = Self.handler(store: store, reply: reply, daysLater: 8)
+
+        #expect(await handler.refreshIfNeeded() == .pro)
+        #expect(await handler.recheckNow() == .pro)
+        #expect(store.load() == Self.storedRecord)
     }
 
     @Test("Activating a granted key with a past date unlocks Pro")

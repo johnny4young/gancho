@@ -219,19 +219,14 @@ public struct PolarValidator: LicenseAuthority, Sendable {
         expectedOrgID: String, expectedBenefitID: String
     ) -> Verdict {
         if let status, !(200...299).contains(status) {
-            if isExpiredKey(data) { return .confirmed(instanceID) }
-            // Only a 403 or Polar's own ResourceNotFound is a revocation. An unknown route, a proxy
-            // or a retired API version can also answer 404, and must preserve grace.
-            guard status == 403 || (status == 404 && isResourceNotFound(data)) else {
-                return .unrecognized()
-            }
-            return parseClientError(data: data)
+            // Only Polar's own ResourceNotFound is a revocation. Its validate route never
+            // answers 403, so that, like any other 404, comes from a proxy or another
+            // route and must preserve grace.
+            guard status == 404 && isResourceNotFound(data) else { return .unrecognized() }
+            return isExpiredKey(data) ? .confirmed(instanceID) : parseClientError(data: data)
         }
         guard let payload = try? Self.makeDecoder().decode(ValidateResponse.self, from: data) else {
             return .unrecognized()
-        }
-        if let errorMessage = payload.errorMessage, payload.status == nil {
-            return .denied(errorMessage)
         }
         if let failure = checkKeyStatus(payload.status) {
             return failure
@@ -266,8 +261,9 @@ public struct PolarValidator: LicenseAuthority, Sendable {
         errorCode(in: data) == "ResourceNotFound"
     }
 
-    /// Polar checks the key's status before its date, so this answer always means
-    /// a granted key: a refunded one reads "License key is no longer active."
+    /// Polar checks the key's status before its date, so this answer means a granted
+    /// key: a refunded one reads "License key is no longer active." It comes before the
+    /// activation lookup, so it does not show that this Mac still holds its slot.
     private static func isExpiredKey(_ data: Data) -> Bool {
         extractErrorMessage(from: data) == "License key has expired."
     }
@@ -382,10 +378,6 @@ public struct PolarValidator: LicenseAuthority, Sendable {
         let organizationId: String?
         let benefitId: String?
         let status: String?
-        let error: String?
-        let detail: ErrorDetail?
-
-        var errorMessage: String? { ErrorEnvelope.resolve(error: error, detail: detail) }
     }
 
     private struct ErrorEnvelope: Decodable {

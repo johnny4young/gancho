@@ -381,10 +381,10 @@ struct LicenseActivationTests {
         let revoking = LicenseActivationService(
             validator: Self.makeValidator(
                 transport: Self.transport(
-                    #"{"error":"NotPermitted","detail":"License key is disabled."}"#,
-                    status: 403)))
+                    #"{"error":"ResourceNotFound","detail":"License key is no longer active."}"#,
+                    status: 404)))
         #expect(
-            await revoking.refresh(record) == .revoked(reason: "License key is disabled."))
+            await revoking.refresh(record) == .revoked(reason: "License key is no longer active."))
 
         let offline = LicenseActivationService(
             validator: Self.makeValidator(transport: { _ in
@@ -464,20 +464,13 @@ struct PolarValidatorHardeningTests {
         }
     }
 
-    @Test("Validate revokes on a 403 denial; 422/400 and bodyless 404 preserve grace")
-    func denialBodiesOn4xxAreAuthoritative() async {
+    @Test("Validate keeps grace on 400, 403 and 422; deactivate reads only Polar's own 404")
+    func onlyPolarsOwnNotFoundIsAuthoritative() async {
         for body in [
             #"{"error":"NotPermitted","detail":"License key is disabled."}"#,
             #"{"detail":[{"msg":"License key is disabled."}]}"#
         ] {
-            let denied = PolarValidator(
-                organizationID: Self.testOrgID,
-                expectedBenefitID: Self.testBenefitID,
-                transport: Self.transport(body, status: 403))
-            #expect(
-                await denied.validate(licenseKey: "K", instanceID: "i-1")
-                    == .rejected(reason: "License key is disabled."))
-            for status in [400, 422] {
+            for status in [400, 403, 422] {
                 let validator = PolarValidator(
                     organizationID: Self.testOrgID,
                     expectedBenefitID: Self.testBenefitID,

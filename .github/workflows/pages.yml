@@ -89,36 +89,34 @@ jobs:
           rsync -a --exclude appcast.xml site/ dist-web/
           python3 - <<'PY'
           import html, os, pathlib, sys, urllib.parse
+
+          def checkout_url(name):
+              raw = os.environ.get(name, "").strip()
+              parsed = urllib.parse.urlparse(raw)
+              valid = (
+                  parsed.scheme == "https"
+                  and parsed.netloc == "buy.polar.sh"
+                  and bool(parsed.path.strip("/"))
+                  and not any(ch.isspace() for ch in raw)
+              )
+              return html.escape(raw, quote=True) if valid else None
+
           p = pathlib.Path("dist-web/index.html")
           src = p.read_text(encoding="utf-8")
           old = 'data-polar-checkout href="https://github.com/johnny4young/gancho/releases/latest"'
           if old not in src:
               sys.exit("Expected Polar checkout placeholder not found in dist-web/index.html")
-          raw = os.environ.get("PUBLIC_POLAR_CHECKOUT_PRO", "").strip()
-          parsed = urllib.parse.urlparse(raw)
-          if parsed.scheme != "https" or not parsed.hostname or any(ch.isspace() for ch in raw):
-              sys.exit("PUBLIC_POLAR_CHECKOUT_PRO must be an https URL, or Get Pro would not sell")
-          url = html.escape(raw, quote=True)
-          p.write_text(src.replace(old, f'data-polar-checkout href="{url}"', 1), encoding="utf-8")
-          PY
-          python3 - <<'PY'
-          import html, os, pathlib, sys, urllib.parse
-          p = pathlib.Path("dist-web/index.html")
-          src = p.read_text(encoding="utf-8")
+          url = checkout_url("PUBLIC_POLAR_CHECKOUT_PRO")
+          if not url:
+              sys.exit("PUBLIC_POLAR_CHECKOUT_PRO must be an https://buy.polar.sh/ checkout link")
+          src = src.replace(old, f'data-polar-checkout href="{url}"', 1)
+
           card_hidden = '<aside class="bundle-card" data-mac-bundle-card hidden'
           href_placeholder = 'data-mac-bundle-cta href="__POLAR_CHECKOUT_MAC_BUNDLE__"'
           if card_hidden not in src or href_placeholder not in src:
               sys.exit("Expected Mac bundle placeholder not found in dist-web/index.html")
-          raw = os.environ.get("PUBLIC_POLAR_CHECKOUT_MAC_BUNDLE", "").strip()
-          parsed = urllib.parse.urlparse(raw)
-          valid_bundle = (
-              parsed.scheme == "https"
-              and parsed.netloc == "buy.polar.sh"
-              and bool(parsed.path.strip("/"))
-              and not any(ch.isspace() for ch in raw)
-          )
-          if valid_bundle:
-              url = html.escape(raw, quote=True)
+          url = checkout_url("PUBLIC_POLAR_CHECKOUT_MAC_BUNDLE")
+          if url:
               src = src.replace(card_hidden, '<aside class="bundle-card" data-mac-bundle-card', 1)
               src = src.replace(href_placeholder, f'data-mac-bundle-cta href="{url}"', 1)
           else:

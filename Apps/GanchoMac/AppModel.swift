@@ -753,11 +753,12 @@ final class AppModel {
                     // license still drops Pro on the next launch that reaches
                     // Polar.
                     if let license = purchases as? LicenseKeyPurchaseHandler {
-                        if license.holdsUnverifiableLicense {
+                        if holdsUnverifiableLicense {
                             diagnostics.record(
-                                "License",
-                                "This build has no Polar identifiers; Pro is kept without checking."
-                            )
+                                AppLanguage.localizedString("License"),
+                                AppLanguage.localizedString(
+                                    "This build has no Polar identifiers; Pro is kept without checking."
+                                ))
                         }
                         let generation = tierGeneration
                         let refreshed = await license.refreshIfNeeded()
@@ -2286,11 +2287,14 @@ final class AppModel {
         /// Stored so SwiftUI observes transitions without hitting Keychain on
         /// every view evaluation.
         private(set) var needsLicenseMigration = false
+        /// True in a build without Polar identifiers that holds a Polar license.
+        private(set) var holdsUnverifiableLicense = false
 
         private func syncLicenseState() {
             let license = purchases as? LicenseKeyPurchaseHandler
             licenseEntitlement = license?.entitlement ?? .none
             needsLicenseMigration = license?.needsMigration ?? false
+            holdsUnverifiableLicense = license?.holdsUnverifiableLicense ?? false
             licenseInstanceName = license?.activatedInstanceName
         }
 
