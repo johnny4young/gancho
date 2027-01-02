@@ -268,7 +268,7 @@ struct ClipPeek: View {
                 syncState = state
             }
             // Outside the peek's key handlers, so they never see the panel's keys.
-            .overlay { actionPanelLayer.animation(peekContentAnimation, value: showsActionPanel) }
+            .overlay { actionPanelHost }
     }
 
     @State private var textCounts: ClipPeekMetrics.TextCounts?
