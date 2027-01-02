@@ -139,8 +139,11 @@ public struct RuleClassifier: Sendable {
         ]
         guard let detector = try? NSDataDetector(types: types.rawValue) else { return nil }
         let fullRange = NSRange(text.startIndex..., in: text)
-        let matches = detector.matches(in: text, range: fullRange)
-        guard let match = matches.first, match.range == fullRange else { return nil }
+        // Anchored: only a match at the start can cover the whole string, and
+        // scanning a multi-megabyte paste past it takes seconds.
+        guard let match = detector.firstMatch(in: text, options: .anchored, range: fullRange),
+            match.range == fullRange
+        else { return nil }
         switch match.resultType {
         case .link:
             return match.url?.scheme == "mailto" ? .email : .url
