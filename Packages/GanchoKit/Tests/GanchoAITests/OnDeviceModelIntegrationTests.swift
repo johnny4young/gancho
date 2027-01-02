@@ -70,7 +70,7 @@ struct OnDeviceModelIntegrationTests {
     @Test("Context budget: clamped input fits the 4,096-token shared window")
     func contextBudget() async throws {
         try #require(FoundationModelAnnotator.isAvailable, "Apple Intelligence must be enabled")
-        #if canImport(FoundationModels) && compiler(>=6.3)
+        #if canImport(FoundationModels)
             guard #available(macOS 26.4, iOS 26.4, *) else {
                 print("FM tokenCount unavailable (<26.4) — budget verified by clamp only")
                 return
@@ -87,7 +87,7 @@ struct OnDeviceModelIntegrationTests {
             // Instructions + schema + output must fit in the remainder.
             #expect(tokens < model.contextSize / 2, "clamp leaves no room for output")
         #else
-            print("FM tokenCount unavailable (FoundationModels or SDK 26.4 absent)")
+            print("FM tokenCount unavailable (FoundationModels absent)")
         #endif
     }
 

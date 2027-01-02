@@ -61,6 +61,9 @@ bottom; the sections below hold the detail behind each step.
    - The hosted UI suite on the candidate:
      `gh workflow run ui-tests.yml --ref <branch> -f scope=full`. Inspect the
      executed tests, skips and failures, and list known failures in the PR.
+   - The first launch on macOS 15, on the same branch:
+     `gh workflow run macos-15-canary.yml --ref <branch>`. `release.yml` repeats
+     it only after the tag is public, when a code fix means moving the tag.
 4. **Check the prerequisites.** `release.yml` reads these repository secrets
    (names only; values live in GitHub and the author's Keychain):
    `MACOS_CERTIFICATE_P12`, `MACOS_CERTIFICATE_PASSWORD`,
@@ -115,6 +118,9 @@ bottom; the sections below hold the detail behind each step.
      not apply), and
      `REQUIRE_SYNC_ENTITLEMENTS=1 ./scripts/qa-release.sh <scratch>/Gancho-X.Y.Z.dmg`
      must pass.
+   - The signed DMG opens on macOS 15:
+     `gh workflow run macos-15-canary.yml -f release_tag=vX.Y.Z`. The gate in
+     `release.yml` launches an unsigned build.
    - The feed: `curl -fsSL https://johnny4young.github.io/gancho/appcast.xml`
      has an item with `sparkle:shortVersionString` `X.Y.Z`.
    - The cask:

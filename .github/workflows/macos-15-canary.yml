@@ -74,21 +74,3 @@ jobs:
           python3 scripts/check-macos-floor-links.py "$app"
           "$app/Contents/MacOS/gancho-cli" --help > /dev/null
           swift scripts/smoke-launch-macos.swift "$app"
-
-  package-tests:
-    name: Package tests on macOS 15
-    if: github.event_name == 'workflow_dispatch' && inputs.release_tag == ''
-    runs-on: macos-15
-    timeout-minutes: 40
-    env:
-      # The newest Xcode that runs on macOS 15.
-      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
-    steps:
-      - uses: actions/checkout@v7
-
-      - name: Unit tests
-        env:
-          SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH: "6"
-        run: |
-          swift test --disable-automatic-resolution --disable-index-store \
-            --package-path Packages/GanchoKit

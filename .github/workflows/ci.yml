@@ -198,6 +198,9 @@ jobs:
             swift --version
           } | tee -a "$GITHUB_STEP_SUMMARY"
 
+      - name: macOS floor link check self-test
+        run: python3 scripts/check-macos-floor-links.py --self-test
+
       - name: Cache SwiftPM
         if: runner.environment == 'github-hosted'
         uses: actions/cache@v6
