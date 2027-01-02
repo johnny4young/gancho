@@ -6,7 +6,6 @@ import SwiftUI
 /// before anything uploads; one that already did is asked whether to keep going.
 struct SyncOptInPrompt: View {
     @Environment(AppModel.self) private var model
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var openGeneration: Int = 0
     @State private var pendingClips: Int?
 
@@ -14,17 +13,10 @@ struct SyncOptInPrompt: View {
 
     var body: some View {
         if model.isSyncOptInPromptPresented {
-            ZStack {
-                Color.black.opacity(0.18)
-                    .contentShape(Rectangle())
-                card
-            }
-            .task(id: openGeneration) {
-                pendingClips = try? await model.grdbForEngines?.pendingUploadCount()
-            }
-            .transition(
-                GanchoMotion.travel(
-                    .opacity.combined(with: .scale(scale: 0.96)), reduceMotion: reduceMotion))
+            PanelModalLayer(backdrop: .dim) { card }
+                .task(id: openGeneration) {
+                    pendingClips = try? await model.grdbForEngines?.pendingUploadCount()
+                }
         }
     }
 
@@ -58,8 +50,7 @@ struct SyncOptInPrompt: View {
         }
         .padding(GanchoTokens.Spacing.lg)
         .frame(width: 480)
-        .ganchoSurface(radius: GanchoTokens.Radius.lg)
-        .ganchoElevation(.overlay, cornerRadius: GanchoTokens.Radius.lg)
+        .ganchoOverlayCard()
         .accessibilityElement(children: .contain)
         .accessibilityAddTraits(.isModal)
         .accessibilityIdentifier("sync-opt-in-prompt")
