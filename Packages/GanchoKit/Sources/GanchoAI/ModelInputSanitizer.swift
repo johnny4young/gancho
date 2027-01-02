@@ -59,7 +59,22 @@ public enum ModelInputSanitizer {
             found += reading.cards(longest: true).map(\.range)
             return found.map(reading.rawRange)
         }
-        return ranges.sorted { $0.location < $1.location }.reduce(into: []) { joined, range in
+        guard !ranges.isEmpty else { return [] }
+        // A secret with spaces in it cuts an assigned value short, so names read it again as
+        // one word: `token=Bearer <secret>!tail` goes whole.
+        let filled = NSMutableString(string: text)
+        for range in ranges {
+            filled.replaceCharacters(in: range, with: String(repeating: "x", count: range.length))
+        }
+        return joined(
+            ranges
+                + JoiningScalars.readings(of: filled as String).flatMap { reading in
+                    unquotedValues(in: reading.text).map(reading.rawRange)
+                })
+    }
+
+    private static func joined(_ ranges: [NSRange]) -> [NSRange] {
+        ranges.sorted { $0.location < $1.location }.reduce(into: []) { joined, range in
             if let last = joined.last, range.location <= NSMaxRange(last) {
                 joined[joined.count - 1] = NSUnionRange(last, range)
             } else {
@@ -85,10 +100,15 @@ public enum ModelInputSanitizer {
 
     private static let proseEdges = CharacterSet.punctuationCharacters.union(["`"])
 
+    private static func unquotedValues(in text: String) -> [NSRange] {
+        assignmentPattern.matches(in: text, range: NSRange(location: 0, length: text.utf16.count))
+            .map { $0.range(at: 1) }
+    }
+
     private static func assignedValues(in text: String) -> [NSRange] {
         let source = text as NSString
         let full = NSRange(location: 0, length: source.length)
-        return assignmentPattern.matches(in: text, range: full).map { $0.range(at: 1) }
+        return unquotedValues(in: text)
             + quotedAssignmentPattern.matches(in: text, range: full).compactMap {
                 let value = quotedValue(
                     after: $0.range(at: 1), length: source.length, unit: source.character(at:))
@@ -174,7 +194,8 @@ public enum ModelInputSanitizer {
     /// quoted text is often a label, so `sort_key` and `key` stay out.
     private static let quotedAssignmentPattern: NSRegularExpression = {
         let name =
-            SecretNamePattern.compoundPrefix + "(?:(?:api|access|private|secret)[_-]?key"
+            SecretNamePattern.compoundPrefix + "(?:(?:api|access|private|secret|encryption"
+            + "|signing|master|auth|ssh|session|client)[_-]?key"
             + "|secret|token|password|passwd|pwd|passphrase|contrase[ñn]a)"
         // swiftlint:disable:next force_try
         return try! NSRegularExpression(

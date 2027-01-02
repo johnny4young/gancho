@@ -316,6 +316,7 @@ struct ModelInputSanitizerTests {
                 #"<li data-token="[redacted]">Total de marzo</li>"#
             ),
             ("dbPassword='fake-pass' + tail", "dbPassword='[redacted]' + tail"),
+            (#""signing_key": "correct-horse""#, #""signing_key": "[redacted]""#),
             (#"{"passphrase": "correct-horse"}"#, #"{"passphrase": "[redacted]"}"#),
             (#"aws_secret_access_key = "fakefakefake""#, #"aws_secret_access_key = "[redacted]""#),
             (#"API_KEY="correct-horse and the rest"#, #"API_KEY="[redacted] and the rest"#)
@@ -376,6 +377,29 @@ struct ModelInputSanitizerTests {
             ModelInputSanitizer.sanitizedPrefix(of: text, length: 110) == lead + "[redacted]")
         #expect(ModelInputSanitizer.sanitizedPrefix(of: text, length: 100) == lead)
         #expect(ModelInputSanitizer.sanitizedPrefix(of: "short 👨‍👩‍👧‍👦", length: 7) == "short 👨‍👩‍👧‍👦")
+    }
+
+    @Test(
+        "An unquoted value after any key, token or password name is redacted, letters only or not",
+        arguments: [
+            "password=", "password: ", "passwords: ", "token: ", "tokens=", "secret: ", "secrets=",
+            "api_key=", "apiKeys: ", "key: ", "keys=", "encryption_key=", "signing_key: ",
+            "master-key=", "cache_keys=", "token:\n"
+        ])
+    func unquotedAssignments(name: String) {
+        for value in ["correcthorsebattery", "correct-horse-1", "12345678"] {
+            let out = ModelInputSanitizer.sanitized(name + value + " tail")
+            #expect(out.hasSuffix("[redacted] tail") && !out.contains(value))
+        }
+    }
+
+    @Test("Text glued to a secret with spaces in it is redacted with it, after a secret name")
+    func gluedTails() {
+        let key = "-----BEGIN " + "PRIVATE KEY-----\nfakebody\n-----END " + "PRIVATE KEY-----"
+        for secret in ["Bearer fakefake12345678", key] {
+            #expect(
+                ModelInputSanitizer.sanitized("token=" + secret + "!tail") == "token=[redacted]")
+        }
     }
 
     @Test("A long unterminated block is still redacted")
