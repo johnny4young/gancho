@@ -415,7 +415,8 @@ extension ArchivedStoreRecovery {
                 try written.synchronize()
             }
         }
-        if !copied.isEmpty {
+        // Even with nothing copied: an interrupted merge can leave a blob unsynced here.
+        if statuses.values.contains(.ok) {
             try StoreGenerationRecovery.synchronizeDirectory(target.directory)
         }
 

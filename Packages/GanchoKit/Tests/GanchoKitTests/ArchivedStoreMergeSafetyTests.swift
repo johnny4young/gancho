@@ -503,8 +503,54 @@ extension ArchivedStoreMergeSafetyTests {
         #expect(try await fixture.live.item(id: secretID) != nil)
     }
 
-    @Test("A verified live blob skips rewriting, fsyncing, and re-warming its thumbnail")
-    func liveBlobSkipsRewriteAndFsync() async throws {
+    @Test("A live blob file that doesn’t open is replaced with the archive’s copy")
+    func deadLiveBlobIsReplaced() async throws {
+        let sealed = { (key: String) in
+            try SealedEnvelope.seal(image, key: BlobStore.encryptionKeyData(for: key))
+        }
+        let truncated = try sealed(liveKey).dropLast(4)
+        let underLostKey = try sealed(String(repeating: "c3", count: 32))
+        for dead in [truncated, underLostKey] {
+            let fixture = try await makeFixture()
+            defer { try? FileManager.default.removeItem(at: fixture.directory) }
+            _ = try await fixture.live.insert(
+                ClipItem(createdAt: now, kind: .image, preview: "image", contentHash: "image"),
+                content: picture)
+            try dead.write(
+                to: fixture.live.blobsForMaintenance.directory
+                    .appendingPathComponent(GanchoArchive.sha256(image)))
+
+            #expect(try await merge(fixture).damagedBlobs == 0)
+            #expect(try await imageContents(in: fixture.live) == [picture])
+            #expect(!isOffered(fixture))
+        }
+    }
+
+    @Test("A retry syncs the blob folder before retiring, even with every blob already here")
+    func retrySyncsBlobFolder() async throws {
+        let fixture = try await makeFixture()
+        let blobs = fixture.live.blobsForMaintenance.directory
+        defer {
+            try? FileManager.default.setAttributes(
+                [.posixPermissions: 0o700], ofItemAtPath: blobs.path)
+            try? FileManager.default.removeItem(at: fixture.directory)
+        }
+        _ = try await fixture.live.insert(
+            ClipItem(createdAt: now, kind: .image, preview: "image", contentHash: "image"),
+            content: picture)
+        // The blob still opens by name, but the folder can’t be opened to sync it.
+        try FileManager.default.setAttributes([.posixPermissions: 0o300], ofItemAtPath: blobs.path)
+
+        await #expect(throws: POSIXError.self) { try await merge(fixture) }
+        #expect(isOffered(fixture))
+
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: blobs.path)
+        #expect(try await merge(fixture).skippedDuplicates == 1)
+        #expect(!isOffered(fixture))
+    }
+
+    @Test("A verified live blob file is not reopened, and its thumbnail not re-warmed")
+    func verifiedLiveBlobIsLeftAlone() async throws {
         let context = try #require(
             CGContext(
                 data: nil, width: 4, height: 4, bitsPerComponent: 8, bytesPerRow: 0,
