@@ -3,9 +3,8 @@ import XCTest
 
 /// iOS UI coverage for the capture→enrich path. XCTest lives ONLY in UI-test
 /// targets; package unit tests are Swift Testing. These tests assert on the
-/// iPhone capture screen and skip only on non-iPhone idioms or when the
-/// simulator pasteboard is already occupied by synced content the test does not
-/// own. Every `-seed-*`, `-pin-*` and `-ui-test-*` launch argument these tests
+/// iPhone capture screen and skip only on non-iPhone idioms, or when the
+/// simulator pasteboard may be shared with a Mac someone is using. Every `-seed-*`, `-pin-*` and `-ui-test-*` launch argument these tests
 /// pass is a DEBUG-only hook (the GanchoiOS scheme tests the Debug
 /// configuration); a Release build ignores them.
 final class CaptureFlowUITests: XCTestCase {
@@ -147,12 +146,14 @@ final class CaptureFlowUITests: XCTestCase {
     /// in the bottom bar, and `ingest` shows the `save-note` ("Saved")
     /// confirmation, saves the text as a history row, and dismisses the note.
     ///
-    /// The test only ever touches a pasteboard it owns. Simulator mirrors this
-    /// pasteboard to the Mac's clipboard when pasteboard sync is on, and
-    /// reading content it did not write asks iOS for paste permission (a prompt
-    /// once stalled this test for 26 minutes). So occupancy is checked through
-    /// metadata alone, the sample is written only onto an empty pasteboard, and
-    /// teardown clears it only while the sample is still the latest write.
+    /// The test only ever touches a pasteboard it owns. The simulator mirrors this
+    /// pasteboard to the Mac's clipboard, even with Simulator.app closed, so the
+    /// sample is written only where the hosted workflows say the Mac is
+    /// disposable (`GANCHO_DISPOSABLE_PASTEBOARD`). Reading content it did not
+    /// write asks iOS for paste permission (a prompt once stalled this test for
+    /// 26 minutes). So occupancy is checked through metadata alone, the sample
+    /// goes only onto an empty pasteboard, and teardown clears it only while the
+    /// sample is still the latest write.
     ///
     /// The note normally lives two seconds. On the hosted runner the paste
     /// landed (the history row and the durable "Saved" chip were in the
@@ -173,7 +174,7 @@ final class CaptureFlowUITests: XCTestCase {
             pasteboard.hasStrings || pasteboard.hasURLs || pasteboard.hasImages
             || pasteboard.hasColors
         var sampleChangeCount: Int?
-        if !occupied {
+        if hasDisposablePasteboard, !occupied {
             pasteboard.string = sample
             sampleChangeCount = pasteboard.changeCount
         }
@@ -208,6 +209,10 @@ final class CaptureFlowUITests: XCTestCase {
         // the wrapper's own VoiceOver label must survive that bridging.
         XCTAssertEqual(paste.label, "Paste into Gancho")
 
+        try XCTSkipUnless(
+            hasDisposablePasteboard,
+            "writing the simulator pasteboard also replaces this Mac's clipboard; on a "
+                + "disposable Mac set TEST_RUNNER_GANCHO_DISPOSABLE_PASTEBOARD=1.")
         guard sampleChangeCount != nil else {
             throw XCTSkip(
                 "the simulator pasteboard already holds content this test did not write; "
@@ -242,6 +247,10 @@ final class CaptureFlowUITests: XCTestCase {
             "the note must dismiss after its lifetime")
 
         assertOpenShowsTheSave(in: app)
+    }
+
+    private var hasDisposablePasteboard: Bool {
+        ProcessInfo.processInfo.environment["GANCHO_DISPOSABLE_PASTEBOARD"] == "1"
     }
 
     /// The card offers the fresh save; Open shows that clip's detail.

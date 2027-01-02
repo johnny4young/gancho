@@ -59,6 +59,12 @@ public final class SyncController {
     /// refresh-on-settle) — routing it through `onStatus` would change behavior.
     public var onIdle: (@MainActor () -> Void)?
 
+    /// Called on the main actor right before a live sync engine is constructed
+    /// and started (when `SyncEnablement.shouldEnable` is true). Shells use this
+    /// to promote an untouched fresh-install retention default before the first
+    /// fetch can pull older history.
+    public var onWillEnable: (@MainActor () -> Void)?
+
     /// Content-free sync-trouble sink handed to the live adapter, so fetch/apply
     /// failures surface in the shells' "Recent issues" log instead of vanishing.
     /// Set by the shell before the first `configure(tier:optIn:)`, like `onStatus`
@@ -90,6 +96,7 @@ public final class SyncController {
         hasCloudKitEntitlement: @escaping @Sendable () -> Bool,
         onStatus: (@MainActor (SyncStatus) async -> Void)? = nil,
         onIdle: (@MainActor () -> Void)? = nil,
+        onWillEnable: (@MainActor () -> Void)? = nil,
         makeEngine: @escaping EngineFactory
     ) {
         self.store = store
@@ -98,6 +105,7 @@ public final class SyncController {
         self.hasCloudKitEntitlement = hasCloudKitEntitlement
         self.onStatus = onStatus
         self.onIdle = onIdle
+        self.onWillEnable = onWillEnable
         self.makeEngine = makeEngine
     }
 
@@ -151,6 +159,7 @@ public final class SyncController {
         let pollStateStore = SyncStateStore.file(
             at: SyncStateStore.pollURL(for: stateStoreURL))
         if enable {
+            onWillEnable?()
             engine = makeEngine(
                 store,
                 tier,

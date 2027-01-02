@@ -39,6 +39,12 @@ public struct RuleClassifier: Sendable {
     /// Three base64url segments AND a decodable JSON header containing "alg".
     /// The header requirement keeps version strings like "1.2.3" out.
     private func isJWT(_ text: String) -> Bool {
+        if isJWTRaw(text) { return true }
+        guard let stripped = JoiningScalars.strip(from: text) else { return false }
+        return isJWTRaw(stripped.text.trimmingCharacters(in: .whitespacesAndNewlines))
+    }
+
+    private func isJWTRaw(_ text: String) -> Bool {
         let segments = text.split(separator: ".", omittingEmptySubsequences: false)
         guard segments.count == 3, segments.allSatisfy(isBase64URL) else { return false }
         guard let headerData = base64URLDecode(String(segments[0])),
@@ -133,8 +139,11 @@ public struct RuleClassifier: Sendable {
         ]
         guard let detector = try? NSDataDetector(types: types.rawValue) else { return nil }
         let fullRange = NSRange(text.startIndex..., in: text)
-        let matches = detector.matches(in: text, range: fullRange)
-        guard let match = matches.first, match.range == fullRange else { return nil }
+        // Anchored: only a match at the start can cover the whole string, and
+        // scanning a multi-megabyte paste past it takes seconds.
+        guard let match = detector.firstMatch(in: text, options: .anchored, range: fullRange),
+            match.range == fullRange
+        else { return nil }
         switch match.resultType {
         case .link:
             return match.url?.scheme == "mailto" ? .email : .url

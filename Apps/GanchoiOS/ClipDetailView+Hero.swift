@@ -56,7 +56,7 @@ extension ClipDetailView {
             ForEach(formats, id: \.0) { name, text in
                 Button {
                     UIPasteboard.general.string = text
-                    UINotificationFeedbackGenerator().notificationOccurred(.success)
+                    Haptic.success.play()
                 } label: {
                     HStack(spacing: GanchoTokens.Spacing.sm) {
                         Text(verbatim: name)
@@ -128,7 +128,7 @@ extension ClipDetailView {
                 .accessibilityLabel(Text("Share"))
                 .accessibilityIdentifier("detail-share")
                 Button {
-                    Task { await model.delete(item) }
+                    model.delete(item)
                     dismiss()
                 } label: {
                     barIcon("trash").foregroundStyle(GanchoTokens.Palette.danger)
@@ -152,6 +152,7 @@ extension ClipDetailView {
     private func barIcon(_ systemImage: String) -> some View {
         Image(systemName: systemImage)
             .font(.body.weight(.medium))
+            .contentTransition(.symbolEffect(.replace))
             .frame(width: GanchoTokens.HitTarget.touch, height: 50)
             .contentShape(Rectangle())
     }

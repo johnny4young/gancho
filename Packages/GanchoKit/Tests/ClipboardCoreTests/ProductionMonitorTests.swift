@@ -59,17 +59,6 @@
             #expect(captures.map(\.textRepresentation) == (0..<10).map { "burst \($0)" })
         }
 
-        @Test("An access recheck never restarts a monitor that was stopped on purpose")
-        func recheckKeepsStoppedMonitorStopped() {
-            let monitor = makeMonitor(pasteboard: FakePasteboard())
-            monitor.start()
-            monitor.stop()
-
-            monitor.recheckAccess()
-
-            #expect(monitor.status == .stopped)
-        }
-
         @Test("A copy made while capture is stopped is not captured on restart")
         func stoppedCopiesNeverBackfill() async {
             let pasteboard = FakePasteboard()

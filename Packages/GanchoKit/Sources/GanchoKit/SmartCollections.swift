@@ -80,18 +80,6 @@ public struct SmartCollectionRule: Sendable, Equatable, Codable, Identifiable {
             return regex.firstMatch(in: preview, range: range) != nil
         }
     }
-
-    public static func loadAll(from defaults: UserDefaults) -> [SmartCollectionRule] {
-        guard let data = defaults.data(forKey: defaultsKey),
-            let rules = try? JSONDecoder().decode([SmartCollectionRule].self, from: data)
-        else { return [] }
-        return rules
-    }
-
-    public static func saveAll(_ rules: [SmartCollectionRule], to defaults: UserDefaults) {
-        guard let data = try? JSONEncoder().encode(rules) else { return }
-        defaults.set(data, forKey: defaultsKey)
-    }
 }
 
 extension GRDBClipboardStore {

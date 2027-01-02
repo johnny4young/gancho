@@ -42,6 +42,15 @@ struct UITestFocusWorkflowTests {
         #expect(workflow.components(separatedBy: "Xcode_26.6.app").count == 3)
     }
 
+    @Test("Hosted iOS runs let the paste-control test write their disposable clipboard")
+    func hostedRunsOwnTheirPasteboard() throws {
+        for path in [".github/workflows/ui-tests.yml", ".github/workflows/ui-test-focus.yml"] {
+            let workflow = try source(path)
+            #expect(
+                workflow.contains(#"TEST_RUNNER_GANCHO_DISPOSABLE_PASTEBOARD: "1""#), "\(path)")
+        }
+    }
+
     @Test("A full-suite dispatch only supersedes the same commit and scope, on the pinned Xcode")
     func fullSuiteRunsCanBeCompared() throws {
         let workflow = try source(".github/workflows/ui-tests.yml")
