@@ -60,7 +60,7 @@ struct InboxLandingGuardTests {
                 let opens = source.components(separatedBy: "IntentStore.open()").count - 1
                 if opens > 0 { plainOpens[url.lastPathComponent] = opens }
                 if source.contains(
-                    /IntentStore\.(openWithSharedItems|landSharedItems|clearSensitiveSharedItems)\(/
+                    /IntentStore\.(openWithSharedItems|landSharedItems|discardSensitiveSharedItems)\(/
                 ) {
                     landings.insert(url.lastPathComponent)
                 }
@@ -98,5 +98,17 @@ struct InboxLandingGuardTests {
         #expect(
             try source("Apps/GanchoKeyboard/KeyboardViewController.swift")
                 .contains("model?.stopLanding()"))
+    }
+
+    @Test("The app counts and announces a shared item only the first time")
+    func announcesOnce() throws {
+        let source = try String(
+            contentsOf: LocalizationTests.repoRoot.appendingPathComponent(
+                "Apps/GanchoiOS/IOSAppModel.swift"), encoding: .utf8)
+        let finish = try #require(
+            source.components(separatedBy: "private func finishInbox(").last?
+                .components(separatedBy: "\n    }\n").first)
+        #expect(finish.contains(/claim\(delivery\.id\)\s+if isNews \{\s+await presentIngestion\(/))
+        #expect(finish.contains("if isNews { noteInboxDrain("))
     }
 }

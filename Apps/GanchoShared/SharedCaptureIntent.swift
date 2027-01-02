@@ -56,13 +56,13 @@ enum IntentStore {
         return result.withLock { $0 }
     }
 
-    /// Deletes the sensitive items that still wait in the share inbox.
+    /// Discards the sensitive items that still wait in the share inbox.
     @concurrent
-    nonisolated static func clearSensitiveSharedItems(
-        in store: GRDBClipboardStore
+    nonisolated static func discardSensitiveSharedItems(
+        in store: any InboxClipIngesting
     ) async throws -> ClipIngestionCoordinator.SensitiveClear {
         guard let inbox = try sharedInbox() else { return .init() }
-        return try await ClipIngestionCoordinator().clearSensitive(
+        return try await ClipIngestionCoordinator().discardSensitive(
             in: inbox, configuration: landingConfiguration(), store: store)
     }
 

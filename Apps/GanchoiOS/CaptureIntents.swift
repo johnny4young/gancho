@@ -101,12 +101,13 @@ struct ClearSensitiveIntent: AppIntent {
 
     func perform() async throws -> some IntentResult & ProvidesDialog {
         let store = try IntentStore.open()
-        // Before the inbox, so a failure there never holds back the stored ones.
+        // Before the inbox, so a failure there never holds back the stored ones, and
+        // after it, for one the app stored meanwhile.
         var removed = try await store.deleteAllSensitive()
-        defer { if removed > 0 { WidgetCenter.shared.reloadAllTimelines() } }
-        let shared = try await IntentStore.clearSensitiveSharedItems(in: store)
-        removed += shared.removed
-        guard shared.unchecked == 0 else {
+        let shared = try? await IntentStore.discardSensitiveSharedItems(in: store)
+        removed += try await store.deleteAllSensitive() + (shared?.removed ?? 0)
+        if removed > 0 { WidgetCenter.shared.reloadAllTimelines() }
+        guard shared?.unchecked == 0 else {
             return .result(
                 dialog:
                     "Removed \(removed) sensitive clips. Some shared items couldn’t be checked. Open Gancho to review them."

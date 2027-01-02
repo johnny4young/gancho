@@ -13,6 +13,11 @@ public protocol InboxClipIngesting: Sendable {
         id: String, item: ClipItem, content: ClipContent?
     ) async throws -> InboxInsertResult
 
+    /// Commits the receipt of `item` without storing it, so no drain can bring it
+    /// in later. False, with nothing written, when the delivery is already stored
+    /// or would merge into a copy that is not marked sensitive.
+    func discardInboxDelivery(id: String, of item: ClipItem) async throws -> Bool
+
     /// The original row, if it still exists, without recency or dedupe writes.
     /// A deleted clip stays deleted on replay, and an expired one counts as gone.
     func itemForInboxDelivery(id: String) async throws -> ClipItem?

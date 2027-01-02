@@ -1613,11 +1613,11 @@ final class IOSAppModel {
         switch result {
         case .inserted(let outcome):
             await finishInbox(
-                outcome, delivery.prepared, flags: flags,
+                outcome, delivery, flags: flags,
                 event: outcome.isNew ? .insertedNew : .insertedExisting)
         case .replayed(let outcome?):
             // A widget, an intent or the keyboard stored it first; it is still news here.
-            await finishInbox(outcome, delivery.prepared, flags: flags, event: .insertedNew)
+            await finishInbox(outcome, delivery, flags: flags, event: .insertedNew)
         case .replayed(nil):
             break
         case .skippedOversized:
@@ -1631,14 +1631,18 @@ final class IOSAppModel {
     }
 
     private func finishInbox(
-        _ outcome: ClipIngestionCoordinator.Outcome, _ prepared: SharedInbox.PreparedCapture,
+        _ outcome: ClipIngestionCoordinator.Outcome, _ delivery: SharedInbox.Delivery,
         flags: InboxDrainFlags, event: InboxDrainEvent
     ) async {
-        await presentIngestion(outcome, capture: prepared.capture, scheduleEnrichment: false)
-        if let choices = prepared.choices {
+        let isNews = InboxAnnouncements(defaults: defaults).claim(delivery.id)
+        if isNews {
+            await presentIngestion(
+                outcome, capture: delivery.prepared.capture, scheduleEnrichment: false)
+        }
+        if let choices = delivery.prepared.choices {
             await applyShareChoices(choices, to: outcome.item, isNew: outcome.isNew)
         }
-        noteInboxDrain(event, flags: flags)
+        if isNews { noteInboxDrain(event, flags: flags) }
         await enrichInbox(outcome)
     }
 

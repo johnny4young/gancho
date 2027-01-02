@@ -16,7 +16,7 @@ extension ClipIngestionCoordinator {
     /// A receipt replay never reinserts or bumps recency. It does retry sync
     /// scheduling and eligible enrichment before the caller acknowledges the
     /// file, closing the crash window immediately after the SQLite commit.
-    /// A new item that `accepting` turns down throws `InboxRefusal` and is not stored.
+    /// A new item that `accepting` turns down throws and is not stored.
     public func ingestInbox(
         _ delivery: SharedInbox.Delivery,
         configuration: Configuration,
@@ -97,21 +97,20 @@ extension ClipIngestionCoordinator {
 
     public struct SensitiveClear: Sendable, Equatable {
         public var removed = 0
-        /// Files that could hold a secret but could not be read or stored.
+        /// Files that could hold a secret but could not be read, or that would merge
+        /// into a copy saved as plain text, which the person may have kept on purpose.
         public var unchecked = 0
 
         public init() {}
     }
 
-    /// Deletes every sensitive clip, those still waiting in the inbox included.
-    /// Each is stored before it is deleted, so its receipt stops an app drain that
-    /// already read the file from bringing it back.
-    public func clearSensitive(
-        in inbox: SharedInbox, configuration: Configuration,
-        store: any InboxClipIngesting & ClipMutating
+    /// Discards the sensitive items still waiting in the inbox without ever storing
+    /// them. Each leaves a receipt first, which stops an app drain that already
+    /// read the file from bringing it back.
+    public func discardSensitive(
+        in inbox: SharedInbox, configuration: Configuration, store: any InboxClipIngesting
     ) async throws -> SensitiveClear {
         var result = SensitiveClear()
-        var stored: [(url: URL, id: String)] = []
         for url in try inbox.pendingFiles() {
             try Task.checkCancellation()
             guard let file = inbox.load(url) else {
@@ -121,26 +120,22 @@ extension ClipIngestionCoordinator {
             }
             do {
                 if try await !store.hasInboxDelivery(id: file.id) {
-                    guard let delivery = inbox.open(file),
-                        case .inserted = try await ingestInbox(
-                            delivery,
-                            configuration: configuration.classified(as: delivery.prepared.kind),
-                            store: store, syncEngine: NoopSyncEngine(), accepting: \.isSensitive)
-                    else {
-                        result.unchecked += 1
-                        continue
-                    }
+                    guard let delivery = inbox.open(file) else { throw InboxRefusal.unusable }
+                    _ = try await ingest(
+                        delivery.prepared.capture,
+                        configuration: configuration.classified(as: delivery.prepared.kind),
+                        store: DiscardingStore(store: store, deliveryID: file.id),
+                        syncEngine: NoopSyncEngine())
+                    result.removed += 1
                 }
-                stored.append((url, file.id))
-            } catch is InboxRefusal {
+                if try await store.itemForInboxDelivery(id: file.id) == nil {
+                    try? inbox.remove(url, id: file.id)
+                }
+            } catch InboxRefusal.unwanted {
                 continue
             } catch {
                 result.unchecked += 1
             }
-        }
-        result.removed = try await store.deleteAllSensitive()
-        for file in stored where try await store.itemForInboxDelivery(id: file.id) == nil {
-            try? inbox.remove(file.url, id: file.id)
         }
         return result
     }
@@ -167,7 +162,23 @@ extension ClipIngestionCoordinator.Configuration {
     }
 }
 
-struct InboxRefusal: Error {}
+enum InboxRefusal: Error {
+    case unwanted
+    case unusable
+}
+
+private struct DiscardingStore: ClipIngesting {
+    let store: any InboxClipIngesting
+    let deliveryID: String
+
+    func insert(_ item: ClipItem, content: ClipContent?) async throws -> ClipItem {
+        guard item.isSensitive else { throw InboxRefusal.unwanted }
+        guard try await store.discardInboxDelivery(id: deliveryID, of: item) else {
+            throw InboxRefusal.unusable
+        }
+        return item
+    }
+}
 
 private struct ReceiptStore: ClipIngesting {
     enum Replay: Error { case alreadyCommitted }
@@ -176,7 +187,7 @@ private struct ReceiptStore: ClipIngesting {
     let accepting: @Sendable (ClipItem) -> Bool
 
     func insert(_ item: ClipItem, content: ClipContent?) async throws -> ClipItem {
-        guard accepting(item) else { throw InboxRefusal() }
+        guard accepting(item) else { throw InboxRefusal.unwanted }
         switch try await store.insertInboxDelivery(id: deliveryID, item: item, content: content) {
         case .inserted(let stored): return stored
         case .alreadyCommitted: throw Replay.alreadyCommitted

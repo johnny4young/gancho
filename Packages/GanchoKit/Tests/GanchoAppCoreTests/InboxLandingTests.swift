@@ -44,10 +44,10 @@ struct InboxLandingTests {
             configuration: Self.configuration, store: store)
     }
 
-    private func clearSensitive(
-        _ inbox: SharedInbox, in store: any InboxClipIngesting & ClipMutating
+    private func discardSensitive(
+        _ inbox: SharedInbox, in store: any InboxClipIngesting
     ) async throws -> ClipIngestionCoordinator.SensitiveClear {
-        try await ClipIngestionCoordinator().clearSensitive(
+        try await ClipIngestionCoordinator().discardSensitive(
             in: inbox, configuration: Self.configuration, store: store)
     }
 
@@ -144,6 +144,11 @@ struct InboxLandingTests {
             withUnsafeCurrentTask { $0?.cancel() }
             return result
         }
+        func discardInboxDelivery(id: String, of item: ClipItem) async throws -> Bool {
+            let result = try await base.discardInboxDelivery(id: id, of: item)
+            withUnsafeCurrentTask { $0?.cancel() }
+            return result
+        }
         func itemForInboxDelivery(id: String) async throws -> ClipItem? {
             try await base.itemForInboxDelivery(id: id)
         }
@@ -204,7 +209,7 @@ struct InboxLandingTests {
         try fixture.inbox.deposit(.init(capture: PasteboardCapture(text: "synthetic")))
         let store = try fixture.store()
 
-        let cleared = try await clearSensitive(fixture.inbox, in: store)
+        let cleared = try await discardSensitive(fixture.inbox, in: store)
         #expect(cleared.removed == 1)
         #expect(cleared.unchecked == 0)
         #expect(try await store.sensitiveCount() == 0)
@@ -220,6 +225,58 @@ struct InboxLandingTests {
         #expect(try await store.count() == 0)
     }
 
+    @Test("A wipe cut short never leaves a shared secret in history")
+    func interruptedClear() async throws {
+        let fixture = Fixture()
+        for suffix in ["2", "3"] {
+            try fixture.inbox.deposit(
+                .init(capture: PasteboardCapture(text: "AKIA" + "IOSFODNN7EXAMPL" + suffix)))
+        }
+        let (inbox, store) = (fixture.inbox, try fixture.store())
+        let cutShort = Task { try await discardSensitive(inbox, in: CancellingStore(base: store)) }
+        _ = await cutShort.result
+        #expect(try await store.sensitiveCount() == 0)
+        #expect(try inbox.hasPendingFiles())
+
+        _ = try await discardSensitive(inbox, in: store)
+        #expect(try await store.count() == 0)
+        #expect(try inbox.hasPendingFiles() == false)
+    }
+
+    @Test("A secret also saved as plain text is left alone and counted as not checked")
+    func plainCopyIsLeftAlone() async throws {
+        let fixture = Fixture()
+        let store = try fixture.store()
+        var undetected = Self.configuration
+        undetected.detectSecrets = false
+        for text in [Self.syntheticSecret, "synthetic newer"] {
+            _ = try await ClipIngestionCoordinator().ingest(
+                PasteboardCapture(text: text), configuration: undetected, store: store,
+                syncEngine: NoopSyncEngine())
+        }
+        let before = try await store.items(offset: 0, limit: 10)
+        try fixture.inbox.deposit(.init(capture: PasteboardCapture(text: Self.syntheticSecret)))
+
+        let cleared = try await discardSensitive(fixture.inbox, in: store)
+        #expect(cleared.removed == 0)
+        #expect(cleared.unchecked == 1)
+        #expect(try await store.items(offset: 0, limit: 10) == before)
+        #expect(try fixture.inbox.hasPendingFiles())
+    }
+
+    @Test("A delivery is announced once, even when it replays")
+    func announcedOnce() throws {
+        let suite = "inbox-announcements-\(UUID())"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        #expect(InboxAnnouncements(defaults: defaults).claim("first"))
+        #expect(!InboxAnnouncements(defaults: defaults).claim("first"))
+        for index in 1..<InboxAnnouncements.limit {
+            #expect(InboxAnnouncements(defaults: defaults).claim("\(index)"))
+        }
+        #expect(!InboxAnnouncements(defaults: defaults).claim("first"))
+    }
+
     @Test("Clearing sensitive clips counts the files it could not check")
     func clearSensitiveCountsUnchecked() async throws {
         let fixture = Fixture()
@@ -229,7 +286,7 @@ struct InboxLandingTests {
         try fixture.inbox.deposit(
             PasteboardCapture(
                 text: String(repeating: "a", count: CaptureSizeLimits.defaultMaxTextBytes + 1)))
-        #expect(try await clearSensitive(fixture.inbox, in: fixture.store()).unchecked == 2)
+        #expect(try await discardSensitive(fixture.inbox, in: fixture.store()).unchecked == 2)
         #expect(try FileManager.default.contentsOfDirectory(atPath: directory.path).count == 2)
     }
 

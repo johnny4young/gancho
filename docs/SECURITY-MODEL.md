@@ -234,9 +234,10 @@ most photos, and unreadable files also wait for the app. One process lands one
 file at a time and stops after two seconds.
 
 Clear Sensitive Clips is the exception: after deleting the stored clips it checks
-every waiting file, stores and deletes the sensitive ones, and removes their
-files. The receipt stops an app drain that had already read such a file from
-bringing it back. If some files could not be checked, it says so. A receipt whose
+every waiting file and removes the sensitive ones without ever storing them. It
+commits a receipt first, which stops an app drain that had already read such a file
+from bringing it back. It says so when a file could not be checked, or when the
+same text is already saved as an ordinary clip: both are then left as they are. A receipt whose
 clip was deleted or has expired counts as gone: the app removes the file and shows
 nothing.
 The receipt migration is additive; a behavior rollback must retain the registered
