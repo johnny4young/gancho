@@ -17,7 +17,7 @@ final class ActivationFunnelUITests: XCTestCase {
             // this test proves.
             "-seed-sample-clips", "-ui-test-accessibility-trusted", "NO",
             "-ui-test-defaults-suite", "com.johnny4young.gancho.uitests.\(UUID().uuidString)",
-            "-telemetry-consent", "notAsked", "-AppleLanguages", "(en)"
+            "-AppleLanguages", "(en)"
         ]
         app.launch()
         defer { app.terminate() }

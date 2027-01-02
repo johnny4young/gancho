@@ -24,7 +24,7 @@ public struct ReviewedImageDerivative: Sendable, Equatable {
     public let height: Int
 
     public var sha256: String {
-        SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+        ContentDigest.sha256Hex(of: data)
     }
 
     /// PNG keeps screenshot text sharp; JPEG is the fallback when PNG is too big.

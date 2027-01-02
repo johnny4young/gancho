@@ -128,6 +128,21 @@ struct SyncConfigTests {
         }
     }
 
+    /// Sync and a restore change the library outside every curation action, so
+    /// the iOS shell has to refresh Spotlight itself after each.
+    @Test func iOSRefreshesSpotlightAfterSyncAndRestore() throws {
+        let shell = try Self.text("Apps", "GanchoiOS", "IOSAppModel.swift")
+        for (start, end) in [
+            ("syncController.onStatus = {", "syncController.onIdle = {"),
+            ("func finishBackupRestore(", "syncController.syncNow()")
+        ] {
+            let from = try #require(shell.range(of: start), "\(start)")
+            let rest = shell[from.upperBound...]
+            let to = try #require(rest.range(of: end), "\(end)")
+            #expect(rest[..<to.lowerBound].contains("refreshSpotlight()"), "\(start)")
+        }
+    }
+
     /// iOS receives CloudKit pushes in the background only with the
     /// remote-notification background mode.
     @Test func iOSDeclaresTheRemoteNotificationBackgroundMode() throws {

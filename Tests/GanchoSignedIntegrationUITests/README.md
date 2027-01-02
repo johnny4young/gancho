@@ -30,9 +30,9 @@ maintainer's desktop or clipboard.
 
 ## Isolation and native input
 
-Every Gancho launch uses an ephemeral store, a fresh preferences suite, paused
-capture with an empty reader, and disabled telemetry. The actual clipboard writer
-and keyboard-event poster remain enabled on the disposable VM. The driver checks
+Every Gancho launch uses an ephemeral store, a fresh preferences suite, and paused
+capture with an empty reader. The actual clipboard writer and keyboard-event
+poster remain enabled on the disposable VM. The driver checks
 the exact application path, PID, and actual isolation arguments before interacting
 with it. It never launches the maintainer's installed application.
 

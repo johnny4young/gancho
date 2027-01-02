@@ -49,7 +49,6 @@ Shared engine-room targets (nonisolated + Sendable)
   ├─ GanchoAI: deterministic classifiers, annotation, embeddings, QA, model seams
   ├─ GanchoDesign: tokens and shared component primitives
   ├─ GanchoSync: the CKSyncEngine adapter (only module importing CloudKit)
-  ├─ GanchoTelemetry: metadata-only analytics transport (network-isolated)
   └─ GanchoMCP: local MCP tools over the store boundary (driven by the `gancho` CLI)
 
 App-layer models and coordinators (actor-isolated when mutable; NO AppKit/UIKit/SwiftUI/CloudKit)
@@ -96,8 +95,8 @@ cannot construct or import the CloudKit implementation.
 `ClipIngestionCoordinator` is the shared capture workflow: it maps payloads,
 persists and deduplicates them, enqueues the durable row, computes and runs the
 enrichment plan, and enqueues enriched metadata. Platform shells own only
-capture mechanics and presentation effects such as telemetry buckets, list or
-widget refresh, feedback, and Live Activity state.
+capture mechanics and presentation effects such as list or widget
+refresh, feedback, and Live Activity state.
 
 On macOS, `CaptureLifecycleController` owns the monitor lifecycle rather than
 pasteboard content: start/stop/ignore commands, observable status mirroring,
@@ -157,7 +156,7 @@ stored clip, a transform, a filled snippet, or a Smart Paste result. It hides
 the panel, gives focus a beat to return to the target app, posts the paste, and
 credits that app in the reuse ledger only when the paste was really posted; a
 copy-only outcome credits none. The shell keeps what differs per entry point:
-toasts, activation counters, reuse suggestions, and snippet usage.
+toasts, reuse suggestions, and snippet usage.
 
 `RetentionPass` is the one retention sequence both shells run: purge, record the
 secrets that expired on the on-device receipt, enqueue every deletion still
@@ -181,7 +180,7 @@ successful use and excludes sensitive, archived, and existing-snippet rows;
 exact equality makes dismissal one-shot without another persistence flag. The
 platform shells keep presentation and give a confident board suggestion
 priority so curation prompts never compete. The macOS `AppModel` also keeps
-AppKit paste-back, toasts, telemetry, the menu-bar item, and the concrete
+AppKit paste-back, toasts, the menu-bar item, and the concrete
 sync-aware deletion mutation, while exposing facade properties so views do not
 couple themselves to controller composition.
 
@@ -373,8 +372,9 @@ Database internals are split by stable responsibility rather than hidden behind 
 2. **Metadata is not content.** Polling `changeCount` and type lists is the only
    always-on macOS loop. Full content reads are isolated, cancelable, and never
    run on the main actor.
-3. **No clipboard content in observability.** Logs, telemetry, crash reports,
-   analytics, and support bundles may contain metadata buckets only.
+3. **No analytics, and no clipboard content in observability.** No analytics SDK
+   is linked. Logs, crash reports, and support bundles may contain metadata
+   buckets only.
 4. **No silent iOS capture.** iOS, iPadOS, and visionOS capture is user-initiated
    by design and by App Review reality.
 5. **Sync through encrypted envelopes.** The local store may index safe metadata,
@@ -484,12 +484,60 @@ inside the decrypted database.
   fails — never creating a competing local key or archiving history. Any
   previously archived `.unreadable-*` generation readable with a current
   Keychain key is surfaced by `ArchivedStoreRecovery` in Privacy Center for
-  atomic restore on next launch. **Delete archived copies** there permanently
-  removes the `.unreadable-*`, `.replaced-by-restore-*` and
-  `.set-aside-by-undo-*` folders under a shared generation lease, and refuses
-  while a restore or an archive is scheduled or under way. Each folder is
-  renamed to `.deleting-*` before its files go, so an interrupted delete never
-  leaves a partial archive to restore; the next delete sweeps it. The iOS
+  transactional dual-key merge (the default: re-sealing blobs under the live
+  store's key, migrating an isolated temp copy for older schemas/WALs, skipping
+  expired sensitive clips, applying the pre-restore retention guard, and
+  retiring the source to `.merged-archive-*`) or explicit atomic replace on
+  next launch. The merge shares `StoreSnapshotMerge` and its newer-wins and
+  sync rules with backup restore (`docs/ARCHIVE-PUBLICATION.md`), with one
+  addition because the archive expires: its pins and boards also go to a newer
+  clip here when that clip is another record with the same text, one copied again.
+  They are only added, and marked (`UploadMark`) so a newer iCloud copy can't drop
+  them. The store does not record a removal, so a pin taken off that clip here comes
+  back too. On the same record a missing pin or board stays off, and with another
+  text neither is added; the archive is kept in both cases. Saved
+  filters and recipes come across too: one that differs from the store's is
+  added beside it. Sync state, pending deletions, search history, usage counts
+  and MCP logs are not imported. Each blob is tried with every reachable key,
+  and a clip whose blob does not arrive is left out, never merged as its
+  recognized text; a blob the live store already holds is not needed from the
+  archive. The source is retired only after the blobs are synced and
+  the WAL is checkpointed into the database file. It keeps its name, ready to
+  merge again without duplicates, when a reader blocks that checkpoint, while
+  it holds a blob that could not be read or opened, or while it holds a text,
+  title, keyword, snippet status, pin or board that did not come across; only a blob that is
+  not there counts as missing. A clip already here gains the archived title,
+  snippet status, keyword and literal flag it lacks, unless it is newer, has
+  another text or either one is a secret, and a keyword in use by another snippet
+  here is never taken over; backup restore follows the same rule. A keyword cleared
+  here is stored as an empty string, not `NULL`, so neither fills it in again;
+  the column never syncs. A blob that cannot be written stops the merge
+  before any row changes. **Merge clips** is always offered: only a merge can tell
+  that nothing is left, and then it says so and retires the archive. Completed restores keep the displaced store in
+  `.replaced-by-restore-*` and surface **Undo last restore** independently in
+  Privacy Center; undoing swaps it back via the same two-phase journal and
+  returns the displaced generation to `.unreadable-*` so it remains mergeable
+  without creating a redo loop. A displaced store that no reachable key opens
+  also becomes `.unreadable-*`. Superseded copies (`.replaced-by-restore-*`,
+  `.merged-archive-*`, plus expired abandoned `.deleting-*`) expire
+  automatically on macOS 30 days after their suffix epoch (floored by the
+  first-run activation timestamp after updating). Expiry deletes a copy only
+  when a reachable key opens it and it is newer than every `.unreadable-*`
+  store no key opens, since its clips may have been lost with that store, and
+  nothing at all unless the live store of that folder is open and has clips. A
+  copy goes once passes have seen it expired for a day, summed in
+  `.archived-copy-expiry.json`: the time between two passes counts for an hour at
+  most, so no clock jump is enough. The wait starts again when the copy no longer
+  looks expired, when the clock is behind the last pass, or when the file is lost
+  or damaged.
+  `.unreadable-*` and `.set-aside-by-undo-*`
+  never auto-expire. Each archive has its own card and **Delete…**. **Delete
+  archived copies** permanently removes the `.unreadable-*`, `.replaced-by-restore-*`,
+  `.merged-archive-*`, and `.set-aside-by-undo-*` folders under a shared
+  generation lease, and refuses while a restore or an archive is scheduled or
+  under way. Each folder is renamed to `.deleting-*` before its files go, so
+  an interrupted delete never leaves a partial archive to restore; the next
+  delete sweeps it. The iOS
   Privacy Center has no restore, so it sizes and deletes through
   `unrestorableArchivedCopies` / `deleteUnrestorableArchivedCopies`, which
   take an `.unreadable-*` archive only when both scopes of the shared App Group
@@ -796,8 +844,8 @@ successful visual check.
 
 The manual `ui-tests.yml` workflow defaults to the complete macOS and iPhone suites.
 The iPad suite runs only with the `ipad-full` scope: its drag test has failed
-intermittently on a simulator, so it stays out of full and weekly runs until it
-proves stable on the hosted runner. The explicit `interaction-stress` scope runs
+intermittently on a simulator, so it stays out of full runs until it proves
+stable on the hosted runner. The explicit `interaction-stress` scope runs
 the fixed native interaction suites ten times on a clean hosted Mac. The
 `ios-interaction-stress` scope repeats the
 safe and protected context-menu tests ten times on an iPhone simulator. Each
@@ -806,12 +854,9 @@ branch can be compared. Each scope skips the other platform only for that
 supplemental run; a successful full-platform run on the same SHA is still
 required. Neither stress run retries failed tests until they pass.
 
-The scheduled full run retries a failed test once. A test that passes only on
-its retry keeps the run green, but the evidence collector lists it, emits a
-warning and exports the names, and the workflow opens or updates a
-"Weekly UI tests passed only on retry" issue. A job that never got a runner is
-re-run once, on its own, by `ui-tests-rerun.yml`; a job that failed for real
-keeps its result and gets the failure issue in the same attempt.
+The full suites (`full`, `ios-full`, `ipad-full`) retry a failed test once. A
+test that passes only on its retry keeps the run green, but the evidence
+collector names it in the run summary and emits a warning.
 
 The manual `ui-test-focus.yml` workflow runs named classes or methods on one
 platform, up to 50 times, and fails unless each one has a passing result. Use it

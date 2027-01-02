@@ -15,11 +15,17 @@ struct PeekSecretHero<Actions: View>: View {
     let countdown: Countdown?
     let revealedText: String?
     let reveal: SecretReveal
-    var loadCategory: (() async -> SensitiveDataDetector.Category?)?
+    var policyRevision = 0
+    var loadSummary: (() async -> ClipSecretDemotionController.DetectedSummary?)?
     @ViewBuilder let actions: Actions
     @Environment(\.panelTypeScale) private var typeScale
     @State private var isWide = true
-    @State private var detectedCategory: SensitiveDataDetector.Category?
+    @State private var detectedSummary: ClipSecretDemotionController.DetectedSummary?
+
+    private struct ReasonKey: Hashable {
+        let version: ClipContentVersion
+        let policyRevision: Int
+    }
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: GanchoTokens.Radius.lg, style: .continuous)
@@ -43,22 +49,29 @@ struct PeekSecretHero<Actions: View>: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("peek-secret-hero")
-        .task(id: ClipContentVersion(item)) {
-            guard item.isSensitive, let loadCategory else {
-                detectedCategory = nil
+        .task(id: ReasonKey(version: ClipContentVersion(item), policyRevision: policyRevision)) {
+            guard item.isSensitive, let loadSummary else {
+                detectedSummary = nil
                 return
             }
-            let category = await loadCategory()
+            let summary = await loadSummary()
             guard !Task.isCancelled else { return }
-            detectedCategory = category
+            detectedSummary = summary
         }
     }
 
     private var details: some View {
         VStack(alignment: .leading, spacing: 0) {
             token
-            if let detectedCategory {
-                Text("Detected as \(Text(LocalizedStringKey(detectedCategory.title)))")
+            if let detectedSummary {
+                let categoryText = Text(
+                    LocalizedStringKey(detectedSummary.primaryCategory.title))
+                let label: Text =
+                    detectedSummary.additionalCount > 0
+                    ? Text(
+                        "Detected as \(categoryText) +\(detectedSummary.additionalCount) more")
+                    : Text("Detected as \(categoryText)")
+                label
                     .panelFont(.caption)
                     .foregroundStyle(GanchoTokens.Palette.ink2)
                     .padding(.top, GanchoTokens.Spacing.xxs * typeScale)

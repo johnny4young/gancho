@@ -26,7 +26,7 @@ struct SupportBundleTests {
             appVersion: "0.1.0", osVersion: "26.5",
             settings: SettingsSnapshot(
                 retention: RetentionPolicy(), capturePreferencesJSON: Data()),
-            statistics: stats, telemetryCounts: ["app_launched": 3])
+            statistics: stats)
         let json = try #require(String(bytes: try bundle.encoded(), encoding: .utf8))
 
         #expect(!json.contains("the actual clipboard content"))

@@ -30,7 +30,7 @@ struct OnboardingShortcutsStep: View {
             }
             .padding(.top, 2)
             Text("Forgot it? Gancho also lives in your menu bar — click the hook anytime.")
-                .font(.system(size: 11.5))
+                .panelFont(size: 11.5)
                 .foregroundStyle(.secondary)
         }
     }
@@ -66,7 +66,7 @@ private struct OnboardingShortcutRow: View {
                     keycaps
                     Button(shortcut == nil ? "Set…" : "Change…") { isEditing = true }
                         .ganchoTextButton()
-                        .font(.system(size: 11.5, weight: .bold))
+                        .panelFont(size: 11.5, .bold)
                         .accessibilityIdentifier("onboarding-shortcut-change-\(id)")
                 }
             }
@@ -75,11 +75,11 @@ private struct OnboardingShortcutRow: View {
                     "This shortcut is used by the system (\(conflict)).",
                     systemImage: "exclamationmark.triangle.fill"
                 )
-                .font(.system(size: 11))
+                .panelFont(size: 11)
                 .foregroundStyle(GanchoTokens.Palette.warningInk)
             }
         }
-        .font(.system(size: 12))
+        .panelFont(size: 12)
         .padding(.vertical, 8)
         .padding(.horizontal, 10)
         .frame(minHeight: 36)
@@ -92,8 +92,10 @@ private struct OnboardingShortcutRow: View {
         .accessibilityIdentifier("onboarding-shortcut-\(id)")
         .onAppear { shortcut = KeyboardShortcuts.getShortcut(for: name) }
         // A change made in Settings or the menu while the welcome is open.
-        .onReceive(NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)) {
-            _ in
+        .onReceive(
+            NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)
+                .receive(on: DispatchQueue.main)
+        ) { _ in
             shortcut = KeyboardShortcuts.getShortcut(for: name)
         }
     }

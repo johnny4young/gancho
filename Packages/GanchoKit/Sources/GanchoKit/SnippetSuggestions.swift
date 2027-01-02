@@ -41,8 +41,8 @@ extension GRDBClipboardStore {
     /// masked kind, and not one the user turned down. Binds `requiredUses` once.
     static func snippetCandidateSQL(usesComparison: String) -> String {
         """
-        isSnippet = 0 AND isSensitive = 0 AND isArchived = 0
-        AND kind NOT IN (\(PasteEventLog.maskedKindsSQL))
+        isSnippet = 0 AND isArchived = 0
+        AND \(ClipSafePresentation.isUnprotectedSQL())
         AND uses \(usesComparison) ? + COALESCE((
             SELECT usesAtDecision FROM snippet_suggestion
             WHERE clipID = clip.id AND state = '\(SnippetSuggestionDecision.dismissed.rawValue)'

@@ -13,4 +13,14 @@ struct DefaultsObserverGuardTests {
         #expect(!all.isEmpty, "the pattern no longer finds the defaults observers")
         #expect(blocking.isEmpty, "use queue: nil and hop with a Task: \(blocking)")
     }
+
+    @Test func defaultsPublishersReceiveOnMain() throws {
+        let publisher =
+            #"publisher\(\s*for:\s*UserDefaults\.didChangeNotification\s*\)"#
+        let all = try DesignTokenGuardTests.matches(of: publisher)
+        let offMain = try DesignTokenGuardTests.matches(
+            of: publisher + #"(?!\s*\.receive\(\s*on:\s*DispatchQueue\.main\s*\))"#)
+        #expect(!all.isEmpty, "the pattern no longer finds UserDefaults publishers")
+        #expect(offMain.isEmpty, "chain .receive(on: DispatchQueue.main): \(offMain)")
+    }
 }

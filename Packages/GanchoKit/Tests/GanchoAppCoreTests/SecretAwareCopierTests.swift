@@ -71,9 +71,11 @@
         }
 
         func currentText() -> String? { nil }
-        func clear(ifUnchangedSince changeCount: Int) {
-            guard self.changeCount == changeCount else { return }
+        @discardableResult
+        func clear(ifUnchangedSince changeCount: Int) -> Bool {
+            guard self.changeCount == changeCount else { return false }
             cleared.yield(Clear(change: changeCount, onMain: pthread_main_np() != 0))
+            return true
         }
     }
 

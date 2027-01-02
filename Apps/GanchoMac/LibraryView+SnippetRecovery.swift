@@ -173,9 +173,12 @@ extension LibraryView {
                     fields, sensitiveLifetime: model.retentionPolicy.sensitiveLifetime,
                     detectSecrets: model.intelligence.detectSecrets,
                     fallbackTitle: String(localized: "Recovered snippet"))
-                let recovered = try await SnippetDraftController().saveRecovered(
-                    item: prepared.item, text: prepared.text, keyword: fields.keyword,
-                    isPro: model.tier == .pro, store: store, engine: model.syncController.engine)
+                let recovered = try await model.deletions.savingSnippet(in: store) {
+                    try await SnippetDraftController().saveRecovered(
+                        item: prepared.item, text: prepared.text, keyword: fields.keyword,
+                        isPro: model.tier == .pro, store: store, engine: model.syncController.engine
+                    )
+                }
                 guard draft.snippetID == originalID else { return }
                 draft = SnippetDraft()
                 pendingDraftSelection = nil
@@ -187,7 +190,6 @@ extension LibraryView {
                         title: recovered.title, keyword: recovered.keyword ?? "",
                         body: prepared.text, isLiteralText: recovered.isLiteralText))
                 selection = destination ?? .snippet(recovered.id)
-                model.recordActivationMilestone(.firstSnippetCreated)
                 model.notifyStoreChanged()
             } catch SnippetDraftSaveError.freeLimitReached {
                 model.paywallWindow.show(trigger: .freeLimitReached, model: model)
@@ -263,16 +265,18 @@ extension LibraryView {
                     .init(title: text, body: text),
                     sensitiveLifetime: model.retentionPolicy.sensitiveLifetime,
                     detectSecrets: model.intelligence.detectSecrets, fallbackTitle: text)
-                let item = try await SnippetDraftController().saveRecovered(
-                    item: prepared.item, text: prepared.text, keyword: nil,
-                    isPro: model.tier == .pro, store: store, engine: model.syncController.engine)
+                let item = try await model.deletions.savingSnippet(in: store) {
+                    try await SnippetDraftController().saveRecovered(
+                        item: prepared.item, text: prepared.text, keyword: nil,
+                        isPro: model.tier == .pro, store: store, engine: model.syncController.engine
+                    )
+                }
                 snippets.insert(item, at: 0)
                 guard draft.snippetID == leaving.snippetID, draft.edited == leaving.edited else {
                     await commitLiteralFlip()
                     return
                 }
                 selection = .snippet(item.id)
-                model.recordActivationMilestone(.firstSnippetCreated)
                 model.notifyStoreChanged()
             } catch SnippetDraftSaveError.freeLimitReached {
                 model.paywallWindow.show(trigger: .freeLimitReached, model: model)

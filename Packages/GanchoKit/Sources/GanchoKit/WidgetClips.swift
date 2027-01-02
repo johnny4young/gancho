@@ -16,6 +16,27 @@ public enum ClipSafePresentation {
         isSensitive || kind.prefersMaskedPreview
     }
 
+    /// SQL literal list of kinds that require masking (`'secret', 'creditCard', 'jwt'`),
+    /// derived from `ClipContentKind.prefersMaskedPreview` for live queries.
+    static var maskedKindsSQL: String {
+        ClipContentKind.allCases.filter(\.prefersMaskedPreview)
+            .map { "'\($0.rawValue)'" }.joined(separator: ", ")
+    }
+
+    /// SQL predicate matching rows that do not require masking — the SQL
+    /// counterpart of `!requiresMasking(_:)`.
+    static func isUnprotectedSQL(alias: String? = nil) -> String {
+        let prefix = alias.map { "\($0)." } ?? ""
+        return "(\(prefix)isSensitive = 0 AND \(prefix)kind NOT IN (\(maskedKindsSQL)))"
+    }
+
+    /// SQL predicate matching rows that require masking — the SQL
+    /// counterpart of `requiresMasking(_:)`.
+    static func isProtectedSQL(alias: String? = nil) -> String {
+        let prefix = alias.map { "\($0)." } ?? ""
+        return "(\(prefix)isSensitive = 1 OR \(prefix)kind IN (\(maskedKindsSQL)))"
+    }
+
     /// The stored masked preview ("●●●● 4Q2v") of a protected clip, or the
     /// plain mask when the stored text is not mask-shaped (a legacy or synced
     /// row that never went through capture masking).

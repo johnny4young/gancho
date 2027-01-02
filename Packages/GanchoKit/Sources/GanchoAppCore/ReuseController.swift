@@ -16,7 +16,7 @@ extension GRDBClipboardStore: ReuseUsageStoring {}
 
 /// Owns a macOS reuse session without owning platform presentation: the recent
 /// page, successful-search signals, cyclic selection, paste-stack ordering, and
-/// the reversible-delete window. AppKit paste-back, toasts, telemetry, and the
+/// the reversible-delete window. AppKit paste-back, toasts, and the
 /// concrete sync action remain injected shell effects.
 ///
 /// Keeping this boundary on store capabilities and closures makes the ordering
@@ -189,10 +189,6 @@ public final class ReuseController {
         stack.move(fromOffsets: source, toOffset: destination)
     }
 
-    public func popNextFromStack() -> ClipItem? {
-        stack.takeNext()
-    }
-
     /// Hands `deliver` the next stack clip that can still be pasted, or nil.
     /// Presses run one at a time, so pastes keep the stack's order.
     @discardableResult
@@ -268,6 +264,7 @@ public final class ReuseController {
         updateRecentItems(recentItems.filter { !idSet.contains($0.id) })
         return deletionCoordinator.beginDeletion(
             ids,
+            savedAt: Dictionary(items.map { ($0.id, $0.createdAt) }, uniquingKeysWith: max),
             performDelete: performDelete,
             didFinish: { [weak self] committedIDs in
                 self?.stack.remove(ids: Set(committedIDs))

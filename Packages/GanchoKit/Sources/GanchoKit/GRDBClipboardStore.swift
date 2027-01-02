@@ -78,7 +78,7 @@ public final class GRDBClipboardStore: ClipboardStore, ClipImporting {
                 try SQLCipherKeying.verifyLinkedCipherVersion(expectedMajor: expectedCipherMajor)
             }
         #endif
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try PrivateFilePermissions.ensurePrivateDirectory(directory)
         let generationLease = try StoreGenerationRecovery.openLease(
             in: directory, checkingPlaintextConversion: passphrase != nil)
         let dbPath = directory.appendingPathComponent("gancho.sqlite").path
@@ -126,16 +126,19 @@ public final class GRDBClipboardStore: ClipboardStore, ClipImporting {
         #else
             blobEncryptionKeyData = nil
         #endif
+        configuration.prepareDatabase(SQLiteHygiene.configure)
 
         // Actual writer/reader/snapshot connections retain the generation.
         // Closed GRDB configuration/watchdog objects must not over-pin it.
         generationLease.prepare(&configuration)
+        try PrivateFilePermissions.prepareStoreFiles(in: directory, dbPath: dbPath)
         let pool = try DatabasePool(path: dbPath, configuration: configuration)
         try GanchoDatabaseMigrator.make().migrate(pool)
         let blobStore = BlobStore(
             directory: directory.appendingPathComponent("blobs"),
             encryptionKeyData: blobEncryptionKeyData)
         try blobStore.encryptPlaintextFilesIfNeeded()
+        blobStore.hardenPermissionsIfNeeded()
         try generationLease.downgrade()
         self.init(
             writer: pool,
@@ -205,6 +208,9 @@ public final class GRDBClipboardStore: ClipboardStore, ClipImporting {
             guard header == Data("SQLite format 3\u{0}".utf8) else { return }  // already encrypted
 
             try? fileManager.removeItem(atPath: encryptedPath)
+            // ATTACH would create the export under the default umask.
+            try PrivateFilePermissions.createEmptyPrivateFile(
+                at: URL(fileURLWithPath: encryptedPath))
             // Scope the plaintext connection so it closes before the file swap.
             do {
                 let plaintext = try DatabaseQueue(path: path)
@@ -383,8 +389,7 @@ public final class GRDBClipboardStore: ClipboardStore, ClipImporting {
             existing.isArchived = false
             // A genuine recopy is a new capture (see RecopyPolicy).
             let dates = RecopyPolicy.resolve(
-                existingCreatedAt: existing.createdAt, existingExpiresAt: existing.expiresAt,
-                isSensitive: existing.isSensitive, incomingCreatedAt: row.createdAt,
+                existing: existing.item, incomingCreatedAt: row.createdAt,
                 incomingExpiresAt: row.expiresAt, now: now)
             existing.createdAt = dates.createdAt
             existing.expiresAt = dates.expiresAt
@@ -505,34 +510,6 @@ public final class GRDBClipboardStore: ClipboardStore, ClipImporting {
         }
     }
 
-    public func delete(id: UUID) async throws {
-        try await delete(id: id, tombstoning: true)
-    }
-
-    /// Never tombstones, so the iCloud copy and other devices are untouched.
-    public func deleteLocalOnly(id: UUID) async throws {
-        try await delete(id: id, tombstoning: false)
-    }
-
-    private func delete(id: UUID, tombstoning: Bool) async throws {
-        let blobHash = try await writer.write { db -> String? in
-            let hash = try ClipRow
-                .filter(key: id.uuidString)
-                .fetchOne(db)?.contentBlobHash
-            // A row that ever reached iCloud keeps a tombstone even with sync
-            // off, so re-enabling sync cannot resurrect it from the cloud.
-            if tombstoning {
-                try db.execute(
-                    sql: "INSERT OR REPLACE INTO sync_tombstone (recordID, deletedAt) "
-                        + "SELECT id, ? FROM clip WHERE id = ? AND syncSystemFields IS NOT NULL",
-                    arguments: [Date.now, id.uuidString])
-            }
-            try ClipRow.deleteOne(db, key: id.uuidString)
-            return hash
-        }
-        await removeBlobIfOrphaned(blobHash)
-    }
-
     /// Drops a content-addressed blob once its last referencing row is gone.
     ///
     /// Deliberately NOT throwing, and deliberately fail-safe in one direction.
@@ -648,6 +625,14 @@ public final class GRDBClipboardStore: ClipboardStore, ClipImporting {
 }
 
 extension GRDBClipboardStore {
+    /// Total clip rows in the database, including Free-tier `isArchived` rows.
+    /// Matches `ArchivedStoreRecovery`'s `clipCount` (`COUNT(*)`) for Replace/Undo comparisons.
+    public func totalRowCount() async throws -> Int {
+        try await writer.read { db in
+            try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM clip") ?? 0
+        }
+    }
+
     /// Decodes only the payload identity captured by the caller's database read.
     /// Content-addressed blobs are never reselected through a later clip lookup.
     func content(from row: ClipRow) throws -> ClipContent? {
