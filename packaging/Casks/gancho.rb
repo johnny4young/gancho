@@ -1,3 +1,5 @@
+# frozen_string_literal: true
+
 # Homebrew cask for Gancho.
 #
 # This file is the source template that lives in the app repo; the released cask
@@ -25,8 +27,8 @@ cask "gancho" do
   # Gancho keeps itself current in place via Sparkle (direct-download channel),
   # so Homebrew should not flag user-updated copies as outdated.
   auto_updates true
-  depends_on macos: :sequoia
   depends_on arch: :arm64
+  depends_on macos: :sequoia
 
   app "Gancho.app"
   # The `gancho` CLI + local MCP server ships inside the bundle. It is named

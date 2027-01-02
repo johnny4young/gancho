@@ -114,6 +114,34 @@ if grep -RIn --exclude='*.svg' 'http://' site \
 fi
 ! grep -RIn 'TODO' site >/dev/null || fail "site/ contains TODO markers"
 
+security_txt="site/.well-known/security.txt"
+[ -f "$security_txt" ] || fail "${security_txt} is missing"
+grep -Fxq 'Contact: mailto:asesordeprogramacion@gmail.com' "$security_txt" \
+	|| fail "${security_txt} is missing the expected Contact line"
+grep -Fxq 'Canonical: https://gancho.app/.well-known/security.txt' "$security_txt" \
+	|| fail "${security_txt} is missing the expected Canonical line"
+grep -Fxq 'Policy: https://github.com/johnny4young/gancho/blob/main/SECURITY.md' "$security_txt" \
+	|| fail "${security_txt} is missing the expected Policy line"
+grep -Fxq 'Preferred-Languages: en, es' "$security_txt" \
+	|| fail "${security_txt} is missing the expected Preferred-Languages line"
+python3 - "$security_txt" <<'PY' || fail "${security_txt} has a missing, malformed, or expired Expires timestamp"
+import re, sys
+from datetime import datetime, timezone
+
+with open(sys.argv[1], encoding="utf-8") as handle:
+    matches = re.findall(r"^Expires: (\S+)$", handle.read(), re.MULTILINE)
+if len(matches) != 1:
+    sys.exit(1)
+raw = matches[0]
+fmt = "%Y-%m-%dT%H:%M:%S.%fZ" if "." in raw else "%Y-%m-%dT%H:%M:%SZ"
+try:
+    expires = datetime.strptime(raw, fmt).replace(tzinfo=timezone.utc)
+except ValueError:
+    sys.exit(1)
+if expires <= datetime.now(timezone.utc):
+    sys.exit(1)
+PY
+
 ./scripts/check-product-truth.sh
 node --test scripts/check-site-contrast.test.mjs >&2
 node --test scripts/generate-rss.test.mjs >&2
