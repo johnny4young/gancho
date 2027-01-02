@@ -600,7 +600,7 @@ are configured.
 | `GANCHO_POLAR_ORGANIZATION_ID` | Polar organization ID injected into `Info.plist` during release DMG builds (`release.yml`) |
 | `GANCHO_POLAR_BENEFIT_ID` | Polar benefit ID injected into `Info.plist` during release DMG builds (`release.yml`) |
 | `GANCHO_POLAR_CHECKOUT_URL` | Polar checkout URL injected into `Info.plist` during release DMG builds (`release.yml`) |
-| `PUBLIC_POLAR_CHECKOUT_PRO` | Required Polar checkout link injected into `site/index.html` by `pages.yml` (`pages.yml` fails Cloudflare Pages deploys when missing or not a valid `https://` URL) |
+| `PUBLIC_POLAR_CHECKOUT_PRO` | Polar checkout link injected into `site/index.html` by `pages.yml`; the deploy fails when it is missing or not an `https` URL |
 | `PUBLIC_POLAR_CHECKOUT_MAC_BUNDLE` | Polar checkout link for the 3-app Mac bundle injected by `pages.yml` |
 | `PUBLIC_TURNSTILE_SITE_KEY` | Cloudflare Turnstile site key for the opt-in release-updates form (`pages.yml`) |
 
@@ -639,34 +639,21 @@ Refunds and revocations therefore reach an install on its next due launch
 check. There is no Gancho-operated server: Polar, which already takes the
 money, is also the authority on who is entitled.
 
-The Polar license-key benefit **must** be configured with **no expiry** (verify
-both the live benefit and any already-issued keys in the Polar dashboard before
-releasing). Polar refuses new activations (`403 NotPermitted`) for expired keys,
-so a buyer reinstalling or moving Macs after expiry would be blocked. Gancho
-still treats Polar's `404` `"License key has expired."` validation response and
-any 2xx `expires_at` timestamp on a `granted` key as non-revoking (storing
-`updatesUntil` when provided), while refunds continue to revoke via
-`revoked`/`disabled`, HTTP `403`, or other Polar `ResourceNotFound` `404`
-responses (such as `"License key is no longer active."`). Note that for
-already-issued expired keys, the `404` expiry response is treated as a
-confirmation that advances `lastValidatedAt` (keeping Pro indefinitely) until
-the Polar benefit is set to no-expiry and those keys are updated.
+Configure the Polar license-key benefit with **no expiry**: Pro is perpetual, and
+Polar refuses to activate an expired key on another Mac. If a key does carry a
+date, the app ignores it and keeps Pro, including when validation answers `404`
+with `"License key has expired."`. That match is on Polar's exact wording, because
+a refunded key gets the same `ResourceNotFound` code with a different message.
 
-The accepted trade-offs:
+A build without the Polar identifiers can neither confirm nor revoke a license,
+so it keeps the stored one and records a diagnostic. Release packaging rejects
+such a build.
 
-- With no signing key there is no cryptographic barrier against a user editing
-  their own Keychain record to postpone the next check. That exposes a single
-  install until its next successful validation — strictly better than an
-  embedded private key, where extracting one build would compromise every
-  entitlement, permanently.
-- Unconfigured builds (missing `organizationID` or `expectedBenefitID`) keep
-  existing `.polar` records as `.pro` and skip revalidation permanently (logging
-  one content-free diagnostic entry) so a misconfigured build never lapses paid
-  users offline. A mispackaged Release build produced without
-  `REQUIRE_PRODUCTION_RELEASE=1` or with a stripped `Info.plist` would therefore
-  skip Polar revalidation and revocation; production DMGs enforce
-  `REQUIRE_PRODUCTION_RELEASE=1` and `qa-release.sh`, and modifying `Info.plist`
-  inside a shipped bundle breaks its code signature.
+The accepted trade-off: with no signing key there is no cryptographic barrier
+against a user editing their own Keychain record to postpone the next check.
+That exposes a single install until its next successful validation — strictly
+better than an embedded private key, where extracting one build would
+compromise every entitlement, permanently.
 
 The App Store build continues to use StoreKit and is independent of this
 direct-download activation path.

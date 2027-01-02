@@ -64,6 +64,8 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Pro stays yours after its update year** (macOS, direct download): an expiry
+  date on a license key no longer removes Pro. A refund or a revoked key still does.
 - **Large copies no longer stall while they are classified** (macOS, iOS): a
   pasted log or document of several megabytes could keep Gancho busy for many
   seconds looking for a link, date or phone number that spans the whole text.

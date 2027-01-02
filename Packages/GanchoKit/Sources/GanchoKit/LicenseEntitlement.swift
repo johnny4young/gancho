@@ -55,9 +55,6 @@ public struct LicenseActivationRecord: Codable, Equatable, Sendable {
     /// Issuing provider; pre-field records decode as `.lemonSqueezy`, and an
     /// unrecognized future raw value decodes as `.legacy` instead of dropping Pro.
     public let provider: LicenseProvider
-    /// Optional update-eligibility date reported by Polar's `expires_at` field.
-    /// Kept separate from entitlement: perpetual Pro continues past this date.
-    public var updatesUntil: Date?
 
     public init(
         licenseKey: String,
@@ -65,8 +62,7 @@ public struct LicenseActivationRecord: Codable, Equatable, Sendable {
         activatedAt: Date,
         lastValidatedAt: Date,
         provider: LicenseProvider = .polar,
-        instanceName: String? = nil,
-        updatesUntil: Date? = nil
+        instanceName: String? = nil
     ) {
         self.licenseKey = licenseKey
         self.instanceID = instanceID
@@ -74,7 +70,6 @@ public struct LicenseActivationRecord: Codable, Equatable, Sendable {
         self.lastValidatedAt = lastValidatedAt
         self.instanceName = instanceName
         self.provider = provider
-        self.updatesUntil = updatesUntil
     }
 
     public init(from decoder: Decoder) throws {
@@ -89,7 +84,6 @@ public struct LicenseActivationRecord: Codable, Equatable, Sendable {
             provider = .lemonSqueezy
         }
         instanceName = try container.decodeIfPresent(String.self, forKey: .instanceName)
-        updatesUntil = try container.decodeIfPresent(Date.self, forKey: .updatesUntil)
     }
 }
 
@@ -119,15 +113,11 @@ public enum LicenseEntitlementPolicy: Sendable {
         for record: LicenseActivationRecord?,
         now: Date,
         activeProvider: LicenseProvider? = nil,
-        isAuthorityConfigured: Bool = true,
         grace: TimeInterval = offlineGrace
     ) -> LicenseEntitlement {
         guard let record else { return .none }
-        // A record issued by a retired/legacy provider or checked by a build
-        // without authority identifiers must not lapse offline.
-        if !isAuthorityConfigured {
-            return .pro
-        }
+        // A record issued by a retired/legacy provider must not lapse while
+        // awaiting migration to the active provider.
         if let activeProvider, record.provider != activeProvider {
             return .pro
         }
@@ -154,12 +144,8 @@ public enum LicenseEntitlementPolicy: Sendable {
         _ record: LicenseActivationRecord,
         now: Date,
         activeProvider: LicenseProvider? = nil,
-        isAuthorityConfigured: Bool = true,
         interval: TimeInterval = revalidationInterval
     ) -> Bool {
-        if !isAuthorityConfigured {
-            return false
-        }
         if let activeProvider, record.provider != activeProvider {
             return false
         }

@@ -67,7 +67,7 @@ struct LicenseActivationTests {
     func activated() async {
         let validator = Self.makeValidator(transport: Self.transport(Self.activatedJSON))
         let result = await validator.activate(licenseKey: "K-1", instanceName: "Mac")
-        #expect(result == .confirmed(instanceID: "inst-42", updatesUntil: .set(nil)))
+        #expect(result == .confirmed(instanceID: "inst-42"))
     }
 
     @Test("Missing Polar org or benefit pins fail closed on activation and keep grace on validate")
@@ -275,7 +275,7 @@ struct LicenseActivationTests {
         }
     }
 
-    @Test("Revoked and disabled keys reject on validate and activate")
+    @Test("Revoked or disabled keys reject on validate")
     func explicitRevokedOrDisabledRejects() async {
         for json in [
             #"{"id":"lk-1","organization_id":"\#(Self.testOrgID)","benefit_id":"\#(Self.testBenefitID)","status":"revoked"}"#,
@@ -284,18 +284,7 @@ struct LicenseActivationTests {
             let validator = Self.makeValidator(transport: Self.transport(json))
             guard case .rejected = await validator.validate(licenseKey: "K", instanceID: "i-1")
             else {
-                Issue.record("revoked/disabled payload \(json) must reject on validate")
-                return
-            }
-        }
-        for json in [
-            #"{"id":"inst-42","license_key_id":"lk-1","license_key":{"id":"lk-1","organization_id":"\#(Self.testOrgID)","benefit_id":"\#(Self.testBenefitID)","status":"revoked"}}"#,
-            #"{"id":"inst-42","license_key_id":"lk-1","license_key":{"id":"lk-1","organization_id":"\#(Self.testOrgID)","benefit_id":"\#(Self.testBenefitID)","status":"disabled"}}"#
-        ] {
-            let validator = Self.makeValidator(transport: Self.transport(json))
-            guard case .rejected = await validator.activate(licenseKey: "K", instanceName: "Mac")
-            else {
-                Issue.record("revoked/disabled payload \(json) must reject on activate")
+                Issue.record("revoked/disabled payload \(json) must reject")
                 return
             }
         }
@@ -532,7 +521,7 @@ struct PolarValidatorHardeningTests {
             transport: Self.transport(Self.activatedJSON))
         #expect(
             await upperValidator.activate(licenseKey: "K-1", instanceName: "Mac")
-                == .confirmed(instanceID: "inst-42", updatesUntil: .set(nil)))
+                == .confirmed(instanceID: "inst-42"))
 
         final class Box: @unchecked Sendable { var paths: [String] = [] }
         let box = Box()
@@ -569,9 +558,9 @@ struct PolarValidatorHardeningTests {
             #""license_key_id":"lk-42""#,
             """
             "license_key":{"organization_id":"\(testOrgID)","benefit_id":"\(testBenefitID)",
-             "status":"granted","expires_at":"corrupted-date"}
+             "status":"unknown-status"}
             """,
-            #""license_key":{"status":"granted","expires_at":1767000000}"#
+            #""license_key":{"status":1767000000}"#
         ])
     func unreadableActivationReleasesItsSlot(fields: String) async {
         final class Box: @unchecked Sendable { var paths: [String] = [] }

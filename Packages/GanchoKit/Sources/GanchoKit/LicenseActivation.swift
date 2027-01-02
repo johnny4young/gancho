@@ -1,15 +1,8 @@
 import Foundation
 
-/// How a provider response updates `LicenseActivationRecord.updatesUntil`.
-/// Keeps an explicit `expires_at: null` distinct from a response with no expiry field.
-public enum LicenseUpdatesUntilUpdate: Sendable, Equatable {
-    case set(Date?)
-    case unchanged
-}
-
 /// Outcome returned by any direct-download licensing authority.
 public enum LicenseAuthorityResult: Sendable, Equatable {
-    case confirmed(instanceID: String, updatesUntil: LicenseUpdatesUntilUpdate = .unchanged)
+    case confirmed(instanceID: String)
     case rejected(reason: String)
     case unreachable(reason: String)
 }
@@ -103,8 +96,9 @@ public struct PolarValidator: LicenseAuthority, Sendable {
     }
 
     /// Re-confirms a license Gancho already activated. Polar reports a
-    /// refunded, revoked, disabled, or expired license here; Gancho revokes on
-    /// refund/revocation/disablement and preserves perpetual Pro on expiry.
+    /// refunded, revoked, or disabled license here, which is how revocation
+    /// reaches an install that is already running. Pro is perpetual, so an
+    /// expiry date alone never revokes it.
     public func validate(licenseKey: String, instanceID: String) async -> Result {
         guard let orgID = organizationID, let benefitID = expectedBenefitID else {
             return .unreachable(reason: Self.notConfiguredReason)
@@ -131,7 +125,7 @@ public struct PolarValidator: LicenseAuthority, Sendable {
     }
 
     private enum Verdict {
-        case confirmed(String, updatesUntil: LicenseUpdatesUntilUpdate = .unchanged)
+        case confirmed(String)
         case denied(String?, releaseInstanceID: String? = nil)
         case unrecognized(releaseInstanceID: String? = nil)
     }
@@ -166,47 +160,17 @@ public struct PolarValidator: LicenseAuthority, Sendable {
             ? .trusted : .foreign
     }
 
-    private enum ParsedExpiry {
-        case update(LicenseUpdatesUntilUpdate)
-        case unparseable
-    }
-
-    private enum KeyStatusCheck {
-        case granted(updatesUntil: LicenseUpdatesUntilUpdate)
-        case failure(Verdict)
-    }
-
-    private static func parseExpiry(_ field: PolarExpiryField) -> ParsedExpiry {
-        switch field {
-        case .omitted:
-            return .update(.unchanged)
-        case .null:
-            return .update(.set(nil))
-        case .value(let raw):
-            guard let expiryDate = parseISO8601(raw) else { return .unparseable }
-            return .update(.set(expiryDate))
-        }
-    }
-
     private static func checkKeyStatus(
-        _ status: String?, expiresAt: PolarExpiryField, releaseInstanceID: String? = nil
-    ) -> KeyStatusCheck {
-        guard let status else {
-            return .failure(.unrecognized(releaseInstanceID: releaseInstanceID))
-        }
+        _ status: String?, releaseInstanceID: String? = nil
+    ) -> Verdict? {
+        guard let status else { return .unrecognized(releaseInstanceID: releaseInstanceID) }
         if status == "revoked" || status == "disabled" {
-            return .failure(
-                .denied("License key is not active", releaseInstanceID: releaseInstanceID))
+            return .denied("License key is not active", releaseInstanceID: releaseInstanceID)
         }
         guard status == "granted" else {
-            return .failure(.unrecognized(releaseInstanceID: releaseInstanceID))
+            return .unrecognized(releaseInstanceID: releaseInstanceID)
         }
-        switch parseExpiry(expiresAt) {
-        case .update(let update):
-            return .granted(updatesUntil: update)
-        case .unparseable:
-            return .failure(.unrecognized(releaseInstanceID: releaseInstanceID))
-        }
+        return nil
     }
 
     private static func parseActivation(
@@ -238,11 +202,7 @@ public struct PolarValidator: LicenseAuthority, Sendable {
         {
             return .denied(Self.foreignKeyReason, releaseInstanceID: id)
         }
-        let updatesUntil: LicenseUpdatesUntilUpdate
-        switch checkKeyStatus(keyObj.status, expiresAt: keyObj.expiresAt, releaseInstanceID: id) {
-        case .granted(let update):
-            updatesUntil = update
-        case .failure(let failure):
+        if let failure = checkKeyStatus(keyObj.status, releaseInstanceID: id) {
             return failure
         }
         // Activation grants a new entitlement, so missing or mismatched pins fail closed.
@@ -250,7 +210,7 @@ public struct PolarValidator: LicenseAuthority, Sendable {
             orgID: keyObj.organizationId, benefitID: keyObj.benefitId,
             expectedOrgID: expectedOrgID, expectedBenefitID: expectedBenefitID)
         return match == .trusted
-            ? .confirmed(id, updatesUntil: updatesUntil)
+            ? .confirmed(id)
             : .denied(Self.foreignKeyReason, releaseInstanceID: id)
     }
 
@@ -259,11 +219,7 @@ public struct PolarValidator: LicenseAuthority, Sendable {
         expectedOrgID: String, expectedBenefitID: String
     ) -> Verdict {
         if let status, !(200...299).contains(status) {
-            // Relies on Polar's exact expiry message; every other ResourceNotFound
-            // (including inactive/refunded keys) continues to revoke.
-            if status == 404 && isExpiredResourceNotFound(data) {
-                return .confirmed(instanceID, updatesUntil: .unchanged)
-            }
+            if isExpiredKey(data) { return .confirmed(instanceID) }
             // Only a 403 or Polar's own ResourceNotFound is a revocation. An unknown route, a proxy
             // or a retired API version can also answer 404, and must preserve grace.
             guard status == 403 || (status == 404 && isResourceNotFound(data)) else {
@@ -271,18 +227,13 @@ public struct PolarValidator: LicenseAuthority, Sendable {
             }
             return parseClientError(data: data)
         }
-        guard let payload = try? Self.makeDecoder().decode(PolarValidateResponse.self, from: data)
-        else {
+        guard let payload = try? Self.makeDecoder().decode(ValidateResponse.self, from: data) else {
             return .unrecognized()
         }
         if let errorMessage = payload.errorMessage, payload.status == nil {
             return .denied(errorMessage)
         }
-        let updatesUntil: LicenseUpdatesUntilUpdate
-        switch checkKeyStatus(payload.status, expiresAt: payload.expiresAt) {
-        case .granted(let update):
-            updatesUntil = update
-        case .failure(let failure):
+        if let failure = checkKeyStatus(payload.status) {
             return failure
         }
         // Revalidation protects an existing entitlement: foreign pins revoke,
@@ -291,7 +242,7 @@ public struct PolarValidator: LicenseAuthority, Sendable {
             orgID: payload.organizationId, benefitID: payload.benefitId,
             expectedOrgID: expectedOrgID, expectedBenefitID: expectedBenefitID)
         {
-        case .trusted: return .confirmed(instanceID, updatesUntil: updatesUntil)
+        case .trusted: return .confirmed(instanceID)
         case .foreign: return .denied(Self.foreignKeyReason)
         case .absent: return .unrecognized()
         }
@@ -310,22 +261,19 @@ public struct PolarValidator: LicenseAuthority, Sendable {
         return data.isEmpty ? .confirmed(instanceID) : .unrecognized()
     }
 
-    /// Polar's own answer for a missing, inactive, revoked, or expired key.
-    /// `parseValidation` intercepts expired keys before calling revocation.
+    /// Polar's own answer for a missing, revoked, or expired key.
     private static func isResourceNotFound(_ data: Data) -> Bool {
         errorCode(in: data) == "ResourceNotFound"
     }
 
-    private static func isExpiredResourceNotFound(_ data: Data) -> Bool {
-        guard let envelope = try? makeDecoder().decode(PolarErrorEnvelope.self, from: data),
-            envelope.error == "ResourceNotFound",
-            case .string(let raw) = envelope.detail
-        else { return false }
-        return raw.trimmingCharacters(in: .whitespacesAndNewlines) == "License key has expired."
+    /// Polar checks the key's status before its date, so this answer always means
+    /// a granted key: a refunded one reads "License key is no longer active."
+    private static func isExpiredKey(_ data: Data) -> Bool {
+        extractErrorMessage(from: data) == "License key has expired."
     }
 
     private static func errorCode(in data: Data) -> String? {
-        (try? makeDecoder().decode(PolarErrorEnvelope.self, from: data))?.error
+        (try? makeDecoder().decode(ErrorEnvelope.self, from: data))?.error
     }
 
     private static func parseClientError(data: Data) -> Verdict {
@@ -370,8 +318,7 @@ public struct PolarValidator: LicenseAuthority, Sendable {
         }
 
         switch verdict(status, data) {
-        case .confirmed(let id, let updatesUntil):
-            return .confirmed(instanceID: id, updatesUntil: updatesUntil)
+        case .confirmed(let id): return .confirmed(instanceID: id)
         case .denied(let reason, let leakedInstanceID):
             if let key = licenseKeyForCleanup, let leakedInstanceID {
                 _ = await deactivate(licenseKey: key, instanceID: leakedInstanceID)
@@ -391,18 +338,9 @@ public struct PolarValidator: LicenseAuthority, Sendable {
         return decoder
     }
 
-    private static func parseISO8601(_ raw: String) -> Date? {
-        let fractional = ISO8601DateFormatter()
-        fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        if let date = fractional.date(from: raw) { return date }
-        let basic = ISO8601DateFormatter()
-        basic.formatOptions = [.withInternetDateTime]
-        return basic.date(from: raw)
-    }
-
     private static func extractErrorMessage(from data: Data) -> String? {
         guard !data.isEmpty,
-            let decoded = try? makeDecoder().decode(PolarErrorEnvelope.self, from: data)
+            let decoded = try? makeDecoder().decode(ErrorEnvelope.self, from: data)
         else { return nil }
         return decoded.message
     }
@@ -425,131 +363,79 @@ public struct PolarValidator: LicenseAuthority, Sendable {
 
     private struct ActivateResponse: Decodable {
         let licenseKeyId: String?
-        let licenseKey: PolarLicenseKeyObject?
+        let licenseKey: LicenseKeyObject?
         let error: String?
-        let detail: PolarErrorDetail?
+        let detail: ErrorDetail?
 
-        var errorMessage: String? { PolarErrorEnvelope.resolve(error: error, detail: detail) }
+        var errorMessage: String? { ErrorEnvelope.resolve(error: error, detail: detail) }
     }
-}
 
-private enum PolarExpiryField: Decodable {
-    case omitted
-    case null
-    case value(String)
+    private struct LicenseKeyObject: Decodable {
+        let id: String?
+        let organizationId: String?
+        let benefitId: String?
+        let status: String?
+    }
 
-    init(from decoder: any Decoder) throws {
-        let container = try decoder.singleValueContainer()
-        if container.decodeNil() {
-            self = .null
-        } else {
-            self = .value(try container.decode(String.self))
+    private struct ValidateResponse: Decodable {
+        let id: String?
+        let organizationId: String?
+        let benefitId: String?
+        let status: String?
+        let error: String?
+        let detail: ErrorDetail?
+
+        var errorMessage: String? { ErrorEnvelope.resolve(error: error, detail: detail) }
+    }
+
+    private struct ErrorEnvelope: Decodable {
+        let error: String?
+        let detail: ErrorDetail?
+
+        var message: String? { Self.resolve(error: error, detail: detail) }
+
+        static func resolve(error: String?, detail: ErrorDetail?) -> String? {
+            if let text = detail?.text?.trimmingCharacters(in: .whitespacesAndNewlines),
+                !text.isEmpty
+            {
+                return text
+            }
+            if let text = error?.trimmingCharacters(in: .whitespacesAndNewlines),
+                !text.isEmpty
+            {
+                return text
+            }
+            return nil
         }
     }
 
-    static func decode<K: CodingKey>(
-        from container: KeyedDecodingContainer<K>, forKey key: K
-    ) throws -> PolarExpiryField {
-        guard container.contains(key) else { return .omitted }
-        return try container.decode(PolarExpiryField.self, forKey: key)
-    }
-}
+    private enum ErrorDetail: Decodable {
+        case string(String)
+        case items([ErrorDetailItem])
 
-private struct PolarLicenseKeyObject: Decodable {
-    let id: String?
-    let organizationId: String?
-    let benefitId: String?
-    let status: String?
-    let expiresAt: PolarExpiryField
-
-    private enum CodingKeys: String, CodingKey {
-        case id, organizationId, benefitId, status, expiresAt
-    }
-
-    init(from decoder: any Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        id = try container.decodeIfPresent(String.self, forKey: .id)
-        organizationId = try container.decodeIfPresent(String.self, forKey: .organizationId)
-        benefitId = try container.decodeIfPresent(String.self, forKey: .benefitId)
-        status = try container.decodeIfPresent(String.self, forKey: .status)
-        expiresAt = try PolarExpiryField.decode(from: container, forKey: .expiresAt)
-    }
-}
-
-private struct PolarValidateResponse: Decodable {
-    let id: String?
-    let organizationId: String?
-    let benefitId: String?
-    let status: String?
-    let expiresAt: PolarExpiryField
-    let error: String?
-    let detail: PolarErrorDetail?
-
-    private enum CodingKeys: String, CodingKey {
-        case id, organizationId, benefitId, status, expiresAt, error, detail
-    }
-
-    init(from decoder: any Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        id = try container.decodeIfPresent(String.self, forKey: .id)
-        organizationId = try container.decodeIfPresent(String.self, forKey: .organizationId)
-        benefitId = try container.decodeIfPresent(String.self, forKey: .benefitId)
-        status = try container.decodeIfPresent(String.self, forKey: .status)
-        expiresAt = try PolarExpiryField.decode(from: container, forKey: .expiresAt)
-        error = try container.decodeIfPresent(String.self, forKey: .error)
-        detail = try container.decodeIfPresent(PolarErrorDetail.self, forKey: .detail)
-    }
-
-    var errorMessage: String? { PolarErrorEnvelope.resolve(error: error, detail: detail) }
-}
-
-private struct PolarErrorEnvelope: Decodable {
-    let error: String?
-    let detail: PolarErrorDetail?
-
-    var message: String? { Self.resolve(error: error, detail: detail) }
-
-    static func resolve(error: String?, detail: PolarErrorDetail?) -> String? {
-        if let text = detail?.text?.trimmingCharacters(in: .whitespacesAndNewlines),
-            !text.isEmpty
-        {
-            return text
+        var text: String? {
+            switch self {
+            case .string(let value): value
+            case .items(let items):
+                items.compactMap(\.msg).joined(separator: "; ")
+            }
         }
-        if let text = error?.trimmingCharacters(in: .whitespacesAndNewlines),
-            !text.isEmpty
-        {
-            return text
-        }
-        return nil
-    }
-}
 
-private enum PolarErrorDetail: Decodable {
-    case string(String)
-    case items([PolarErrorDetailItem])
-
-    var text: String? {
-        switch self {
-        case .string(let value): value
-        case .items(let items):
-            items.compactMap(\.msg).joined(separator: "; ")
+        init(from decoder: any Decoder) throws {
+            let container = try decoder.singleValueContainer()
+            if let value = try? container.decode(String.self) {
+                self = .string(value)
+            } else if let items = try? container.decode([ErrorDetailItem].self) {
+                self = .items(items)
+            } else {
+                self = .string("")
+            }
         }
     }
 
-    init(from decoder: any Decoder) throws {
-        let container = try decoder.singleValueContainer()
-        if let value = try? container.decode(String.self) {
-            self = .string(value)
-        } else if let items = try? container.decode([PolarErrorDetailItem].self) {
-            self = .items(items)
-        } else {
-            self = .string("")
-        }
+    private struct ErrorDetailItem: Decodable {
+        let msg: String?
     }
-}
-
-private struct PolarErrorDetailItem: Decodable {
-    let msg: String?
 }
 
 /// Turns a Polar license key into a stored activation, and keeps that
@@ -603,13 +489,8 @@ public struct LicenseActivationService: Sendable {
 
     public func activate(licenseKey: String, instanceName: String) async -> Outcome {
         switch await authority.activate(licenseKey: licenseKey, instanceName: instanceName) {
-        case .confirmed(let instanceID, let updatesUntil):
+        case .confirmed(let instanceID):
             let stamp = now()
-            let resolvedUpdatesUntil: Date? =
-                switch updatesUntil {
-                case .set(let date): date
-                case .unchanged: nil
-                }
             return .activated(
                 LicenseActivationRecord(
                     licenseKey: licenseKey,
@@ -617,8 +498,7 @@ public struct LicenseActivationService: Sendable {
                     activatedAt: stamp,
                     lastValidatedAt: stamp,
                     provider: authority.provider,
-                    instanceName: instanceName,
-                    updatesUntil: resolvedUpdatesUntil))
+                    instanceName: instanceName))
         case .rejected(let reason):
             return .rejected(reason: reason)
         case .unreachable(let reason):
@@ -637,12 +517,9 @@ public struct LicenseActivationService: Sendable {
         switch await authority.validate(
             licenseKey: record.licenseKey, instanceID: record.instanceID)
         {
-        case .confirmed(_, let updatesUntil):
+        case .confirmed:
             var refreshed = record
             refreshed.lastValidatedAt = now()
-            if case .set(let date) = updatesUntil {
-                refreshed.updatesUntil = date
-            }
             return .confirmed(refreshed)
         case .rejected(let reason):
             return .revoked(reason: reason)

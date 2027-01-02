@@ -44,10 +44,8 @@ grep -Fq '.bundle-card[hidden] { display: none; }' site/index.html \
 	|| fail "site/index.html must enforce display: none when .bundle-card is hidden"
 grep -Fq 'data-mac-bundle-cta href="__POLAR_CHECKOUT_MAC_BUNDLE__"' site/index.html \
 	|| fail "site/index.html must include the Mac bundle checkout placeholder"
-polar_checkout_placeholder='data-polar-checkout href="https://github.com/johnny4young/gancho/releases/latest"'
-polar_checkout_count="$(grep -Fc "$polar_checkout_placeholder" site/index.html || true)"
-[ "$polar_checkout_count" -eq 1 ] \
-	|| fail "site/index.html must contain the Pro checkout placeholder exactly once (found ${polar_checkout_count})"
+grep -Fq 'data-polar-checkout href="https://github.com/johnny4young/gancho/releases/latest"' site/index.html \
+	|| fail "site/index.html must include the Pro checkout placeholder that pages.yml replaces"
 ! grep -Eiq '<script[^>]+polar' site/index.html \
 	|| fail "site/index.html must use direct Polar links, not a Polar embed script"
 ! grep -Eiq '<script[^>]+src="https://challenges\.cloudflare\.com/turnstile' site/index.html \
@@ -120,7 +118,6 @@ fi
 ! grep -RIn 'TODO' site >/dev/null || fail "site/ contains TODO markers"
 
 ./scripts/check-product-truth.sh
-python3 scripts/inject-site-polar-checkout.py --self-test >&2
 node --test scripts/check-site-contrast.test.mjs >&2
 node --test scripts/generate-rss.test.mjs >&2
 

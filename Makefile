@@ -215,7 +215,6 @@ lint: dependency-check ## Verify formatting, SwiftLint rules, and dependency loc
 	python3 scripts/prepare-hosted-handoff-permissions.py --self-test
 	python3 scripts/restore-xcode-catalog-noise.py --self-test
 	python3 scripts/check-cli-signature.py --self-test
-	python3 scripts/inject-site-polar-checkout.py --self-test
 	./scripts/test-hook-git-environment.sh
 	swift format lint --strict --recursive Apps $(PACKAGE)/Sources $(PACKAGE)/Tests Tests \
 		scripts/check-dependency-resolution.swift

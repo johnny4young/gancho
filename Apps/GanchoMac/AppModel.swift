@@ -195,7 +195,7 @@ final class AppModel {
     let restoreQueue = RestoreQueue()
     let mcpAccessWindow = MCPAccessWindowController()
     let intelligenceWindow = IntelligenceWindowController()
-    let purchases: any PurchaseHandling
+    let purchases: any PurchaseHandling = AppModel.makePurchaseHandler()
     #if GANCHO_DIRECT_DOWNLOAD
         // Sparkle auto-updater, started at launch (direct-download channel only).
         let updater = SparkleUpdater()
@@ -414,7 +414,6 @@ final class AppModel {
         LegacyAnalyticsCleanup.run(defaults: appDefaults)
         PanelTextSize.migrateLegacyLarge(in: appDefaults)
         defaults = appDefaults
-        purchases = Self.makePurchaseHandler(diagnostics: diagnostics)
         panel = PanelController(defaults: appDefaults)
         quickPaste = QuickPasteController(defaults: appDefaults)
         detachedPeekWindows = DetachedPeekWindowController(defaults: appDefaults)
@@ -754,6 +753,12 @@ final class AppModel {
                     // license still drops Pro on the next launch that reaches
                     // Polar.
                     if let license = purchases as? LicenseKeyPurchaseHandler {
+                        if license.holdsUnverifiableLicense {
+                            diagnostics.record(
+                                "License",
+                                "This build has no Polar identifiers; Pro is kept without checking."
+                            )
+                        }
                         let generation = tierGeneration
                         let refreshed = await license.refreshIfNeeded()
                         if generation == tierGeneration, refreshed != tier {
@@ -2320,14 +2325,13 @@ final class AppModel {
     }
 
     @MainActor
-    private static func makePurchaseHandler(diagnostics: DiagnosticLog) -> any PurchaseHandling {
+    private static func makePurchaseHandler() -> any PurchaseHandling {
         #if GANCHO_DIRECT_DOWNLOAD
             return LicenseKeyPurchaseHandler(
                 store: KeychainLicenseTokenStore(),
                 activation: LicenseActivationService(
                     validator: PolarValidator(
-                        transport: { try await licenseURLSession.data(for: $0) })),
-                diagnostics: diagnostics)
+                        transport: { try await licenseURLSession.data(for: $0) })))
         #else
             return StoreKitPurchaseHandler()
         #endif
