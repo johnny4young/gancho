@@ -64,7 +64,6 @@ final class PanelController: NSObject, NSWindowDelegate {
     var freshOpen = PanelFreshOpen()
     /// Counts each time the panel goes from hidden to shown.
     private(set) var presentationCount = 0
-    fileprivate var pendingShortcutsOnShow = false
 
     func noteCompletedAction(dismissesPanel: Bool) {
         freshOpen.noteCompletedAction(panelVisible: isVisible, dismissesPanel: dismissesPanel)
@@ -75,6 +74,20 @@ final class PanelController: NSObject, NSWindowDelegate {
     }
 
     func isPanelWindow(_ window: NSWindow) -> Bool { window === panel }
+
+    /// Asks the visible panel to toggle its shortcuts card; the key window is
+    /// unreliable here, since the panel never activates the app.
+    func requestShortcutsToggle() {
+        guard let panel else { return }
+        NotificationCenter.default.post(name: .ganchoToggleShortcuts, object: panel)
+    }
+
+    /// The menu entries' way in, which opens the panel first.
+    func showShortcuts(model: AppModel) {
+        if !isVisible { show(model: model) }
+        // A panel on its first open only hears notifications from the next turn.
+        DispatchQueue.main.async { self.requestShortcutsToggle() }
+    }
 
     var position: PanelPosition {
         get {
@@ -233,7 +246,6 @@ final class PanelController: NSObject, NSWindowDelegate {
     }
 
     func hide() {
-        pendingShortcutsOnShow = false
         closeLargePreview()
         panel?.orderOut(nil)
     }
@@ -454,7 +466,6 @@ final class PanelController: NSObject, NSWindowDelegate {
             created.setFrameAutosaveName("gancho-panel")
         #endif
         created.isReleasedWhenClosed = false
-        created.onPerformClose = { [weak self] in self?.pendingShortcutsOnShow = false }
         created.delegate = self
         panel = created
         return created
@@ -535,32 +546,6 @@ final class PanelController: NSObject, NSWindowDelegate {
     private static var targetScreen: NSScreen? { NSScreen.underPointer }
 }
 
-extension PanelController {
-    /// Asks the visible panel to toggle its shortcuts card; the key window is
-    /// unreliable here, since the panel never activates the app.
-    func requestShortcutsToggle() {
-        guard let panel else { return }
-        NotificationCenter.default.post(name: .ganchoToggleShortcuts, object: panel)
-    }
-
-    /// Opens the panel first when hidden so Help and menu-bar commands always
-    /// surface the shortcuts card instead of posting to an arbitrary key window.
-    func showShortcuts(model: AppModel) {
-        if isVisible {
-            requestShortcutsToggle()
-            return
-        }
-        pendingShortcutsOnShow = true
-        show(model: model)
-    }
-
-    func consumePendingShortcutsOnShow() -> Bool {
-        guard pendingShortcutsOnShow else { return false }
-        pendingShortcutsOnShow = false
-        return true
-    }
-}
-
 /// Retained only for the lifetime of one AppKit drag. The source owns no app
 /// state; it reports the negotiated result back to `PanelController` and is
 /// released immediately when the session ends.
@@ -604,7 +589,6 @@ final class KeyPanel: NSPanel {
     /// SwiftUI keeps re-rendering a hosting view in an ordered-out window; parked
     /// content is out of the window and always returns before the panel shows.
     private var parkedContent: NSView?
-    var onPerformClose: (() -> Void)?
 
     override func orderOut(_ sender: Any?) {
         let wasVisible = isVisible
@@ -645,7 +629,6 @@ final class KeyPanel: NSPanel {
     /// any close request (⌘W, a programmatic close) hides it rather than
     /// destroying the instance.
     override func performClose(_ sender: Any?) {
-        onPerformClose?()
         orderOut(sender)
     }
 

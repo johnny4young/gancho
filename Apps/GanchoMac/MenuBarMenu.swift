@@ -314,27 +314,25 @@ final class MenuBarMenu: NSObject, NSMenuDelegate {
 }
 
 extension GanchoMenuBarCommand {
-    private static let byPlan: [MenuBarMenuPlan.Command: GanchoMenuBarCommand] = [
-        .openPanel: .openPanel,
-        .library: .library,
-        .copyScreenText: .copyScreenText,
-        .toggleCapture: .toggleCapture,
-        .togglePrivateMode: .togglePrivateMode,
-        .ignoreNextCopy: .ignoreNextCopy,
-        .settings: .settings,
-        .privacyCenter: .privacyCenter,
-        .welcome: .welcome,
-        .wrapped: .wrapped,
-        .keyboardShortcuts: .keyboardShortcuts,
-        .fixClipboardAccess: .fixClipboardAccess,
-        .quit: .quit
-    ]
-
+    // One case per command.
+    // swiftlint:disable:next cyclomatic_complexity
     init(_ command: MenuBarMenuPlan.Command) {
-        guard let mapped = Self.byPlan[command] else {
-            preconditionFailure("Unmapped menu-bar command: \(command)")
-        }
-        self = mapped
+        self =
+            switch command {
+            case .openPanel: .openPanel
+            case .library: .library
+            case .copyScreenText: .copyScreenText
+            case .toggleCapture: .toggleCapture
+            case .togglePrivateMode: .togglePrivateMode
+            case .ignoreNextCopy: .ignoreNextCopy
+            case .settings: .settings
+            case .privacyCenter: .privacyCenter
+            case .welcome: .welcome
+            case .wrapped: .wrapped
+            case .keyboardShortcuts: .keyboardShortcuts
+            case .fixClipboardAccess: .fixClipboardAccess
+            case .quit: .quit
+            }
     }
 }
 

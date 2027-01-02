@@ -23,7 +23,7 @@ struct PanelFirstRunStageView: View {
                 let caps = PanelFirstRunStage.keycaps(for: shortcut.description)
                 keyRow(
                     title: "Open the panel from anywhere",
-                    detail: "or click the hook in the menu bar", spokenKeys: Self.spoken(caps)
+                    detail: "or click the hook in the menu bar", spokenKeys: SpokenKeys.text(caps)
                 ) {
                     ForEach(Array(caps.enumerated()), id: \.offset) { _, key in
                         KeyCap(key, size: .tile)
@@ -94,11 +94,6 @@ struct PanelFirstRunStageView: View {
         }
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("panel-first-run-key")
-    }
-
-    /// "⇧⌘V" read aloud as "Shift-Command-V".
-    private static func spoken(_ caps: [String]) -> String {
-        PanelShortcutsCatalog.localizedSpoken(caps)
     }
 }
 

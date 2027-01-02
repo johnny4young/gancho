@@ -18701,78 +18701,18 @@
         }
       }
     },
-    "1 through 9": {
+    "Global": {
       "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "1 through 9"
-          }
-        },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "1 a 9"
-          }
-        }
-      }
-    },
-    "All actions (alias)": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "All actions (alias)"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Todas las acciones (alias)"
-          }
-        }
-      }
-    },
-    "Back in stack": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Back in stack"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Atrás en la pila"
-          }
-        }
-      }
-    },
-    "Close detached peek": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Close detached peek"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Cerrar vista rápida separada"
+            "value": "Globales"
           }
         }
       }
     },
     "Cyclic paste": {
       "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Cyclic paste"
-          }
-        },
         "es": {
           "stringUnit": {
             "state": "translated",
@@ -18781,78 +18721,138 @@
         }
       }
     },
-    "Down Arrow": {
+    "Skip in stack": {
       "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Down Arrow"
-          }
-        },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Flecha abajo"
+            "value": "Omitir en la pila"
           }
         }
       }
     },
-    "Escape": {
+    "Back in stack": {
       "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Escape"
-          }
-        },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Escape"
+            "value": "Retroceder en la pila"
           }
         }
       }
     },
-    "Global": {
+    "Paste through last transform": {
       "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Global"
-          }
-        },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Global"
+            "value": "Pegar con la última transformación"
           }
         }
       }
     },
-    "Left Arrow": {
+    "Recall": {
       "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Left Arrow"
-          }
-        },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Flecha izquierda"
+            "value": "Búsqueda"
+          }
+        }
+      }
+    },
+    "Paste & Stack": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pegar y pila"
+          }
+        }
+      }
+    },
+    "Paste the selection": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pegar la selección"
+          }
+        }
+      }
+    },
+    "Paste the selection without formatting": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pegar la selección sin formato"
+          }
+        }
+      }
+    },
+    "Paste the Up next clip": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pegar el clip de Siguiente"
+          }
+        }
+      }
+    },
+    "Paste (in Quick Paste)": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pegar (en Pegado rápido)"
+          }
+        }
+      }
+    },
+    "Paste without formatting (in Quick Paste)": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pegar sin formato (en Pegado rápido)"
+          }
+        }
+      }
+    },
+    "Peek & Transforms": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vista previa y transformaciones"
+          }
+        }
+      }
+    },
+    "Convert a color or paste the result (in actions)": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Convertir un color o pegar el resultado (en acciones)"
+          }
+        }
+      }
+    },
+    "Pick a color from an image (in actions)": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tomar un color de una imagen (en acciones)"
           }
         }
       }
     },
     "Library & Boards": {
       "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Library & Boards"
-          }
-        },
         "es": {
           "stringUnit": {
             "state": "translated",
@@ -18863,12 +18863,6 @@
     },
     "OCR & Privacy": {
       "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "OCR & Privacy"
-          }
-        },
         "es": {
           "stringUnit": {
             "state": "translated",
@@ -18877,238 +18871,18 @@
         }
       }
     },
-    "Paste & Stack": {
+    "Escape": {
       "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Paste & Stack"
-          }
-        },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Pegado y pila"
-          }
-        }
-      }
-    },
-    "Paste clip (in Quick Paste)": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Paste clip (in Quick Paste)"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Pegar recorte (en Pegado rápido)"
-          }
-        }
-      }
-    },
-    "Paste plain (in Quick Paste)": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Paste plain (in Quick Paste)"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Pegar sin formato (en Pegado rápido)"
-          }
-        }
-      }
-    },
-    "Paste selected": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Paste selected"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Pegar selección"
-          }
-        }
-      }
-    },
-    "Paste selected without formatting": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Paste selected without formatting"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Pegar selección sin formato"
-          }
-        }
-      }
-    },
-    "Paste with last transform": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Paste with last transform"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Pegar con la última transformación"
-          }
-        }
-      }
-    },
-    "Plus or minus": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Plus or minus"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Más o menos"
-          }
-        }
-      }
-    },
-    "Peek & Transforms": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Peek & Transforms"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Vista rápida y transformaciones"
-          }
-        }
-      }
-    },
-    "Pick color (in peek)": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Pick color (in peek)"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tomar color (en vista rápida)"
-          }
-        }
-      }
-    },
-    "Recall": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Recall"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Búsqueda"
-          }
-        }
-      }
-    },
-    "Recall newer search": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Recall newer search"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Recordar búsqueda más reciente"
-          }
-        }
-      }
-    },
-    "Right Arrow": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Right Arrow"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Flecha derecha"
-          }
-        }
-      }
-    },
-    "Search (in Library)": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Search (in Library)"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Buscar (en Biblioteca)"
-          }
-        }
-      }
-    },
-    "Skip in stack": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Skip in stack"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Omitir en la pila"
+            "value": "Escape"
           }
         }
       }
     },
     "Tab": {
       "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tab"
-          }
-        },
         "es": {
           "stringUnit": {
             "state": "translated",
@@ -19117,50 +18891,92 @@
         }
       }
     },
-    "Toggle focused rail chip": {
+    "Delete key": {
       "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Toggle focused rail chip"
-          }
-        },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Alternar filtro enfocado"
-          }
-        }
-      }
-    },
-    "Undo last action": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Undo last action"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Deshacer última acción"
+            "value": "Tecla Borrar"
           }
         }
       }
     },
     "Up Arrow": {
       "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Up Arrow"
-          }
-        },
         "es": {
           "stringUnit": {
             "state": "translated",
             "value": "Flecha arriba"
+          }
+        }
+      }
+    },
+    "Down Arrow": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Flecha abajo"
+          }
+        }
+      }
+    },
+    "Left Arrow": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Flecha izquierda"
+          }
+        }
+      }
+    },
+    "Right Arrow": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Flecha derecha"
+          }
+        }
+      }
+    },
+    "Left Bracket": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corchete izquierdo"
+          }
+        }
+      }
+    },
+    "Right Bracket": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corchete derecho"
+          }
+        }
+      }
+    },
+    "Slash": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Barra"
+          }
+        }
+      }
+    },
+    "Plus or minus": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Más o menos"
           }
         }
       }

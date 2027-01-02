@@ -89,6 +89,29 @@ final class PeekActionsFocusUITests: XCTestCase {
         XCTAssertTrue(app.dialogs["history-panel"].firstMatch.waitForNonexistence(timeout: 5))
     }
 
+    /// The card takes the keyboard from the peek, whose Delete removes the clip.
+    @MainActor
+    func testShortcutsCardOpenedFromThePeekNeverDeletesTheClip() throws {
+        let app = launchPanel()
+        defer { app.terminate() }
+        let search = app.textFields["search-field"].firstMatch
+        XCTAssertTrue(search.appears(within: 15))
+        try SynthesizedInput.requireForeground(app)
+        app.typeKey(.rightArrow, modifierFlags: [])
+        app.typeKey("/", modifierFlags: .command)
+        let card = app.descendants(matching: .any)["panel-shortcuts"].firstMatch
+        XCTAssertTrue(card.appears(within: 3))
+        XCTAssertTrue(SynthesizedInput.waitForKeyboardFocus(search, timeout: 5))
+        app.typeKey(.delete, modifierFlags: [])
+        XCTAssertFalse(
+            app.descendants(matching: .any)["gancho-toast"].firstMatch.appears(within: 2),
+            "Delete must not reach the clip behind the card")
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(card.waitForNonexistence(timeout: 3))
+        app.typeText("q")
+        XCTAssertEqual(search.value as? String, "q")
+    }
+
     @MainActor
     private func launchPanel() -> XCUIApplication {
         continueAfterFailure = false

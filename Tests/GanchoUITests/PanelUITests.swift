@@ -287,15 +287,6 @@ final class PanelUITests: XCTestCase {
         XCTAssertEqual(
             XCTWaiter().wait(for: [expectation], timeout: 3), .completed,
             "the cheat-sheet must expose a keyboard-accessible close action")
-
-        // Reopen with ⌘/, close with Escape, and verify focus returns to search.
-        app.typeKey("/", modifierFlags: .command)
-        XCTAssertTrue(card.appears(within: 3), "⌘/ must reopen the keyboard cheat-sheet")
-        app.typeKey(.escape, modifierFlags: [])
-        XCTAssertTrue(
-            card.waitForNonexistence(timeout: 3), "Escape must close the keyboard cheat-sheet")
-        app.typeText("q")
-        XCTAssertEqual(app.textFields["search-field"].firstMatch.value as? String, "q")
     }
 
     @MainActor

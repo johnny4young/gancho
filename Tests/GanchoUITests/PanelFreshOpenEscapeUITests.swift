@@ -104,6 +104,27 @@ final class PanelFreshOpenEscapeUITests: XCTestCase {
     }
 
     @MainActor
+    func testMenuEntryOpensTheHiddenPanelWithTheShortcutsCard() throws {
+        let commandToken = UUID().uuidString
+        let app = launchSeededPanel(
+            suitePrefix: "shortcuts-menu", extraArguments: ["-command-nonce", commandToken])
+        defer { app.terminate() }
+
+        let search = app.textFields["search-field"].firstMatch
+        XCTAssertTrue(search.appears(within: 15))
+        try SynthesizedInput.requireForeground(app)
+        app.typeKey("w", modifierFlags: .command)
+        XCTAssertTrue(search.waitForNonexistence(timeout: 5))
+
+        GanchoUITestCommands.post("keyboardShortcuts", token: commandToken)
+        let shortcuts = app.descendants(matching: .any)["panel-shortcuts"].firstMatch
+        XCTAssertTrue(shortcuts.appears(within: 10))
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(shortcuts.waitForNonexistence(timeout: 3))
+        XCTAssertTrue(search.exists, "Escape closes only the card")
+    }
+
+    @MainActor
     func testHidingAndReopeningPanelDismissesTransientOverlays() throws {
         let commandToken = UUID().uuidString
         let app = launchSeededPanel(

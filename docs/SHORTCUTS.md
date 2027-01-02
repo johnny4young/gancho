@@ -1,165 +1,125 @@
 # Keyboard shortcuts and gestures
 
-Every shipped shortcut and shelf gesture on macOS and iPadOS, grouped by workflow.
-Press `⌘/` inside the macOS panel — or choose **Keyboard shortcuts** from the
-Help menu or status-item menu — to open the live cheat sheet with your configured
-global bindings.
+Press `⌘/` in the macOS panel, or choose **Keyboard shortcuts** in the menu-bar
+menu, to see the panel's keys next to the global shortcuts you recorded.
 
-No clipboard content is shown or logged by the cheat sheet.
+## macOS, from any app
 
-## macOS global shortcuts
+Record these in **Settings › General** (Private Mode in **Settings › Privacy**).
+Each saved text recipe can have its own shortcut too.
 
-Configure these in **Settings › Shortcuts** (`Apps/GanchoMac/GlobalShortcuts.swift`).
-Unassigned shortcuts appear as **Not set** in `⌘/`.
+| Action | Default |
+| --- | --- |
+| Open or close the panel | `⇧⌘V` |
+| Copy text from the screen | `⌃⌥T` |
+| Quick Paste list | Not set |
+| Cyclic paste: each press pastes the next clip in the history | Not set |
+| Paste from stack | Not set |
+| Skip, or go back, in a stack run | Not set |
+| Paste the clipboard through the last transform | Not set |
+| Turn Private Mode on or off | Not set |
 
-| Action | Default | Notes |
-| --- | --- | --- |
-| Open panel | `⇧⌘V` | Toggles the clipboard panel from anywhere |
-| Copy text from screen | `⌃⌥T` | Starts on-demand screen-region OCR; `esc` cancels |
-| Private mode | Not set | Toggles Private Mode pause |
-| Quick Paste | Not set | Opens the cursor-anchored mini-list (up to 9 recent clips) |
-| Cyclic paste | Not set | Each press pastes the next history item |
-| Paste from stack | Not set | Pops and pastes the front of the paste stack |
-| Skip in stack | Not set | Advances past the current stack item without pasting |
-| Back in stack | Not set | Steps back to the previous item in the active stack run |
-| Paste with last transform | Not set | Runs the last delivered transform pipeline on the clipboard and pastes it |
-
-Saved text recipes can also be given optional per-recipe global shortcuts in
-Settings (no defaults).
-
-## macOS main panel
+## macOS panel
 
 ### Recall
 
-| Shortcut | Action |
+| Keys | Action |
 | --- | --- |
-| `↑` / `↓` | Move selection |
-| `⇧↑` / `⇧↓` | Extend selection |
-| `⌘`-click | Select multiple clips |
-| `⌘↑` | Recall recent searches |
-| `⌘↓` | Recall newer search |
-| `⇧⌘F` | Cycle type filter |
-| `⇧⌘M` | Cycle search mode |
-| `⇥` | Complete a filter token |
-| `Space` | Toggle focused rail chip (while a rail chip is focused) |
-| `⌘A` | Select all in search |
-| `⌘G` | Toggle list or gallery layout |
-| `⌘D` | Toggle compact or standard list density |
-| `⌘+` / `⌘-` | Resize panel text |
-| `⌘0` | Reset panel text size |
-| `⌘J` | Show clips copied around the selected item (context view) |
+| `↑` `↓` | Move the selection |
+| `⇧↑` `⇧↓` | Extend the selection |
+| `⌘`-click | Select several clips |
+| `⌘↑` `⌘↓` | Recall older and newer searches |
+| `⌘A` | Select all the text in search |
+| `⇥` | Complete a filter, or focus the boards |
+| `Space` or `↩` | Use the focused board, new board or filter button |
+| `⌘F` | Open or close the filters |
+| `⇧⌘F` | Next type filter |
+| `⇧⌘M` | Next search mode |
+| `⇧⌘S` | Save the search as a filter |
+| `⌘J` | Show the clips copied around the selected one |
 
-### Paste & stack
+### Paste & Stack
 
-| Shortcut | Action |
+| Keys | Action |
 | --- | --- |
-| `↩` | Paste selected clip (or paste next item while the paste stack is shown) |
-| `⌥↩` | Paste without formatting |
-| `⌘V` | Paste selected clip (overrides native paste into search) |
-| `⌥⌘V` | Paste selected clip without formatting |
+| `↩` | Paste the selection, a snippet whose keyword you typed, or the next clip while the stack is open |
+| `⌥↩` | Paste the selection, or that snippet, without formatting |
+| `⌘V` | Paste the selection |
+| `⌥⌘V` | Paste the selection without formatting |
 | `⌘1`–`⌘9` | Paste that numbered clip |
-| `⌥⌘↩` | Add selected clip(s) to the paste stack |
-| `⌘Z` | Undo last action while an undo toast is visible (text-field undo wins when editing) |
+| `⌘↩` | Paste the Up next clip, while one is offered |
+| `⌥⌘↩` | Add the selection to the paste stack |
 
-The paste stack also supports configurable global shortcuts (`Paste from stack`,
-`Skip in stack`, `Back in stack`) listed under [macOS global shortcuts](#macos-global-shortcuts).
+### Peek & Transforms
 
-### Peek & transforms
-
-| Shortcut | Action |
+| Keys | Action |
 | --- | --- |
-| `→` | Open actions in the peek pane |
-| `←` | Back to list |
-| `⌘K` | All actions |
-| `⌘T` | All actions (alias for `⌘K`) |
-| `⌘Y` | Toggle full-content preview sheet (disabled while previews are hidden) |
-| `⌘O` | Pop out detached peek window |
-| `⇧⌘O` | Open link in browser (URL clips when previews are visible) |
-| `⇧⌘R` | Reveal file in Finder (file clips when previews are visible) |
-| `I` | Toggle eyedropper color picker (in peek, when color picking is available) |
-| `⌫` | Delete selected clip (while focused in peek actions) |
-| `esc` | Dismiss eyedropper, active transform, cheat sheet, paste stack, context, search, filters, or hide panel |
+| `→` | Move to the peek's actions |
+| `←` | Back to the list |
+| `⌘K` or `⌘T` | All actions |
+| `⌘Y` | Open or close the large preview |
+| `⌘O` | Open the peek in its own window |
+| `⇧⌘O` | Open a link in the browser |
+| `⇧⌘R` | Reveal a file in Finder |
 
-### Library & boards
+With the keyboard in the peek's actions:
 
-| Shortcut | Action |
+| Keys | Action |
+| --- | --- |
+| `⇧↩` | Paste the transform's result, or convert a color |
+| `I` | Pick a color from an image |
+| `⌫` | Delete the clip |
+
+### Library & Boards
+
+| Keys | Action |
 | --- | --- |
 | `⌘P` | Pin or unpin |
-| `⌘S` | Save as snippet |
-| `⇧⌘S` | Save current search as a filter |
-| `⌘B` | Add selection to board |
-| `⇧⌘B` | Add selection to last board |
+| `⌘S` | Save as a snippet |
+| `⌘B` | Add the selection to a board |
+| `⇧⌘B` | Add the selection to the last board |
+| `⌘[` `⌘]` | Previous and next board |
 
-### OCR, privacy & help
+### OCR & Privacy
 
-| Shortcut | Action |
+| Keys | Action |
 | --- | --- |
-| `⇧⌘C` | Copy text from selected image |
-| `⌘R` | Reveal a detected secret for 10 s (or hide it again) |
+| `⇧⌘C` | Copy the text in an image |
+| `⌘R` | Reveal a secret for 10 seconds, or hide it again |
+
+### General
+
+| Keys | Action |
+| --- | --- |
+| `⌘Z` | Undo, while a message offers it |
+| `⌘G` | List or gallery |
+| `⌘D` | Compact or standard list |
+| `⌘+` `⌘-` `⌘0` | Larger, smaller and standard text |
 | `⌘,` | Settings |
-| `⌘/` | Show or close this keyboard cheat sheet |
+| `⌘/` | Show or hide the shortcuts |
+| `esc` | Close what is on top, then clear the search and filters, then hide the panel |
 
-## macOS detached peek window
+## Other macOS windows
 
-| Shortcut | Action |
+| Where | Keys | Action |
+| --- | --- | --- |
+| Quick Paste | `1`–`9`, `⌥1`–`⌥9` | Paste that clip, or paste it without formatting |
+| Quick Paste | `↑` `↓`, `↩`, `⌥↩`, `esc` | Move, paste, paste without formatting, close |
+| Detached peek | `⌘W` or `esc` | Close |
+| Detached peek | `⌘K`, `⌘V`, `⌥⌘V`, `⌘P`, `⌘B`, `⇧⌘B`, `⇧⌘C`, `⇧⌘O`, `⇧⌘R` | The same as in the panel |
+| Library | `⌘F` | Search |
+| Library | `⌘S` | Save the snippet you are editing |
+| Menu-bar menu | `⌘1`–`⌘5`, `⌥⌘1`–`⌥⌘5` | Paste that clip, or paste it without formatting |
+| Menu-bar icon | `⌥`-click | Pause or resume capture |
+| Menu-bar icon | `⌥⇧`-click | Ignore the next copy |
+
+To file something without the keyboard, turn on the notch shelf in **Settings ›
+Capture** and drag it to the notch, or to the top center of a display without one.
+
+## iPad with a hardware keyboard
+
+| Keys | Action |
 | --- | --- |
-| `⌘W` | Close detached peek |
-| `⌘,` | Settings |
-| `⌘K` / `⌘T` | All actions |
-| `⌘V` | Paste clip |
-| `⌥⌘V` | Paste clip without formatting |
-| `⌘P` | Pin or unpin |
-| `⌘B` / `⇧⌘B` | Add to board / last board |
-| `⇧⌘C` | Copy text from image |
-| `⇧⌘O` | Open link in browser (when previews are visible) |
-| `⇧⌘R` | Reveal file in Finder (when previews are visible) |
-| `⌘Z` | Undo last action while an undo toast is visible |
-
-## macOS Quick Paste mini-list
-
-| Shortcut | Action |
-| --- | --- |
-| `↑` / `↓` | Move selection |
-| `↩` | Paste selected clip |
-| `⌥↩` | Paste selected clip without formatting |
-| `1`–`9` | Paste numbered clip |
-| `⌥1`–`⌥9` | Paste numbered clip without formatting |
-| `esc` | Dismiss Quick Paste |
-
-## macOS Library window
-
-| Shortcut | Action |
-| --- | --- |
-| `⌘F` | Focus Library search |
-| `↑` / `↓` | Walk sidebar sections, boards, saved filters, and snippets |
-| `⌘S` | Save snippet (in the snippet editor) |
-| `⌘Z` | Undo last action while an undo toast is visible |
-
-## macOS status-item menu & clicks
-
-| Shortcut / gesture | Action |
-| --- | --- |
-| `⌘1`–`⌘5` | Paste recent clip (while menu is open) |
-| `⌥⌘1`–`⌥⌘5` | Paste recent clip without formatting (while menu is open) |
-| `⌘,` | Settings |
-| `⌘Q` | Quit Gancho |
-| `⌥`-click status icon | Pause or resume capture without opening the menu |
-| `⌥⇧`-click status icon | Ignore the next clipboard copy without opening the menu |
-
-The menu also lists **Keyboard shortcuts**, **Open panel**, **Library**, **Copy text from screen**, and the paste stack row when items are waiting.
-
-## macOS Notch shelf gesture
-
-Drag a clip or payload to the notch area (or top center on displays without a
-notch while dragging) to open the shelf and drop it onto a target board. The
-Notch shelf is drag-and-drop only and has no keyboard shortcut.
-
-## iPadOS hardware keyboard
-
-From `Apps/GanchoiOS/IPadSplitView.swift`:
-
-| Shortcut | Action |
-| --- | --- |
-| `⌘F` | Focus search |
-| `⌘↩` | Copy selected clip |
-| `⌘1`–`⌘9` | Copy numbered clip in the visible history |
+| `⌘F` | Search |
+| `⌘↩` | Copy the selected clip |
+| `⌘1`–`⌘9` | Copy that numbered clip |
