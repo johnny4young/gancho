@@ -24,6 +24,7 @@ struct PeekActionPanel: View {
     let onFilterSettled: (Bool) -> Void
     let onSelect: (TransformRow) -> Void
     let onClose: () -> Void
+    let onClickOutside: () -> Void
 
     @State private var query = ""
     @State private var highlighted = 0
@@ -61,7 +62,7 @@ struct PeekActionPanel: View {
             pointer = PointerRest(at: NSEvent.mouseLocation)
             highlighted = rows.firstIndex(where: isEnabled) ?? 0
         }
-        .background { ClickOutsideMonitor { if isOpen() { onClose() } } }
+        .background { ClickOutsideMonitor { if isOpen() { onClickOutside() } } }
         // A field still being inserted drops a focus request, so ask until it takes:
         // about two seconds, longer while the main thread is busy.
         .task {

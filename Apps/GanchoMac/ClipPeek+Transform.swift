@@ -138,7 +138,12 @@ extension ClipPeek {
                         }
                     },
                     onSelect: { runTransformRow($0, dock: actions) },
-                    onClose: { closeActionPanel() }
+                    onClose: { closeActionPanel() },
+                    onClickOutside: {
+                        // Never the peek it came from: its keys paste and delete.
+                        actionPanelReturnFocus = defaultFocus
+                        closeActionPanel()
+                    }
                 )
                 .padding(.vertical, 10)
                 .padding(.horizontal, 14)

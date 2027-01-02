@@ -53,6 +53,30 @@ final class PeekActionsFocusUITests: XCTestCase {
     }
 
     @MainActor
+    func testClickOutsideActionsOpenedFromThePeekSendsTypingToSearch() throws {
+        let app = launchPanel()
+        defer { app.terminate() }
+        let search = app.textFields["search-field"].firstMatch
+        XCTAssertTrue(search.appears(within: 15))
+        try SynthesizedInput.requireForeground(app)
+        let rows = app.descendants(matching: .any).matching(identifier: "clip-row")
+        XCTAssertTrue(rows.element(boundBy: 1).appears(within: 5))
+        let count = rows.count
+
+        for target in [point(of: search, in: app), point(of: rows.element(boundBy: 1), in: app)] {
+            // The peek has the keyboard, so Actions would hand it back there.
+            app.typeKey(.rightArrow, modifierFlags: [])
+            let actions = try openActions(in: app)
+            target.click()
+            XCTAssertTrue(actions.waitForNonexistence(timeout: 5))
+            app.typeText("zq")
+            XCTAssertEqual(search.value as? String, "zq", "typing reaches search")
+            app.typeKey(.escape, modifierFlags: [])
+            XCTAssertTrue(rows.element(boundBy: count - 1).appears(within: 5), "no clip is gone")
+        }
+    }
+
+    @MainActor
     func testReturnInActionsPastesTheClip() throws {
         let app = launchPanel()
         defer { app.terminate() }

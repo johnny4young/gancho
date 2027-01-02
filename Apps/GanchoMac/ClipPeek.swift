@@ -742,7 +742,7 @@ extension ClipPeek {
                 maxHeight: nil,
                 onEditingChanged: { editing in
                     isEditingText = editing
-                    focus.wrappedValue = editing ? nil : .peek
+                    focus.wrappedValue = editing || showsActionPanel ? nil : .peek
                 },
                 onSave: { edited in
                     await model.updateClipText(item, text: edited)
@@ -804,7 +804,8 @@ extension ClipPeek {
             titleDraft = normalized
             isTitleFieldFocused = false
             isEditingTitle = false
-            focus.wrappedValue = .peek
+            // Actions may have opened while the save ran.
+            focus.wrappedValue = showsActionPanel ? nil : .peek
         }
     }
 
