@@ -158,6 +158,9 @@ forbid_regex site/index.html 'floating HUD|HUD flotante|each ⌘V|cada ⌘V'
 require_literal site/index.html '<h3 data-i18n="priv.c3.t">Sin analítica</h3>'
 require_literal site/index.html '"priv.c3.t": "No analytics"'
 forbid_regex site/index.html 'optional anonymous app diagnostics|diagnósticos anónimos de la app|>Diagnósticos opcionales<|>Optional diagnostics<|"Optional diagnostics"|"Diagnósticos opcionales"'
+# App Store iOS builds must not steer users to external checkout or pricing.
+forbid_regex Apps/GanchoiOS/ProInfoView.swift 'gancho\.app/#pricing|available at gancho\.app|sold at gancho\.app|en gancho\.app'
+forbid_regex Apps/GanchoiOS/Localizable.xcstrings 'gancho\.app/#pricing|available at gancho\.app|sold at gancho\.app|en gancho\.app'
 
 # Internal planning labels are private and become stale quickly. Scan every
 # tracked file; git grep skips binary payloads and the regex itself contains no

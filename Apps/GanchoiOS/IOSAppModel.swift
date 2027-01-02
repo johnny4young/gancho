@@ -343,15 +343,46 @@ final class IOSAppModel {
         return await StoreKitEntitlement.confirmedTier()
     }
 
+    /// Whether this device can make App Store payments (parental controls, MDM).
+    var isPurchaseAvailable: Bool {
+        purchases.isPurchaseAvailable
+    }
+
+    /// Starts a StoreKit 2 purchase and updates the tier on verified success.
+    /// `-force-free-tier` keeps UI checks free even with a local StoreKit file.
+    func buyPlan(_ plan: ProProduct.Plan) async -> PurchaseOutcome {
+        guard !CommandLine.arguments.contains("-force-free-tier") else { return .failed }
+        do {
+            let outcome = try await purchases.purchase(plan)
+            if outcome == .entitled {
+                await applyTier(.pro)
+            }
+            return outcome
+        } catch {
+            return .failed
+        }
+    }
+
     /// Restores a prior Pro purchase (Universal Purchase on this Apple ID) and
-    /// reconciles the tier + sync. Returns whether Pro is now active, so the Pro
-    /// screen can confirm or explain "nothing to restore". A no-op for keys —
-    /// the direct-download license lives on the Mac, not on this Apple ID.
+    /// reconciles the tier + sync, distinguishing nothing-to-restore from an
+    /// error so the Pro screen reports the honest answer.
+    func restoreProResult() async -> RestoreOutcome {
+        let forceFreeTier = CommandLine.arguments.contains("-force-free-tier")
+        do {
+            let restored = try await purchases.restorePurchases()
+            if !forceFreeTier {
+                await applyTier(await purchases.currentTier())
+            }
+            return (restored && !forceFreeTier) ? .restored : .nothingToRestore
+        } catch {
+            return RestoreOutcome(restoreError: error)
+        }
+    }
+
+    /// Convenience wrapper preserved for callers that only need a boolean.
     @discardableResult
     func restorePro() async -> Bool {
-        let restored = (try? await purchases.restorePurchases()) ?? false
-        await applyTier(await purchases.currentTier())
-        return restored
+        await restoreProResult() == .restored
     }
 
     #if DEBUG
