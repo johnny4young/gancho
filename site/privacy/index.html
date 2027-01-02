@@ -79,35 +79,37 @@ try {
 <main class="wrap">
 <article class="policy" lang="es">
   <h1>Política de privacidad</h1>
-  <p>Gancho guarda tu historial cifrado en tu dispositivo. No incluye analítica y no tiene un servidor que reciba tus clips.</p>
+  <p>Gancho guarda tu historial cifrado en tu dispositivo. No incluye analítica y no tiene un servidor que reciba tus clips. Si activas la sincronización, tus clips también van a tu iCloud.</p>
   <p class="updated">Actualizada el 2 de enero de 2027</p>
 
   <h2>Qué lee Gancho</h2>
   <ul>
-    <li><strong>En el Mac</strong>, mira primero qué tipo de contenido se copió. Si viene marcado como confidencial, temporal o autogenerado, o si lo copiaste en una app excluida, lo descarta sin leerlo. La lista de apps excluidas trae gestores de contraseñas y apps bancarias, y puedes editarla.</li>
-    <li><strong>El modo privado</strong> detiene la captura en el Mac. También se detiene cuando Gancho detecta que compartes la pantalla con Zoom, Microsoft Teams o Compartir Pantalla de macOS. No detecta otras herramientas: con ellas, activa el modo privado.</li>
-    <li><strong>En iPhone y iPad</strong>, lee el portapapeles solo cuando tú pegas o guardas. Al abrirse, solo consulta qué tipo de contenido hay.</li>
-    <li><strong>Si un texto parece un secreto</strong>, como una clave de API o una tarjeta, lo enmascara y lo borra a los 10 minutos, aunque lo fijes. Si lo guardas como snippet, se queda. La detección puede fallar y se puede apagar.</li>
+    <li><strong>En el Mac</strong>, mira primero qué tipo de contenido se copió. Si viene marcado como confidencial, temporal o autogenerado, lo descarta sin leerlo. También descarta lo que detecta mientras una app excluida está en primer plano; si cambias de app justo después de copiar, puede guardarlo. La lista de apps excluidas trae gestores de contraseñas y apps bancarias, y puedes editarla.</li>
+    <li><strong>El modo privado</strong> detiene la captura en el Mac. También se detiene, salvo que lo apagues, cuando Gancho detecta que compartes la pantalla con Zoom, Microsoft Teams o Compartir Pantalla de macOS. No detecta otras herramientas: con ellas, activa el modo privado.</li>
+    <li><strong>Copiar texto de la pantalla</strong>, en el Mac, captura solo la zona que eliges y lee el texto en el dispositivo. La imagen no se guarda. El texto va al portapapeles y entra al historial solo si lo guardas como clip. Necesita el permiso de grabación de pantalla de macOS.</li>
+    <li><strong>En iPhone y iPad</strong>, lee el portapapeles solo cuando pegas, guardas o ejecutas un atajo que guarda. Al abrirse, solo consulta qué tipo de contenido hay.</li>
+    <li><strong>Si un texto parece un secreto</strong>, como una clave de API o una tarjeta, lo enmascara y a los 10 minutos lo saca del historial, aunque lo fijes. En el Mac puedes elegir 5, 10 o 30 minutos. Lo borra poco después si Gancho está abierto; en iPhone y iPad, cuando usas la app o cuando iOS lo permite. Si lo guardas como snippet, se queda. Hasta la versión 0.16.0, los tokens JWT se enmascaran, pero duran lo mismo que un clip normal. La detección puede fallar y se puede apagar.</li>
   </ul>
 
   <h2>Qué guarda y por cuánto tiempo</h2>
   <ul>
-    <li><strong>Tu historial</strong>, con sus imágenes, queda cifrado en el dispositivo. La clave está en el Llavero del sistema. De los archivos que copias guarda la ruta, no el archivo.</li>
+    <li><strong>Tu historial</strong>, con sus imágenes, queda cifrado en el dispositivo. La clave está en el Llavero del sistema. Si copias un solo archivo de imagen de hasta 20 MB, guarda la imagen; de los demás archivos guarda la ruta. Para subir imágenes y otros clips grandes a iCloud, crea una copia temporal sin cifrar y luego la borra.</li>
     <li><strong>Los clips se borran</strong> al cumplir el límite del historial. En el Mac lo eliges en Ajustes › Retención; en iPhone y iPad es de 1 año. Lo que fijas, pones en un tablero o guardas como snippet se queda hasta que lo borres. En el plan gratis, los clips de más de 1 año o que pasan de 10.000 pueden quedar ocultos, pero siguen guardados.</li>
     <li><strong>Cuando borras un clip</strong>, sale del historial, pero parte de su texto puede seguir un tiempo dentro del archivo cifrado.</li>
-    <li><strong>El recibo de actividad</strong> cuenta capturas y usos por app durante 13 meses, sin contenido. Si activas Siguiente, Gancho también anota qué clip pegaste en qué app durante 30 días. Nada de esto se sincroniza, y puedes borrarlo.</li>
-    <li><strong>Spotlight</strong> muestra tus snippets y clips fijados, salvo los secretos. Viene activado y se apaga en Ajustes.</li>
+    <li><strong>Las copias archivadas</strong> guardan un historial anterior si restauras otro, los combinas o Gancho no puede abrirlo. En el Mac, las que deja una restauración o combinación se borran a partir de los 30 días, salvo que puedan tener clips que no están en otro lugar. Las demás, y todas en iPhone y iPad, se quedan hasta que las borres en el Centro de Privacidad.</li>
+    <li><strong>El recibo de actividad</strong> cuenta capturas y usos por app durante 13 meses, sin contenido. Si activas Siguiente, Gancho también anota qué clip pegaste en qué app durante 30 días. En el Mac recuerda hasta 50 búsquedas que terminaron en un pegado, salvo que lo apagues en Ajustes › Privacidad. Nada de esto se sincroniza, y puedes borrarlo.</li>
+    <li><strong>Spotlight</strong> muestra tus snippets y clips fijados, salvo los secretos detectados. Viene activado y se apaga en Ajustes.</li>
   </ul>
 
   <h2>Qué puede salir de tu dispositivo</h2>
   <ul>
-    <li><strong>iCloud.</strong> La sincronización requiere Pro y tu permiso en cada dispositivo. Si ya sincronizabas antes de la versión 0.16.0, sigue activa y Gancho te pregunta si quieres mantenerla. Tus clips y tableros van a tu base de datos privada de iCloud. El contenido, los títulos y los nombres de los tableros viajan cifrados; otros datos no, como las fechas, el tipo de contenido, la app de origen y a qué tablero pertenece cada clip.</li>
+    <li><strong>iCloud.</strong> La sincronización requiere Pro y tu permiso en cada dispositivo. Si ya sincronizabas antes de la versión 0.16.0, sigue activa y Gancho te pregunta si quieres mantenerla. Tus clips y tableros van a tu base de datos privada de iCloud. El contenido, los títulos y los nombres de los tableros viajan cifrados; otros datos no, como las fechas, el tipo de contenido, la app de origen y a qué tablero pertenece cada clip. Hasta la versión 0.12.0 tampoco se cifraban el nombre del dispositivo ni una huella del contenido, y pueden seguir así en clips que no se han vuelto a subir.</li>
     <li><strong>Los secretos detectados no se sincronizan.</strong> Hasta la versión 0.16.0 hay dos excepciones: los tokens JWT, y las tarjetas si apagas la detección de secretos. Se ven enmascarados, pero sí se suben.</li>
     <li><strong>Apagar la sincronización</strong> no borra lo que ya está en iCloud. Para borrarlo, apágala primero en todos tus dispositivos y luego elimina los datos de Gancho en los ajustes de iCloud. Si la dejas encendida, se vuelven a subir.</li>
-    <li><strong>Licencia Pro.</strong> En la versión de descarga directa, Polar recibe tu clave de licencia y una etiqueta al azar, como “Gancho Mac · A7K2”, en lugar del nombre de tu Mac. Gancho vuelve a validar la clave cada semana.</li>
+    <li><strong>Licencia Pro.</strong> En la versión de descarga directa, la compras en el sitio de Polar, con <a href="https://polar.sh/legal/privacy-policy">su propia política de privacidad</a>. Cuando la activas, Polar recibe tu clave de licencia y una etiqueta al azar, como “Gancho Mac · A7K2”, en lugar del nombre de tu Mac. Gancho vuelve a validar la clave cada semana. Hasta la versión 0.12.0, el servicio era Lemon Squeezy y sí recibía el nombre de tu Mac.</li>
     <li><strong>Actualizaciones.</strong> La versión de descarga directa las consulta y las descarga desde GitHub.</li>
-    <li><strong>Agentes de IA.</strong> El servidor MCP viene apagado. Cada agente necesita un permiso que caduca y puedes revocar, limitado a un tablero o a los clips que elijas. No ve secretos ni tokens JWT. Lo que un agente ya leyó puede llegar a su proveedor, y Gancho no puede recuperarlo.</li>
-    <li><strong>El comando <code>gancho</code></strong> no usa esos permisos: busca y exporta tu historial para cualquiera que lo ejecute con tu usuario del Mac. Omite los secretos, salvo que se los pidas con <code>--include-sensitive</code> o <code>--reveal</code>.</li>
+    <li><strong>Agentes de IA.</strong> El servidor MCP viene apagado. Cada agente necesita un permiso que caduca y puedes revocar, limitado a un tablero o a los clips que elijas. No recibe los clips que Gancho detecta como secretos ni los tokens JWT. Lo que un agente ya leyó puede llegar a su proveedor, y Gancho no puede recuperarlo.</li>
+    <li><strong>El comando <code>gancho</code></strong> no usa esos permisos: busca y exporta tu historial para cualquiera que lo ejecute con tu usuario del Mac. Omite los secretos detectados, salvo que se los pidas con <code>--include-sensitive</code> o <code>--reveal</code>.</li>
     <li><strong>Lo que exportas o pegas</strong> queda en manos de la app o carpeta de destino. Las exportaciones y copias de seguridad no van cifradas.</li>
     <li><strong>Las funciones de IA de Gancho</strong> corren en tu dispositivo.</li>
   </ul>
@@ -118,7 +120,7 @@ try {
   <h2>Este sitio y los correos</h2>
   <ul>
     <li><strong>gancho.app</strong> está alojado en Cloudflare. No usa analítica ni rastreadores publicitarios. Tu navegador recuerda el tema y el idioma que eliges.</li>
-    <li><strong>Si te suscribes</strong>, updates.johnny4young.dev, operado por el mantenedor, recibe tu correo y tu idioma. Los usa para avisarte de lanzamientos de Gancho y, si marcas la casilla, de nuevas apps. Cada correo incluye un enlace para cancelar. Al tocar el formulario se carga Cloudflare Turnstile para prevenir spam.</li>
+    <li><strong>Si te suscribes</strong>, updates.johnny4young.dev, operado por el mantenedor, recibe tu correo, tu idioma y si marcaste la casilla de nuevas apps. Los usa para avisarte de lanzamientos de Gancho y, si la marcas, de esas apps. Cada correo incluye un enlace para cancelar. Al tocar el formulario se carga Cloudflare Turnstile para prevenir spam.</li>
   </ul>
 
   <h2>Contacto</h2>
@@ -127,35 +129,37 @@ try {
 
 <article class="policy" lang="en">
   <h1>Privacy policy</h1>
-  <p>Gancho keeps your history encrypted on your device. It has no analytics and no server that receives your clips.</p>
+  <p>Gancho keeps your history encrypted on your device. It has no analytics and no server that receives your clips. If you turn on sync, your clips also go to your iCloud.</p>
   <p class="updated">Updated January 2, 2027</p>
 
   <h2>What Gancho reads</h2>
   <ul>
-    <li><strong>On the Mac</strong>, it first checks what type of content was copied. If it is marked as concealed, transient, or auto-generated, or you copied it in an excluded app, Gancho drops it without reading it. The excluded list starts with password managers and banking apps, and you can edit it.</li>
-    <li><strong>Private Mode</strong> stops capture on the Mac. Capture also stops when Gancho detects that you are sharing your screen with Zoom, Microsoft Teams, or macOS Screen Sharing. It does not detect other tools: turn on Private Mode for those.</li>
-    <li><strong>On iPhone and iPad</strong>, it reads the clipboard only when you paste or save. When it opens, it only checks what type of content is there.</li>
-    <li><strong>If text looks like a secret</strong>, such as an API key or a card number, Gancho masks it and deletes it after 10 minutes, even if you pin it. If you save it as a snippet, it stays. Detection can miss things, and you can turn it off.</li>
+    <li><strong>On the Mac</strong>, it first checks what type of content was copied. If it is marked as concealed, transient, or auto-generated, Gancho drops it without reading it. It also drops what it detects while an excluded app is in front; if you switch apps right after copying, it may save it. The excluded list starts with password managers and banking apps, and you can edit it.</li>
+    <li><strong>Private Mode</strong> stops capture on the Mac. Capture also stops, unless you turn that off, when Gancho detects that you are sharing your screen with Zoom, Microsoft Teams, or macOS Screen Sharing. It does not detect other tools: turn on Private Mode for those.</li>
+    <li><strong>Copy text from screen</strong>, on the Mac, captures only the region you choose and reads the text on the device. The image is not saved. The text goes to the clipboard and enters your history only if you save it as a clip. It needs the macOS Screen Recording permission.</li>
+    <li><strong>On iPhone and iPad</strong>, it reads the clipboard only when you paste, save, or run a shortcut that saves. When it opens, it only checks what type of content is there.</li>
+    <li><strong>If text looks like a secret</strong>, such as an API key or a card number, Gancho masks it and takes it out of your history after 10 minutes, even if you pin it. On the Mac you can choose 5, 10, or 30 minutes. It is deleted soon after if Gancho is open; on iPhone and iPad, when you use the app or when iOS allows it. If you save it as a snippet, it stays. Up to version 0.16.0, JWT tokens are masked but last as long as a normal clip. Detection can miss things, and you can turn it off.</li>
   </ul>
 
   <h2>What it keeps, and for how long</h2>
   <ul>
-    <li><strong>Your history</strong>, including images, is encrypted on the device. The key is in the system Keychain. For files you copy, it keeps the path, not the file.</li>
+    <li><strong>Your history</strong>, including images, is encrypted on the device. The key is in the system Keychain. If you copy a single image file of up to 20 MB, it keeps the image; for other files it keeps the path. To upload images and other large clips to iCloud, it makes a temporary unencrypted copy and then deletes it.</li>
     <li><strong>Clips are deleted</strong> when they reach the history limit. On the Mac you choose it in Settings › Retention; on iPhone and iPad it is 1 year. What you pin, put on a board, or save as a snippet stays until you delete it. On the Free plan, clips older than 1 year or beyond 10,000 can be hidden, but they are still stored.</li>
     <li><strong>When you delete a clip</strong>, it leaves your history, but some of its text can remain for a while inside the encrypted file.</li>
-    <li><strong>The activity receipt</strong> counts captures and uses per app for 13 months, without content. If you turn on Up next, Gancho also notes which clip you pasted into which app for 30 days. None of this syncs, and you can erase it.</li>
-    <li><strong>Spotlight</strong> shows your snippets and pinned clips, except secrets. It is on by default, and you can turn it off in Settings.</li>
+    <li><strong>Archived copies</strong> hold an earlier history if you restore another one, combine them, or Gancho cannot open it. On the Mac, copies left by restoring or combining are deleted after 30 days or more, unless they may hold clips that are nowhere else. The rest, and all of them on iPhone and iPad, stay until you delete them in the Privacy Center.</li>
+    <li><strong>The activity receipt</strong> counts captures and uses per app for 13 months, without content. If you turn on Up next, Gancho also notes which clip you pasted into which app for 30 days. On the Mac it remembers up to 50 searches that led to a paste, unless you turn that off in Settings › Privacy. None of this syncs, and you can erase it.</li>
+    <li><strong>Spotlight</strong> shows your snippets and pinned clips, except detected secrets. It is on by default, and you can turn it off in Settings.</li>
   </ul>
 
   <h2>What can leave your device</h2>
   <ul>
-    <li><strong>iCloud.</strong> Sync requires Pro and your permission on each device. If you were already syncing before version 0.16.0, it stays on and Gancho asks whether to keep it. Your clips and boards go to your private iCloud database. Content, titles, and board names travel encrypted; other data does not, such as dates, content type, source app, and which board each clip is on.</li>
+    <li><strong>iCloud.</strong> Sync requires Pro and your permission on each device. If you were already syncing before version 0.16.0, it stays on and Gancho asks whether to keep it. Your clips and boards go to your private iCloud database. Content, titles, and board names travel encrypted; other data does not, such as dates, content type, source app, and which board each clip is on. Up to version 0.12.0, the device name and a fingerprint of the content were not encrypted either, and they can stay that way in clips that have not uploaded again.</li>
     <li><strong>Detected secrets do not sync.</strong> Up to version 0.16.0 there are two exceptions: JWT tokens, and card numbers if you turn off secret detection. They appear masked, but they do upload.</li>
     <li><strong>Turning sync off</strong> does not delete what is already in iCloud. To delete it, turn sync off on all your devices first, then delete Gancho's data in iCloud settings. If you leave it on, the data uploads again.</li>
-    <li><strong>Pro license.</strong> In the direct-download version, Polar receives your license key and a random label, such as “Gancho Mac · A7K2”, instead of your Mac's name. Gancho validates the key again every week.</li>
+    <li><strong>Pro license.</strong> For the direct-download version, you buy it on Polar's site, under <a href="https://polar.sh/legal/privacy-policy">its own privacy policy</a>. When you activate it, Polar receives your license key and a random label, such as “Gancho Mac · A7K2”, instead of your Mac's name. Gancho validates the key again every week. Up to version 0.12.0, the service was Lemon Squeezy, and it did receive your Mac's name.</li>
     <li><strong>Updates.</strong> The direct-download version checks for them on GitHub and downloads them from there.</li>
-    <li><strong>AI agents.</strong> The MCP server is off by default. Each agent needs a grant that expires and that you can revoke, limited to one board or to clips you choose. It cannot see secrets or JWT tokens. What an agent has already read can reach its provider, and Gancho cannot take it back.</li>
-    <li><strong>The <code>gancho</code> command</strong> does not use those grants: it searches and exports your history for anyone who runs it as your Mac user. It leaves secrets out unless asked for them with <code>--include-sensitive</code> or <code>--reveal</code>.</li>
+    <li><strong>AI agents.</strong> The MCP server is off by default. Each agent needs a grant that expires and that you can revoke, limited to one board or to clips you choose. It does not receive clips that Gancho detects as secrets, or JWT tokens. What an agent has already read can reach its provider, and Gancho cannot take it back.</li>
+    <li><strong>The <code>gancho</code> command</strong> does not use those grants: it searches and exports your history for anyone who runs it as your Mac user. It leaves detected secrets out unless asked for them with <code>--include-sensitive</code> or <code>--reveal</code>.</li>
     <li><strong>What you export or paste</strong> is in the hands of the destination app or folder. Exports and backups are not encrypted.</li>
     <li><strong>Gancho's AI features</strong> run on your device.</li>
   </ul>
@@ -166,7 +170,7 @@ try {
   <h2>This site and emails</h2>
   <ul>
     <li><strong>gancho.app</strong> is hosted on Cloudflare. It has no analytics or ad trackers. Your browser remembers the theme and language you choose.</li>
-    <li><strong>If you subscribe</strong>, updates.johnny4young.dev, run by the maintainer, receives your email and language. They are used to tell you about Gancho releases and, if you check the box, new apps. Every email has an unsubscribe link. Cloudflare Turnstile loads when you touch the form, to prevent spam.</li>
+    <li><strong>If you subscribe</strong>, updates.johnny4young.dev, run by the maintainer, receives your email, your language, and whether you checked the box for new apps. They are used to tell you about Gancho releases and, if you check it, those apps. Every email has an unsubscribe link. Cloudflare Turnstile loads when you touch the form, to prevent spam.</li>
   </ul>
 
   <h2>Contact</h2>
