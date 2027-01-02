@@ -7,8 +7,8 @@ public struct ClipSearchQuery: Sendable, Equatable {
     public enum Mode: String, Sendable, Equatable, Codable, CaseIterable {
         /// Whole input as one phrase, in order.
         case exact
-        /// Every token prefix-matches in FTS5; sparse results fall back to a
-        /// bounded substring scan over the newest matching clips.
+        /// Every token prefix-matches (type-to-search from the 1st key); a page
+        /// with room left adds recent clips holding the tokens mid-word.
         case fuzzy
         /// Regular expression over content/preview (scan, not FTS).
         case regex
@@ -43,9 +43,7 @@ public struct ClipSearchQuery: Sendable, Equatable {
     /// Match only the stored body, never title or preview. Combined with
     /// `metadataOnly`, no field can match.
     public var bodyOnly: Bool
-    /// Allows fuzzy searches to fall back to a bounded substring scan when FTS5
-    /// returns fewer rows than requested. Callers with tight memory limits or
-    /// strict word-prefix grounding disable this.
+    /// Lets a fuzzy search add mid-word matches after the word-prefix ones.
     public var allowsSubstringFallback: Bool
 
     public init(
@@ -93,31 +91,22 @@ public struct ClipSearchQuery: Sendable, Equatable {
         return metadataOnly ? "{title preview} : (\(expression))" : expression
     }
 
-    func searchTokens() -> [String] {
-        text.split(whereSeparator: \.isWhitespace).map(String.init)
-    }
-
-    static let substringMaxTokenCount = 8
-    static let substringMaxTokenBytes = 128
-
-    func shouldRunSubstringFallback(tokens: [String]) -> Bool {
-        guard tokens.count <= Self.substringMaxTokenCount,
-            tokens.allSatisfy({ $0.utf8.count <= Self.substringMaxTokenBytes })
-        else { return false }
-        return tokens.contains { token in
-            let hasAlphanumeric = token.unicodeScalars.contains {
-                CharacterSet.alphanumerics.contains($0)
-            }
-            guard hasAlphanumeric else { return false }
-            return token.count >= 2
-                || token.unicodeScalars.contains {
-                    !$0.isASCII && CharacterSet.letters.contains($0)
-                }
+    /// The words a mid-word scan looks for, or nil when it must not run: one
+    /// letter or bare punctuation is in almost every clip, unless the letter is
+    /// an ideograph, and a pasted page would make each row expensive.
+    var substringTokens: [String]? {
+        guard mode == .fuzzy, allowsSubstringFallback, text.utf8.count <= 1_024 else { return nil }
+        let tokens = text.split(whereSeparator: \.isWhitespace).map(String.init)
+        let isSelective = tokens.contains { token in
+            token.contains { $0.isLetter || $0.isNumber }
+                && (token.count > 1
+                    || token.unicodeScalars.contains(where: \.properties.isIdeographic))
         }
+        return isSelective ? tokens : nil
     }
 
     private func unscopedMatchExpression() -> String? {
-        let tokens = searchTokens()
+        let tokens = text.split(whereSeparator: \.isWhitespace)
         guard !tokens.isEmpty else { return nil }
 
         switch mode {

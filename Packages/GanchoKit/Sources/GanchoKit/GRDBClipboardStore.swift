@@ -289,12 +289,12 @@ public final class GRDBClipboardStore: ClipboardStore, ClipImporting {
     // MARK: - Search (FTS5)
 
     /// Full-text search. Exact/fuzzy run on FTS5 (sanitized MATCH, ranked by
-    /// BM25); sparse fuzzy results fall back to a bounded substring scan over
-    /// the newest matching clips. Regex scans with `NSRegularExpression`.
+    /// BM25), and a fuzzy page with room left adds mid-word matches after them;
+    /// regex scans the text columns with `NSRegularExpression`.
     /// Filters (kind / source app / date) apply to every mode.
     public func search(_ query: ClipSearchQuery, limit: Int = 50) async throws -> [ClipItem] {
-        // Contradictory field limits or non-positive limits leave nothing to return.
-        if limit <= 0 || (query.metadataOnly && query.bodyOnly) { return [] }
+        // Contradictory field limits leave nothing to match, not everything.
+        if query.metadataOnly, query.bodyOnly { return [] }
         if query.mode == .regex {
             return try await regexSearch(query, limit: limit)
         }
@@ -303,7 +303,21 @@ public final class GRDBClipboardStore: ClipboardStore, ClipImporting {
         }
 
         return try await writer.read { db in
-            try Self.ftsSearch(query, match: match, limit: limit, in: db)
+            var sql = """
+                SELECT \(ClipRow.metadataSelectionSQL) FROM clip
+                JOIN clip_fts ON clip_fts.rowid = clip.rowid
+                WHERE clip_fts MATCH ? AND clip.isArchived = 0
+                """
+            var arguments: [any DatabaseValueConvertible] = [match]
+            Self.appendFilters(for: query, to: &sql, arguments: &arguments)
+            sql += " ORDER BY bm25(clip_fts) LIMIT ?"
+            arguments.append(limit)
+            let hits = try ClipRow.fetchAll(
+                db, sql: sql, arguments: StatementArguments(arguments)
+            ).map(\.item)
+            return try hits
+                + Self.substringMatches(
+                    query, excluding: match, limit: limit - hits.count, in: db)
         }
     }
 

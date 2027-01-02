@@ -406,6 +406,9 @@ Store shape:
   encrypted in iCloud via `encryptedValues` on sync; the local database is
   whole-database encrypted with SQLCipher (see "Encryption at rest" below).
 - FTS5 tables for searchable text, titles, tags, and snippet bodies.
+  The index only finds word beginnings, so a fuzzy page with room left is filled
+  by a scan of recent clips, bounded in rows and bytes, that applies the same
+  filters and skips sensitive and masked clips.
 - embedding tables for on-device semantic retrieval.
 - a `clip_board` junction plus board metadata and board tombstones.
 - `clip_app_stats`: local-only UTC-day integer aggregates for the 13-month,
