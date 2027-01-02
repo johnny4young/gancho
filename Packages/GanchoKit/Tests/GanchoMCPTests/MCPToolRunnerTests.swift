@@ -281,8 +281,10 @@ struct MCPToolRunnerTests {
     func unknownTool() async throws {
         let sink = EventSink()
         let runner = try await runner(.all, sink: sink)
-        let result = await runner.call(tool: "delete_everything", arguments: .object([:]))
+        let name = "delete_everything" + String(repeating: "x", count: 500)
+        let result = await runner.call(tool: name, arguments: .object([:]))
         #expect(result.isError == true)
+        #expect((result.content.first?.text.utf8.count ?? .max) <= 100)
         // Unknown tools are not logged (no MCPToolName to attribute them to).
         #expect(await sink.events.isEmpty)
     }
