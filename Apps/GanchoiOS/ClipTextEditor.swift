@@ -16,10 +16,6 @@ struct ClipTextEditor: View {
 
     private var edit: OpenClipSession.Edit { session.content }
     private var isEditing: Bool { edit.draft != nil }
-    private var draftText: Binding<String> {
-        Binding(
-            get: { edit.draft ?? "" }, set: { if isEditing { session.content.draft = $0 } })
-    }
 
     var body: some View {
         let renderedText = displayText
@@ -61,10 +57,12 @@ struct ClipTextEditor: View {
 
     private var editor: some View {
         Group {
-            TextEditor(text: draftText)
-                .font(kind == .code ? .body.monospaced() : .body)
-                .frame(minHeight: 220)
-                .accessibilityIdentifier("detail-content-field")
+            DraftField(session: session, edit: \.content) { text in
+                TextEditor(text: text)
+                    .font(kind == .code ? .body.monospaced() : .body)
+                    .frame(minHeight: 220)
+                    .accessibilityIdentifier("detail-content-field")
+            }
             if isBlank {
                 Text("Content can’t be empty.")
                     .font(.caption)
@@ -114,5 +112,33 @@ struct ClipTextEditor: View {
 
     private func cancel() {
         session.content = OpenClipSession.Edit()
+    }
+}
+
+/// Types into its own state and copies it to the session. A field bound to the
+/// session itself is updated again by every write, even one that changes
+/// nothing, and that can land between a tap and the caret it places.
+struct DraftField<Field: View>: View {
+    let session: OpenClipSession
+    let edit: ReferenceWritableKeyPath<OpenClipSession, OpenClipSession.Edit>
+    let field: (Binding<String>) -> Field
+    @State private var text: String
+
+    init(
+        session: OpenClipSession,
+        edit: ReferenceWritableKeyPath<OpenClipSession, OpenClipSession.Edit>,
+        @ViewBuilder field: @escaping (Binding<String>) -> Field
+    ) {
+        self.session = session
+        self.edit = edit
+        self.field = field
+        _text = State(initialValue: session[keyPath: edit].draft ?? "")
+    }
+
+    var body: some View {
+        field($text)
+            .onChange(of: text) { _, new in
+                if session[keyPath: edit].draft != nil { session[keyPath: edit].draft = new }
+            }
     }
 }

@@ -14,9 +14,6 @@ struct ClipTitleEditor: View {
 
     private var edit: OpenClipSession.Edit { session.title }
     private var isEditing: Bool { edit.draft != nil }
-    private var draftText: Binding<String> {
-        Binding(get: { edit.draft ?? "" }, set: { if isEditing { session.title.draft = $0 } })
-    }
 
     var body: some View {
         if prominent {
@@ -28,11 +25,13 @@ struct ClipTitleEditor: View {
 
     @ViewBuilder private var editor: some View {
         if isEditing {
-            TextField("Title", text: draftText)
-                .textInputAutocapitalization(.sentences)
-                .submitLabel(.done)
-                .onSubmit { save() }
-                .accessibilityIdentifier("detail-title-field")
+            DraftField(session: session, edit: \.title) { text in
+                TextField("Title", text: text)
+                    .textInputAutocapitalization(.sentences)
+                    .submitLabel(.done)
+                    .onSubmit { save() }
+                    .accessibilityIdentifier("detail-title-field")
+            }
             HStack {
                 Button("Cancel") { cancel() }
                     .disabled(edit.isSaving)

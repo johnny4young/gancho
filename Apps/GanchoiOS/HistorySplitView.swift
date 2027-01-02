@@ -23,7 +23,8 @@ struct HistorySplitView<Sidebar: View, Content: View, Detail: View>: View {
                 columnVisibility: $columns, sidebar: sidebar, content: content, detail: detail
             )
             .onGeometryChange(for: Bool.self) {
-                $0.size.width < 900
+                // The whole window: the camera side takes some of the wide screen.
+                $0.size.width + $0.safeAreaInsets.leading + $0.safeAreaInsets.trailing < 900
             } action: {
                 historyCoversClip = $0
                 showWhatMatters()

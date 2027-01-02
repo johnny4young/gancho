@@ -206,6 +206,12 @@ final class WidthChangeUITests: XCTestCase {
             XCUIDevice.shared.orientation = .portrait
             try greeting.requireHittable(within: 5, "history is back beside the clip")
             XCTAssertTrue(edit.isHittable)
+            greeting.tap()
+            let title = app.staticTexts.matching(
+                NSPredicate(format: "identifier == 'detail-title' AND label CONTAINS 'Swift'")
+            ).firstMatch
+            try title.requireAppearance(within: 5, "the picked clip shows")
+            XCTAssertTrue(greeting.isHittable, "the wide screen keeps the history beside it")
 
             hinge.angle = 0
             XCTAssertTrue(
@@ -252,7 +258,12 @@ final class WidthChangeUITests: XCTestCase {
         try field.requireAppearance(within: 5, "the title edits in place")
         field.tap()
         field.typeText(text)
-        return try XCTUnwrap(field.value as? String)
+        // The field can report its value before the last letters arrive.
+        let typed = app.textFields.matching(
+            NSPredicate(format: "identifier == 'detail-title-field' AND value CONTAINS %@", text)
+        ).firstMatch
+        try typed.requireAppearance(within: 5, "the title takes the whole text")
+        return try XCTUnwrap(typed.value as? String)
     }
 
     @MainActor
