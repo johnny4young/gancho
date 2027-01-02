@@ -54,34 +54,24 @@ and remains the final release for Intel Macs.
 
 ## Runtime evidence
 
-Compiling at the floor is necessary, not sufficient: regular PR CI runs on
-macOS 26+, so the pre-26 `#available` branches above never execute there.
-Before publishing a release at this floor, three checks cover macOS 15:
+Compiling at the floor is necessary, not sufficient: pull request CI and local
+gates run on macOS 26+, so the pre-26 `#available` branches above never execute
+there. Two checks cover that gap:
 
-- **Mach-O linkage gate (`scripts/check-macos-floor-links.py`):** runs in
-  `scripts/package-macos-dmg.sh`, `scripts/package-macos-zip.sh`,
-  `scripts/qa-release.sh`, and the release/canary workflows. It inspects every
-  executable in `Contents/MacOS/` and every embedded binary under
-  `Contents/Frameworks/*.framework` for `arm64`, `minos <= 15.0`, reachable
-  `@rpath` entries inside the bundle (exempting only literal `/usr/lib/swift/`
-  install names), and weak-only linkage for post-15.0 frameworks such as
-  `FoundationModels.framework`. `Translation.framework` shipped in macOS 15.0
-  and is intentionally allowed as `LC_LOAD_DYLIB` (its macOS 26-only
-  initializers remain guarded by `#available(macOS 26.0, *)`).
-- **Automated macOS 15 smoke & canary (`.github/workflows/macos-15-canary.yml`
-  and `verify-macos-15` in `.github/workflows/release.yml`):** runs
-  `scripts/smoke-launch-macos.sh` on GitHub Actions `macos-15` to verify the
-  linkage gate, `gancho-cli --help`, and a throwaway-store first launch showing
-  the welcome window. The manual canary workflow also supports `release_tag`
-  (to smoke-test a published DMG) and `package-tests-macos-15` using the newest
-  preinstalled `/Applications/Xcode_26*.app`. GitHub scheduled `macos-15`
-  runner deprecation for August 2, 2027 and retirement for November 29, 2027;
-  migrate or re-gate `verify-macos-15` before brownouts begin.
-- **VM-only point-release checks:** smoke-test a signed build in macOS
-  15.0, 15.1 and 15.4 VMs on Apple Silicon for capture, paste-back, storage, the
-  menu-bar agent, the panel and surfaces without glass, the 15.0–15.1 screen-OCR
-  capture fallback, pasteboard access before 15.4, licensing, and a Sparkle
-  update.
+- `scripts/check-macos-floor-links.py`, run by `scripts/qa-release.sh`, rejects
+  a bundle whose binaries need a newer macOS, link `FoundationModels` strongly,
+  or depend on a library that is not in the app.
+- `.github/workflows/macos-15-canary.yml` launches the packaged app on GitHub's
+  `macos-15` runner and waits for the welcome window. `release.yml` requires it
+  before publishing. A manual run also runs the package tests there, or launches
+  a published DMG with `release_tag`. GitHub retires that runner on November 29,
+  2027; replace the lane before then or releases stop.
+
+The runner is the last macOS 15 release, so smoke-test a signed build in macOS
+15.0, 15.1 and 15.4 VMs on Apple Silicon: capture, paste-back, storage, the
+menu-bar agent, the panel and surfaces without glass, the 15.0–15.1 screen-OCR
+capture fallback, pasteboard access before 15.4, licensing, and a Sparkle
+update.
 
 ## Apple Intelligence
 

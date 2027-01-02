@@ -167,7 +167,7 @@ jobs:
         run: |
           swift format lint --strict --recursive \
             Apps Packages/GanchoKit/Sources Packages/GanchoKit/Tests Tests \
-            scripts/check-dependency-resolution.swift
+            scripts/check-dependency-resolution.swift scripts/smoke-launch-macos.swift
 
       - name: Lint (SwiftLint)
         run: swiftlint lint --strict --reporter github-actions-logging

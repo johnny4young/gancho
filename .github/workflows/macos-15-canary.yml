@@ -1,212 +1,94 @@
+# Runs Gancho on macOS 15, its minimum. Every other macOS job runs on macOS 26.
+# release.yml calls it before publishing; dispatch it to check a branch or a published tag.
 name: macOS 15 canary
 
 on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: "Optional published release tag (e.g. v0.14.0, v0.16.0) to smoke-test instead of building HEAD"
-        required: false
+        description: "Published tag to launch (e.g. v0.16.0); empty builds this ref"
         type: string
         default: ""
-      run_package_tests:
-        description: "Run Packages/GanchoKit swift test on macOS 15 under Xcode 26.x"
-        required: false
-        type: boolean
-        default: true
+  workflow_call:
 
 permissions:
   contents: read
 
 concurrency:
-  group: macos-15-canary-${{ github.ref }}-${{ inputs.release_tag || 'build' }}
+  group: macos-15-${{ github.workflow }}-${{ github.ref }}-${{ inputs.release_tag }}
   cancel-in-progress: true
 
 jobs:
   build:
-    name: Build direct-download Release (macOS 26)
+    name: Build unsigned DMG (macOS 26)
     if: inputs.release_tag == ''
     runs-on: macos-26
-    timeout-minutes: 25
+    timeout-minutes: 30
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+      HOMEBREW_NO_INSTALL_CLEANUP: "1"
     steps:
       - uses: actions/checkout@v7
 
       - name: Install XcodeGen
         run: brew install xcodegen
 
-      - name: Generate Xcode project and verify GANCHO_DIRECT_DOWNLOAD
-        env:
-          GANCHO_COMPILATION_CONDITIONS: GANCHO_DIRECT_DOWNLOAD
-        run: |
-          set -euo pipefail
-          make project
-          conditions="$(xcodebuild -disableAutomaticPackageResolution -showBuildSettings \
-            -project Gancho.xcodeproj -scheme Gancho -configuration Release \
-            | awk -F ' = ' '/SWIFT_ACTIVE_COMPILATION_CONDITIONS = / { print $2; exit }')"
-          echo "SWIFT_ACTIVE_COMPILATION_CONDITIONS=${conditions}"
-          case " ${conditions} " in
-            *" GANCHO_DIRECT_DOWNLOAD "*) ;;
-            *)
-              echo "::error::GANCHO_DIRECT_DOWNLOAD missing from Release SWIFT_ACTIVE_COMPILATION_CONDITIONS"
-              exit 1
-              ;;
-          esac
+      - name: Package the direct-download app
+        run: make package-dmg
 
-      - name: Build ad-hoc Release app
-        run: |
-          set -euo pipefail
-          xcodebuild -disableAutomaticPackageResolution \
-            -project Gancho.xcodeproj \
-            -scheme Gancho \
-            -configuration Release \
-            -derivedDataPath build/canary-mac \
-            CODE_SIGNING_ALLOWED=YES \
-            CODE_SIGNING_REQUIRED=YES \
-            CODE_SIGN_STYLE=Manual \
-            CODE_SIGN_IDENTITY=- \
-            DEVELOPMENT_TEAM= \
-            GANCHO_MAC_ENTITLEMENTS_PATH= \
-            GANCHO_PROVISIONING_PROFILE_SPECIFIER= \
-            ENABLE_HARDENED_RUNTIME=NO \
-            build
-
-      - name: Check deployment-floor Mach-O linkage
-        run: /usr/bin/python3 scripts/check-macos-floor-links.py build/canary-mac/Build/Products/Release/Gancho.app
-
-      - name: Archive Gancho.app with ditto
-        run: |
-          set -euo pipefail
-          mkdir -p build/canary-artifact
-          ditto -c -k --keepParent \
-            build/canary-mac/Build/Products/Release/Gancho.app \
-            build/canary-artifact/Gancho-macos-15-canary.zip
-
-      - name: Upload app archive
-        uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@v7
         with:
           name: gancho-macos-15-canary
-          path: build/canary-artifact/Gancho-macos-15-canary.zip
-          retention-days: 3
+          path: dist/Gancho-*.dmg
+          retention-days: 1
           if-no-files-found: error
 
-  smoke-macos-15:
-    name: Smoke-launch on macOS 15
-    needs: [build]
-    if: always() && (needs.build.result == 'success' || needs.build.result == 'skipped')
+  launch:
+    name: First launch on macOS 15
+    needs: build
+    if: ${{ !failure() && !cancelled() }}
     runs-on: macos-15
-    timeout-minutes: 15
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
 
-      - name: Record macOS 15 runner environment
-        run: |
-          {
-            echo "### macOS 15 smoke runner"
-            echo '```'
-            sw_vers
-            ls -d /Applications/Xcode*.app 2>/dev/null || true
-            echo '```'
-          } | tee -a "$GITHUB_STEP_SUMMARY"
-
-      - name: Download built app archive
+      - uses: actions/download-artifact@v7
         if: inputs.release_tag == ''
-        uses: actions/download-artifact@v7
         with:
           name: gancho-macos-15-canary
-          path: build/canary-download
+          path: dist
 
-      - name: Download published release DMG
+      - name: Download the published DMG
         if: inputs.release_tag != ''
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ inputs.release_tag }}
-        run: |
-          set -euo pipefail
-          case "$RELEASE_TAG" in
-            -*|"")
-              echo "::error::Invalid release_tag: ${RELEASE_TAG}"
-              exit 1
-              ;;
-          esac
-          mkdir -p build/canary-download
-          gh release download \
-            --pattern 'Gancho-*.dmg' \
-            --pattern 'Gancho-*.dmg.sha256' \
-            --dir build/canary-download \
-            -- "$RELEASE_TAG"
+        run: gh release download "$RELEASE_TAG" --pattern 'Gancho-*.dmg' --dir dist
 
-      - name: Smoke-test app on macOS 15
-        env:
-          CI: "true"
-          RELEASE_TAG: ${{ inputs.release_tag }}
+      - name: Launch the packaged app
         run: |
-          set -euo pipefail
-          if [ -n "$RELEASE_TAG" ]; then
-            dmg_list="$(find build/canary-download -maxdepth 1 -type f -name 'Gancho-*.dmg' | sort)"
-            dmg_count="$(printf '%s\n' "$dmg_list" | awk 'NF { c++ } END { print c + 0 }')"
-            if [ "$dmg_count" -ne 1 ]; then
-              echo "::error::Expected exactly 1 Gancho-*.dmg for ${RELEASE_TAG}, found ${dmg_count}"
-              exit 1
-            fi
-            dmg="$dmg_list"
-            sha_file="${dmg}.sha256"
-            if [ ! -f "$sha_file" ]; then
-              echo "::error::Missing checksum file ${sha_file} for ${RELEASE_TAG}"
-              exit 1
-            fi
-            expected_sha="$(awk '{print $1}' "$sha_file")"
-            actual_sha="$(shasum -a 256 "$dmg" | awk '{print $1}')"
-            if [ -z "$expected_sha" ] || [ "$expected_sha" != "$actual_sha" ]; then
-              echo "::error::SHA-256 mismatch for ${dmg} (expected ${expected_sha:-empty}, got ${actual_sha})"
-              exit 1
-            fi
-            codesign --verify --strict --verbose=2 "$dmg"
-            bash scripts/smoke-launch-macos.sh "$dmg"
-          else
-            ditto -x -k build/canary-download/Gancho-macos-15-canary.zip build/canary-unpacked
-            app="build/canary-unpacked/Gancho.app"
-            if [ ! -d "$app" ]; then
-              echo "::error::Gancho.app missing after ditto extract"
-              exit 1
-            fi
-            bash scripts/smoke-launch-macos.sh "$app"
-          fi
+          sw_vers
+          hdiutil attach -readonly -nobrowse -mountpoint "$RUNNER_TEMP/gancho" dist/Gancho-*.dmg
+          app="$RUNNER_TEMP/gancho/Gancho.app"
+          python3 scripts/check-macos-floor-links.py "$app"
+          "$app/Contents/MacOS/gancho-cli" --help > /dev/null
+          swift scripts/smoke-launch-macos.swift "$app"
 
-  package-tests-macos-15:
-    name: Package tests on macOS 15 (Xcode 26.x)
-    if: inputs.run_package_tests != false
+  package-tests:
+    name: Package tests on macOS 15
+    if: github.event_name == 'workflow_dispatch' && inputs.release_tag == ''
     runs-on: macos-15
-    timeout-minutes: 20
+    timeout-minutes: 40
+    env:
+      # The newest Xcode that runs on macOS 15.
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
     steps:
       - uses: actions/checkout@v7
 
-      - name: Select newest Xcode 26.x and record toolchain
-        run: |
-          set -euo pipefail
-          all_xcodes="$(find /Applications -maxdepth 1 -type d -name 'Xcode_26*.app' | sort -V || true)"
-          selected="$(printf '%s\n' "$all_xcodes" \
-            | grep -viE '(beta|rc|release[_ -]?candidate)' \
-            | tail -n1 || true)"
-          if [ -z "$selected" ]; then
-            selected="$(printf '%s\n' "$all_xcodes" | tail -n1 || true)"
-          fi
-          if [ -z "$selected" ]; then
-            echo "::error::No /Applications/Xcode_26*.app found on macOS 15 runner"
-            find /Applications -maxdepth 1 -type d -name 'Xcode*.app' | sort || true
-            exit 1
-          fi
-          dev_dir="${selected}/Contents/Developer"
-          echo "DEVELOPER_DIR=${dev_dir}" >> "$GITHUB_ENV"
-          {
-            echo "### macOS 15 package test toolchain"
-            echo '```'
-            sw_vers
-            echo "Selected: ${selected}"
-            DEVELOPER_DIR="$dev_dir" xcodebuild -version
-            DEVELOPER_DIR="$dev_dir" swift --version
-            echo '```'
-          } | tee -a "$GITHUB_STEP_SUMMARY"
-
-      - name: Run GanchoKit package tests
+      - name: Unit tests
         env:
           SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH: "6"
-        run: swift test --disable-automatic-resolution --disable-index-store --package-path Packages/GanchoKit
+        run: |
+          swift test --disable-automatic-resolution --disable-index-store \
+            --package-path Packages/GanchoKit

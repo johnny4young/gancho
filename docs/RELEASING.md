@@ -92,10 +92,11 @@ bottom; the sections below hold the detail behind each step.
    ```
 
    `release.yml` verifies (sync guard, tag equals `MARKETING_VERSION`, curated
-   note, lint, tests, both builds), then builds and notarizes the DMG, runs
-   `qa-release.sh`, signs the appcast, publishes the GitHub release with the
-   DMG, its `.sha256`, `gancho-cask-update.txt` and `appcast.xml`, bumps the
-   cask in `johnny4young/homebrew-tap`, and deploys the appcast to GitHub Pages.
+   note, lint, tests, both builds, a first launch on macOS 15), then builds and
+   notarizes the DMG, runs `qa-release.sh`, signs the appcast, publishes the
+   GitHub release with the DMG, its `.sha256`, `gancho-cask-update.txt` and
+   `appcast.xml`, bumps the cask in `johnny4young/homebrew-tap`, and deploys the
+   appcast to GitHub Pages.
    Watch it with `gh run watch <run-id>`; it takes about 20 minutes.
 8. **Recover a partial publish** without rebuilding:
    - Pages step failed (it did for v0.12.0):

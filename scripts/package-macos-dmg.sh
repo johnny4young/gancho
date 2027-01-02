@@ -166,9 +166,6 @@ if [ ! -d "$APP_PATH" ]; then
 	exit 1
 fi
 
-printf '==> Checking macOS 15.0 deployment-floor linkage\n'
-python3 scripts/check-macos-floor-links.py "$APP_PATH"
-
 RESOLVED_ENTITLEMENTS="$ENTITLEMENTS"
 GENERATED_ENTITLEMENTS=""
 if [ -n "${CODE_SIGN_IDENTITY:-}" ] && [ -n "$PROVISIONING_PROFILE" ]; then

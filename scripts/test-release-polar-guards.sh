@@ -157,7 +157,6 @@ run_qa() {
 		REQUIRE_POLAR_CONFIG="$req_polar" \
 		REQUIRE_PRODUCTION_RELEASE="$req_prod" \
 		REQUIRE_SYNC_ENTITLEMENTS=0 \
-		SKIP_FLOOR_LINK_CHECK=1 \
 		/bin/bash "$repo_root/scripts/qa-release.sh" "$app" >"$out_file" 2>&1 || status=$?
 	return "$status"
 }
@@ -209,13 +208,6 @@ expect_qa_fail "empty Polar keys (REQUIRE_POLAR_CONFIG=1)" "$app_empty" 1 0 \
 	"GanchoPolarOrganizationID is missing or empty in Info.plist"
 expect_qa_fail "empty Polar keys (REQUIRE_PRODUCTION_RELEASE=1)" "$app_empty" 0 1 \
 	"GanchoPolarBenefitID is missing or empty in Info.plist"
-if command -v otool >/dev/null 2>&1 && command -v lipo >/dev/null 2>&1; then
-	expected_floor_msg="Mach-O linkage violates the macOS 15.0 floor"
-else
-	expected_floor_msg="otool and lipo are required to verify deployment-floor linkage"
-fi
-expect_qa_fail "floor-link check still runs when REQUIRE_PRODUCTION_RELEASE=1 despite SKIP_FLOOR_LINK_CHECK=1" "$app_empty" 0 1 \
-	"$expected_floor_msg"
 expect_qa_pass "unsigned dev app with empty Polar keys emits warning only" "$app_empty" 0 0 \
 	"GanchoPolarOrganizationID is missing or empty in Info.plist (development artifact only)"
 
@@ -230,5 +222,7 @@ expect_qa_fail "non-https checkout url" "$app_http" 1 0 \
 app_valid="$(make_mock_app "$tmp/valid" "org-123" "benefit-123" "https://buy.polar.sh/polar_cl_test" 1)"
 expect_qa_pass "valid Polar keys (REQUIRE_POLAR_CONFIG=1)" "$app_valid" 1 0 \
 	"GanchoPolarCheckoutURL is configured"
+expect_qa_fail "an app that cannot load on the minimum macOS" "$app_valid" 0 1 \
+	"the app cannot load on its declared minimum macOS"
 
 printf '✓ release Polar guard tests passed\n'
