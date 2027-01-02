@@ -1,7 +1,7 @@
 # CI: fast Linux lint/metadata gate on every event; macOS package tests run on
 # pushes to main (swift/contract changes), forks, bot/non-owner commits,
-# manifest changes, manual dispatches, and PRs labeled `ci: macos`. Heavy app
-# builds and UI regressions run via manual dispatch.
+# manifest changes, manual dispatches, and PRs labeled `ci: macos`. Those runs
+# compile both apps too; UI and StoreKit regressions run via manual dispatch.
 name: CI
 
 on:
@@ -238,6 +238,35 @@ jobs:
           ./scripts/check-coverage.sh --self-test
           ./scripts/check-coverage.sh
 
+      # The app targets are outside the package, so `swift test` never compiles
+      # them. On dispatch, `build-apps` does. Same runner: no second macOS slot.
+      - name: Cache resolved Swift packages
+        if: github.event_name != 'workflow_dispatch' && runner.environment == 'github-hosted'
+        uses: actions/cache@v6
+        with:
+          path: build/xcode-packages
+          key: xcode-spm-${{ runner.os }}-${{ github.workspace }}-${{ hashFiles('Dependencies/Package.resolved') }}
+          restore-keys: |
+            xcode-spm-${{ runner.os }}-${{ github.workspace }}-
+
+      - name: Compile macOS and iOS apps
+        if: github.event_name != 'workflow_dispatch'
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_INSTALL_CLEANUP: "1"
+          XCODE_PACKAGE_FLAGS: >-
+            -disableAutomaticPackageResolution
+            -clonedSourcePackagesDirPath build/xcode-packages
+            COMPILER_INDEX_STORE_ENABLE=NO
+        run: |
+          brew install xcodegen
+          # Fetches Sparkle outside the log: Tart's `shasum` prints locale warnings.
+          make project
+          mkdir -p build
+          set -o pipefail
+          make build build-ios 2>&1 | tee build/app-compile.log
+          ./scripts/check-build-warnings.sh build/app-compile.log
+
   # Required status check aggregator. Runs even on cancellation (`if: always()`
   # without `!cancelled()`) so a cancelled run fails instead of passing as skipped.
   pr-gate:
@@ -343,9 +372,9 @@ jobs:
         uses: actions/cache@v6
         with:
           path: build/xcode-packages
-          key: xcode-spm-${{ runner.os }}-${{ hashFiles('Dependencies/Package.resolved') }}
+          key: xcode-spm-${{ runner.os }}-${{ github.workspace }}-${{ hashFiles('Dependencies/Package.resolved') }}
           restore-keys: |
-            xcode-spm-${{ runner.os }}-
+            xcode-spm-${{ runner.os }}-${{ github.workspace }}-
 
       - name: Generate project
         run: |
@@ -468,9 +497,9 @@ jobs:
         uses: actions/cache@v6
         with:
           path: build/xcode-packages
-          key: xcode-spm-${{ runner.os }}-${{ hashFiles('Dependencies/Package.resolved') }}
+          key: xcode-spm-${{ runner.os }}-${{ github.workspace }}-${{ hashFiles('Dependencies/Package.resolved') }}
           restore-keys: |
-            xcode-spm-${{ runner.os }}-
+            xcode-spm-${{ runner.os }}-${{ github.workspace }}-
 
       # Booting takes about two minutes; it overlaps the build instead.
       - name: Start an available iPhone simulator

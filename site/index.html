@@ -1319,23 +1319,31 @@
     <div class="sec-head">
       <span class="kicker" data-i18n="int.kicker">Integraciones locales</span>
       <h2 class="h2" data-i18n="int.title">Tu portapapeles ayuda a tus herramientas sin volverse un servicio en la nube.</h2>
-      <p class="lede" data-i18n="int.lede">La CLI <span class="mono">gancho</span> y el servidor MCP local exponen contexto aprobado por ti a agentes y editores. Cada cliente usa un permiso independiente, revocable y con caducidad; los clips sensibles siempre quedan excluidos. En Mac, cuando un cliente MCP lee clips, un punto en la barra de menú y un aviso con <b>Revocar</b> te lo muestran (se callan en modo privado y al compartir pantalla), y los boards expuestos llevan la insignia <b>Expuesto a agentes</b>.</p>
+      <p class="lede" data-i18n="int.lede">La CLI <span class="mono">gancho</span> y el servidor MCP local exponen contexto aprobado por ti a agentes y editores. Cada cliente usa un permiso independiente, revocable y con caducidad; los clips sensibles siempre quedan excluidos. En Mac, cuando un cliente MCP lee clips, un punto en la barra de menú y un aviso con <b>Revocar</b> te lo muestran (se callan en modo privado y al compartir pantalla), los boards expuestos llevan la insignia <b>Expuesto a agentes</b> y <b>Centro de privacidad → Acceso de agentes</b> lista las llamadas recientes, sin el contenido de los clips.</p>
     </div>
     <div class="codewrap">
       <div class="code-bar">
         <span class="tl" style="background:#ff5f57"></span><span class="tl" style="background:#febc2e"></span><span class="tl" style="background:#28c840"></span>
         <span class="ti">zsh — gancho</span>
       </div>
-<pre class="code"><span class="c" data-i18n="int.demo.1"># búsqueda con alcance de metadatos · sin contenido sensible</span>
+<pre class="code"><span class="c" data-i18n="int.demo.1"># busca en tu historial · sin clips sensibles</span>
 <span class="g">$</span> gancho search <span class="b">"release"</span> --json
 [
-  { <span class="p">"kind"</span>: <span class="b">"text"</span>, <span class="p">"title"</span>: <span class="b">"Release checklist"</span>, <span class="p">"scope"</span>: <span class="b">"metadata"</span> },
-  { <span class="p">"kind"</span>: <span class="b">"code"</span>, <span class="p">"title"</span>: <span class="b">"package-macos-zip.sh"</span>, <span class="p">"scope"</span>: <span class="b">"boards"</span> }
+  {
+    <span class="p">"createdAt"</span> : <span class="b">"2026-12-30T14:05:00Z"</span>,
+    <span class="p">"id"</span> : <span class="b">"6F1C2A9E-4B7D-4E0A-9C31-5D8E2F7A1B40"</span>,
+    <span class="p">"isPinned"</span> : false,
+    <span class="p">"kind"</span> : <span class="b">"text"</span>,
+    <span class="p">"preview"</span> : <span class="b">"Tag, build, notarize, publish"</span>,
+    <span class="p">"title"</span> : <span class="b">"Release checklist"</span>
+  }
 ]
 
 <span class="c" data-i18n="int.demo.2"># el servidor MCP es opt-in y registra solo metadatos</span>
-<span class="g">$</span> gancho mcp status --json
-{ <span class="p">"server"</span>: <span class="b">"off"</span>, <span class="p">"scope"</span>: <span class="b">"metadata"</span>, <span class="p">"sensitive"</span>: <span class="b">"vetoed"</span> }</pre>
+<span class="g">$</span> gancho status
+store:   /Users/you/Library/Application Support/Gancho
+clips:   128
+mcp:     disabled (0 active client grants)</pre>
     </div>
   </div>
 </section>
@@ -1862,8 +1870,8 @@
       "sa.k.colornm": "Color", "sa.k.uuid": "Formats", "sa.k.uuid.opts": "upper/lowercase · no hyphens", "sa.k.textnm": "Text / Code", "sa.k.text": "Base64", "sa.k.text.opts": "encode / decode",
       "sa.note": "Transforms run locally. Nothing leaves the device.",
       "int.kicker": "Local integrations", "int.title": "Your clipboard helps your tools without becoming a cloud service.",
-      "int.lede": "The gancho CLI and local MCP server expose user-approved context to local agents and editors. Every client uses its own expiring, revocable grant, and sensitive clips are always excluded. On Mac, when an MCP client reads clips, a menu-bar dot and a notice with <b>Revoke</b> show it (both stay quiet in Private Mode and screen sharing), and exposed boards carry an <b>Exposed to agents</b> badge.",
-      "int.demo.1": "# metadata-scoped search · no sensitive content",
+      "int.lede": "The gancho CLI and local MCP server expose user-approved context to local agents and editors. Every client uses its own expiring, revocable grant, and sensitive clips are always excluded. On Mac, when an MCP client reads clips, a menu-bar dot and a notice with <b>Revoke</b> show it (both stay quiet in Private Mode and screen sharing), exposed boards carry an <b>Exposed to agents</b> badge, and <b>Privacy Center → Agent access</b> lists recent calls without clip content.",
+      "int.demo.1": "# search your history · sensitive clips left out",
       "int.demo.2": "# the MCP server is opt-in and logs metadata only",
       "log.kicker": "Changelog", "log.title": "The full journey, without turning the page into a wall of text.",
       "log.lede": "Explore every release from newest to first. Open only the milestone you want to know; its metadata and artifacts are verified together in CI.",

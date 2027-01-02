@@ -50,9 +50,9 @@ jobs:
         uses: actions/cache@v6
         with:
           path: build/xcode-packages
-          key: xcode-spm-${{ runner.os }}-${{ hashFiles('Dependencies/Package.resolved') }}
+          key: xcode-spm-${{ runner.os }}-${{ github.workspace }}-${{ hashFiles('Dependencies/Package.resolved') }}
           restore-keys: |
-            xcode-spm-${{ runner.os }}-
+            xcode-spm-${{ runner.os }}-${{ github.workspace }}-
 
       - name: Install XcodeGen
         run: brew install xcodegen
@@ -187,9 +187,9 @@ jobs:
         uses: actions/cache@v6
         with:
           path: build/xcode-packages
-          key: xcode-spm-${{ runner.os }}-${{ hashFiles('Dependencies/Package.resolved') }}
+          key: xcode-spm-${{ runner.os }}-${{ github.workspace }}-${{ hashFiles('Dependencies/Package.resolved') }}
           restore-keys: |
-            xcode-spm-${{ runner.os }}-
+            xcode-spm-${{ runner.os }}-${{ github.workspace }}-
 
       - name: Install XcodeGen
         run: brew install xcodegen

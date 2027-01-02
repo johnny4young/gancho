@@ -12,8 +12,9 @@ client can send received content to its own model/provider; grant only the
 smallest context you intend to share. Revocation blocks subsequent reads, not
 copies the client already received.
 
-> Sensitive clips (passwords, keys, cards the detector flagged) are **never**
-> exposed through any integration, in any scope.
+> The MCP server **never** exposes sensitive clips (passwords, keys, cards the
+> detector flagged), in any scope. The CLI leaves them out too, unless you ask
+> with `--include-sensitive` or `--reveal`.
 
 ---
 
@@ -28,10 +29,10 @@ swift build -c release --package-path Packages/GanchoKit --product gancho
 
 | Command | What it does |
 | --- | --- |
-| `gancho search <query> [--limit N] [--mode exact\|fuzzy\|regex] [--json]` | Search history; prints `id⇥kind⇥title` (or JSON with `--json`). |
+| `gancho search <query> [--limit N] [--mode exact\|fuzzy\|regex] [--include-sensitive] [--json]` | Search history; prints `id⇥kind⇥title` (or JSON with `--json`). `--include-sensitive` also lists sensitive clips, masked. |
 | `gancho copy <clip-id> [--reveal] [--local-only]` | Put a clip's content back on the system pasteboard. Sensitive clips need `--reveal`. They, and any clip whose text reads as a secret, are marked concealed, transient, and local-only (off Universal Clipboard), and the command says so. That includes a clip marked “Not a secret” in the app. Pass `--local-only` to keep ordinary clips on this Mac too. Expired clips are refused. |
 | `gancho save [--title <t>] [--language <id>] [--content-base64 <b64>] [--allow-secret]` | Save a snippet into the Library (or pipe raw text on stdin). Detected secrets are refused unless `--allow-secret` is passed. With `--language`, [Literal text](SNIPPETS.md#literal-text-mode) starts on unless the text uses `{clipboard}`, `{date}` or `{cursor}`; without it, `{name}` is a field to fill. |
-| `gancho export [--csv] [--out <path>]` | Export the whole history as JSON (default) or CSV; `--out` files are owner-only. Gancho's CSV can be imported back. |
+| `gancho export [--csv] [--include-sensitive] [--out <path>]` | Export history as JSON (default) or CSV, without sensitive clips; `--include-sensitive` adds them, content unmasked. `--out` files are owner-only. Gancho's CSV can be imported back. |
 | `gancho boards [--json]` | List board identifiers used to create explicit MCP contexts. |
 | `gancho pin <clip-id>` / `gancho unpin <clip-id>` | Organize one clip from the terminal. |
 | `gancho mcp --grant <grant-id>` | Run one authorized stdio MCP session (see below). |
@@ -78,7 +79,7 @@ Sensitive clips are excluded under every policy. Database queries apply context
 filters before results leave the store, and out-of-context IDs look identical
 to missing IDs. Every call is recorded to a **content-free** access ledger
 (grant/client, tool, policy, result count, denial reason, timestamp — never
-clip content), shown in **Privacy Center → Local MCP access**. Each row
+clip content), shown in **Privacy Center → Agent access**. Each row
 also keeps the grant's board, curated-selection size and time window as they
 were when the call ran, so editing a grant never rewrites older rows.
 

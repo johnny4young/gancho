@@ -178,8 +178,9 @@ stay in reusable modules.
   device-aware dedup, and always-available JSON/CSV export.
 - FTS5 full-text search (exact / fuzzy / regex; filters by kind, source app,
   date) with dedicated short-prefix indexes so fuzzy recall stays responsive
-  while typing. The 100k-item performance harness measures cold startup and
-  reproducible warm rounds separately.
+  while typing. When a fuzzy page has room left, recent clips that hold the text
+  inside a word follow the ranked ones. The 100k-item performance harness
+  measures cold startup and reproducible warm rounds separately.
 - A 512-dimension on-device embedding index used by Ask your clipboard and
   auto-board suggestions. Main history search remains FTS5 exact/fuzzy/regex.
 
@@ -257,11 +258,12 @@ stay in reusable modules.
   pending and must use the released bytes.
 - `gancho` CLI and a local, opt-in MCP server with expiring, revocable
   per-client grants, explicit board/time context, independent read/write
-  permission, a metadata-only access log, and visible live read auditing
-  (menu-bar dot for 2 minutes and a HUD with client, count, scope, and
-  **Revoke**, both quiet in Private Mode and during screen sharing and
-  switchable in **Settings › Integrations**, with an **Exposed to agents** badge
-  on exposed Library boards), plus a VS Code "Save Selection" command — see
+  permission, no sensitive clips over MCP, a metadata-only access log in
+  **Privacy Center → Agent access**, and visible live read auditing (menu-bar
+  dot for 2 minutes and a HUD with client, count, scope, and **Revoke**, both
+  quiet in Private Mode and during screen sharing and switchable in
+  **Settings › Integrations**, with an **Exposed to agents** badge on exposed
+  Library boards), plus a VS Code "Save Selection" command — see
   [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md).
 
 **Monetization & operations**
