@@ -34,7 +34,8 @@ public final class SpotlightCoordinator {
     private var worker: Task<Void, Never>?
     private var needsPass = false
     private var passesStarted = 0
-    private var passesAbandoned = 0
+    /// Since the last pass that landed in time.
+    private(set) var passesAbandoned = 0
 
     /// No defaulted closures on purpose: a `@MainActor` initializer cannot
     /// carry them without an isolation clash, so the shells and the tests pass
@@ -129,6 +130,7 @@ public final class SpotlightCoordinator {
                 return
             }
             isSettled = true
+            if landed == true { passesAbandoned = 0 }
             if landed == false { onFailure() }  // nil: no store yet
         }
         let wait = Task { await pass.valueUnlessCancelled() }

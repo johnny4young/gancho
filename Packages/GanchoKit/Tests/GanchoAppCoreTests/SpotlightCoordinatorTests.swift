@@ -154,6 +154,24 @@ struct SpotlightCoordinatorTests {
         #expect(await waitUntil { library.started > 1 && library.finished == library.started })
     }
 
+    @Test("A pass that lands in time puts the limit back to normal")
+    func limitRecovers() async {
+        let library = FakeLibrary()
+        let gate = SearchGate()
+        library.holdNextPass = gate
+        let coordinator = coordinator(for: library, passLimit: .milliseconds(20))
+        coordinator.requestReconcile()
+        #expect(await waitUntil { coordinator.passesAbandoned == 1 })
+
+        // Asks again each time: a busy machine can abandon a healthy pass too.
+        #expect(
+            await waitUntil {
+                coordinator.requestReconcile()
+                return coordinator.passesAbandoned == 0
+            })
+        await gate.release()
+    }
+
     @Test("A background run that expires stops waiting for a pass that hangs")
     func cancelledWaitReturns() async {
         let library = FakeLibrary()

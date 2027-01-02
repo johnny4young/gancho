@@ -1282,12 +1282,12 @@ final class IOSAppModel {
 
     /// Reads the store and the toggle when a pass runs, not when it was asked for.
     private func makeSpotlightCoordinator() -> SpotlightCoordinator {
-        SpotlightCoordinator(
+        let spotlight = LibrarySpotlightService(index: CoreSpotlightIndexer())
+        return SpotlightCoordinator(
             coalescer: SpotlightCoordinator.defaultCoalescer,
             reconcile: { [weak self] in
                 guard let self, let full else { return nil }
-                return await LibrarySpotlightService(index: CoreSpotlightIndexer())
-                    .reconcile(store: full, enabled: spotlightIndexing)
+                return await spotlight.reconcile(store: full, enabled: spotlightIndexing)
             },
             onFailure: { [weak self] in
                 self?.diagnostics.record(
