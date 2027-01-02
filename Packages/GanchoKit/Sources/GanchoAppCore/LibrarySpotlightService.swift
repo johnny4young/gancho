@@ -72,6 +72,8 @@ public struct LibrarySpotlightService: Sendable {
     /// read. The cap is defensive — tiers bound pins far below it.
     static let pageSize = 50
     static let maxPinned = 500
+    /// Stored previews are the first 120 characters of a clip, whole or cut.
+    static let previewLength = 120
 
     private let index: any SpotlightIndexing
     private let landed = LandedEntries()
@@ -87,17 +89,26 @@ public struct LibrarySpotlightService: Sendable {
     /// redaction the model inputs use — a vendor token hiding inside an
     /// otherwise ordinary pinned memo must not become system-searchable just
     /// because the detector didn't classify the whole clip.
-    public static func entry(for item: ClipItem) -> SpotlightEntry? {
-        guard !item.isSensitive, item.expiresAt == nil, !item.kind.prefersMaskedPreview
-        else { return nil }
-        let firstLine = item.preview.split(separator: "\n").first.map(String.init) ?? ""
-        let title = item.title.isEmpty ? firstLine : item.title
+    /// `text` is the clip's full text, where the preview may be a cut of it: only
+    /// there is a secret that the cut splits still recognizable.
+    public static func entry(for item: ClipItem, text: String? = nil) -> SpotlightEntry? {
+        guard isDonatable(item) else { return nil }
+        let summary: String
+        if let text, let shown = text.range(of: item.preview) {
+            summary = ModelInputSanitizer.sanitizedPrefix(
+                of: String(text[shown.lowerBound...]), length: item.preview.count)
+        } else {
+            summary = ModelInputSanitizer.sanitized(item.preview)
+        }
+        let firstLine = summary.split(separator: "\n").first.map(String.init) ?? ""
+        let title = item.title.isEmpty ? firstLine : ModelInputSanitizer.sanitized(item.title)
         guard !title.isEmpty else { return nil }
         return SpotlightEntry(
-            id: item.id,
-            title: ModelInputSanitizer.sanitized(title),
-            summary: ModelInputSanitizer.sanitized(item.preview),
-            kindLabel: item.kind.rawValue)
+            id: item.id, title: title, summary: summary, kindLabel: item.kind.rawValue)
+    }
+
+    private static func isDonatable(_ item: ClipItem) -> Bool {
+        !item.isSensitive && item.expiresAt == nil && !item.kind.prefersMaskedPreview
     }
 
     /// Recomputes the curated set (snippets + pinned, de-duplicated, safety-
@@ -122,18 +133,25 @@ public struct LibrarySpotlightService: Sendable {
                 return false
             }
         }
-        let items: [ClipItem]
+        var entries: [SpotlightEntry] = []
         do {
-            items = try await store.snippets() + pinnedItems(store: store)
+            var seen = Set<UUID>()
+            for item in try await store.snippets() + pinnedItems(store: store)
+            where seen.insert(item.id).inserted && Self.isDonatable(item) {
+                var text: String?
+                if item.preview.count >= Self.previewLength {
+                    // Without its content a cut preview cannot be checked, so it stays out.
+                    guard let content = try? await store.content(for: item.id) else { continue }
+                    text = content.plainText.map {
+                        ContentNormalizer.canonicalText($0, kind: item.kind)
+                    }
+                }
+                if let entry = Self.entry(for: item, text: text) { entries.append(entry) }
+            }
         } catch {
             // A failed read is not an empty library: leave the index alone
             // instead of replacing it with nothing.
             return false
-        }
-        var seen = Set<UUID>()
-        let entries = items.compactMap { item -> SpotlightEntry? in
-            guard seen.insert(item.id).inserted else { return nil }
-            return Self.entry(for: item)
         }
         let set = Set(entries)
         guard let write = await landed.beginWrite(set) else { return true }

@@ -8,8 +8,8 @@ struct IOSIntentAuthenticationTests {
         "ClearSensitiveIntent", "SaveClipboardIntent", "ShowWidgetBoardIntent"
     ]
 
-    @Test("Every iOS intent asks to unlock unless it is listed as safe on a locked device")
-    func intentsRequireUnlock() throws {
+    @Test("Every iOS intent and entity asks to unlock unless it is listed as safe while locked")
+    func contentRequiresUnlock() throws {
         var unprotected: Set<String> = []
         for folder in ["Apps/GanchoiOS", "Apps/GanchoShared", "Apps/GanchoWidgets"] {
             let root = LocalizationTests.repoRoot.appendingPathComponent(folder)
@@ -19,7 +19,7 @@ struct IOSIntentAuthenticationTests {
                 let source = try String(contentsOf: url, encoding: .utf8)
                 for type in source.components(separatedBy: "\nstruct ").dropFirst() {
                     guard let header = type.split(separator: "{").first,
-                        header.contains(/: (\w+, )*\w*Intent\b/)
+                        header.contains(/: (\w+, )*\w*(Intent|AppEntity)\b/)
                     else { continue }
                     let body = type.components(separatedBy: "\n}").first ?? type
                     if !body.contains("= .requiresLocalDeviceAuthentication") {

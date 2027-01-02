@@ -75,13 +75,15 @@ private actor FakeCuratedStore: ClipReading, SnippetStoring {
     struct ReadFailure: Error {}
     var snippetItems: [ClipItem] = []
     var browse: [ClipItem] = []
+    private let texts: [UUID: String]
     private let failsSnippets: Bool
     private let failsBrowse: Bool
 
     init(
-        snippets: [ClipItem], browse: [ClipItem], failsSnippets: Bool = false,
-        failsBrowse: Bool = false
+        snippets: [ClipItem], browse: [ClipItem], texts: [UUID: String] = [:],
+        failsSnippets: Bool = false, failsBrowse: Bool = false
     ) {
+        self.texts = texts
         snippetItems = snippets
         self.browse = browse
         self.failsSnippets = failsSnippets
@@ -103,7 +105,7 @@ private actor FakeCuratedStore: ClipReading, SnippetStoring {
     func items(offset: Int, limit: Int) async throws -> [ClipItem] { [] }
     func items(ids: [UUID]) async throws -> [ClipItem] { [] }
     func item(id: UUID) async throws -> ClipItem? { nil }
-    func content(for id: UUID) async throws -> ClipContent? { nil }
+    func content(for id: UUID) async throws -> ClipContent? { texts[id].map(ClipContent.text) }
     func count() async throws -> Int { 0 }
     func thumbnailData(for id: UUID) async throws -> Data? { nil }
 
@@ -188,6 +190,23 @@ struct LibrarySpotlightServiceTests {
         #expect(!entry.title.contains("sk-live-gancho-4242424242"))
         #expect(!entry.summary.contains("sk-live-gancho-4242424242"))
         #expect(entry.summary.contains("[redacted]"))
+    }
+
+    @Test("A secret the preview cuts short is recognized in the full text")
+    func cutSecretsNeverReachTheDonation() async throws {
+        let lead = String(repeating: "a ", count: 50)
+        let token = lead + "ghp" + "_" + String(repeating: "fake", count: 10)
+        let pgp =
+            "-----BEGIN PGP PRIVATE KEY" + " BLOCK-----\n" + String(repeating: "fake", count: 50)
+        let clips = [token, pgp].map { clip(String($0.prefix(120)), title: "Note", pinned: true) }
+        let unreadable = clip(String(token.prefix(120)) + " ", title: "Gone", pinned: true)
+        let index = FakeIndex()
+        let store = FakeCuratedStore(
+            snippets: [], browse: clips + [unreadable],
+            texts: [clips[0].id: token, clips[1].id: pgp])
+        #expect(await LibrarySpotlightService(index: index).reconcile(store: store, enabled: true))
+        let entries = try #require(await index.replaced.first)
+        #expect(entries.map(\.summary) == [lead + "[redacted]", "[redacted]"])
     }
 
     @Test("Reconcile donates snippets plus the pinned browse prefix, de-duplicated")

@@ -19,63 +19,90 @@ public enum ModelInputSanitizer {
     /// Replaces every secret-shaped span with `[redacted]` (assignments keep
     /// their variable name so the surrounding text still reads). Idempotent.
     public static func sanitized(_ text: String) -> String {
-        var redaction = Redaction(text)
-        for rule in SensitiveDataDetector().detectionRules() where rule.category.isWholeSecret {
-            redaction.replace { reading in
-                rule.matches(reading).map { ($0.range, placeholder) }
-            }
-        }
-        for pattern in Self.spanPatterns {
-            redaction.replace { reading in
-                reading.matches(of: pattern).map { ($0.range, placeholder) }
-            }
-        }
-        redaction.replace { reading in
-            let full = NSRange(location: 0, length: reading.text.utf16.count)
-            return Self.assignmentPattern.matches(in: reading.text, range: full).map { match in
-                let valueStart = NSMaxRange(match.range(at: 1))
-                let value = NSRange(
-                    location: valueStart, length: NSMaxRange(match.range) - valueStart)
-                return (value, " \(placeholder)")
-            }
-        }
-        // Luhn-valid card numbers only: order numbers and phone-like runs survive.
-        redaction.replace { reading in
-            reading.cards(longest: true).map { ($0.range, placeholder) }
-        }
-        return redaction.text
+        redacted(text, upTo: text.utf16.count)
     }
 
-    /// Text being redacted, with its stripped reading kept in step.
-    private struct Redaction {
-        private(set) var text: String
-        private var readings: [JoiningScalars.Reading]
+    /// The first `length` characters, sanitized. Secrets are matched in the longer
+    /// text, since half of one that the cut splits matches no pattern.
+    public static func sanitizedPrefix(of text: String, length: Int) -> String {
+        let window = String(text.prefix(length + 4_096))
+        return redacted(window, upTo: window.prefix(length).utf16.count)
+    }
 
-        init(_ text: String) {
-            self.text = text
-            readings = JoiningScalars.readings(of: text)
+    private static func redacted(_ text: String, upTo end: Int) -> String {
+        let source = text as NSString
+        var output = ""
+        var position = 0
+        for range in secretRanges(in: text) where range.location < end {
+            output += source.substring(with: NSRange(position..<range.location)) + placeholder
+            position = NSMaxRange(range)
         }
+        if position < end { output += source.substring(with: NSRange(position..<end)) }
+        return output
+    }
 
-        /// Reads the stripped text first, so a raw match on the head of a split
-        /// secret never strands its tail, then the raw text.
-        mutating func replace(
-            _ edits: (JoiningScalars.Reading) -> [(range: NSRange, text: String)]
-        ) {
-            for stripped in [true, false] {
-                guard let reading = readings.first(where: { $0.isStripped == stripped }) else {
-                    continue
-                }
-                let edits = edits(reading)
-                guard !edits.isEmpty else { continue }
-                let output = NSMutableString(string: text)
-                // Back to front so earlier ranges stay valid.
-                for edit in edits.reversed() {
-                    output.replaceCharacters(in: reading.rawRange(for: edit.range), with: edit.text)
-                }
-                text = output as String
-                readings = JoiningScalars.readings(of: text)
+    /// Every rule reads the original text and overlapping matches are joined, so no
+    /// rule can break up a longer secret before another one sees it.
+    private static func secretRanges(in text: String) -> [NSRange] {
+        let detector = SensitiveDataDetector()
+        let vendorRules = detector.detectionRules().filter { $0.category.isWholeSecret }
+        let ranges = JoiningScalars.readings(of: text).flatMap { reading -> [NSRange] in
+            var found = vendorRules.flatMap { $0.matches(reading).map(\.range) }
+            found += SensitiveDataDetector.credentialURLs(in: reading).map(\.range)
+            let named =
+                detector.authorizationSecretMatches(in: reading)
+                + detector.contextPasswordMatches(in: reading.text)
+            found += named.map { valueRange(of: $0, in: reading.text) }
+            found += spanPatterns.flatMap { reading.matches(of: $0).map(\.range) }
+            found += assignedValueRanges(in: reading.text)
+            // Luhn-valid card numbers only: order numbers and phone-like runs survive.
+            found += reading.cards(longest: true).map(\.range)
+            return found.map(reading.rawRange)
+        }
+        return ranges.sorted { $0.location < $1.location }.reduce(into: []) { joined, range in
+            if let last = joined.last, range.location <= NSMaxRange(last) {
+                joined[joined.count - 1] = NSUnionRange(last, range)
+            } else {
+                joined.append(range)
             }
         }
+    }
+
+    /// The value sits at the end of a named match, so the header or name before it stays.
+    private static func valueRange(of span: MatchedSpan, in text: String) -> NSRange {
+        let value = (text as NSString).range(
+            of: span.value, options: [.literal, .backwards], range: span.range)
+        return value.length > 0 ? value : span.range
+    }
+
+    private static func assignedValueRanges(in text: String) -> [NSRange] {
+        let source = text as NSString
+        let full = NSRange(location: 0, length: source.length)
+        return assignmentPattern.matches(in: text, range: full).compactMap { match in
+            let opening = match.range(at: 1)
+            guard opening.location != NSNotFound else { return match.range(at: 2) }
+            let value = quotedValue(after: opening, in: source)
+            return value.length >= 8 ? value : nil
+        }
+    }
+
+    /// Up to the closing quote, or to the end of the line when there is none. Scanned by
+    /// hand: a regex that skips escapes runs out of stack on a long value and finds nothing.
+    private static func quotedValue(after opening: NSRange, in source: NSString) -> NSRange {
+        let (backslash, newline): (unichar, unichar) = (0x5C, 0x0A)
+        let start = NSMaxRange(opening)
+        let quote = source.character(at: start - 1)
+        var end = start
+        while end < source.length, source.character(at: end) != newline {
+            let character = source.character(at: end)
+            if character == quote { break }
+            if character == backslash, end + 1 < source.length {
+                if opening.length == 2, source.character(at: end + 1) == quote { break }
+                end += 1
+            }
+            end += 1
+        }
+        return NSRange(start..<end)
     }
 
     // MARK: - Patterns
@@ -84,9 +111,9 @@ public enum ModelInputSanitizer {
     /// bearer credentials, and shorter tokens than the detector accepts. Compiled once;
     /// a pattern that fails to compile is a programmer error caught by the unit tests.
     private static let spanPatterns: [TokenPattern] = [
-        // PEM and PGP private key blocks (multi-line).
+        // PEM and PGP private key blocks (multi-line), to the end of the text when cut short.
         "-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----[\\s\\S]*?"
-            + "-----END [A-Z ]*PRIVATE KEY(?: BLOCK)?-----",
+            + "(?:-----END [A-Z ]*PRIVATE KEY(?: BLOCK)?-----|\\z)",
         // Short vendor-prefixed tokens (OpenAI-style sk-/pk-/rk-, GitHub, Slack).
         "\\b(?:sk|pk|rk)-[A-Za-z0-9_-]{8,}\\b",
         "\\bghp_[A-Za-z0-9]{20,}\\b",
@@ -98,16 +125,22 @@ public enum ModelInputSanitizer {
         "\\b(?i:bearer)\\s+[A-Za-z0-9._~+/=-]{16,}"
     ].map { TokenPattern($0) }
 
-    /// `API_KEY=…` / `password: …` assignments — the VALUE is redacted, the
-    /// name survives so the sentence still reads. Compound names follow
-    /// `SecretNamePattern`, so `keyword:`, `monkey:`, and `NOPASSWD:` never match.
+    /// `API_KEY=…`, `password: …`, `{"api_key": "…"}`: up to the opening quote (group 1), or
+    /// with the unquoted value (group 2). Only the VALUE is redacted, so the sentence still
+    /// reads. Compound names follow `SecretNamePattern`, so `keyword:`, `monkey:`, and
+    /// `NOPASSWD:` never match.
     private static let assignmentPattern: NSRegularExpression = {
+        let quote = #"\\?["']"#
+        // The detector reads the last three names, except where a quote closes them. A bare
+        // `key` before a quoted value is an ordinary field, not a secret.
         let name =
-            SecretNamePattern.compoundPrefix + "(?:api[_-]?key|secret|token|password|passwd)"
-            + "|[A-Za-z0-9_-]+[_-]key|key"
+            SecretNamePattern.compoundPrefix + "(?:api[_-]?key|secret|token|password|passwd"
+            + "|(?:pwd|passphrase|contrase[ñn]a)(?=\(quote)))"
+            + #"|[A-Za-z0-9_-]+[_-]key|key(?!s?(?:\#(quote))?\s*[=:]\s*\#(quote))"#
+        let value = #"(?:(\#(quote))|([^\s"']{8,}))"#
         // swiftlint:disable:next force_try
         return try! NSRegularExpression(
-            pattern: "(?i)\\b((?:\(name))s?\\b\\s*[=:])\\s*[^\\s\"']{8,}")
+            pattern: #"(?i)\b(?:\#(name))s?\b(?:\#(quote))?\s*[=:]\s*\#(value)"#)
     }()
 }
 
@@ -120,7 +153,8 @@ extension SensitiveDataDetector.Category {
             .slackToken, .slackWebhookURL, .discordWebhookURL, .googleAPIKey, .openAIKey,
             .npmToken, .azureConnectionString:
             true
-        // A header line, an assignment or a loose guess: the sanitizer has its own rules.
+        // A header line, or a match that holds more than the secret: `secretRanges` reads
+        // those on its own. A guess from one word's shape would redact ordinary titles.
         case .pemPrivateKey, .pgpPrivateKey, .gcpServiceAccount, .awsSecretKey,
             .authorizationHeader, .creditCard, .probablePassword:
             false

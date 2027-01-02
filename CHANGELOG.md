@@ -81,8 +81,9 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
   Sensitive Clips still does.
 - **More secrets hidden from on-device AI and Spotlight** (macOS, iOS): Stripe,
   GitHub, GitLab, Hugging Face, Google, npm and Azure keys, Slack and Discord
-  webhooks, temporary AWS keys and PGP private keys inside an ordinary clip are now
-  redacted. Ask never uses a JWT or card number as a source, and protected clips
+  webhooks, temporary AWS keys, PGP private keys, quoted passwords and keys,
+  `Authorization` headers and logins inside URLs are now redacted in an ordinary
+  clip, and in Spotlight also when its preview cuts one short. Ask never uses a JWT or card number as a source, and protected clips
   that match a question no longer crowd out the one that answers it. Board
   suggestions skip JWTs and card numbers too.
 - **Selections sent from VS Code stay out of the process list**: the extension

@@ -154,6 +154,8 @@ struct AskClipboardIntent: AppIntent {
 /// raw clipboard history to Spotlight.
 struct ClipEntity: AppEntity, Identifiable {
     static let typeDisplayRepresentation: TypeDisplayRepresentation = "Clip"
+    /// Siri and Shortcuts can list clips before an intent runs. iOS reads this from 27.3 on.
+    static let authenticationPolicy: IntentAuthenticationPolicy = .requiresLocalDeviceAuthentication
     static let defaultQuery = ClipEntityQuery()
 
     let id: UUID

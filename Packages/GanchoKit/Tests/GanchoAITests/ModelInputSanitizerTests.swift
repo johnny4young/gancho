@@ -274,4 +274,98 @@ struct ModelInputSanitizerTests {
             ModelInputSanitizer.sanitized(text)
                 == "note\n\(ModelInputSanitizer.placeholder)\nend")
     }
+
+    @Test("A vendor token inside a longer secret never leaves the rest of it visible")
+    func compositeSecrets() {
+        let tail = ".TAILTAILTAIL"
+        for parts in Self.vendorSecretParts.prefix(8) {
+            let out = ModelInputSanitizer.sanitized("Bearer " + parts.joined() + tail)
+            #expect(out == ModelInputSanitizer.placeholder)
+        }
+        let jwt = "eyJ" + "hbGciOiJub25lIn0." + "npm" + "_" + Self.alnum36 + ".signature"
+        #expect(ModelInputSanitizer.sanitized(jwt) == ModelInputSanitizer.placeholder)
+        let named = "glpat" + "-Ab3dEf6hIj9kLm2nOp5q_key=fake-value-1234"
+        #expect(!ModelInputSanitizer.sanitized(named).contains("fake-value"))
+    }
+
+    @Test("A private key block cut before its end line is redacted to the end")
+    func cutKeyBlocks() {
+        for kind in ["RSA PRIVATE KEY", "PGP PRIVATE KEY BLOCK"] {
+            let text = "note\n-----BEGIN " + kind + "-----\nfakebody\nfakebody"
+            #expect(ModelInputSanitizer.sanitized(text) == "note\n[redacted]")
+        }
+    }
+
+    @Test(
+        "Quoted values are redacted up to their closing quote",
+        arguments: [
+            (
+                #"API_KEY="correct-horse battery-staple" # rotate"#,
+                #"API_KEY="[redacted]" # rotate"#
+            ),
+            (#"{"api_key": "correct-horse", "id": 7}"#, #"{"api_key": "[redacted]", "id": 7}"#),
+            (#"{"password":"correct\"horse-staple"}"#, #"{"password":"[redacted]"}"#),
+            (#"{\"token\": \"correct-horse\"}"#, #"{\"token\": \"[redacted]\"}"#),
+            ("token: 'correct-horse-staple'", "token: '[redacted]'"),
+            (#"{"passphrase": "correct-horse"}"#, #"{"passphrase": "[redacted]"}"#),
+            (#"aws_secret_access_key = "fakefakefake""#, #"aws_secret_access_key = "[redacted]""#),
+            (#"API_KEY="correct-horse-sta"#, #"API_KEY="[redacted]"#)
+        ])
+    func quotedAssignments(text: String, expected: String) {
+        #expect(ModelInputSanitizer.sanitized(text) == expected)
+        #expect(ModelInputSanitizer.sanitized(expected) == expected)
+    }
+
+    @Test(
+        "Headers, password words and logins in URLs are redacted as the detector reads them",
+        arguments: [
+            ("Authorization: Basic ZmFrZTpmYWtl", "Authorization: Basic [redacted]"),
+            ("Authorization: Token fake12345", "Authorization: Token [redacted]"),
+            ("pwd=correct-horse-staple", "pwd=[redacted]"),
+            ("passphrase: correct-horse-staple", "passphrase: [redacted]"),
+            ("contraseña: caballo-correcto", "contraseña: [redacted]"),
+            ("open postgres://fake:p%40ss-word@db.example/app now", "open [redacted] now"),
+            ("git clone https://fake:correct-horse@example.com/a.git", "git clone [redacted]")
+        ])
+    func detectorCredentials(text: String, expected: String) {
+        #expect(ModelInputSanitizer.sanitized(text) == expected)
+        #expect(ModelInputSanitizer.sanitized(expected) == expected)
+    }
+
+    @Test(
+        "Text that only resembles a credential survives",
+        arguments: [
+            "PWD=/Users/fake/projects/gancho",
+            "pwd: ${DB_PASSWORD}",
+            "Basic authentication is on, the token expires soon",
+            "https://example.com:8080/a?next=b#me",
+            "git@example.com:fake/repo.git",
+            #"{"key": "Open the settings window", "name": "Settings"}"#,
+            #"{"token": "short", "keyword": "analytics dashboard"}"#,
+            "Release_Notes-V2.1-Final",
+            "he said \"the secret is out\" and left"
+        ])
+    func lookAlikes(text: String) {
+        #expect(ModelInputSanitizer.sanitized(text) == text)
+    }
+
+    @Test("A prefix is checked against the longer text, and only the prefix is returned")
+    func prefixOfLongerText() {
+        let token = "ghp" + "_" + Self.alnum36
+        let lead = String(repeating: "a ", count: 50)
+        let text = lead + token + " and the rest"
+        #expect(
+            ModelInputSanitizer.sanitizedPrefix(of: text, length: 110) == lead + "[redacted]")
+        #expect(ModelInputSanitizer.sanitizedPrefix(of: text, length: 100) == lead)
+        #expect(ModelInputSanitizer.sanitizedPrefix(of: "short 👨‍👩‍👧‍👦", length: 7) == "short 👨‍👩‍👧‍👦")
+    }
+
+    @Test("A very long unterminated block or quote is still redacted")
+    func longUnterminatedSecrets() {
+        let body = String(repeating: #"fake\n"#, count: 40_000)
+        #expect(
+            ModelInputSanitizer.sanitized("-----BEGIN " + "PRIVATE KEY-----\n" + body)
+                == ModelInputSanitizer.placeholder)
+        #expect(!ModelInputSanitizer.sanitized("token: \"" + body).contains("fake"))
+    }
 }
