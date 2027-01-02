@@ -255,6 +255,8 @@ final class IOSAppModel {
                 await self.refreshBoards()
                 await self.search()
                 self.reloadWidgets()
+                // Another device may have deleted a snippet or a pin.
+                self.refreshSpotlight()
             }
         }
         syncController.onIdle = { [weak self] in
@@ -1275,24 +1277,27 @@ final class IOSAppModel {
     /// Re-donates the curated Library to Spotlight (or wipes the domain when
     /// the toggle is off). Fire-and-forget at utility priority — a reconcile
     /// recomputes the whole small curated set, so it never needs to know WHAT
-    /// changed and never rides a user interaction's critical path. Updates run in
-    /// order: an older one landing last would restore titles just removed.
-    func refreshSpotlight() {
-        guard let full else { return }
-        let enabled = spotlightIndexing
-        spotlightUpdates.enqueue(priority: .utility) { [diagnostics] in
-            let landed = await LibrarySpotlightService(index: CoreSpotlightIndexer())
-                .reconcile(store: full, enabled: enabled)
-            if !landed {
-                diagnostics.record(
+    /// changed and never rides a user interaction's critical path.
+    func refreshSpotlight() { spotlightCoordinator.requestReconcile() }
+
+    /// Reads the store and the toggle when a pass runs, not when it was asked for.
+    private func makeSpotlightCoordinator() -> SpotlightCoordinator {
+        SpotlightCoordinator(
+            coalescer: SpotlightCoordinator.defaultCoalescer,
+            reconcile: { [weak self] in
+                guard let self, let full else { return nil }
+                return await LibrarySpotlightService(index: CoreSpotlightIndexer())
+                    .reconcile(store: full, enabled: spotlightIndexing)
+            },
+            onFailure: { [weak self] in
+                self?.diagnostics.record(
                     String(localized: "Spotlight"),
                     String(localized: "Couldn’t update the Spotlight index."))
-            }
-        }
+            })
     }
 
     /// The background path waits for the newest update before the store suspends.
-    func waitForSpotlight() async { await spotlightUpdates.drainUnlessCancelled() }
+    func waitForSpotlight() async { await spotlightCoordinator.waitUnlessCancelled() }
 
     private let source = IntentionalPasteboardSource()
     private let inboxDrainer = SharedInboxDrainer()
@@ -1301,7 +1306,7 @@ final class IOSAppModel {
     /// Deletes inside their undo window: still stored, held out of the lists.
     private let deletions = DeletionCoordinator(
         grace: IOSAppModel.undoWindow(), journal: PendingDeletionJournal(defaults: .standard))
-    @ObservationIgnored private let spotlightUpdates = OrderedWrites()
+    @ObservationIgnored private lazy var spotlightCoordinator = makeSpotlightCoordinator()
     private let secretDemotionController = ClipSecretDemotionController()
     private let ingestionCoordinator = ClipIngestionCoordinator()
     private let enrichmentScheduler = EnrichmentScheduler()
@@ -1463,6 +1468,7 @@ final class IOSAppModel {
         await refreshBoards()
         await search()
         reloadWidgets()
+        refreshSpotlight()
         syncController.syncNow()
     }
 

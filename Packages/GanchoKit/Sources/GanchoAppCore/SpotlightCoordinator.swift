@@ -14,6 +14,10 @@ import Foundation
 /// `LibrarySpotlightService`; tests wire a counter. The reconcile is always a
 /// full recompute-and-replace, so the coordinator never needs to know WHAT
 /// changed — only that something relevant did.
+///
+/// At most one reconcile runs and one waits, so the newest state lands last and
+/// a burst costs one extra pass. A pass the index never answers stops holding
+/// the next one after `passLimit`; if it lands late, another pass follows it.
 @MainActor
 public final class SpotlightCoordinator {
     /// The reconcile outcome the shell reports back: `nil` when there is no
@@ -26,19 +30,25 @@ public final class SpotlightCoordinator {
     private let reconcile: @MainActor () async -> ReconcileResult
     private let onFailure: @MainActor () -> Void
     private var task: Task<Void, Never>?
+    private let passLimit: Duration
+    private var worker: Task<Void, Never>?
+    private var needsPass = false
+    private var passesStarted = 0
+    private var passesAbandoned = 0
 
-    /// No defaulted parameters on purpose: a `@MainActor` initializer cannot
-    /// carry default-argument expressions without an isolation clash, so both
-    /// call sites (the shell and the tests) pass the coalescer and failure sink
-    /// explicitly. `SpotlightCoordinator.defaultCoalescer` is the shared one.
+    /// No defaulted closures on purpose: a `@MainActor` initializer cannot
+    /// carry them without an isolation clash, so the shells and the tests pass
+    /// the coalescer and failure sink explicitly. `SpotlightCoordinator.defaultCoalescer` is the shared one.
     public init(
         coalescer: StoreChangeCoalescer,
         reconcile: @escaping @MainActor () async -> ReconcileResult,
-        onFailure: @escaping @MainActor () -> Void
+        onFailure: @escaping @MainActor () -> Void,
+        passLimit: Duration = .seconds(10)
     ) {
         self.coalescer = coalescer
         self.reconcile = reconcile
         self.onFailure = onFailure
+        self.passLimit = passLimit
     }
 
     /// The production debounce window — shared so the shell and tests that want
@@ -62,9 +72,7 @@ public final class SpotlightCoordinator {
 
     /// Subscribe to the bus and reconcile once per relevant debounced burst.
     /// Runs at utility priority off every interaction path; a 50-clip batch
-    /// delete collapses (via the coalescer) into a single reconcile. Awaiting
-    /// the reconcile in the loop also serializes them, so two bursts can never
-    /// race overlapping index writes.
+    /// delete collapses (via the coalescer) into a single reconcile.
     /// Returns the owned task so a caller can await its termination after stop
     /// or replacement; callers that only start observation can ignore it.
     @discardableResult
@@ -83,13 +91,59 @@ public final class SpotlightCoordinator {
         return subscription
     }
 
-    /// Run the reconcile once for the current state and route a failure to the
-    /// shell. The launch maintenance task calls this directly (after the
-    /// backfill and embedding refresh) so the launch and bus-driven paths
-    /// share ONE reconcile worker instead of the two copies they were before.
+    /// Asks for a pass over the current state. One asked for while another runs
+    /// starts after it and reads the state then.
+    public func requestReconcile() {
+        needsPass = true
+        guard worker == nil else { return }
+        worker = Task(priority: .utility) {
+            while needsPass {
+                needsPass = false
+                await runPass()
+            }
+            worker = nil
+        }
+    }
+
+    /// Asks for a pass and waits for it. The launch maintenance and the bus both
+    /// come through here, so their index writes never overlap.
     public func reconcileNow() async {
-        guard let landed = await reconcile() else { return }  // no store yet
-        if !landed { onFailure() }
+        requestReconcile()
+        await worker?.value
+    }
+
+    /// Waits for the passes asked for so far, or until the caller is cancelled.
+    public func waitUnlessCancelled() async {
+        await worker?.valueUnlessCancelled()
+    }
+
+    private func runPass() async {
+        passesStarted += 1
+        let number = passesStarted
+        var isSettled = false
+        let pass = Task(priority: .utility) {
+            let landed = await reconcile()
+            guard !isSettled else {
+                // Abandoned: its late write may have undone a newer pass.
+                if passesStarted > number { requestReconcile() }
+                return
+            }
+            isSettled = true
+            if landed == false { onFailure() }  // nil: no store yet
+        }
+        let wait = Task { await pass.valueUnlessCancelled() }
+        // Longer after each abandoned pass, so an index that is only slow catches up.
+        let limit = passLimit * (1 + passesAbandoned)
+        let timer = Task {
+            try? await Task.sleep(for: limit)
+            wait.cancel()
+        }
+        await wait.value
+        timer.cancel()
+        guard !isSettled else { return }
+        isSettled = true
+        passesAbandoned += 1
+        onFailure()
     }
 
     /// Stop reacting to the bus (the shell tears the coordinator down). Safe to
