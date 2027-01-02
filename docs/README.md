@@ -24,6 +24,7 @@ pages here go deeper, one topic each.
 | [Multimodal retrieval evaluation](MULTIMODAL-EVALUATION.md) | How image search quality is measured |
 | [On-device translation](TRANSLATION.md) | Which engine translates, and when none can |
 | [Copy text from the screen](SCREEN-OCR.md) | The on-demand screen OCR flow |
+| [Keyboard shortcuts and gestures](SHORTCUTS.md) | Every shipped macOS and iPadOS shortcut, plus shelf gestures |
 | [Snippet draft recovery](SNIPPETS.md) | What happens to an unsaved snippet edit |
 
 ## Storage and sync internals
@@ -46,4 +47,5 @@ pages here go deeper, one topic each.
 | [Entitlement verification](ENTITLEMENT-VERIFICATION.md) | Checking entitlement-dependent behavior without a device |
 | [Search outcome testing](testing/search-outcomes.md) | The local search-quality fixtures |
 | [Releasing](RELEASING.md) | The release runbook |
+| [Vulnerability response runbook](runbooks/vulnerability-report.md) | How security reports are triaged, fixed, reported and disclosed |
 | [Release notes](releases/) and [announcements](release-announcements.md) | What shipped, per version |

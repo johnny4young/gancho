@@ -289,11 +289,13 @@ public final class GRDBClipboardStore: ClipboardStore, ClipImporting {
     // MARK: - Search (FTS5)
 
     /// Full-text search. Exact/fuzzy run on FTS5 (sanitized MATCH, ranked by
-    /// BM25); regex scans the text columns with `NSRegularExpression`.
+    /// BM25), and a fuzzy page with room left adds mid-word matches after them;
+    /// regex scans the text columns with `NSRegularExpression`.
     /// Filters (kind / source app / date) apply to every mode.
     public func search(_ query: ClipSearchQuery, limit: Int = 50) async throws -> [ClipItem] {
         // Contradictory field limits leave nothing to match, not everything.
         if query.metadataOnly, query.bodyOnly { return [] }
+        if query.wordMatching == .inside, !query.searchesInsideWords { return [] }
         if query.mode == .regex {
             return try await regexSearch(query, limit: limit)
         }
@@ -311,8 +313,14 @@ public final class GRDBClipboardStore: ClipboardStore, ClipImporting {
             Self.appendFilters(for: query, to: &sql, arguments: &arguments)
             sql += " ORDER BY bm25(clip_fts) LIMIT ?"
             arguments.append(limit)
-            return try ClipRow.fetchAll(db, sql: sql, arguments: StatementArguments(arguments))
-                .map(\.item)
+            let hits =
+                query.wordMatching == .inside
+                ? []
+                : try ClipRow.fetchAll(db, sql: sql, arguments: StatementArguments(arguments))
+                    .map(\.item)
+            return try hits
+                + Self.substringMatches(
+                    query, excluding: match, limit: limit - hits.count, in: db)
         }
     }
 
@@ -374,15 +382,18 @@ public final class GRDBClipboardStore: ClipboardStore, ClipImporting {
         return try await writer.write { db in try Self.insert(row, in: db).item }
     }
 
-    static func insert(_ row: ClipRow, in db: Database) throws -> ClipRow {
-        // Keep the original contentHash + sourceDeviceName dedupe contract,
-        // including strict NULL equality and unarchiving on a genuine recopy.
-        if var existing =
-            try ClipRow
+    /// The row an insert merges into: the contentHash + sourceDeviceName dedupe
+    /// contract, including strict NULL equality.
+    static func duplicate(of row: ClipRow, in db: Database) throws -> ClipRow? {
+        try ClipRow
             .filter(Column("contentHash") == row.contentHash)
             .filter(Column("sourceDeviceName") == row.sourceDeviceName)
             .fetchOne(db)
-        {
+    }
+
+    static func insert(_ row: ClipRow, in db: Database) throws -> ClipRow {
+        // Unarchives on a genuine recopy.
+        if var existing = try duplicate(of: row, in: db) {
             let now = Date()
             existing.lastUsedAt = now
             existing.updatedAt = now

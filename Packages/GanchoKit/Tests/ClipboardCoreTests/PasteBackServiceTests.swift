@@ -98,16 +98,21 @@
         writer: SpyWriter, poster: SpyPoster, trusted: Bool, keyCode: CGKeyCode = 9,
         concealedLifetime: Duration = PasteBackService.defaultConcealedLifetime,
         conceals: @escaping @Sendable (String) -> Bool = { _ in false },
-        onSecret: @escaping @MainActor (Bool) -> Void = { _ in }
+        onSecret: @escaping @MainActor (Bool) -> Void = { _ in },
+        sleep: @escaping @MainActor (Duration) async -> Void = { _ in await Task.yield() },
+        clearSleep: @escaping @MainActor (Duration) async -> Void = {
+            try? await Task.sleep(for: $0)
+        }
     ) -> PasteBackService {
         PasteBackService(
             copier: SecretAwareCopier(
-                writer: writer, concealedLifetime: concealedLifetime,
+                writer: writer, concealedLifetime: concealedLifetime, sleep: clearSleep,
                 conceals: { conceals }, onSecret: onSecret),
             poster: poster,
             keyCodeForV: { keyCode },
             isAccessibilityTrusted: { trusted },
-            concealedLifetime: concealedLifetime)
+            concealedLifetime: concealedLifetime,
+            sleep: sleep)
     }
 
     @Suite("PasteBackService — synthetic ⌘V")
@@ -284,9 +289,9 @@
         func concealedPasteWithRestore() async {
             let writer = SpyWriter()
             writer.current = "what was there before"
+            // A scheduled clear fires at once, ahead of the restore queued after it.
             let service = makeService(
-                writer: writer, poster: SpyPoster(), trusted: true,
-                concealedLifetime: .milliseconds(10))
+                writer: writer, poster: SpyPoster(), trusted: true, clearSleep: { _ in })
 
             service.paste(.text("s3cr3t"), restorePrevious: true, concealed: true)
             for _ in 0..<200 where writer.writes.count < 2 {
@@ -320,13 +325,19 @@
         func restorePreviousDoesNotOverwriteConcurrentCopy() async {
             let writer = SpyWriter()
             writer.current = "what was there before"
-            let poster = SpyPoster()
-            let service = makeService(writer: writer, poster: poster, trusted: true)
+            var slept: [Duration] = []
+            let service = makeService(
+                writer: writer, poster: SpyPoster(), trusted: true,
+                sleep: {
+                    slept.append($0)
+                    writer.simulateExternalCopy()
+                })
 
             service.paste(.text("new content"), restorePrevious: true)
-            writer.simulateExternalCopy()
+            // The restore runs in the same main-actor turn as the injected sleep.
+            for _ in 0..<1_000 where slept.isEmpty { await Task.yield() }
 
-            try? await Task.sleep(for: .milliseconds(400))
+            #expect(slept == [PasteBackService.readingTime])
             #expect(writer.writes.map(\.content) == [.text("new content")])
         }
 

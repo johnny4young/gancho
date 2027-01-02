@@ -130,7 +130,9 @@ struct NotSecretSelectionSheet: View {
                     isSelected
                         ? GanchoTokens.Palette.ink2.opacity(0.45)
                         : GanchoTokens.Palette.hairline,
-                    lineWidth: GanchoTokens.Stroke.hairline))
+                    lineWidth: GanchoTokens.Stroke.hairline)
+            )
+            .contentShape(shape)
         }
         .buttonStyle(.plain)
         .disabled(isDisabled)

@@ -82,6 +82,28 @@ struct StaleKeyBlobReuseTests {
         #expect(!BlobStore(directory: dir).isSealedUnderAnotherKey(hash: hash))
     }
 
+    @Test("A file holding other bytes is replaced, thumbnail included", arguments: [true, false])
+    func otherContentIsReplaced(isKeyed: Bool) throws {
+        let dir = tempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let key = isKeyed ? try freshKeyData() : nil
+        let store = BlobStore(directory: dir, encryptionKeyData: key)
+        // Readable by this store, so only the bytes give it away.
+        let onDisk = { (data: Data) in
+            try key.map { try SealedEnvelope.seal(data, key: $0) } ?? data
+        }
+        let hash = try store.write(tinyPNG)
+        let otherThumbnail = Data("other thumbnail".utf8)
+        try onDisk(Data("other content".utf8)).write(to: dir.appendingPathComponent(hash))
+        try onDisk(otherThumbnail).write(to: dir.appendingPathComponent("thumbnails/\(hash).png"))
+
+        try store.write(tinyPNG)
+
+        #expect(try store.read(hash: hash) == tinyPNG)
+        let thumbnail = try #require(try store.thumbnailData(for: hash))
+        #expect(thumbnail != otherThumbnail)
+    }
+
     #if SQLITE_HAS_CODEC
         private static let content = ClipContent.binary(
             data: payload, typeIdentifier: "public.data")

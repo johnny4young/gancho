@@ -103,10 +103,24 @@ extension ClipPeek {
         .accessibilityIdentifier("transform-button")
     }
 
+    /// An inline editor or the action panel takes the keys, not the dock behind it.
+    var yieldsKeys: Bool { isInlineEditing || showsActionPanel }
+
+    /// Stays mounted: an observer inside the closing panel would shut a quick reopen.
+    var actionPanelHost: some View {
+        ZStack { actionPanelLayer }
+            .animation(peekContentAnimation, value: showsActionPanel)
+            // esc in the search field closes the panel from outside.
+            .onChange(of: actionPanelIsOpen) { _, open in
+                if !open, showsActionPanel { closeActionPanel() }
+            }
+    }
+
     /// The action panel, anchored to the peek's top-trailing corner; a click beside it closes it.
     @ViewBuilder var actionPanelLayer: some View {
         if showsActionPanel {
             let actions = dockActions
+            let opening = actionPanelOpenCount
             PanelModalLayer(
                 backdrop: .soft, alignment: .topTrailing, onDismiss: { closeActionPanel() },
                 card: {
@@ -117,8 +131,20 @@ extension ClipPeek {
                         symbol: { transformSymbol($0, dock: actions) },
                         key: { rowKey($0, dock: actions) }, footnote: panelFootnote,
                         isEnabled: canRun,
+                        isOpen: { showsActionPanel && actionPanelOpenCount == opening },
+                        onFilterSettled: { hasKeyboard in
+                            settledActionPanel = opening
+                            if !hasKeyboard, focus.wrappedValue != nil {
+                                closeActionPanel(restoringFocus: false)
+                            }
+                        },
                         onSelect: { runTransformRow($0, dock: actions) },
-                        onClose: { closeActionPanel() }
+                        onClose: { closeActionPanel() },
+                        onClickOutside: {
+                            // Never the peek it came from: its keys paste and delete.
+                            actionPanelReturnFocus = defaultFocus
+                            closeActionPanel()
+                        }
                     )
                     .padding(.vertical, 10)
                     .padding(.horizontal, 14)

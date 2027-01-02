@@ -69,6 +69,12 @@ struct CIJobTriggerTests {
             #expect(
                 !content.contains("xcode-spm-${{ runner.os }}-${{ runner.environment }}-"),
                 "\(file) fragments Xcode package cache keys by runner.environment")
+            // SwiftPM records absolute artifact paths, and runner kinds check out elsewhere.
+            for line in content.split(separator: "\n") where line.contains("xcode-spm-${{") {
+                #expect(
+                    line.contains("xcode-spm-${{ runner.os }}-${{ github.workspace }}-"),
+                    "\(file) shares a package cache across workspace paths")
+            }
         }
     }
 

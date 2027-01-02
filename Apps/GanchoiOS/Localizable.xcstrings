@@ -703,6 +703,46 @@
         }
       }
     },
+    "Removed %lld sensitive clips. Some shared items couldn’t be checked. Open Gancho to review them.": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Removed %lld sensitive clip. Some shared items couldn’t be checked. Open Gancho to review them."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Removed %lld sensitive clips. Some shared items couldn’t be checked. Open Gancho to review them."
+                }
+              }
+            }
+          }
+        },
+        "es": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Se borró %lld clip sensible. No se pudieron revisar algunos elementos compartidos. Abre Gancho para verlos."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Se borraron %lld clips sensibles. No se pudieron revisar algunos elementos compartidos. Abre Gancho para verlos."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "Puts the most recent URL from your history back on the clipboard.": {
       "localizations": {
         "es": {
@@ -3016,16 +3056,6 @@
         }
       }
     },
-    "See Gancho Pro": {
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ver Gancho Pro"
-          }
-        }
-      }
-    },
     "Restore purchase": {
       "localizations": {
         "es": {
@@ -3036,22 +3066,82 @@
         }
       }
     },
-    "Gancho Pro is a one-time purchase, available at gancho.app. Free stays free, forever.": {
+    "Upgrade — %@": {
       "localizations": {
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Gancho Pro es una compra única, disponible en gancho.app. Lo gratis sigue gratis, para siempre."
+            "value": "Mejorar — %@"
           }
         }
       }
     },
-    "No purchase to restore on this Apple ID. Pro is sold at gancho.app.": {
+    "In-app purchases are unavailable on this device.": {
       "localizations": {
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "No hay compras que restaurar en este Apple ID. Pro se vende en gancho.app."
+            "value": "Las compras dentro de la app no están disponibles en este dispositivo."
+          }
+        }
+      }
+    },
+    "Your purchase is waiting for approval.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tu compra está esperando aprobación."
+          }
+        }
+      }
+    },
+    "Couldn’t complete the purchase.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo completar la compra."
+          }
+        }
+      }
+    },
+    "Couldn’t restore purchases.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudieron restaurar las compras."
+          }
+        }
+      }
+    },
+    "Gancho Pro is a one-time purchase. Free stays free, forever.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gancho Pro es una compra única. Lo gratis sigue gratis, para siempre."
+          }
+        }
+      }
+    },
+    "No purchase to restore on this Apple ID.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No hay compras que restaurar en este Apple ID."
+          }
+        }
+      }
+    },
+    "Encrypted iCloud sync": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sincronización con iCloud cifrada"
           }
         }
       }

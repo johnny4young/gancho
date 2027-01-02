@@ -286,7 +286,8 @@ struct PanelView: View {
             Button("") { handleEscape() }
                 .keyboardShortcut(.cancelAction)
                 .disabled(
-                    focus == .peek || peekIsEditingInline || showBoardPicker || showFilterPopover
+                    focus == .peek || (peekIsEditingInline && !peekActionPanelIsOpen)
+                        || showBoardPicker || showFilterPopover
                         || presentedSheet != nil || boardSheet != nil
                         || boardPendingDeletion != nil
                 )
@@ -324,10 +325,20 @@ struct PanelView: View {
                 filterPopoverReturnFocus = .search
                 if focus == .peek { focus = .search }
             }
+            .onChange(of: showShortcuts) { _, shown in
+                if shown {
+                    focus = nil
+                } else if model.panel.isVisible, !showFilterPopover,
+                    !model.isSyncOptInPromptPresented
+                {
+                    focus = .search
+                }
+            }
             .onChange(of: model.isSyncOptInPromptPresented) { _, presented in
                 if presented {
                     focus = nil
                     showFilterPopover = false
+                    showShortcuts = false
                 } else if model.panel.isVisible, !showBoardPicker, !showFilterPopover,
                     !peekIsEditingInline
                 {
@@ -465,14 +476,24 @@ struct PanelView: View {
             .onReceive(NotificationCenter.default.publisher(for: .ganchoToggleShortcuts)) {
                 notification in
                 guard let window = notification.object as? NSWindow,
-                    model.panel.isPanelWindow(window), model.panel.isVisible,
-                    !peekIsEditingInline, !showBoardPicker, !showFilterPopover,
+                    model.panel.isPanelWindow(window), model.panel.isVisible
+                else { return }
+                // ⌘/ toggles; a menu entry only shows.
+                let toggle =
+                    notification.userInfo?[KeyPanel.toggleRequestKey] as? ShortcutsToggleRequest
+                // esc would reach the edit behind the card and cancel it.
+                if toggle == nil, peekIsEditingInline, !peekActionPanelIsOpen {
+                    model.toasts.show(
+                        GanchoToast(
+                            message: "Save or cancel your edit to see the shortcuts.",
+                            style: .warning))
+                }
+                guard !peekIsEditingInline, !showBoardPicker, !showFilterPopover,
                     !model.isSyncOptInPromptPresented,
                     presentedSheet == nil, boardSheet == nil, boardPendingDeletion == nil
                 else { return }
-                toggleKeyboardShortcuts()
-                (notification.userInfo?[KeyPanel.toggleRequestKey] as? ShortcutsToggleRequest)?
-                    .handled = true
+                if toggle != nil || !showShortcuts { toggleKeyboardShortcuts() }
+                toggle?.handled = true
             }
             .onReceive(NotificationCenter.default.publisher(for: .ganchoZoomTextSize)) {
                 notification in
@@ -809,12 +830,16 @@ struct PanelView: View {
 
     private var isNarrowed: Bool { !ClipListShape.isBlank(search.query) || search.hasActiveFilter }
 
-    /// A card covers the list, so a click lands on it or on its backdrop.
-    private var overlayIsShown: Bool { blocksListKeys || showBoardPicker }
+    /// A card covers the list, so a click lands on it or on its backdrop. Actions
+    /// covers only the peek.
+    private var overlayIsShown: Bool {
+        showShortcuts || showFilterPopover || showBoardPicker || model.isSyncOptInPromptPresented
+    }
 
-    /// A card over the list owns the keyboard.
+    /// A card over the list owns the keyboard, even while the search field still has it.
     private var blocksListKeys: Bool {
-        showShortcuts || showFilterPopover || model.isSyncOptInPromptPresented
+        showShortcuts || showFilterPopover || peekActionPanelIsOpen
+            || model.isSyncOptInPromptPresented
     }
 
     /// The colour the ambient wash takes: an image's average, otherwise the
@@ -932,6 +957,7 @@ struct PanelView: View {
                 return handleNav(.focusRail)
             }
             .onKeyPress(.downArrow, phases: [.down, .repeat]) { press in
+                if blocksListKeys { return .handled }
                 if railFocus == nil, press.modifiers.contains(.shift),
                     !press.modifiers.contains(.command)
                 {
@@ -948,6 +974,7 @@ struct PanelView: View {
                     ? recallSearch(.newer) : handleNav(.down)
             }
             .onKeyPress(.upArrow, phases: [.down, .repeat]) { press in
+                if blocksListKeys { return .handled }
                 // Plain ↑↓ navigate the list (and must keep key-repeat);
                 // ⌘↑/⌘↓ cycle recent searches, shell-style.
                 if railFocus == nil, press.modifiers.contains(.shift),
@@ -2038,6 +2065,10 @@ struct PanelView: View {
         }
         if showFilterPopover {
             closeFilterPopover()
+            return
+        }
+        if peekActionPanelIsOpen {
+            peekActionPanelIsOpen = false
             return
         }
         let action = search.nextEscapeAction(

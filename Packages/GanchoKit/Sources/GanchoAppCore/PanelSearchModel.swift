@@ -81,6 +81,7 @@ public struct PanelDateGroup: Identifiable, Sendable {
     }
 
     private var refreshID = UUID()
+    private let pageRead = LatestRead<ClipListPage>()
     private var pageID: UUID?
     private var isRefreshing = false
     public var isSearching: Bool { isRefreshing || (searchFailure == nil && !hasCurrentResults) }
@@ -433,14 +434,8 @@ public struct PanelDateGroup: Identifiable, Sendable {
         isRefreshing = true
         let requestedContext = context
         defer { if refreshID == request { isRefreshing = false } }
-        let page: ClipListPage
-        if requestedContext.meaningOnly {
-            // Meaning is its own mode: the related clips arrive from `startMeaning`.
-            page = ClipListPage(items: [], reachedEnd: true)
-        } else if kindFilter != .all || pinnedOnly || modeNarrows || hasTokenOnlyFilter {
-            page = await filteredPage()
-        } else {
-            page = await browsePage(request: request, requestedContext: requestedContext)
+        let page = await pageRead.run {
+            await self.firstPage(request: request, requestedContext: requestedContext)
         }
         guard refreshID == request, context == requestedContext, !Task.isCancelled else { return }
         if let failure = page.searchFailure {
@@ -669,6 +664,17 @@ extension PanelSearchModel {
     /// a mode before typing keeps showing the recent clips.
     private var modeNarrows: Bool {
         mode != .fuzzy && !ClipListShape.isBlank(query)
+    }
+
+    private func firstPage(request: UUID, requestedContext: Context) async -> ClipListPage {
+        if requestedContext.meaningOnly {
+            // Meaning is its own mode: the related clips arrive from `startMeaning`.
+            return ClipListPage(items: [], reachedEnd: true)
+        }
+        if kindFilter != .all || pinnedOnly || modeNarrows || hasTokenOnlyFilter {
+            return await filteredPage()
+        }
+        return await browsePage(request: request, requestedContext: requestedContext)
     }
 
     /// The bounded set a type, pin, mode or token filter narrows to.

@@ -9,17 +9,31 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Buy Gancho Pro inside the app** (iOS): the Pro screen now buys and restores
+  through the App Store instead of linking to the website.
+- **MCP 2026-07-28** (`gancho mcp`): clients can use the stateless protocol and
+  `server/discover`. Clients that start with `initialize` keep working; a
+  revision the server does not speak is now answered with 2025-11-25, and
+  2025-03-26, which requires batches, with 2024-11-05.
 - **Auto-clear externally copied secrets from the clipboard** (macOS): on by
   default in **Settings > Privacy**, Gancho clears detected secrets, card
   numbers, and bare JWTs from the system clipboard after 60 seconds unless you
   copy something else first or turn the setting off. Marking a detected secret as
   not a secret also keeps it; a bare JWT has no such action. Quitting Gancho never
   clears another app's copy.
+- **A complete list of keyboard shortcuts** (macOS): the `⌘/` card groups every
+  panel key by task and starts with the global shortcuts that have keys
+  assigned. The menu-bar menu opens it too, the arrows, Page Up, Page Down, Home
+  and End scroll it, VoiceOver reads each key by name, and
+  [docs/SHORTCUTS.md](docs/SHORTCUTS.md) also covers the other windows and iPad.
 - **Undo a delete, and feel what happened** (iOS): deleting a clip now offers
   **Undo** for six seconds. The clip is removed, on the device and in iCloud, when
   that time ends, when you save another clip or when you leave the app. Pinning,
   deleting, saving with Paste and reaching a Free limit each answer with their own
   haptic, and icons that change state swap in place.
+- **Shell completions** (`gancho` CLI): `gancho completions <zsh|bash|fish>` prints
+  a script that completes commands, flags and fixed values. The Homebrew cask
+  installs it for you.
 
 ### Changed
 
@@ -28,6 +42,12 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
   filters and paste-stack rows follow suit. The board picker, the shortcuts card,
   the filter popover, the action panel, the search suggestions and the sync prompt
   share one card, edge and shadow; icon-only buttons tint on hover.
+- **Search finds text inside a word** (macOS, iOS, `gancho` CLI, MCP): in Fuzzy,
+  `state` now also finds `useState`, and `渋谷` finds an address that contains it.
+  These clips come after the ones Gancho already found (the Library still sorts by
+  date), and only from the newest 10,000 in your history. Sensitive and masked
+  clips never match this way, and the iOS keyboard and Ask your clipboard search
+  as before.
 - **Lighter panel typography, warm search highlights, and redesigned popovers**
   (macOS): lowers overly heavy Geist font weights across rows, peek titles,
   metadata, and actions; highlights search matches with a soft warm wash
@@ -72,6 +92,27 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A double-click that closes an overlay no longer pastes** (macOS): double-clicking
   outside the board picker, the shortcuts card or the filter popover closes it and
   leaves the clip underneath alone.
+- **Keys behind the shortcuts card** (macOS): with `⌘/` opened from the peek,
+  Return pasted the clip behind the card and Delete removed it. The card now has
+  the keyboard until it closes, and then search gets it.
+- **Actions stays open when you click it in the peek** (macOS): right after you
+  cancelled an edit or closed the board picker, the list could flash and close
+  because the search field took the keyboard back.
+- **Actions closes on any click outside it, and Escape always closes it first**
+  (macOS): right after opening, a click in the footer could leave it stuck, and
+  Escape could do nothing or hide the whole panel.
+- **Every part of a "Not a secret" finding row is clickable** (macOS), not only
+  its checkbox and text.
+- **The MCP server reports its release version** (`gancho mcp`) instead of
+  0.1.0.
+- **MCP requests containing Unicode line separators get their answer**
+  (`gancho mcp`): a search for text with U+2028 or U+0085 no longer stalls.
+- **The direct pasting permission is named as System Settings shows it**
+  (macOS): Accessibility on macOS 15–26, Device Control and Data Access on 27.0–27.2,
+  System & App Protection Override from 27.3. Onboarding no longer calls it the
+  only permission Gancho asks for.
+- **Pro stays yours after its update year** (macOS, direct download): an expiry
+  date on a license key no longer removes Pro. A refund or a revoked key still does.
 - **Large copies no longer stall while they are classified** (macOS, iOS): a
   pasted log or document of several megabytes could keep Gancho busy for many
   seconds looking for a link, date or phone number that spans the whole text.
@@ -92,6 +133,12 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Panel keyboard focus** (macOS): clearing the search with the keyboard puts
   the cursor back in the field, and Shift-Tab no longer leaves the board or
   filter ring behind.
+- **Shared items show up before you open Gancho** (iOS): links and text you save
+  from the share sheet are now in the keyboard, the widgets and Shortcuts right
+  away. The board, title and pin you chose are added when the app opens. Secrets,
+  cards, JWTs and larger items, such as most photos, still wait for it.
+- **Clear Sensitive Clips reaches shared secrets** (iOS): it also deletes a secret
+  you shared before opening Gancho, and says when it could not check an item.
 - **Shortcuts that read or pin clips ask you to unlock first** (iOS): Search Clips,
   Ask Your Clipboard and Pin Clip no longer run on a locked iPhone. Clear
   Sensitive Clips still does.

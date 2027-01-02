@@ -146,6 +146,7 @@ public typealias HistoryListSource = ClipListSource
     /// vanished until the next refresh.
     private var searchGeneration = 0
     private var pageRequest: UUID?
+    private let searchRead = LatestRead<ClipListPage>()
 
     /// A new query or filter: the old related clips belong to another search.
     private func requestChanged() {
@@ -165,6 +166,7 @@ public typealias HistoryListSource = ClipListSource
         searchFailure = nil
         isSearching = true
         searchGeneration += 1
+        searchRead.cancel()
         pageRequest = nil
         isLoadingMore = false
         removedIDs = []
@@ -191,10 +193,12 @@ public typealias HistoryListSource = ClipListSource
         // because its filter also feeds de-duplication and selection. That is
         // the only difference between the two loads, and it is expressed here
         // rather than hidden behind a flag.
-        let page = await core.firstPage(
-            query: query, boardID: selectedBoardID,
-            sourceAppBundleID: selectedSourceAppBundleID,
-            kinds: activeKinds)
+        let page = await searchRead.run {
+            [core, query, selectedBoardID, selectedSourceAppBundleID, activeKinds] in
+            await core.firstPage(
+                query: query, boardID: selectedBoardID,
+                sourceAppBundleID: selectedSourceAppBundleID, kinds: activeKinds)
+        }
         guard generation == searchGeneration, !Task.isCancelled else { return }
         if let failure = page.searchFailure {
             clearRelated()

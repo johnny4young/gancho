@@ -39,6 +39,11 @@ final class ClipLargePreviewUITests: XCTestCase {
 
         try keepRender(of: "large-preview-window", in: app, named: "macOS Command-Y large preview")
 
+        app.typeKey("/", modifierFlags: .command)
+        XCTAssertFalse(
+            app.descendants(matching: .any)["panel-shortcuts"].firstMatch.appears(within: 1),
+            "the shortcuts card must not open behind the preview")
+
         app.typeKey("y", modifierFlags: .command)
         XCTAssertTrue(content.waitForNonexistence(timeout: 5))
         XCTAssertTrue(search.exists, "closing the preview should return to the history panel")
