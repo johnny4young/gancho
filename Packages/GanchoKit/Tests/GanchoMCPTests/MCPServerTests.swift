@@ -13,14 +13,14 @@ struct MCPServerTests {
         return MCPServer(runner: runner, isEnabled: enabled)
     }
 
-    @Test("initialize echoes the client protocol version and identifies the server")
+    @Test("initialize echoes a supported version and identifies the server")
     func initialize() async throws {
         let server = try await server(enabled: true)
         let response = await server.handle(
             JSONRPCRequest(
                 id: .int(1), method: "initialize",
-                params: .object(["protocolVersion": .string("2025-03-26")])))
-        #expect(response?.result?["protocolVersion"]?.stringValue == "2025-03-26")
+                params: .object(["protocolVersion": .string("2025-06-18")])))
+        #expect(response?.result?["protocolVersion"]?.stringValue == "2025-06-18")
         #expect(response?.result?["serverInfo"]?["name"]?.stringValue == "gancho")
         #expect(
             response?.result?["serverInfo"]?["version"]?.stringValue
@@ -30,8 +30,9 @@ struct MCPServerTests {
     @Test(
         "initialize answers only revisions that have a handshake",
         arguments: [
-            (nil, "2025-06-18"), ("2024-11-05", "2024-11-05"), ("2025-11-25", "2025-11-25"),
-            ("2026-07-28", "2025-06-18"), (String(repeating: "9", count: 500), "2025-06-18")
+            (nil, "2025-11-25"), ("2024-11-05", "2024-11-05"), ("2025-06-18", "2025-06-18"),
+            ("2025-11-25", "2025-11-25"), ("2025-03-26", "2024-11-05"),
+            ("2026-07-28", "2025-11-25"), (String(repeating: "9", count: 500), "2025-11-25")
         ] as [(String?, String)])
     func initializeNegotiation(requested: String?, answered: String) async throws {
         let server = try await server(enabled: true)
@@ -40,6 +41,26 @@ struct MCPServerTests {
                 id: .int(10), method: "initialize",
                 params: requested.map { .object(["protocolVersion": .string($0)]) }))
         #expect(response?.result?["protocolVersion"]?.stringValue == answered)
+    }
+
+    private static let supported = ["2026-07-28", "2025-11-25", "2025-06-18", "2024-11-05"]
+
+    @Test("every handshake revision discovery lists works in initialize and in _meta")
+    func listedVersionsAgree() async throws {
+        let server = try await server(enabled: true)
+        for version in Self.supported.dropFirst() {
+            let initialized = await server.handle(
+                JSONRPCRequest(
+                    id: .int(1), method: "initialize",
+                    params: .object(["protocolVersion": .string(version)])))
+            #expect(initialized?.result?["protocolVersion"]?.stringValue == version)
+            let listed = await server.handle(
+                JSONRPCRequest(
+                    id: .int(2), method: "tools/list",
+                    params: stateless(version: .string(version), capabilities: nil)))
+            #expect(listed?.result?["tools"]?.arrayValue?.count == 5)
+            #expect(listed?.result?["resultType"] == nil)
+        }
     }
 
     /// `params` of a stateless request; `nil` leaves that `_meta` field out.
@@ -76,7 +97,7 @@ struct MCPServerTests {
         #expect(result["resultType"]?.stringValue == "complete")
         #expect(
             result["supportedVersions"]?.arrayValue?.compactMap(\.stringValue)
-                == ["2026-07-28", "2025-06-18"])
+                == Self.supported)
         #expect(result["capabilities"] == .object(["tools": .object([:])]))
         let serverInfo = result["_meta"]?["io.modelcontextprotocol/serverInfo"]
         #expect(serverInfo?["name"]?.stringValue == "gancho")
@@ -97,6 +118,10 @@ struct MCPServerTests {
         #expect(listed?.result?["resultType"]?.stringValue == "complete")
         #expect(listed?.result?["ttlMs"]?.intValue == 0)
         #expect(listed?.result?["cacheScope"]?.stringValue == "private")
+        let serverInfoKey = "io.modelcontextprotocol/serverInfo"
+        #expect(
+            listed?.result?["_meta"]?[serverInfoKey]?["version"]?.stringValue
+                == MCPServer.defaultServerVersion)
 
         let call = stateless([
             "name": .string("search_clips"),
@@ -108,6 +133,7 @@ struct MCPServerTests {
                 JSONRPCRequest(id: .int(18), method: "tools/call", params: call))
             #expect(response?.result?["resultType"]?.stringValue == "complete")
             #expect(response?.result?["isError"]?.boolValue == !enabled)
+            #expect(response?.result?["_meta"]?[serverInfoKey]?["name"]?.stringValue == "gancho")
         }
     }
 
@@ -122,7 +148,7 @@ struct MCPServerTests {
             #expect(response?.error?.code == -32022)
             #expect(
                 response?.error?.data?["supported"]?.arrayValue?.compactMap(\.stringValue)
-                    == ["2026-07-28", "2025-06-18"])
+                    == Self.supported)
             #expect(response?.error?.data?["requested"]?.stringValue == "2099-01-01")
         }
 
@@ -145,12 +171,46 @@ struct MCPServerTests {
             ("server/discover", stateless(capabilities: nil)),
             ("tools/list", stateless(capabilities: nil)),
             ("tools/list", stateless(capabilities: .string("none"))),
-            ("tools/list", stateless(version: .int(2026)))
+            ("tools/list", stateless(version: .int(2026))),
+            ("tools/list", stateless(version: nil)),
+            (
+                "ping",
+                .object(["_meta": .object(["io.modelcontextprotocol/clientInfo": .object([:])])])
+            )
         ]
         for (method, params) in requests {
             let response = await server.handle(
                 JSONRPCRequest(id: .int(30), method: method, params: params))
             #expect(response?.error?.code == -32602, "\(method) \(String(describing: params))")
+        }
+    }
+
+    @Test("_meta without stateless keys stays handshake-era")
+    func unrelatedMetadata() async throws {
+        let server = try await server(enabled: true)
+        let response = await server.handle(
+            JSONRPCRequest(
+                id: .int(33), method: "tools/list",
+                params: .object(["_meta": .object(["progressToken": .int(1)])])))
+        #expect(response?.result?["tools"]?.arrayValue?.count == 5)
+        #expect(response?.result?["resultType"] == nil)
+    }
+
+    @Test("unknown methods and tools are protocol errors with a bounded echo")
+    func boundedUnknownNames() async throws {
+        let server = try await server(enabled: true)
+        let name = "nope\u{001B}" + String(repeating: "x", count: 500)
+        let method = await server.handle(
+            JSONRPCRequest(id: .int(34), method: name, params: nil))
+        #expect(method?.error?.code == -32601)
+        let tool = await server.handle(
+            JSONRPCRequest(
+                id: .int(35), method: "tools/call", params: .object(["name": .string(name)])))
+        #expect(tool?.error?.code == -32602)
+        for message in [method?.error?.message, tool?.error?.message] {
+            let message = try #require(message)
+            #expect(message.contains("nopex"))
+            #expect(message.utf8.count <= 100)
         }
     }
 
@@ -365,5 +425,35 @@ struct MCPServerTests {
             #expect(decoded["result"] == .object([:]))
             #expect(decoded["id"] == (index == 0 ? .int(1) : .string("req-2")))
         }
+    }
+
+    @Test("only LF delimits a message, a trailing CR is dropped and long lines are refused")
+    func stdioLineDelimiting() async throws {
+        var transport = MCPStdioTransport(server: try await server(enabled: true))
+        transport.maximumLineBytes = 200
+        let inPipe = Pipe()
+        let outPipe = Pipe()
+        let wireInput = [
+            "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\",\"params\":"
+                + "{\"q\":\"a\u{2028}b\u{0085}c\u{2029}d\"}}",
+            #"{"jsonrpc":"2.0","id":2,"method":"ping"}"# + "\r",
+            "\r",
+            String(repeating: "x", count: 500),
+            // No trailing newline: the last message still gets its answer.
+            #"{"jsonrpc":"2.0","id":3,"method":"ping"}"#
+        ].joined(separator: "\n")
+
+        try inPipe.fileHandleForWriting.write(contentsOf: Data(wireInput.utf8))
+        try inPipe.fileHandleForWriting.close()
+        await transport.run(
+            input: inPipe.fileHandleForReading, output: outPipe.fileHandleForWriting)
+        try outPipe.fileHandleForWriting.close()
+
+        let output = try outPipe.fileHandleForReading.readToEnd() ?? Data()
+        let replies = try output.split(separator: 0x0A).map {
+            try JSONDecoder().decode(JSONValue.self, from: Data($0))
+        }
+        #expect(replies.map { $0["id"] } == [.int(1), .int(2), .null, .int(3)])
+        #expect(replies.map { $0["error"]?["code"]?.intValue } == [nil, nil, -32600, nil])
     }
 }

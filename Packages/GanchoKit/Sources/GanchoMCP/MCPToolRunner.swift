@@ -51,7 +51,7 @@ public struct MCPToolRunner: Sendable {
 
     public func call(tool name: String, arguments: JSONValue) async -> MCPToolResult {
         guard let tool = MCPToolName(rawValue: name) else {
-            return MCPToolResult(text: "Unknown tool: \(name)", isError: true)
+            return MCPToolResult(text: "Unknown tool: \(JSONRPCError.echoed(name))", isError: true)
         }
 
         let resolution = await grantProvider()

@@ -6,6 +6,8 @@ import Foundation
 /// stream. The protocol logic lives in `MCPServer`; this only moves bytes.
 public struct MCPStdioTransport: Sendable {
     private let server: MCPServer
+    /// A longer line is refused unread, so a client cannot grow memory without bound.
+    var maximumLineBytes = 16 * 1024 * 1024
 
     public init(server: MCPServer) {
         self.server = server
@@ -15,15 +17,41 @@ public struct MCPStdioTransport: Sendable {
     public func run(
         input: FileHandle = .standardInput, output: FileHandle = .standardOutput
     ) async {
+        // Only LF delimits a message: `bytes.lines` also splits on U+2028 and
+        // U+0085, which JSON strings may carry unescaped.
+        var line: [UInt8] = []
+        var overflowed = false
         do {
-            for try await line in input.bytes.lines {
-                guard !line.trimmingCharacters(in: .whitespaces).isEmpty else { continue }
-                if let response = await response(forLine: line) {
-                    write(response, to: output)
+            for try await byte in input.bytes {
+                if byte == 0x0A {
+                    await reply(to: line, overflowed: overflowed, output: output)
+                    line.removeAll()
+                    overflowed = false
+                } else if line.count < maximumLineBytes {
+                    line.append(byte)
+                } else {
+                    overflowed = true
                 }
             }
+            await reply(to: line, overflowed: overflowed, output: output)
         } catch {
             // A read error ends the session like EOF; nothing to recover.
+        }
+    }
+
+    private func reply(to line: [UInt8], overflowed: Bool, output: FileHandle) async {
+        if overflowed {
+            write(JSONRPCResponse(id: .null, error: .invalidRequest), to: output)
+            return
+        }
+        let message = line.last == 0x0D ? line.dropLast() : line[...]
+        guard !message.allSatisfy({ $0 == 0x20 || $0 == 0x09 }) else { return }
+        guard let text = String(bytes: message, encoding: .utf8) else {
+            write(JSONRPCResponse(id: .null, error: .parseFailure), to: output)
+            return
+        }
+        if let response = await response(forLine: text) {
+            write(response, to: output)
         }
     }
 

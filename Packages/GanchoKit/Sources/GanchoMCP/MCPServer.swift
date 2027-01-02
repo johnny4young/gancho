@@ -16,23 +16,20 @@ public struct MCPServer: Sendable {
     public static let defaultServerVersion = "0.16.0"
     /// The stateless revision: every request states it in `_meta`.
     public static let latestProtocolVersion = "2026-07-28"
-    /// `initialize` answer when the client states no revision, or an unknown one.
-    public static let defaultProtocolVersion = "2025-06-18"
-    public static let supportedProtocolVersions = [latestProtocolVersion, defaultProtocolVersion]
-    /// Revisions `initialize` answers verbatim; later ones have no handshake.
-    private static let handshakeProtocolVersions = [
-        "2024-11-05", "2025-03-26", defaultProtocolVersion, "2025-11-25"
-    ]
+    /// Revisions `initialize` answers verbatim, newest first. 2025-03-26 is not
+    /// one: it requires JSON-RPC batches, which the transport refuses.
+    private static let handshakeProtocolVersions = ["2025-11-25", "2025-06-18", "2024-11-05"]
+    public static let supportedProtocolVersions =
+        [latestProtocolVersion] + handshakeProtocolVersions
 
     private static let protocolVersionMetaKey = "io.modelcontextprotocol/protocolVersion"
     private static let capabilitiesMetaKey = "io.modelcontextprotocol/clientCapabilities"
     private static let serverInfoMetaKey = "io.modelcontextprotocol/serverInfo"
-    private static let completeResult: [String: JSONValue] = ["resultType": .string("complete")]
-    /// Listing and discovery results must carry cache hints. Never cache: grants
-    /// change at any time, and an update changes the version.
-    private static let uncachedResult = completeResult.merging([
-        "ttlMs": .int(0), "cacheScope": .string("private")
-    ]) { _, new in new }
+    /// Any of these in `_meta` marks a stateless request, which then owes a version.
+    private static let statelessMetaKeys = [
+        capabilitiesMetaKey, "io.modelcontextprotocol/clientInfo",
+        "io.modelcontextprotocol/logLevel"
+    ]
 
     private let runner: MCPToolRunner
     private let isEnabled: Bool
@@ -97,8 +94,10 @@ public struct MCPServer: Sendable {
                 throw .invalidParams("missing client capabilities")
             }
             return true
-        // Handshake-era requests carry no version; `server/discover` needs one.
-        case nil where request.method != "server/discover":
+        // Handshake-era requests carry no such keys; `server/discover` needs them.
+        case nil
+        where request.method != "server/discover"
+            && Self.statelessMetaKeys.allSatisfy({ meta?[$0] == nil }):
             return false
         default:
             throw .invalidParams("missing or invalid protocol version")
@@ -106,10 +105,14 @@ public struct MCPServer: Sendable {
     }
 
     private func initializeResult(params: JSONValue?) async -> JSONValue {
-        let requested = params?["protocolVersion"]?.stringValue ?? Self.defaultProtocolVersion
-        let version =
-            Self.handshakeProtocolVersions.contains(requested)
-            ? requested : Self.defaultProtocolVersion
+        let version: String
+        switch params?["protocolVersion"]?.stringValue {
+        case let requested? where Self.handshakeProtocolVersions.contains(requested):
+            version = requested
+        // Its clients also speak 2024-11-05; the older ones know nothing newer.
+        case "2025-03-26": version = "2024-11-05"
+        default: version = Self.handshakeProtocolVersions[0]
+        }
         let resolution = await runner.grantResolution()
         let instructions: String
         if !isEnabled {
@@ -143,15 +146,30 @@ public struct MCPServer: Sendable {
         .object(["name": .string("gancho"), "version": .string(serverVersion)])
     }
 
+    /// What the stateless revision expects on every result.
+    private var completeResult: [String: JSONValue] {
+        [
+            "resultType": .string("complete"),
+            "_meta": .object([Self.serverInfoMetaKey: serverInfo])
+        ]
+    }
+
+    /// Listing and discovery results also carry cache hints. Never cache: grants
+    /// change at any time, and an update changes the version.
+    private var uncachedResult: [String: JSONValue] {
+        completeResult.merging(["ttlMs": .int(0), "cacheScope": .string("private")]) { _, new in
+            new
+        }
+    }
+
     /// Reads neither the enabled switch, the grant nor the store, so every
     /// caller gets the same answer before any access is checked.
     private func discoverResult() -> JSONValue {
         adding(
-            Self.uncachedResult,
+            uncachedResult,
             to: .object([
                 "supportedVersions": .array(Self.supportedProtocolVersions.map(JSONValue.string)),
                 "capabilities": .object(["tools": .object([:])]),
-                "_meta": .object([Self.serverInfoMetaKey: serverInfo]),
                 "instructions": .string(
                     "Gancho lists tools only while MCP access is on and this client has a "
                         + "live grant. Manage both in Gancho Settings.")
@@ -171,7 +189,7 @@ public struct MCPServer: Sendable {
         }
         let listed =
             (try? JSONValue(encoding: ToolsList(tools: tools))) ?? .object(["tools": .array([])])
-        return stateless ? adding(Self.uncachedResult, to: listed) : listed
+        return stateless ? adding(uncachedResult, to: listed) : listed
     }
 
     private func toolsCallResult(
@@ -179,6 +197,10 @@ public struct MCPServer: Sendable {
     ) async -> JSONRPCResponse {
         guard let name = params?["name"]?.stringValue else {
             return JSONRPCResponse(id: id, error: .invalidParams("missing tool name"))
+        }
+        guard MCPToolName(rawValue: name) != nil else {
+            return JSONRPCResponse(
+                id: id, error: .invalidParams("unknown tool \(JSONRPCError.echoed(name))"))
         }
         guard isEnabled else {
             let denied = MCPToolResult(
@@ -194,7 +216,7 @@ public struct MCPServer: Sendable {
         let encoded =
             (try? JSONValue(encoding: result))
             ?? .object(["content": .array([]), "isError": .bool(true)])
-        return stateless ? adding(Self.completeResult, to: encoded) : encoded
+        return stateless ? adding(completeResult, to: encoded) : encoded
     }
 
     private func adding(_ fields: [String: JSONValue], to result: JSONValue) -> JSONValue {
