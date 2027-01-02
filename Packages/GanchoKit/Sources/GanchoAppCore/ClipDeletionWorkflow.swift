@@ -21,13 +21,23 @@ public struct ClipDeletionWorkflow: Sendable {
     /// surface a content-free diagnostic otherwise.
     public enum Outcome: Sendable, Equatable {
         /// Every id was removed locally. `propagated` is true when those
-        /// removals were also enqueued for sync.
+        /// removals were also enqueued for sync. A clip saved again after its
+        /// cutoff stays and counts as neither removed nor failed.
         case deleted(propagated: Bool)
         /// Some ids were removed; `failed` lists the ones that were not and
         /// were therefore never enqueued.
         case partial(failed: [UUID])
         /// No id could be removed. Nothing was enqueued.
         case failed
+
+        /// Which of the requested `ids` are still stored because of a failure.
+        public func failedIDs(of ids: [UUID]) -> Set<UUID> {
+            switch self {
+            case .deleted: []
+            case .partial(let failed): Set(failed)
+            case .failed: Set(ids)
+            }
+        }
     }
 
     public init() {}
@@ -45,12 +55,16 @@ public struct ClipDeletionWorkflow: Sendable {
     ///     silently dropping the delete.
     ///   - engine: receives only the ids whose tombstone committed.
     ///   - syncEnabled: the live sync toggle.
+    ///   - cutoffs: for a delete that waited, the date after which a new save of
+    ///     the same content keeps the clip. Every process can save, so the store
+    ///     checks it inside the delete.
     public func delete(
         ids: [UUID],
         store: any ClipboardStore,
         syncStore: (any ClipMutating)?,
         engine: any SyncEngine,
         syncEnabled: Bool,
+        cutoffs: [UUID: Date] = [:],
         now: Date = .now
     ) async -> Outcome {
         guard !ids.isEmpty else { return .deleted(propagated: false) }
@@ -58,7 +72,13 @@ public struct ClipDeletionWorkflow: Sendable {
         guard syncEnabled, let syncStore else {
             var failed: [UUID] = []
             for id in ids {
-                do { try await store.delete(id: id) } catch { failed.append(id) }
+                do {
+                    if let cutoff = cutoffs[id] {
+                        _ = try await store.delete(id: id, unlessSavedAfter: cutoff)
+                    } else {
+                        try await store.delete(id: id)
+                    }
+                } catch { failed.append(id) }
             }
             return Self.outcome(failed: failed, total: ids.count, propagated: false)
         }
@@ -67,7 +87,13 @@ public struct ClipDeletionWorkflow: Sendable {
         var failed: [UUID] = []
         for id in ids {
             do {
-                try await syncStore.deleteForSync(id: id, now: now)
+                if let cutoff = cutoffs[id] {
+                    let deleted = try await syncStore.deleteForSync(
+                        id: id, now: now, unlessSavedAfter: cutoff)
+                    guard deleted else { continue }
+                } else {
+                    try await syncStore.deleteForSync(id: id, now: now)
+                }
                 committed.append(id)
             } catch {
                 failed.append(id)

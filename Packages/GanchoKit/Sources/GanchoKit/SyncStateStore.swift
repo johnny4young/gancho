@@ -28,6 +28,6 @@ public struct SyncStateStore: Sendable {
     public static func file(at url: URL) -> SyncStateStore {
         SyncStateStore(
             load: { try? Data(contentsOf: url) },
-            save: { try $0.write(to: url, options: .atomic) })
+            save: { try PrivateFilePermissions.writePrivateAtomically($0, to: url) })
     }
 }

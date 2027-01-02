@@ -32,7 +32,7 @@ public struct BoardSuggestionService: Sendable {
         for item: ClipItem,
         store: any BoardStoring & ClipReading & ClipSearching
     ) async -> Pinboard? {
-        guard !item.isSensitive else { return nil }
+        guard !ClipSafePresentation.requiresMasking(item) else { return nil }
         let userBoards = ((try? await store.pinboards()) ?? []).filter { !$0.isSystem }
         guard !userBoards.isEmpty else { return nil }
         let current = (try? await store.boardIDs(forClip: item.id)) ?? []
