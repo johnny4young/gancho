@@ -36,6 +36,8 @@ bottom; the sections below hold the detail behind each step.
    - `scripts/homebrew/gancho.rb`: `version "X.Y.Z"`. When the macOS deployment
      floor changes, also update `depends_on macos:` in `packaging/Casks/gancho.rb`
      (keep its published `version` and `sha256` until step 10).
+   - `Packages/GanchoKit/Sources/GanchoMCP/MCPServer.swift`:
+     `defaultServerVersion` to `X.Y.Z` (the version `gancho mcp` reports).
    - README status lines (`**Status: public <last>…**` stays on the published
      version; `**Source version: vX.Y.Z (unreleased).**`), the hero screenshot
      and caption, and `docs/PRODUCT-TRUTH.md`.

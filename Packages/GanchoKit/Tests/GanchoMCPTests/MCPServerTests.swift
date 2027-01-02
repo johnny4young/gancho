@@ -13,15 +13,216 @@ struct MCPServerTests {
         return MCPServer(runner: runner, isEnabled: enabled)
     }
 
-    @Test("initialize echoes the client protocol version and identifies the server")
+    @Test("initialize echoes a supported version and identifies the server")
     func initialize() async throws {
         let server = try await server(enabled: true)
         let response = await server.handle(
             JSONRPCRequest(
                 id: .int(1), method: "initialize",
-                params: .object(["protocolVersion": .string("2025-03-26")])))
-        #expect(response?.result?["protocolVersion"]?.stringValue == "2025-03-26")
+                params: .object(["protocolVersion": .string("2025-06-18")])))
+        #expect(response?.result?["protocolVersion"]?.stringValue == "2025-06-18")
         #expect(response?.result?["serverInfo"]?["name"]?.stringValue == "gancho")
+        #expect(
+            response?.result?["serverInfo"]?["version"]?.stringValue
+                == MCPServer.defaultServerVersion)
+    }
+
+    @Test(
+        "initialize answers only revisions that have a handshake",
+        arguments: [
+            (nil, "2025-11-25"), ("2024-11-05", "2024-11-05"), ("2025-06-18", "2025-06-18"),
+            ("2025-11-25", "2025-11-25"), ("2025-03-26", "2024-11-05"),
+            ("2026-07-28", "2025-11-25"), (String(repeating: "9", count: 500), "2025-11-25")
+        ] as [(String?, String)])
+    func initializeNegotiation(requested: String?, answered: String) async throws {
+        let server = try await server(enabled: true)
+        let response = await server.handle(
+            JSONRPCRequest(
+                id: .int(10), method: "initialize",
+                params: requested.map { .object(["protocolVersion": .string($0)]) }))
+        #expect(response?.result?["protocolVersion"]?.stringValue == answered)
+    }
+
+    private static let supported = ["2026-07-28", "2025-11-25", "2025-06-18", "2024-11-05"]
+
+    @Test("every handshake revision discovery lists works in initialize and in _meta")
+    func listedVersionsAgree() async throws {
+        let server = try await server(enabled: true)
+        for version in Self.supported.dropFirst() {
+            let initialized = await server.handle(
+                JSONRPCRequest(
+                    id: .int(1), method: "initialize",
+                    params: .object(["protocolVersion": .string(version)])))
+            #expect(initialized?.result?["protocolVersion"]?.stringValue == version)
+            let listed = await server.handle(
+                JSONRPCRequest(
+                    id: .int(2), method: "tools/list",
+                    params: stateless(version: .string(version), capabilities: nil)))
+            #expect(listed?.result?["tools"]?.arrayValue?.count == 5)
+            #expect(listed?.result?["resultType"] == nil)
+        }
+    }
+
+    /// `params` of a stateless request; `nil` leaves that `_meta` field out.
+    private func stateless(
+        version: JSONValue? = .string("2026-07-28"), capabilities: JSONValue? = .object([:]),
+        _ params: [String: JSONValue] = [:]
+    ) -> JSONValue {
+        var meta: [String: JSONValue] = [:]
+        meta["io.modelcontextprotocol/protocolVersion"] = version
+        meta["io.modelcontextprotocol/clientCapabilities"] = capabilities
+        return .object(params.merging(["_meta": .object(meta)]) { _, new in new })
+    }
+
+    @Test("server/discover answers the same whatever the access state")
+    func serverDiscover() async throws {
+        let store = try MCPTestStore.make()
+        let grant = MCPClientGrant(
+            clientName: "Secret client",
+            contextPack: MCPContextPack(name: "Secret pack", boardID: Pinboard.favoritesID))
+        var results: [JSONValue] = []
+        for (enabled, resolution) in [
+            (true, MCPGrantResolution.active(grant)), (true, .revoked(grant)),
+            (true, .missing), (false, .disabled(grant))
+        ] {
+            let runner = MCPToolRunner(store: store, grantProvider: { resolution })
+            let server = MCPServer(runner: runner, isEnabled: enabled)
+            let response = await server.handle(
+                JSONRPCRequest(id: .int(11), method: "server/discover", params: stateless()))
+            results.append(try #require(response?.result))
+        }
+
+        let result = results[0]
+        #expect(results.allSatisfy { $0 == result })
+        #expect(result["resultType"]?.stringValue == "complete")
+        #expect(
+            result["supportedVersions"]?.arrayValue?.compactMap(\.stringValue)
+                == Self.supported)
+        #expect(result["capabilities"] == .object(["tools": .object([:])]))
+        let serverInfo = result["_meta"]?["io.modelcontextprotocol/serverInfo"]
+        #expect(serverInfo?["name"]?.stringValue == "gancho")
+        #expect(serverInfo?["version"]?.stringValue == MCPServer.defaultServerVersion)
+        #expect(result["ttlMs"]?.intValue == 0)
+        #expect(result["cacheScope"]?.stringValue == "private")
+        let text = try #require(
+            String(bytes: try JSONEncoder().encode(result), encoding: .utf8))
+        #expect(!text.contains("Secret"))
+    }
+
+    @Test("stateless tools/list and tools/call work without initialize")
+    func statelessTools() async throws {
+        let server = try await server(enabled: true)
+        let listed = await server.handle(
+            JSONRPCRequest(id: .int(15), method: "tools/list", params: stateless()))
+        #expect(listed?.result?["tools"]?.arrayValue?.count == 5)
+        #expect(listed?.result?["resultType"]?.stringValue == "complete")
+        #expect(listed?.result?["ttlMs"]?.intValue == 0)
+        #expect(listed?.result?["cacheScope"]?.stringValue == "private")
+        let serverInfoKey = "io.modelcontextprotocol/serverInfo"
+        #expect(
+            listed?.result?["_meta"]?[serverInfoKey]?["version"]?.stringValue
+                == MCPServer.defaultServerVersion)
+
+        let call = stateless([
+            "name": .string("search_clips"),
+            "arguments": .object(["query": .string("alpha")])
+        ])
+        for enabled in [true, false] {
+            let server = try await self.server(enabled: enabled)
+            let response = await server.handle(
+                JSONRPCRequest(id: .int(18), method: "tools/call", params: call))
+            #expect(response?.result?["resultType"]?.stringValue == "complete")
+            #expect(response?.result?["isError"]?.boolValue == !enabled)
+            #expect(response?.result?["_meta"]?[serverInfoKey]?["name"]?.stringValue == "gancho")
+        }
+    }
+
+    @Test("an unknown protocol version returns -32022 with a bounded echo")
+    func unsupportedProtocolVersion() async throws {
+        let server = try await server(enabled: true)
+        for method in ["server/discover", "tools/list", "tools/call"] {
+            let response = await server.handle(
+                JSONRPCRequest(
+                    id: .int(20), method: method,
+                    params: stateless(version: .string("2099-01-01"))))
+            #expect(response?.error?.code == -32022)
+            #expect(
+                response?.error?.data?["supported"]?.arrayValue?.compactMap(\.stringValue)
+                    == Self.supported)
+            #expect(response?.error?.data?["requested"]?.stringValue == "2099-01-01")
+        }
+
+        let hostile = "2099\u{001B}[31m\n\r\0a" + String(repeating: "\u{0301}", count: 200)
+        let response = await server.handle(
+            JSONRPCRequest(
+                id: .int(21), method: "tools/list",
+                params: stateless(version: .string(hostile))))
+        let echoed = try #require(response?.error?.data?["requested"]?.stringValue)
+        #expect(echoed.utf8.count <= 64)
+        #expect(echoed.utf8.starts(with: "2099[31ma\u{0301}".utf8))
+    }
+
+    @Test("stateless requests with malformed metadata are rejected")
+    func malformedStatelessMetadata() async throws {
+        let server = try await server(enabled: true)
+        let requests: [(String, JSONValue?)] = [
+            ("server/discover", nil),
+            ("server/discover", stateless(version: nil)),
+            ("server/discover", stateless(capabilities: nil)),
+            ("tools/list", stateless(capabilities: nil)),
+            ("tools/list", stateless(capabilities: .string("none"))),
+            ("tools/list", stateless(version: .int(2026))),
+            ("tools/list", stateless(version: nil)),
+            (
+                "ping",
+                .object(["_meta": .object(["io.modelcontextprotocol/clientInfo": .object([:])])])
+            )
+        ]
+        for (method, params) in requests {
+            let response = await server.handle(
+                JSONRPCRequest(id: .int(30), method: method, params: params))
+            #expect(response?.error?.code == -32602, "\(method) \(String(describing: params))")
+        }
+    }
+
+    @Test("_meta without stateless keys stays handshake-era")
+    func unrelatedMetadata() async throws {
+        let server = try await server(enabled: true)
+        let response = await server.handle(
+            JSONRPCRequest(
+                id: .int(33), method: "tools/list",
+                params: .object(["_meta": .object(["progressToken": .int(1)])])))
+        #expect(response?.result?["tools"]?.arrayValue?.count == 5)
+        #expect(response?.result?["resultType"] == nil)
+    }
+
+    @Test("unknown methods and tools are protocol errors with a bounded echo")
+    func boundedUnknownNames() async throws {
+        let server = try await server(enabled: true)
+        let name = "nope\u{001B}" + String(repeating: "x", count: 500)
+        let method = await server.handle(
+            JSONRPCRequest(id: .int(34), method: name, params: nil))
+        #expect(method?.error?.code == -32601)
+        let tool = await server.handle(
+            JSONRPCRequest(
+                id: .int(35), method: "tools/call", params: .object(["name": .string(name)])))
+        #expect(tool?.error?.code == -32602)
+        for message in [method?.error?.message, tool?.error?.message] {
+            let message = try #require(message)
+            #expect(message.contains("nopex"))
+            #expect(message.utf8.count <= 100)
+        }
+    }
+
+    @Test("ping exists only for handshake-era clients")
+    func pingByEra() async throws {
+        let server = try await server(enabled: true)
+        let legacy = await server.handle(
+            JSONRPCRequest(id: .int(31), method: "ping", params: nil))
+        #expect(legacy?.result == .object([:]))
+        let modern = await server.handle(
+            JSONRPCRequest(id: .int(32), method: "ping", params: stateless()))
+        #expect(modern?.error?.code == -32601)
     }
 
     @Test("notifications get no response")
@@ -52,10 +253,14 @@ struct MCPServerTests {
         let server = try await server(enabled: true)
         let response = await server.handle(
             JSONRPCRequest(id: .int(4), method: "tools/list", params: nil))
-        let tools = response?.result?["tools"]?.arrayValue
+        let result = try #require(response?.result)
+        let tools = result["tools"]?.arrayValue
         #expect(tools?.count == 5)
         let names = (tools ?? []).compactMap { $0["name"]?.stringValue }
         #expect(names.contains("list_boards"))
+        #expect(result["resultType"] == nil)
+        #expect(result["ttlMs"] == nil)
+        #expect(result["cacheScope"] == nil)
     }
 
     @Test("read-only client does not advertise the mutating tool")
@@ -220,5 +425,35 @@ struct MCPServerTests {
             #expect(decoded["result"] == .object([:]))
             #expect(decoded["id"] == (index == 0 ? .int(1) : .string("req-2")))
         }
+    }
+
+    @Test("only LF delimits a message, a trailing CR is dropped and long lines are refused")
+    func stdioLineDelimiting() async throws {
+        var transport = MCPStdioTransport(server: try await server(enabled: true))
+        transport.maximumLineBytes = 200
+        let inPipe = Pipe()
+        let outPipe = Pipe()
+        let wireInput = [
+            "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\",\"params\":"
+                + "{\"q\":\"a\u{2028}b\u{0085}c\u{2029}d\"}}",
+            #"{"jsonrpc":"2.0","id":2,"method":"ping"}"# + "\r",
+            "\r",
+            String(repeating: "x", count: 500),
+            // No trailing newline: the last message still gets its answer.
+            #"{"jsonrpc":"2.0","id":3,"method":"ping"}"#
+        ].joined(separator: "\n")
+
+        try inPipe.fileHandleForWriting.write(contentsOf: Data(wireInput.utf8))
+        try inPipe.fileHandleForWriting.close()
+        await transport.run(
+            input: inPipe.fileHandleForReading, output: outPipe.fileHandleForWriting)
+        try outPipe.fileHandleForWriting.close()
+
+        let output = try outPipe.fileHandleForReading.readToEnd() ?? Data()
+        let replies = try output.split(separator: 0x0A).map {
+            try JSONDecoder().decode(JSONValue.self, from: Data($0))
+        }
+        #expect(replies.map { $0["id"] } == [.int(1), .int(2), .null, .int(3)])
+        #expect(replies.map { $0["error"]?["code"]?.intValue } == [nil, nil, -32600, nil])
     }
 }

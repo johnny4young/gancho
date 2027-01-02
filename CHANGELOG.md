@@ -9,6 +9,10 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **MCP 2026-07-28** (`gancho mcp`): clients can use the stateless protocol and
+  `server/discover`. Clients that start with `initialize` keep working; a
+  revision the server does not speak is now answered with 2025-11-25, and
+  2025-03-26, which requires batches, with 2024-11-05.
 - **Auto-clear externally copied secrets from the clipboard** (macOS): on by
   default in **Settings > Privacy**, Gancho clears detected secrets, card
   numbers, and bare JWTs from the system clipboard after 60 seconds unless you
@@ -78,6 +82,10 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
   Escape could do nothing or hide the whole panel.
 - **Every part of a "Not a secret" finding row is clickable** (macOS), not only
   its checkbox and text.
+- **The MCP server reports its release version** (`gancho mcp`) instead of
+  0.1.0.
+- **MCP requests containing Unicode line separators get their answer**
+  (`gancho mcp`): a search for text with U+2028 or U+0085 no longer stalls.
 - **The direct pasting permission is named as System Settings shows it**
   (macOS): Accessibility on macOS 15–26, Device Control and Data Access on 27.0–27.2,
   System & App Protection Override from 27.3. Onboarding no longer calls it the
@@ -104,6 +112,12 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Panel keyboard focus** (macOS): clearing the search with the keyboard puts
   the cursor back in the field, and Shift-Tab no longer leaves the board or
   filter ring behind.
+- **Shared items show up before you open Gancho** (iOS): links and text you save
+  from the share sheet are now in the keyboard, the widgets and Shortcuts right
+  away. The board, title and pin you chose are added when the app opens. Secrets,
+  cards, JWTs and larger items, such as most photos, still wait for it.
+- **Clear Sensitive Clips reaches shared secrets** (iOS): it also deletes a secret
+  you shared before opening Gancho, and says when it could not check an item.
 - **Shortcuts that read or pin clips ask you to unlock first** (iOS): Search Clips,
   Ask Your Clipboard and Pin Clip no longer run on a locked iPhone. Clear
   Sensitive Clips still does.
