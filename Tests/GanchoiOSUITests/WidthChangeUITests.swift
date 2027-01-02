@@ -92,14 +92,28 @@ final class WidthChangeUITests: XCTestCase {
     /// as chips, and history stays in reach without the sidebar.
     @MainActor
     func testASidebarFilterAndTheSearchCarryOverAndCanBeCleared() throws {
-        let app = try launch(.landscapeLeft)
+        let app = try launch(.portrait)
         defer { finish(app) }
+        try rotate(app, to: .landscapeLeft)
         let code = app.buttons.matching(
             NSPredicate(format: "identifier == 'sidebar-type-row' AND label BEGINSWITH 'Code'")
         ).firstMatch
-        // A phone in landscape starts with the sidebar closed.
-        let showSidebar = app.buttons["Show Sidebar"].firstMatch
-        if !code.appears(within: 2), showSidebar.exists { showSidebar.tap() }
+        // A phone in landscape starts with the sidebar closed. The detail under
+        // the history has the same button, out of reach.
+        let showSidebar = app.navigationBars["History"].buttons["Show Sidebar"].firstMatch
+        if !code.appears(within: 2) {
+            try showSidebar.requireHittable(within: 8, "the sidebar can be opened")
+            showSidebar.tap()
+        }
+        let sidebarList = app.collectionViews["Sidebar"].firstMatch
+        try sidebarList.requireAppearance(within: 5, "the sidebar opens")
+        // The smallest phones load only the boards and the first type.
+        for _ in 0..<3 where !(code.exists && code.isHittable) {
+            sidebarList.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.65)).press(
+                forDuration: 0.05,
+                thenDragTo: sidebarList.coordinate(
+                    withNormalizedOffset: CGVector(dx: 0.6, dy: 0.25)))
+        }
         try code.requireHittable(within: 5, "the sidebar lists the type groups")
         code.tap()
         XCTAssertTrue(row("onboarding", in: app).waitForNonexistence(timeout: 5))
@@ -119,6 +133,50 @@ final class WidthChangeUITests: XCTestCase {
         XCTAssertEqual(app.searchFields.firstMatch.value as? String, "greeting")
         XCTAssertFalse(row("example.com", in: app).exists)
     }
+
+    // The hinge is in the SDK from Xcode 27 on.
+    #if compiler(>=6.4)
+        @MainActor
+        func testUnfoldingKeepsHistoryAndTheOpenClipInReach() throws {
+            guard let hinge = XCUIDevice.shared.hinge else {
+                throw XCTSkip("needs a device that folds")
+            }
+            hinge.angle = 0
+            let app = try launch(.portrait, widthFollowsOrientation: false)
+            defer {
+                finish(app)
+                hinge.angle = 0
+            }
+            let greeting = row("greeting", in: app)
+            hinge.angle = .pi
+            let sidebar = app.buttons["Show Sidebar"].firstMatch
+            try sidebar.requireAppearance(within: 8, "the open display gets the split view")
+            try greeting.requireHittable(within: 5, "history shows while no clip is open")
+
+            // Landscape for the closed phone is upright for the open one.
+            XCUIDevice.shared.orientation = .landscapeLeft
+            try greeting.requireHittable(within: 5, "history shows in the narrow orientation too")
+            greeting.tap()
+            let edit = app.buttons["detail-edit-title"].firstMatch
+            try edit.requireHittable(within: 5, "the clip is not under the history")
+            try sidebar.requireHittable(within: 5, "history can be brought back")
+            sidebar.tap()
+            let link = row("example.com", in: app)
+            try link.requireHittable(within: 5, "history opens over the clip")
+            link.tap()
+            XCTAssertTrue(link.waitForNonexistence(timeout: 5), "history gives way to the new clip")
+            try edit.requireHittable(within: 5, "the new clip is not under the history")
+
+            XCUIDevice.shared.orientation = .portrait
+            try greeting.requireHittable(within: 5, "history is back beside the clip")
+            XCTAssertTrue(edit.isHittable)
+
+            hinge.angle = 0
+            XCTAssertTrue(
+                sidebar.waitForNonexistence(timeout: 8), "the closed phone has one column")
+            try edit.requireHittable(within: 5, "the clip stays open")
+        }
+    #endif
 
     @MainActor
     func testTheListStaysAtTheSameClip() throws {
@@ -171,11 +229,13 @@ final class WidthChangeUITests: XCTestCase {
     @MainActor
     private func rotate(_ app: XCUIApplication, to orientation: UIDeviceOrientation) throws {
         XCUIDevice.shared.orientation = orientation
-        // Only the split view has a column titled History.
-        let history = app.navigationBars["History"].firstMatch
+        // Only the split view has a sidebar.
+        let sidebar = app.buttons.matching(
+            NSPredicate(format: "label IN {'Show Sidebar', 'Hide Sidebar'}")
+        ).firstMatch
         let settled =
             orientation.isLandscape
-            ? history.appears(within: 8) : history.waitForNonexistence(timeout: 8)
+            ? sidebar.appears(within: 8) : sidebar.waitForNonexistence(timeout: 8)
         XCTAssertTrue(settled, "the layout must follow the width")
     }
 

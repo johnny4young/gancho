@@ -18,7 +18,7 @@ struct IPadSplitView: View {
 
     var body: some View {
         @Bindable var model = model
-        NavigationSplitView {
+        HistorySplitView(openClipID: selectedID) {
             IPadSidebar(isVisible: $sidebarVisible)
         } content: {
             List(selection: $selectedID) {

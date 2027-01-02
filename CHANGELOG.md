@@ -38,11 +38,12 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - **The layout follows the window's size** (iOS, iPadOS): an open iPhone Duo shows
-  the split view with its sidebar, and a narrow or short iPad window shows the
-  iPhone layout instead of a sidebar with no way to reach history. Other iPhones
-  keep their layout, in landscape too. The open clip, an unsaved edit, a
-  full-screen image, an open board sheet, your search and your place in the list
-  stay as they were when the size changes.
+  your history beside the clip, or over it when held upright, with the sidebar
+  one tap away. A narrow or short iPad window shows the iPhone layout instead of
+  a sidebar with no way to reach history. Other iPhones keep their layout, in
+  landscape too. The open clip, an unsaved edit, a full-screen image, an open
+  board sheet, your search and your place in the list stay as they were when the
+  size changes.
 - **One right-click menu, one overlay look** (macOS): the panel and the Library now
   list a clip's actions in the same order with the same icons, and boards, saved
   filters and paste-stack rows follow suit. The board picker, the shortcuts card,
