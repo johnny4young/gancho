@@ -16,6 +16,7 @@ public enum SyncStatus: Sendable, Equatable {
 /// suggested action. No content.
 public enum SyncInterruption: String, Sendable, Equatable, Codable, CaseIterable {
     case iCloudFull
+    case iCloudDataDeleted
     case notSignedIn
     case offline
     case unknown
@@ -27,6 +28,9 @@ public enum SyncInterruption: String, Sendable, Equatable, Codable, CaseIterable
 /// this protocol thin is what makes a future LAN-P2P or self-hosted backend
 /// a new implementation instead of a rewrite.
 public protocol SyncEngine: Sendable {
+    /// The person just turned sync on. Called before `start()`, and only then:
+    /// a launch, a reset or a new account is not an answer.
+    func approveUpload() async
     func start() async throws
     func stop() async
     /// Local changes the engine should propagate.
@@ -38,6 +42,10 @@ public protocol SyncEngine: Sendable {
     /// Board deletions to propagate, so a board removed on one device disappears
     /// on the others.
     func enqueueBoardDeletion(ids: [UUID]) async
+}
+
+extension SyncEngine {
+    public func approveUpload() async {}
 }
 
 /// Free tier / tests: sync disabled.

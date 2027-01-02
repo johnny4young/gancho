@@ -29,6 +29,8 @@ public actor CKSyncEngineAdapter: SyncEngine {
         zoneName: BoardRecordMapper.zoneName, ownerName: CKCurrentUserDefaultName)
 
     private var engine: CKSyncEngine?
+    /// The live engine's pending changes, nil while there is no engine.
+    private var uploads: (any SyncUploadQueue)?
     /// Set when CloudKit reports the account is out of storage; cleared on the
     /// next explicit `start()`. While paused we stop feeding new changes — the
     /// visible-sync-status work surfaces this to the user.
@@ -48,6 +50,15 @@ public actor CKSyncEngineAdapter: SyncEngine {
     private var boardIntents: Set<UUID> = []
     private var reportedUnreadableUploads: Set<CKRecord.ID> = []
     private var restoredUnreadableClips = false
+    /// Whether the last poll found no purge. Until then no zone is created.
+    private var purgeIsRuledOut = false
+    /// A yes covers the one poll that follows it. Never saved: a purge made
+    /// after the yes would look the same to a later poll.
+    private var nextPollFollowsYes = false
+    /// Test seams for the poll; nil asks iCloud.
+    private var databasePage: (@Sendable (Data?) async throws -> SyncPullDriver.DatabasePage)?
+    private var zonePage: (@Sendable (String, Data?) async throws -> SyncPullDriver.ZonePage)?
+    private let removeStagedAssets: @Sendable () -> Void
 
     private enum OutboundOperation: Hashable {
         case pending, preparation, reset
@@ -108,7 +119,10 @@ public actor CKSyncEngineAdapter: SyncEngine {
         pollStateStore: SyncStateStore? = nil,
         fetchRecords: (
             @Sendable ([CKRecord.ID]) async throws -> [CKRecord.ID: Result<CKRecord, any Error>]
-        )? = nil
+        )? = nil,
+        removeStagedAssets: @escaping @Sendable () -> Void = {
+            ClipRecordMapper.removeStagedAssets()
+        }
     ) {
         self.store = store
         self.containerIdentifier = containerIdentifier
@@ -118,6 +132,7 @@ public actor CKSyncEngineAdapter: SyncEngine {
         self.diagnostics = diagnostics
         self.pollStateStore = pollStateStore
         self.fetchRecords = fetchRecords
+        self.removeStagedAssets = removeStagedAssets
     }
 
     // MARK: - SyncEngine boundary
@@ -133,60 +148,63 @@ public actor CKSyncEngineAdapter: SyncEngine {
         ClipRecordMapper.sweepStagedAssets()
         try await completeIdentityReset()
         try await retryUploadIntents()
+        guard generation == receiveGeneration else { throw CancellationError() }
+        emit(.syncing)
+        // A REAL server check, then the engine's own cycle. The engine's
+        // `fetchChanges()` only fetches zones IT believes have news — a
+        // belief fed exclusively by push (verified: an explicit
+        // `FetchChangesOptions(scope: .zoneIDs)` is a filter over that same
+        // list, and the engine logs "no zone IDs needing to be fetched" and
+        // skips the server). On a host that receives no push — the macOS
+        // menu-bar agent — that list is permanently empty and remote clips
+        // never arrive. `pollRemoteChanges()` asks the server directly
+        // (one tiny database-changes call when idle) and applies through
+        // the same code path as the engine's fetch events.
+        // It runs before the engine exists, because an engine uploads on its
+        // own and this is where a purge is found out.
+        // A receive failure must not also hold back this device's uploads.
+        var receiveError: (any Error)?
+        do { try await pollRemoteChanges() } catch { receiveError = error }
         guard generation == receiveGeneration, let engine = ensureEngine() else {
             throw CancellationError()
         }
-        engine.state.add(pendingDatabaseChanges: [
-            .saveZone(CKRecordZone(zoneID: zoneID)),
-            .saveZone(CKRecordZone(zoneID: boardZoneID))
-        ])
+        if let receiveError { scheduleReceiveRecovery(after: receiveError) }
+        try await runCycle(engine, generation: generation, receiveError: receiveError)
+        await emitCurrentStatus()
+    }
+
+    private func runCycle(
+        _ engine: CKSyncEngine, generation: Int, receiveError: (any Error)?
+    ) async throws {
         do {
-            try await reenqueuePendingWork(into: engine)
-            try await reconcilePendingChanges(in: engine)
+            try await reenqueuePendingWork()
+            try await reconcilePendingChanges()
             outboundFailures.remove(.pending)
         } catch {
             failOutbound(.pending)
             throw error
         }
         guard generation == receiveGeneration else { throw CancellationError() }
-        emit(.syncing)
         do {
-            // A REAL server check, then the engine's own cycle. The engine's
-            // `fetchChanges()` only fetches zones IT believes have news — a
-            // belief fed exclusively by push (verified: an explicit
-            // `FetchChangesOptions(scope: .zoneIDs)` is a filter over that same
-            // list, and the engine logs "no zone IDs needing to be fetched" and
-            // skips the server). On a host that receives no push — the macOS
-            // menu-bar agent — that list is permanently empty and remote clips
-            // never arrive. `pollRemoteChanges()` asks the server directly
-            // (one tiny database-changes call when idle) and applies through
-            // the same code path as the engine's fetch events.
-            // A receive failure must not also hold back this device's uploads.
-            var receiveError: (any Error)?
-            do { try await pollRemoteChanges() } catch {
-                scheduleReceiveRecovery(after: error)
-                receiveError = error
-            }
-            guard generation == receiveGeneration else { throw CancellationError() }
             // Before the re-enqueue below, so a restored dirty clip uploads this cycle.
             await restoreUnreadableSyncedClips(afterReceiveFailure: receiveError != nil)
             guard generation == receiveGeneration else { throw CancellationError() }
-            // Polling may have discovered a deleted zone without any push.
-            // Its durable reset must also become engine work in this cycle.
-            try await reenqueuePendingWork(into: engine)
+            try await reenqueuePendingWork()
             try await engine.fetchChanges()
             guard generation == receiveGeneration else { throw CancellationError() }
             try await engine.sendChanges()
             guard generation == receiveGeneration else { throw CancellationError() }
             if let receiveError { throw receiveError }
         } catch {
+            if generation == receiveGeneration, CloudKitSyncPolicy.isPurge(error) {
+                stopAfterPurge()
+            }
             guard generation == receiveGeneration, !(error is CancellationError) else {
                 throw CancellationError()
             }
             emit(.failed(CloudKitSyncPolicy.interruption(for: error)))
             throw error
         }
-        await emitCurrentStatus()
     }
 
     // MARK: - Explicit pull (hosts that receive no push)
@@ -213,7 +231,7 @@ public actor CKSyncEngineAdapter: SyncEngine {
     /// delivery mechanisms can never disagree on semantics. Zone-not-found is
     /// first-run (sendChanges creates the zones) and skips silently; an expired
     /// token drops to a full re-scan, which the LWW upserts make idempotent.
-    private func pollRemoteChanges() async throws {
+    func pollRemoteChanges() async throws {
         if let pollTask { return try await pollTask.value }
         let id = UUID()
         let task = Task { try await self.performPoll() }
@@ -233,18 +251,13 @@ public actor CKSyncEngineAdapter: SyncEngine {
         let healthRevision = receiveHealth.revision
         // Finish an interrupted reset first rather than failing every poll.
         if loadPollTokens().identityResetZones != nil { try await completeIdentityReset() }
-        let database = CKContainer(identifier: containerIdentifier).privateCloudDatabase
+        let containerIdentifier = containerIdentifier
         let driver = SyncPullDriver(
-            databasePage: { token in
-                let page = try await database.databaseChanges(
-                    since: SyncPollTokens.unarchive(token))
-                return .init(
-                    changedZones: Set(page.modifications.map { $0.zoneID.zoneName }),
-                    deletedZones: Set(page.deletions.map { $0.zoneID.zoneName }),
-                    token: try Self.archiveCheckpoint(page.changeToken), moreComing: page.moreComing
-                )
+            databasePage: databasePage ?? { token in
+                try await Self.databasePage(since: token, container: containerIdentifier)
             },
-            zonePage: { zone, token in
+            zonePage: zonePage ?? { zone, token in
+                let database = CKContainer(identifier: containerIdentifier).privateCloudDatabase
                 let id = CKRecordZone.ID(zoneName: zone, ownerName: CKCurrentUserDefaultName)
                 let page = try await database.recordZoneChanges(
                     inZoneWith: id, since: SyncPollTokens.unarchive(token))
@@ -267,16 +280,28 @@ public actor CKSyncEngineAdapter: SyncEngine {
             },
             skipped: { [weak self] count in await self?.recordSkippedRecords(count) })
         do {
-            let candidate = try await driver.pull(
-                from: loadPollTokens(), zones: [zoneID.zoneName, boardZoneID.zoneName])
+            let followsYes = nextPollFollowsYes
+            nextPollFollowsYes = false
+            var candidate = try await driver.pull(
+                from: loadPollTokens(), zones: zoneNames, followsYes: followsYes)
             guard generation == receiveGeneration else { throw CancellationError() }
+            // A zone with a token exists. Saving it again could bring it back
+            // after a purge that this device has not seen yet.
+            candidate.zonesToCreate = loadPollTokens().zonesToCreate?
+                .subtracting(candidate.zones.keys)
             try savePollTokens(candidate)
+            setPurgeRuledOut(true)
             applyFailureStreak = 0
             guard receiveHealth.recover(since: healthRevision) else {
                 throw SyncReceiveFailure.interruptedByNewFailure
             }
         } catch {
+            if generation == receiveGeneration, CloudKitSyncPolicy.isPurge(error) {
+                stopAfterPurge()
+                throw CancellationError()
+            }
             if case SyncReceiveFailure.apply = error { applyFailureStreak += 1 }
+            if generation == receiveGeneration { setPurgeRuledOut(false) }
             if generation == receiveGeneration, !(error is CancellationError) {
                 receiveHealth.fail(error)
                 emit(.failed(receiveHealth.failure ?? .unknown))
@@ -286,7 +311,7 @@ public actor CKSyncEngineAdapter: SyncEngine {
     }
 
     private func scheduleReceiveRecovery(after error: any Error) {
-        guard engine != nil, receiveRetryTask == nil, SyncReceiveRecovery.shouldRetry(error) else {
+        guard uploads != nil, receiveRetryTask == nil, SyncReceiveRecovery.shouldRetry(error) else {
             return
         }
         let id = UUID()
@@ -305,9 +330,7 @@ public actor CKSyncEngineAdapter: SyncEngine {
         receiveRetryTask = nil
         receiveRetryID = nil
         if recovered {
-            if let engine {
-                do { try await reenqueuePendingWork(into: engine) } catch { failOutbound(.pending) }
-            }
+            do { try await reenqueuePendingWork() } catch { failOutbound(.pending) }
             await emitCurrentStatus()
         }
     }
@@ -351,6 +374,11 @@ public actor CKSyncEngineAdapter: SyncEngine {
         // blob lets a later start() resume where we left off. Also breaks the
         // adapter ⇄ engine retain cycle (the engine holds this as its delegate).
         engine = nil
+        // A send already under way must not find a zone save queued earlier.
+        setPurgeRuledOut(false)
+        uploads = nil
+        // Plaintext clip content, and this engine's sent events no longer arrive.
+        removeStagedAssets()
     }
 
     public func enqueue(_ items: [ClipItem]) async {
@@ -362,11 +390,8 @@ public actor CKSyncEngineAdapter: SyncEngine {
         guard generation == receiveGeneration, loadPollTokens().identityResetZones == nil else {
             return
         }
-        guard !isPaused, !outboundFailures.contains(.reset), let engine = ensureEngine() else {
-            return
-        }
-        engine.state.add(pendingDatabaseChanges: [.saveZone(CKRecordZone(zoneID: zoneID))])
-        engine.state.add(pendingRecordZoneChanges: items.map { .saveRecord(recordID(for: $0.id)) })
+        guard !isPaused, !outboundFailures.contains(.reset), let uploads else { return }
+        uploads.add(pendingRecordZoneChanges: items.map { .saveRecord(recordID(for: $0.id)) })
     }
 
     func retryUploadIntents() async throws {
@@ -391,10 +416,8 @@ public actor CKSyncEngineAdapter: SyncEngine {
     }
 
     public func enqueueDeletion(ids: [UUID]) async {
-        guard !isPaused, !outboundFailures.contains(.reset), let engine = ensureEngine() else {
-            return
-        }
-        engine.state.add(
+        guard !isPaused, !outboundFailures.contains(.reset), let uploads else { return }
+        uploads.add(
             pendingRecordZoneChanges: ids.map { .deleteRecord(recordID(for: $0)) })
     }
 
@@ -405,34 +428,22 @@ public actor CKSyncEngineAdapter: SyncEngine {
         guard generation == receiveGeneration, loadPollTokens().identityResetZones == nil else {
             return
         }
-        guard !isPaused, !outboundFailures.contains(.reset), let engine = ensureEngine() else {
-            return
-        }
-        engine.state.add(pendingDatabaseChanges: [.saveZone(CKRecordZone(zoneID: boardZoneID))])
-        engine.state.add(
+        guard !isPaused, !outboundFailures.contains(.reset), let uploads else { return }
+        uploads.add(
             pendingRecordZoneChanges: boards.map { .saveRecord(boardRecordID(for: $0.id)) })
     }
 
     public func enqueueBoardDeletion(ids: [UUID]) async {
-        guard !isPaused, !outboundFailures.contains(.reset), let engine = ensureEngine() else {
-            return
-        }
-        engine.state.add(
+        guard !isPaused, !outboundFailures.contains(.reset), let uploads else { return }
+        uploads.add(
             pendingRecordZoneChanges: ids.map { .deleteRecord(boardRecordID(for: $0)) })
     }
 
-    private func resetPolledZones(_ zones: Set<String>, generation: Int) async throws {
-        guard generation == receiveGeneration else { throw CancellationError() }
-        try await beginIdentityReset(zones: zones, interruptReceive: false)
-        guard generation == receiveGeneration else { throw CancellationError() }
-        engine?.state.add(
-            pendingDatabaseChanges: zones.map {
-                .saveZone(
-                    CKRecordZone(zoneID: .init(zoneName: $0, ownerName: CKCurrentUserDefaultName)))
-            })
-    }
-
-    func beginIdentityReset(zones: Set<String>, interruptReceive: Bool = true) async throws {
+    /// After an account change nothing says whether the zones may be created, so
+    /// iCloud decides: a save gets `.zoneNotFound`, or `.userDeletedZone` after a purge.
+    func beginIdentityReset(
+        zones: Set<String>, interruptReceive: Bool = true, accountChanged: Bool = false
+    ) async throws {
         if interruptReceive {
             receiveGeneration += 1
             pollTask?.cancel()
@@ -443,6 +454,9 @@ public actor CKSyncEngineAdapter: SyncEngine {
             receiveRetryID = nil
         }
         var tokens = loadPollTokens()
+        tokens.zonesToCreate =
+            accountChanged ? [] : (tokens.zonesToCreate ?? []).union(zones)
+        if accountChanged { nextPollFollowsYes = false }
         tokens.database = nil
         for zone in zones { tokens.zones[zone] = nil }
         tokens.identityResetZones = (tokens.identityResetZones ?? []).union(zones)
@@ -460,6 +474,7 @@ public actor CKSyncEngineAdapter: SyncEngine {
             if zones.contains(boardZoneID.zoneName) { try await store.forgetAllBoardSyncFields() }
             guard generation == receiveGeneration else { throw CancellationError() }
             tokens.identityResetZones = nil
+            tokens.zonesToCreate = loadPollTokens().zonesToCreate
             try savePollTokens(tokens)
             outboundFailures.remove(.reset)
         } catch {
@@ -480,6 +495,7 @@ public actor CKSyncEngineAdapter: SyncEngine {
             delegate: self)
         let engine = CKSyncEngine(configuration)
         self.engine = engine
+        attach(engine.state)
         return engine
     }
 
@@ -509,10 +525,150 @@ public actor CKSyncEngineAdapter: SyncEngine {
 
 }
 
+// MARK: - Deleted iCloud data
+
+extension CKSyncEngineAdapter {
+    /// Keeps every local clip and both checkpoints: a crash before the shell
+    /// records the stop finds the same purge again instead of uploading.
+    private func stopAfterPurge() {
+        guard !isStopped else { return }
+        diagnostics?.record(
+            "Sync", "Gancho's iCloud data was deleted; sync is off until it is turned on again.")
+        emit(.paused(.iCloudDataDeleted))
+        isStopped = true
+        interrupt()
+    }
+
+    func replaceDatabasePage(
+        with page: @escaping @Sendable (Data?) async throws -> SyncPullDriver.DatabasePage
+    ) {
+        databasePage = page
+    }
+
+    func replaceZonePage(
+        with page: @escaping @Sendable (String, Data?) async throws -> SyncPullDriver.ZonePage
+    ) {
+        zonePage = page
+    }
+
+    private var zoneNames: [String] { [zoneID.zoneName, boardZoneID.zoneName] }
+
+    public func approveUpload() async {
+        var tokens = loadPollTokens()
+        // With a token iCloud can date a purge, so nothing is answered ahead.
+        guard tokens.database == nil else { return }
+        nextPollFollowsYes = true
+        tokens.zonesToCreate = Set(zoneNames)
+        pollTokens = tokens
+        // After a lost write iCloud decides per zone, and may ask again.
+        try? tokens.save(to: pollStateStore)
+    }
+
+    private func resetPolledZones(_ zones: Set<String>, generation: Int) async throws {
+        guard generation == receiveGeneration else { throw CancellationError() }
+        try await beginIdentityReset(zones: zones, interruptReceive: false)
+        guard generation == receiveGeneration else { throw CancellationError() }
+    }
+
+    /// Restored engine state can hold a zone save that no poll has cleared.
+    func attach(_ queue: any SyncUploadQueue) {
+        uploads = queue
+        setPurgeRuledOut(purgeIsRuledOut)
+    }
+
+    private func setPurgeRuledOut(_ ruledOut: Bool) {
+        purgeIsRuledOut = ruledOut
+        uploads?.setZoneSaves(ruledOut ? loadPollTokens().zonesToCreate ?? [] : [])
+    }
+
+    /// Records wait for the first finished poll of this account, and for a zone
+    /// that is still to be created. After that iCloud itself protects a purged
+    /// zone: it answers `.userDeletedZone`.
+    var mayUploadRecords: Bool {
+        let tokens = loadPollTokens()
+        return tokens.database != nil && tokens.zonesToCreate?.isEmpty != false
+    }
+
+    /// Signing in clears the engine's pending changes, also those just queued by
+    /// a first start, and the account may have been purged meanwhile.
+    func accountSignedIn() async {
+        emit(.syncing)
+        do { try await completeIdentityReset() } catch { return }
+        await pollThenUpload()
+    }
+
+    func pollThenUpload() async {
+        setPurgeRuledOut(false)
+        // A poll already under way may have read the database before the change.
+        if let earlier = pollTask {
+            _ = await earlier.result
+            if pollTask == earlier { pollTask = nil }
+            // Its success does not count either.
+            setPurgeRuledOut(false)
+        }
+        do { try await pollRemoteChanges() } catch {
+            scheduleReceiveRecovery(after: error)
+            return
+        }
+        do { try await reenqueuePendingWork() } catch { failOutbound(.pending) }
+    }
+
+    /// Until this confirmation a zone save is repeated by every clean poll.
+    func zonesWereSaved(_ zones: Set<String>) async {
+        // Sync may have stopped and its files may be gone: never write them again.
+        guard !isStopped else { return }
+        var tokens = loadPollTokens()
+        guard let waiting = tokens.zonesToCreate, !waiting.isDisjoint(with: zones) else { return }
+        tokens.zonesToCreate = waiting.subtracting(zones)
+        pollTokens = tokens
+        // A lost write only saves an existing zone again after the next launch.
+        try? tokens.save(to: pollStateStore)
+        // Records waited for this. Adding them again also schedules a send.
+        do { try await reenqueuePendingWork() } catch { failOutbound(.pending) }
+    }
+
+    /// Takes a whole batch, because a missing zone fails every record in it.
+    func recreateZones(of recordIDs: [CKRecord.ID]) {
+        guard let uploads, !recordIDs.isEmpty else { return }
+        var tokens = loadPollTokens()
+        let missing = Set(recordIDs.map(\.zoneID.zoneName))
+        if !missing.isSubset(of: tokens.zonesToCreate ?? []) {
+            diagnostics?.record("Sync", "Sync zone was missing; recreating and retrying.")
+            tokens.zonesToCreate = (tokens.zonesToCreate ?? []).union(missing)
+            for zone in missing { tokens.zones[zone] = nil }
+            pollTokens = tokens
+            // A lost write is found again by the next save into the missing zone.
+            try? tokens.save(to: pollStateStore)
+        }
+        setPurgeRuledOut(purgeIsRuledOut)
+        addRetries(recordIDs.map { .saveRecord($0) }, to: uploads)
+    }
+
+    private static func databasePage(
+        since token: Data?, container: String
+    ) async throws -> SyncPullDriver.DatabasePage {
+        let since = SyncPollTokens.unarchive(token)
+        // A damaged token would scan from the beginning without the driver knowing.
+        guard token == nil || since != nil else { throw CKError(.changeTokenExpired) }
+        let page = try await CKContainer(identifier: container).privateCloudDatabase
+            .databaseChanges(since: since)
+        func zones(purged: Bool) -> Set<String> {
+            Set(
+                page.deletions.filter { CloudKitSyncPolicy.isPurge($0.reason) == purged }
+                    .map(\.zoneID.zoneName))
+        }
+        return .init(
+            changedZones: Set(page.modifications.map { $0.zoneID.zoneName }),
+            deletedZones: zones(purged: false), purgedZones: zones(purged: true),
+            token: try archiveCheckpoint(page.changeToken), moreComing: page.moreComing)
+    }
+}
+
 // MARK: - Durable work and status
 
 extension CKSyncEngineAdapter {
     private func emit(_ status: SyncStatus) {
+        guard !isStopped else { return }
         onStatus?(status)
     }
 
@@ -560,19 +716,20 @@ extension CKSyncEngineAdapter {
 
     /// Re-registers everything the local store still considers unsynced — used
     /// on a fresh start, after sign-in, and after a server zone reset.
-    private func reenqueuePendingWork(into engine: CKSyncEngine) async throws {
+    private func reenqueuePendingWork() async throws {
+        guard let queue = uploads else { return }
         let work = try await outbound.pending()
-        guard self.engine === engine else { throw CancellationError() }
-        addRetries(work.changes(clipZoneID: zoneID, boardZoneID: boardZoneID), to: engine)
+        guard uploads === queue else { throw CancellationError() }
+        addRetries(work.changes(clipZoneID: zoneID, boardZoneID: boardZoneID), to: queue)
     }
 
     /// Automatic registrations go through here so none overrides a queued deletion.
     private func addRetries(
-        _ changes: [CKSyncEngine.PendingRecordZoneChange], to engine: CKSyncEngine
+        _ changes: [CKSyncEngine.PendingRecordZoneChange], to queue: any SyncUploadQueue
     ) {
-        engine.state.add(
+        queue.add(
             pendingRecordZoneChanges: SyncPendingWork.retryChanges(
-                changes, pendingChanges: engine.state.pendingRecordZoneChanges))
+                changes, pendingChanges: queue.pendingRecordZoneChanges))
     }
 
     /// Re-adds saves whose rows the local store still considers dirty and
@@ -591,7 +748,7 @@ extension CKSyncEngineAdapter {
         let deletes = deletions.map {
             CKSyncEngine.PendingRecordZoneChange.deleteRecord($0)
         }
-        addRetries(saves + deletes, to: engine)
+        addRetries(saves + deletes, to: engine.state)
     }
 
     /// Drop pending `.saveRecord` changes the store no longer wants uploaded. A
@@ -599,15 +756,16 @@ extension CKSyncEngineAdapter {
     /// a state the engine then lost track of) that no provider can build — the
     /// send queue would jam on empty batches forever. Deletions are left alone:
     /// their record names are tombstones tracked separately from the clip rows.
-    private func reconcilePendingChanges(in engine: CKSyncEngine) async throws {
+    private func reconcilePendingChanges() async throws {
+        guard let queue = uploads else { return }
         let work = try await outbound.pending()
-        guard self.engine === engine else { throw CancellationError() }
+        guard uploads === queue else { throw CancellationError() }
         let stale = work.staleSaveChanges(
-            in: engine.state.pendingRecordZoneChanges,
+            in: queue.pendingRecordZoneChanges,
             clipZoneID: zoneID,
             boardZoneID: boardZoneID)
         guard !stale.isEmpty else { return }
-        engine.state.remove(pendingRecordZoneChanges: stale)
+        queue.remove(pendingRecordZoneChanges: stale)
     }
 
 }
@@ -691,7 +849,7 @@ extension CKSyncEngineAdapter: CKSyncEngineDelegate {
     public func nextRecordZoneChangeBatch(
         _ context: CKSyncEngine.SendChangesContext, syncEngine: CKSyncEngine
     ) async -> CKSyncEngine.RecordZoneChangeBatch? {
-        guard engine === syncEngine, !outboundFailures.contains(.reset),
+        guard engine === syncEngine, mayUploadRecords, !outboundFailures.contains(.reset),
             loadPollTokens().identityResetZones == nil
         else { return nil }
         let pendingChanges = syncEngine.state.pendingRecordZoneChanges
@@ -781,12 +939,14 @@ extension CKSyncEngineAdapter: CKSyncEngineDelegate {
             await handleFetchedRecordZoneChanges(event, syncEngine: syncEngine)
         case .sentRecordZoneChanges(let event):
             await handleSentRecordZoneChanges(event, syncEngine: syncEngine)
+        case .sentDatabaseChanges(let event):
+            await zonesWereSaved(Set(event.savedZones.map(\.zoneID.zoneName)))
         case .willFetchChanges, .willSendChanges:
             emit(.syncing)
         case .didFetchChanges, .didSendChanges:
             await emitCurrentStatus()
         default:
-            // sentDatabaseChanges, will/didFetchRecordZoneChanges: no status change.
+            // will/didFetchRecordZoneChanges: no status change.
             break
         }
     }
@@ -811,21 +971,13 @@ extension CKSyncEngineAdapter: CKSyncEngineDelegate {
     ) async {
         switch event.changeType {
         case .signIn:
-            emit(.syncing)
-            syncEngine.state.add(pendingDatabaseChanges: [
-                .saveZone(CKRecordZone(zoneID: zoneID)),
-                .saveZone(CKRecordZone(zoneID: boardZoneID))
-            ])
-            do {
-                try await completeIdentityReset()
-                try await reenqueuePendingWork(into: syncEngine)
-            } catch { failOutbound(.pending) }
+            await accountSignedIn()
         case .signOut, .switchAccounts:
             // Old-account callbacks must not restore identities after reset.
             interrupt()
             // Forget the old account's record identities; keep local history.
             do {
-                try await beginIdentityReset(zones: [zoneID.zoneName, boardZoneID.zoneName])
+                try await beginIdentityReset(zones: Set(zoneNames), accountChanged: true)
                 emit(.idle)
             } catch {
                 failOutbound(.reset)
@@ -843,25 +995,26 @@ extension CKSyncEngineAdapter: CKSyncEngineDelegate {
     private func handleFetchedDatabaseChanges(
         _ event: CKSyncEngine.Event.FetchedDatabaseChanges, syncEngine: CKSyncEngine
     ) async {
-        let clipZoneReset = event.deletions.contains { $0.zoneID.zoneName == zoneID.zoneName }
-        let boardZoneReset = event.deletions.contains { $0.zoneID.zoneName == boardZoneID.zoneName }
-        guard clipZoneReset || boardZoneReset else { return }
+        let owned = event.deletions.filter {
+            [zoneID.zoneName, boardZoneID.zoneName].contains($0.zoneID.zoneName)
+        }
+        if owned.contains(where: { CloudKitSyncPolicy.isPurge($0.reason) }) {
+            // A new engine also lists old purges, so the poll decides.
+            let generation = receiveGeneration
+            await pollThenUpload()
+            guard generation == receiveGeneration else { return }
+        }
         // A zone was reset/deleted server-side: drop the stale identities for
         // that zone and re-upload into a freshly recreated one.
         let zones = Set(
-            [
-                clipZoneReset ? zoneID.zoneName : nil,
-                boardZoneReset ? boardZoneID.zoneName : nil
-            ].compactMap { $0 })
+            owned.filter { !CloudKitSyncPolicy.isPurge($0.reason) }.map(\.zoneID.zoneName))
+        guard !zones.isEmpty else { return }
         do { try await beginIdentityReset(zones: zones) } catch {
             failOutbound(.reset)
             return
         }
-        syncEngine.state.add(pendingDatabaseChanges: [
-            .saveZone(CKRecordZone(zoneID: zoneID)),
-            .saveZone(CKRecordZone(zoneID: boardZoneID))
-        ])
-        do { try await reenqueuePendingWork(into: syncEngine) } catch { failOutbound(.pending) }
+        // The reset dropped the token that lets records go out.
+        await pollThenUpload()
     }
 
     private func handleFetchedRecordZoneChanges(
@@ -968,6 +1121,12 @@ extension CKSyncEngineAdapter: CKSyncEngineDelegate {
     private func handleSentRecordZoneChanges(
         _ event: CKSyncEngine.Event.SentRecordZoneChanges, syncEngine: CKSyncEngine
     ) async {
+        // The purge decides the whole batch: no failure in it may recreate a zone.
+        let errors = event.failedRecordSaves.map(\.error) + event.failedRecordDeletes.values
+        if errors.contains(where: { CloudKitSyncPolicy.isPurge($0) }) {
+            stopAfterPurge()
+            return
+        }
         var acknowledged: Set<CKRecord.ID> = []
         for record in event.savedRecords {
             let operation = OutboundOperation.acknowledgement(record.recordID)
@@ -1000,6 +1159,10 @@ extension CKSyncEngineAdapter: CKSyncEngineDelegate {
                 failOutbound(.pending)
             }
         }
+        recreateZones(
+            of: event.failedRecordSaves.filter {
+                CloudKitSyncPolicy.failedSaveRecovery(for: $0.error.code) == .recreateZone
+            }.map(\.record.recordID))
         for failure in event.failedRecordSaves {
             await handleFailedSave(failure, syncEngine: syncEngine)
         }
@@ -1024,9 +1187,9 @@ extension CKSyncEngineAdapter: CKSyncEngineDelegate {
                 outboundFailures.remove(operation)
                 outboundFailures.remove(.acknowledgement(recordID))
                 if !pendingDeletions.isEmpty {
-                    addRetries(pendingDeletions.map { .deleteRecord($0) }, to: syncEngine)
+                    addRetries(pendingDeletions.map { .deleteRecord($0) }, to: syncEngine.state)
                 } else if needsSend {
-                    addRetries([.saveRecord(recordID)], to: syncEngine)
+                    addRetries([.saveRecord(recordID)], to: syncEngine.state)
                 }
             } catch {
                 failOutbound(operation)
@@ -1034,14 +1197,7 @@ extension CKSyncEngineAdapter: CKSyncEngineDelegate {
                 // unbounded cloud-write loop or a fabricated local-wins result.
             }
         case .recreateZone:
-            // Recreate the failed record's own zone, then retry it.
-            diagnostics?.record(
-                "Sync",
-                "Sync zone was missing (CKError \(failure.error.code.rawValue)); recreating and retrying."
-            )
-            syncEngine.state.add(
-                pendingDatabaseChanges: [.saveZone(CKRecordZone(zoneID: recordID.zoneID))])
-            addRetries([.saveRecord(recordID)], to: syncEngine)
+            break  // Handled once for the whole batch.
         case .pauseForQuota:
             diagnostics?.record("Sync", "iCloud storage is full — uploads paused.")
             isPaused = true

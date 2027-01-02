@@ -38,7 +38,7 @@ struct SyncPolicyTests {
         "Where sync is possible, only this device's answer starts it",
         arguments: [
             (SyncOptIn.notAsked, false), (.disabled, false), (.alreadySyncing, true),
-            (.enabled, true)
+            (.enabled, true), (.pausedAfterPurge, false)
         ])
     func enablementFollowsTheOptIn(optIn: SyncOptIn, expected: Bool) {
         #expect(
@@ -78,6 +78,21 @@ struct SyncPolicyTests {
         #expect(device.loadOptIn() == .disabled)
         SyncOptIn.enabled.save(to: device.defaults)
         #expect(device.loadOptIn() == .enabled)
+    }
+
+    @Test("A purge survives a relaunch, and an older version reads it as off")
+    func purgeIsStoredAsOff() throws {
+        let device = try Device()
+        defer { device.remove() }
+        try Data("state".utf8).write(to: device.stateURL)
+
+        SyncOptIn.pausedAfterPurge.save(to: device.defaults)
+        #expect(device.loadOptIn() == .pausedAfterPurge)
+        #expect(device.defaults.string(forKey: SyncOptIn.storageKey) == "disabled")
+
+        // Declining the question is final.
+        SyncOptIn.disabled.save(to: device.defaults)
+        #expect(device.loadOptIn() == .disabled)
     }
 
     /// Throwaway defaults and a throwaway folder for the sync state files.

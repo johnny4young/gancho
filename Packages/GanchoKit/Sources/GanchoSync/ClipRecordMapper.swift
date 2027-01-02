@@ -290,6 +290,11 @@ public enum ClipRecordMapper {
         }
     }
 
+    /// For when sync stops: no batch will report these files as sent.
+    public static func removeStagedAssets(in directory: URL = assetStagingDirectory) {
+        try? FileManager.default.removeItem(at: directory)
+    }
+
     private static func makeAsset(_ data: Data) -> CKAsset? {
         let manager = FileManager.default
         let directory = assetStagingDirectory

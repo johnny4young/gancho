@@ -163,6 +163,28 @@ final class PrivacyCenterUITests: XCTestCase {
     }
 
     @MainActor
+    func testSyncIsAskedForAgainAfterAPurge() {
+        let app = XCUIApplication()
+        app.launchArguments = [
+            "-skip-welcome-on-launch", "-force-ephemeral-store", "-force-free-tier",
+            "-show-sync-opt-in", "-icloud-sync-opt-in", "disabled",
+            "-icloud-sync-stopped-by-purge", "YES", "-AppleLanguages", "(en)"
+        ]
+        app.launch()
+        defer { app.terminate() }
+
+        let alert = app.alerts["iCloud data was deleted"].firstMatch
+        XCTAssertTrue(alert.appears(within: 10))
+        let render = XCTAttachment(screenshot: alert.screenshot())
+        render.name = "sync-purge-alert"
+        render.lifetime = .keepAlways
+        add(render)
+        XCTAssertTrue(alert.buttons["Turn on sync"].exists)
+        alert.buttons["Not now"].tap()
+        XCTAssertFalse(alert.appears(within: 1))
+    }
+
+    @MainActor
     func testSyncIsAskedForAndCanBeDeclined() {
         let app = XCUIApplication()
         app.launchArguments = [

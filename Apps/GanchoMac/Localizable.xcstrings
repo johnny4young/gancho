@@ -18073,6 +18073,36 @@
         }
       }
     },
+    "iCloud data was deleted": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se eliminaron los datos de iCloud"
+          }
+        }
+      }
+    },
+    "Gancho stopped syncing. Your clips and boards are still on this Mac, and turning sync on uploads them to iCloud again.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gancho dejó de sincronizar. Tus clips y tableros siguen en este Mac, y al activar la sincronización se suben a iCloud otra vez."
+          }
+        }
+      }
+    },
+    "Turn sync on in Settings › Privacy to upload again.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Activa la sincronización en Ajustes › Privacidad para volver a subirlos."
+          }
+        }
+      }
+    },
     "Turn on sync": {
       "localizations": {
         "es": {

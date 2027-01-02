@@ -70,6 +70,10 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Deleting Gancho's data in iCloud settings no longer uploads it again**
+  (macOS, iOS): sync turns off on each updated device that sees the deletion,
+  your clips and boards stay on it, and Gancho asks before it uploads anything
+  again. A device on an older version still uploads its own copy.
 - **Pro stays yours after its update year** (macOS, direct download): an expiry
   date on a license key no longer removes Pro. A refund or a revoked key still does.
 - **Large copies no longer stall while they are classified** (macOS, iOS): a

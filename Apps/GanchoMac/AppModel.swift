@@ -703,7 +703,7 @@ final class AppModel {
         // Sync status/idle mapping stays here (the views observe `syncStatus`);
         // the controller only drives the engine lifecycle and calls back.
         syncController.onStatus = { [weak self] status in self?.applySyncStatus(status) }
-        syncController.onIdle = { [weak self] in self?.syncStatus = .idle }
+        syncController.onIdle = { [weak self] status in self?.syncStatus = status }
         syncController.onWillEnable = { [weak self] in
             self?.promoteAutoAssignedRetentionIfNeeded()
         }
@@ -2057,6 +2057,7 @@ final class AppModel {
         let wasSyncing = syncStatus == .syncing
         let wasFailed: Bool = { if case .failed = syncStatus { true } else { false } }()
         syncStatus = status
+        if status == .paused(.iCloudDataDeleted) { setSyncOptIn(.pausedAfterPurge) }
         if let event = Self.syncEvent(for: status) {
             privacyEvents.record(sync: event)
         }

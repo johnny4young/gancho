@@ -237,6 +237,73 @@ struct SyncPullDriverTests {
         #expect(await script.zoneTokens.isEmpty)
     }
 
+    @Test("A purge on a later page stops the pull before any zone is reset")
+    func purgedZone() async {
+        let pages = [
+            SyncPullDriver.DatabasePage(
+                changedZones: [], deletedZones: ["boards"], token: Data([3]), moreComing: true),
+            .init(changedZones: ["clips"], purgedZones: ["clips"], token: Data([4]))
+        ]
+        let driver = SyncPullDriver(
+            databasePage: { token in pages[token == Data([1]) ? 0 : 1] },
+            zonePage: { _, _ in throw CKError(.zoneNotFound) },
+            apply: { _, _ in },
+            resetZones: { _ in Issue.record("a reset queues local history for upload") })
+        await #expect { try await driver.pull(from: initial, zones: ["clips", "boards"]) } throws: {
+            CloudKitSyncPolicy.isPurge($0)
+        }
+    }
+
+    @Test("In a full scan a purge counts while its zone is gone, unless the scan follows a yes")
+    func purgeInAFullScan() async throws {
+        func scan(
+            from checkpoint: SyncPollTokens, zoneCameBack: Bool = false,
+            followsYes: Bool = false
+        ) async throws -> SyncPollTokens {
+            let driver = SyncPullDriver(
+                databasePage: { token in
+                    switch token {
+                    case Data([1]): throw CKError(.changeTokenExpired)
+                    case nil:
+                        .init(
+                            changedZones: [], purgedZones: ["clips"], token: Data([3]),
+                            moreComing: true)
+                    default:
+                        .init(changedZones: zoneCameBack ? ["clips"] : [], token: Data([4]))
+                    }
+                },
+                zonePage: { _, _ in .init(records: [], token: Data([5])) },
+                apply: { _, _ in },
+                resetZones: { _ in Issue.record("a reset queues local history for upload") })
+            return try await driver.pull(
+                from: checkpoint, zones: ["clips"], followsYes: followsYes)
+        }
+        for checkpoint in [initial, SyncPollTokens()] {
+            await #expect { _ = try await scan(from: checkpoint) } throws: {
+                CloudKitSyncPolicy.isPurge($0)
+            }
+            #expect(try await scan(from: checkpoint, zoneCameBack: true).database == Data([4]))
+            var pending = checkpoint
+            pending.zonesToCreate = ["clips"]
+            await #expect { _ = try await scan(from: pending) } throws: {
+                CloudKitSyncPolicy.isPurge($0)
+            }
+            #expect(try await scan(from: checkpoint, followsYes: true).database == Data([4]))
+        }
+    }
+
+    @Test("A zone deleted in iCloud settings mid-pull is a purge, not a missing zone")
+    func purgedZonePull() async {
+        let driver = SyncPullDriver(
+            databasePage: { _ in database },
+            zonePage: { _, _ in throw CKError(.userDeletedZone) },
+            apply: { _, _ in },
+            resetZones: { _ in Issue.record("a reset queues local history for upload") })
+        await #expect { try await driver.pull(from: initial, zones: ["clips"]) } throws: {
+            CloudKitSyncPolicy.isPurge($0)
+        }
+    }
+
     @Test("Checkpoint persistence failure is observable and leaves old durable bytes intact")
     func failedCheckpointSave() throws {
         let bytes = try PropertyListEncoder().encode(initial)

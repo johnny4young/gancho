@@ -272,6 +272,17 @@ struct ClipRecordMapperTests {
         #expect(!FileManager.default.fileExists(atPath: url.path))
     }
 
+    @Test("Stopping sync removes every staged file, however recent")
+    func stagedAssetsAreAllRemoved() throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("staged-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let fresh = directory.appendingPathComponent("gancho-asset-fresh")
+        try png.write(to: fresh)
+        ClipRecordMapper.removeStagedAssets(in: directory)
+        #expect(!FileManager.default.fileExists(atPath: fresh.path))
+    }
+
     @Test("The staging sweep reaps stale files and spares fresh ones")
     func stagedAssetSweep() throws {
         let directory = ClipRecordMapper.assetStagingDirectory

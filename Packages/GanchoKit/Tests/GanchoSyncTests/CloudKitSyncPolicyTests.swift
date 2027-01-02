@@ -39,7 +39,7 @@ struct CloudKitSyncPolicyTests {
                 CloudKitSyncPolicy.FailedSaveRecovery.resolveConflict
             ),
             (.zoneNotFound, .recreateZone),
-            (.userDeletedZone, .recreateZone),
+            (.userDeletedZone, .deferToEngine),
             (.quotaExceeded, .pauseForQuota),
             (.networkFailure, .deferToEngine),
             (.requestRateLimited, .deferToEngine)
@@ -49,6 +49,33 @@ struct CloudKitSyncPolicyTests {
         expected: CloudKitSyncPolicy.FailedSaveRecovery
     ) {
         #expect(CloudKitSyncPolicy.failedSaveRecovery(for: code) == expected)
+    }
+
+    @Test(
+        "Only a deletion the person made in iCloud settings is a purge",
+        arguments: [
+            (CKDatabase.DatabaseChange.Deletion.Reason.purged, true), (.deleted, false),
+            (.encryptedDataReset, false)
+        ])
+    func purgeReasons(reason: CKDatabase.DatabaseChange.Deletion.Reason, expected: Bool) {
+        #expect(CloudKitSyncPolicy.isPurge(reason) == expected)
+    }
+
+    @Test("A purge is recognized alone or among a batch's other failures")
+    func purgeErrors() {
+        func partial(_ codes: CKError.Code...) -> Error {
+            error(
+                .partialFailure,
+                userInfo: [
+                    CKPartialErrorsByItemIDKey: Dictionary(
+                        uniqueKeysWithValues: codes.map { ("\($0.rawValue)", error($0)) })
+                ])
+        }
+        #expect(CloudKitSyncPolicy.isPurge(error(.userDeletedZone)))
+        #expect(CloudKitSyncPolicy.isPurge(partial(.zoneNotFound, .userDeletedZone)))
+        #expect(!CloudKitSyncPolicy.isPurge(partial(.zoneNotFound, .networkFailure)))
+        #expect(!CloudKitSyncPolicy.isPurge(error(.zoneNotFound)))
+        #expect(!CloudKitSyncPolicy.isPurge(TestFailure()))
     }
 
     @Test("An empty partial failure is not mistaken for a missing zone")

@@ -6462,6 +6462,26 @@
         }
       }
     },
+    "iCloud data was deleted": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se eliminaron los datos de iCloud"
+          }
+        }
+      }
+    },
+    "Gancho stopped syncing. Your clips and boards are still on this device, and turning sync on uploads them to iCloud again.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gancho dejó de sincronizar. Tus clips y tableros siguen en este dispositivo, y al activar la sincronización se suben a iCloud otra vez."
+          }
+        }
+      }
+    },
     "Turn on sync": {
       "localizations": {
         "es": {

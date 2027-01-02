@@ -20,16 +20,18 @@ struct SyncStatusSection: View {
         case .paused(let cause):
             syncRow(
                 Text(causeText(cause)), "pause.circle", tint: GanchoTokens.Palette.ink2,
-                retry: true)
+                wayOut: cause == .iCloudDataDeleted ? .turnOn : .retry)
         case .failed(let cause):
             syncRow(
                 Text(causeText(cause)), "exclamationmark.icloud",
-                tint: GanchoTokens.Palette.danger, retry: true)
+                tint: GanchoTokens.Palette.danger, wayOut: .retry)
         }
     }
 
+    private enum WayOut { case retry, turnOn }
+
     private func syncRow(
-        _ text: Text, _ symbol: String, tint: Color = .secondary, retry: Bool = false
+        _ text: Text, _ symbol: String, tint: Color = .secondary, wayOut: WayOut? = nil
     ) -> some View {
         Section {
             HStack {
@@ -42,12 +44,20 @@ struct SyncStatusSection: View {
                 .font(.footnote)
                 .foregroundStyle(.secondary)
                 // A paused/failed sync was informational only; give it a way out.
-                if retry {
+                if let wayOut {
                     Spacer(minLength: GanchoTokens.Spacing.sm)
-                    Button("Retry") { model.syncNow() }
-                        .font(.footnote)
-                        .ganchoTextButton()
-                        .accessibilityIdentifier("sync-retry")
+                    Group {
+                        switch wayOut {
+                        case .retry:
+                            Button("Retry") { model.syncNow() }
+                                .accessibilityIdentifier("sync-retry")
+                        case .turnOn:
+                            Button("Turn on sync") { model.setSyncOptIn(.enabled) }
+                                .accessibilityIdentifier("sync-turn-on")
+                        }
+                    }
+                    .font(.footnote)
+                    .ganchoTextButton()
                 }
             }
             .accessibilityElement(children: .contain)
@@ -58,6 +68,7 @@ struct SyncStatusSection: View {
     private func causeText(_ cause: SyncInterruption) -> LocalizedStringKey {
         switch cause {
         case .iCloudFull: "iCloud storage is full"
+        case .iCloudDataDeleted: "iCloud data was deleted"
         case .notSignedIn: "Not signed in to iCloud"
         case .offline: "No internet connection"
         case .unknown: "Sync error"
@@ -69,16 +80,24 @@ extension CaptureView {
     var syncStatusSection: some View { SyncStatusSection() }
 }
 
-/// Asked once: before anything uploads on a device that never synced, and
-/// whether to keep going on one that already did.
+/// Asked once: before anything uploads on a device that never synced, whether
+/// to keep going on one that already did, and again after a purge.
 struct SyncOptInAlert: ViewModifier {
     let model: IOSAppModel
 
     private var alreadySyncing: Bool { model.syncOptIn == .alreadySyncing }
 
+    private var title: LocalizedStringKey {
+        switch model.syncOptIn {
+        case .alreadySyncing: "Keep iCloud sync on?"
+        case .pausedAfterPurge: "iCloud data was deleted"
+        default: "Sync this device with iCloud?"
+        }
+    }
+
     func body(content: Content) -> some View {
         content.alert(
-            alreadySyncing ? "Keep iCloud sync on?" : "Sync this device with iCloud?",
+            title,
             isPresented: Binding(
                 get: { model.isSyncOptInPromptPresented },
                 set: { if !$0 { model.isSyncOptInPromptPresented = false } })
@@ -90,7 +109,12 @@ struct SyncOptInAlert: ViewModifier {
                 model.setSyncOptIn(.disabled)
             }
         } message: {
-            if alreadySyncing {
+            if model.syncOptIn == .pausedAfterPurge {
+                Text(
+                    // swiftlint:disable:next line_length
+                    "Gancho stopped syncing. Your clips and boards are still on this device, and turning sync on uploads them to iCloud again."
+                )
+            } else if alreadySyncing {
                 Text(
                     // swiftlint:disable:next line_length
                     "This device already syncs its clips and boards with your private iCloud database. You can change this later in the Privacy Center."
