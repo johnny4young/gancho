@@ -474,6 +474,27 @@ struct PerformanceHarnessTests {
             "warm p95 \(warm.p95) blew the \(Self.effectiveWarmSearchP95Budget) budget")
     }
 
+    @Test("A search that scans for mid-word matches stays within the warm search budget")
+    func substringScanBudget() async throws {
+        let store = try await makeSeededStore()
+        var latencies: [Duration] = []
+        for _ in 0..<Self.searchRounds {
+            // `color` is in no fixture, so that scan gets past the kind filter.
+            for query in [
+                ClipSearchQuery(text: "zznomatch"), ClipSearchQuery(text: "mañana"),
+                ClipSearchQuery(text: "zznomatch", kinds: [.color])
+            ] {
+                let start = ContinuousClock.now
+                let hits = try await store.search(query, limit: 50)
+                latencies.append(ContinuousClock.now - start)
+                #expect(hits.isEmpty)
+            }
+        }
+        let summary = LatencySummary(latencies)
+        print("perf: mid-word scan median=\(summary.median) p95=\(summary.p95)")
+        #expect(summary.p95 < Self.effectiveWarmSearchP95Budget)
+    }
+
     @Test("Saved pinned filters preserve the existing 100k search budgets")
     func savedFilterBudget() async throws {
         let store = try await makeSeededStore()
@@ -632,7 +653,10 @@ struct ListContentIsolationTests {
         _ = try await store.readForMCP(
             id: item.id, grant: MCPClientGrant(clientName: "Metadata", scope: .metadata),
             requiresContextPack: false, now: .now)
-        _ = try await store.search(ClipSearchQuery(text: "Title"), limit: 50)
+        // A page with room left scans bodies for mid-word matches, unless the
+        // query is limited to metadata.
+        _ = try await store.search(ClipSearchQuery(text: "Title"), limit: 1)
+        _ = try await store.search(ClipSearchQuery(text: "Title", metadataOnly: true), limit: 50)
         _ = try await store.items(inBoard: board.id, offset: 0, limit: 50)
         _ = try await store.snippets()
         // The four the first version of this guard missed, which is how a

@@ -1,6 +1,7 @@
 import ClipboardCore
 import Foundation
-import GanchoKit
+import GRDB
+@_spi(GanchoInternal) import GanchoKit
 import Testing
 
 @testable import GanchoAppCore
@@ -41,6 +42,21 @@ import Testing
         return hits
     }
 
+    func recentSourceApps(limit: Int) async -> [ClipSourceApp] { [] }
+}
+
+/// The real store behind the panel's list, for orders that depend on both.
+@MainActor private final class StoreSource: ClipListSource {
+    let isDurable = true
+    private let store: GRDBClipboardStore
+    init(store: GRDBClipboardStore) { self.store = store }
+
+    func recentBrowse(offset: Int, limit: Int) async -> [ClipItem] { [] }
+    func items(offset: Int, limit: Int) async -> [ClipItem] { [] }
+    func boardItems(_ boardID: UUID, offset: Int, limit: Int) async -> [ClipItem] { [] }
+    func search(_ query: ClipSearchQuery, limit: Int) async -> [ClipItem] {
+        (try? await store.search(query, limit: limit)) ?? []
+    }
     func recentSourceApps(limit: Int) async -> [ClipSourceApp] { [] }
 }
 
@@ -104,6 +120,32 @@ struct ClipListCoreTests {
             #expect(page.items.count == 7)
             #expect(page.reachedEnd)
         }
+    }
+
+    @Test("Habit reorders word matches but never lifts a mid-word match above them")
+    func midWordMatchesStayBelowWordMatches() async throws {
+        let store = GRDBClipboardStore(
+            writer: try DatabaseQueue(),
+            blobs: BlobStore(
+                directory: FileManager.default.temporaryDirectory
+                    .appendingPathComponent("list-core-\(UUID().uuidString)")))
+        try store.migrate()
+        let used = clip("state used often", uses: 10, lastUsedAt: .now)
+        let plain = clip("state")
+        let inside = clip("useState(false)", uses: 10, lastUsedAt: .now)
+        for item in [used, plain, inside] {
+            try await store.insert(item, content: .text(item.preview))
+        }
+        let core = ClipListCore(source: StoreSource(store: store), configuration: .macOSPanel)
+
+        let query = ClipSearchQuery(text: "state")
+        #expect(
+            await core.searchPage(query, limit: 10).items.map(\.id)
+                == [used.id, plain.id, inside.id])
+        #expect(await core.searchPage(query, limit: 2).items.map(\.id) == [used.id, plain.id])
+        #expect(
+            await core.searchPage(ClipSearchQuery(text: "useSt"), limit: 10).items.map(\.id)
+                == [inside.id])
     }
 
     // MARK: - The divergences, asserted as the ONLY divergences

@@ -19,6 +19,7 @@ import Testing
     private var firstWaiter: CheckedContinuation<Void, Never>?
 
     private(set) var browseCalls = 0
+    private(set) var firstPageWasCancelled: Bool?
 
     func recentBrowse(offset: Int, limit: Int) async -> [ClipItem] {
         browseCalls += 1
@@ -36,6 +37,7 @@ import Testing
                 firstWaiter?.resume()
                 firstWaiter = nil
             }
+            firstPageWasCancelled = Task.isCancelled
         }
         return page
     }
@@ -88,6 +90,39 @@ struct PanelRefreshStabilityTests {
         source.recent.insert(ClipItem(preview: "synthetic-incoming"), at: 0)
         await model.refresh()
         #expect(model.selectedItem?.id == selected)
+    }
+
+    @Test func aNewerQueryCancelsTheRunningRead() async {
+        let source = SuspendedPanelSource()
+        source.suspendFirstPage = true
+        source.recent = [ClipItem(preview: "synthetic")]
+        let model = PanelSearchModel(source: source)
+        let early = Task { await model.refresh() }
+        await source.waitForFirstPage()
+        source.suspendFirstPage = false
+        model.query = "syn"
+        await model.refresh()
+        source.releaseFirstPage()
+        await early.value
+        #expect(source.firstPageWasCancelled == true)
+        #expect(model.results.count == 1)
+    }
+
+    @Test func aNewerQueryCancelsTheRunningReadOnIOS() async {
+        let source = SuspendedPanelSource()
+        source.suspendFirstPage = true
+        source.recent = [ClipItem(preview: "synthetic")]
+        let model = HistoryListViewModel(source: source)
+        let early = Task { await model.search() }
+        await source.waitForFirstPage()
+        source.suspendFirstPage = false
+        model.query = "syn"
+        await model.search()
+        source.releaseFirstPage()
+        await early.value
+        #expect(source.firstPageWasCancelled == true)
+        #expect(model.captures.count == 1)
+        #expect(!model.isSearching)
     }
 
     @Test func aFailedSourceAppReadKeepsTheList() async {

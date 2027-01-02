@@ -33,6 +33,35 @@ struct HeuristicAnnotatorTests {
         #expect(!jwt.title.contains("eyJ"))
     }
 
+    @Test("A link's title hides a token in its path, new or stored")
+    func linkTitles() {
+        let token = "ghp" + "_" + String(repeating: "fake", count: 9)
+        let link = "https://example.com/" + token + "/raw"
+        #expect(HeuristicAnnotator.title(for: link, kind: .url) == "example.com/[redacted]")
+        #expect(
+            HeuristicAnnotator.sanitizedTitle("example.com/" + token, of: link, kind: .url)
+                == "example.com/[redacted]")
+    }
+
+    @Test(
+        "A title never holds half of a secret the clamp cut",
+        arguments: [
+            (
+                "deploy with ghp" + "_" + String(repeating: "fake", count: 10),
+                "deploy with [redacted]"
+            ),
+            ("the office card is 4242 4242 4242 4242", "the office card is [redacted]")
+        ])
+    func clampedSecrets(text: String, expected: String) async throws {
+        #expect(HeuristicAnnotator.title(for: text, kind: .text) == expected)
+        let stored = HeuristicAnnotator.clampedFirstLine(text)
+        #expect(
+            HeuristicAnnotator.sanitizedTitle(stored, of: text, kind: .text) == expected)
+        #expect(
+            HeuristicAnnotator.sanitizedTitle("My own title", of: text, kind: .text)
+                == "My own title")
+    }
+
     @Test("Long single-token lines are length-clamped with an ellipsis")
     func longLineClamp() {
         let title = HeuristicAnnotator.clampedFirstLine(String(repeating: "a", count: 200))

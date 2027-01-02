@@ -776,6 +776,16 @@
         }
       }
     },
+    "Secret cleared from clipboard": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Secreto eliminado del portapapeles"
+          }
+        }
+      }
+    },
     "Secrets": {
       "localizations": {
         "es": {
@@ -1318,6 +1328,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Centrado"
+          }
+        }
+      }
+    },
+    "Clear copied secrets from the clipboard": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Limpiar secretos copiados del portapapeles"
           }
         }
       }
@@ -3575,6 +3595,16 @@
         }
       }
     },
+    "One permission for instant pasting": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un permiso para pegar al instante"
+          }
+        }
+      }
+    },
     "Open clipboard access settings": {
       "extractionState": "stale",
       "localizations": {
@@ -4043,6 +4073,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Quitar de la pila"
+          }
+        }
+      }
+    },
+    "Removes detected secrets after 60 s unless you copy something else.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Elimina los secretos detectados tras 60 s si no copias nada nuevo."
           }
         }
       }
@@ -10855,16 +10895,6 @@
         }
       }
     },
-    "Complete a filter": {
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Completar un filtro"
-          }
-        }
-      }
-    },
     "Delete (in actions)": {
       "localizations": {
         "es": {
@@ -12491,6 +12521,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "**Los gestores de contraseñas nunca se leen.** Lo que marcan como oculto se detecta, no se guarda."
+          }
+        }
+      }
+    },
+    "Gancho presses ⌘V for you in the app you came from. That needs Accessibility — the only permission it asks for, and never used to read your screen.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gancho presiona ⌘V por ti en la app de la que vienes. Eso requiere Accesibilidad — el único permiso que pide, y nunca se usa para leer tu pantalla."
           }
         }
       }
@@ -14587,16 +14627,6 @@
         }
       }
     },
-    "Text · %lld transforms": {
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Texto · %lld transformaciones"
-          }
-        }
-      }
-    },
     "Nothing on the hook yet.": {
       "localizations": {
         "es": {
@@ -15145,6 +15175,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Esto también activa el acceso de agentes locales para cada cliente con una concesión vigente."
+          }
+        }
+      }
+    },
+    "This build has no Polar identifiers; Pro is kept without checking.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta compilación no tiene identificadores de Polar; Pro se conserva sin comprobarlo."
           }
         }
       }
@@ -15989,6 +16029,36 @@
           "stringUnit": {
             "state": "translated",
             "value": "Webhook de Slack"
+          }
+        }
+      }
+    },
+    "GitLab token": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Token de GitLab"
+          }
+        }
+      }
+    },
+    "Hugging Face token": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Token de Hugging Face"
+          }
+        }
+      }
+    },
+    "Discord webhook": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Webhook de Discord"
           }
         }
       }
@@ -18249,114 +18319,354 @@
         }
       }
     },
-    "Permission for instant pasting": {
+    "Filter clips (⌘F)": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Permission for instant pasting"
+            "value": "Filter clips (⌘F)"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Permiso para pegar al instante"
+            "value": "Filtrar clips (⌘F)"
           }
         }
       }
     },
-    "Gancho presses ⌘V for you in the app you came from using Accessibility. Screen Recording (for screen text) and Paste from Other Apps are optional and only requested when you use them.": {
+    "Matches typos and partial words": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Gancho presses ⌘V for you in the app you came from using Accessibility. Screen Recording (for screen text) and Paste from Other Apps are optional and only requested when you use them."
+            "value": "Matches typos and partial words"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Gancho presiona ⌘V por ti en la app de la que vienes usando Accesibilidad. Grabación de pantalla (para texto en pantalla) y Pegar desde otras apps son opcionales y solo se piden cuando los usas."
+            "value": "Coincide con errores y palabras parciales"
           }
         }
       }
     },
-    "Gancho presses ⌘V for you in the app you came from using Device Control and Data Access. Screen Recording (for screen text) and Paste from Other Apps are optional and only requested when you use them.": {
+    "Matches exact words as typed": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Gancho presses ⌘V for you in the app you came from using Device Control and Data Access. Screen Recording (for screen text) and Paste from Other Apps are optional and only requested when you use them."
+            "value": "Matches exact words as typed"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Gancho presiona ⌘V por ti en la app de la que vienes usando Control del dispositivo y acceso a datos. Grabación de pantalla (para texto en pantalla) y Pegar desde otras apps son opcionales y solo se piden cuando los usas."
+            "value": "Coincide exactamente con lo escrito"
           }
         }
       }
     },
-    "Gancho presses ⌘V for you in the app you came from using System & App Protection Override. Screen Recording (for screen text) and Paste from Other Apps are optional and only requested when you use them.": {
+    "Regular expression pattern": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Gancho presses ⌘V for you in the app you came from using System & App Protection Override. Screen Recording (for screen text) and Paste from Other Apps are optional and only requested when you use them."
+            "value": "Regular expression pattern"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Gancho presiona ⌘V por ti en la app de la que vienes usando Invalidación de la protección del sistema y las apps. Grabación de pantalla (para texto en pantalla) y Pegar desde otras apps son opcionales y solo se piden cuando los usas."
+            "value": "Patrón de expresión regular"
           }
         }
       }
     },
-    "macOS 27.3+ shows five confirmation warnings for Override System Protections (all apps), or use Choose Apps for selected apps only. A Live Activity indicator stays in the menu bar while active. Gancho only sends ⌘V — it never reads keystrokes or background windows.": {
+    "Finds clips by meaning on your Mac": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "macOS 27.3+ shows five confirmation warnings for Override System Protections (all apps), or use Choose Apps for selected apps only. A Live Activity indicator stays in the menu bar while active. Gancho only sends ⌘V — it never reads keystrokes or background windows."
+            "value": "Finds clips by meaning on your Mac"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "macOS 27.3+ muestra cinco avisos de confirmación para Invalidar protecciones del sistema (todas las apps), o usa Elegir apps para algunas. Un indicador de Actividad en vivo queda en la barra de menús mientras esté activo. Gancho solo envía ⌘V — nunca lee pulsaciones ni ventanas en segundo plano."
+            "value": "Encuentra clips por significado en tu Mac"
           }
         }
       }
     },
-    "Copied — enable Device Control and Data Access to paste directly": {
+    "App": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Copied — enable Device Control and Data Access to paste directly"
+            "value": "App"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Copiado — activa Control del dispositivo y acceso a datos para pegar directo"
+            "value": "App"
           }
         }
       }
     },
-    "Copied — enable System & App Protection Override to paste directly": {
+    "Open filters": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Copied — enable System & App Protection Override to paste directly"
+            "value": "Open filters"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Copiado — activa Invalidación de la protección del sistema y las apps para pegar directo"
+            "value": "Abrir filtros"
+          }
+        }
+      }
+    },
+    "Complete a filter or focus boards": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Complete a filter or focus boards"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Completar un filtro o ir a tableros"
+          }
+        }
+      }
+    },
+    "Switch board": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Switch board"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cambiar de tablero"
+          }
+        }
+      }
+    },
+    "Detected as %@ +%lld more": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Detected as %@ +%lld more"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Detectado como %@ +%lld más"
+          }
+        }
+      }
+    },
+    "It will sync, and this value will be ignored in other clips too.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "It will sync, and this value will be ignored in other clips too."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se sincronizará y este valor también se ignorará en otros clips."
+          }
+        }
+      }
+    },
+    "Selected values will be ignored in other clips too. This clip stays protected until every finding is allowed.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Selected values will be ignored in other clips too. This clip stays protected until every finding is allowed."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Los valores seleccionados también se ignorarán en otros clips. Este clip seguirá protegido hasta que se permita cada hallazgo."
+          }
+        }
+      }
+    },
+    "Full-text-only matches require allowing all findings.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Full-text-only matches require allowing all findings."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Las coincidencias de texto completo requieren permitir todos los hallazgos."
+          }
+        }
+      }
+    },
+    "Single findings can’t be remembered right now. This clip stays protected.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Single findings can’t be remembered right now. This clip stays protected."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Por ahora no se pueden recordar hallazgos por separado. Este clip sigue protegido."
+          }
+        }
+      }
+    },
+    "Allowed — 1 finding still protects this clip.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allowed — 1 finding still protects this clip."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Permitido: 1 hallazgo sigue protegiendo este clip."
+          }
+        }
+      }
+    },
+    "Allowed — %lld findings still protect this clip.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allowed — %lld findings still protect this clip."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Permitido: %lld hallazgos siguen protegiendo este clip."
+          }
+        }
+      }
+    },
+    "Allow all": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allow all"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Permitir todos"
+          }
+        }
+      }
+    },
+    "Allow selected": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allow selected"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Permitir seleccionados"
+          }
+        }
+      }
+    },
+    "Full clip only": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Full clip only"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Solo clip completo"
+          }
+        }
+      }
+    },
+    "Line %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Line %@"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Línea %@"
+          }
+        }
+      }
+    },
+    "Lines %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lines %@"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Líneas %@"
+          }
+        }
+      }
+    },
+    "Choose findings that aren’t secrets": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose findings that aren’t secrets"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Elige los hallazgos que no son secretos"
           }
         }
       }

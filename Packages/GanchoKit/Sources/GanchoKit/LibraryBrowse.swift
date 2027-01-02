@@ -32,8 +32,8 @@ public protocol LibraryBrowsing: Sendable {
     func libraryCount(_ query: LibraryBrowseQuery) async throws -> Int
     /// Membership for a page of clips in one read; clips on no board are absent.
     func boardIDs(forClips clipIDs: [UUID]) async throws -> [UUID: Set<UUID>]
-    /// How many clips a saved filter holds. A regex rule counts its matches
-    /// within the bounded regex scan, so a huge history reads as a floor.
+    /// How many clips a saved filter holds. Regex and mid-word matches count
+    /// within their bounded scans, so a huge history reads as a floor.
     func count(matching rule: SmartCollectionRule) async throws -> Int
 }
 
@@ -119,7 +119,11 @@ extension GRDBClipboardStore: LibraryBrowsing {
             }
             sql += " clip.isArchived = 0"
             Self.appendFilters(for: query, to: &sql, arguments: &arguments)
-            return try Int.fetchOne(db, sql: sql, arguments: StatementArguments(arguments)) ?? 0
+            let count =
+                try Int.fetchOne(db, sql: sql, arguments: StatementArguments(arguments)) ?? 0
+            guard let match else { return count }
+            return try count
+                + Self.substringMatches(query, excluding: match, limit: .max, in: db).count
         }
     }
 

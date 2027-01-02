@@ -38,7 +38,7 @@ extension OnboardingView {
             .padding(.top, GanchoTokens.Spacing.xxs)
             Button("Open Privacy Center") { model.privacyCenterWindow.show(model: model) }
                 .ganchoTextButton()
-                .font(.system(size: 12, weight: .bold))
+                .panelFont(size: 12, .bold)
                 .accessibilityIdentifier("onboarding-open-privacy-center")
         }
     }
@@ -50,7 +50,7 @@ extension OnboardingView {
                 .foregroundStyle(GanchoTokens.Palette.ink2)
                 .frame(width: 14)
                 .accessibilityHidden(true)
-            text.font(.system(size: 12)).fixedSize(horizontal: false, vertical: true)
+            text.panelFont(size: 12).fixedSize(horizontal: false, vertical: true)
         }
         .accessibilityElement(children: .combine)
     }
@@ -152,7 +152,7 @@ extension OnboardingView {
             Text(title).fontWeight(.bold)
             Text(detail).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
-        .font(.system(size: 11.5))
+        .panelFont(size: 11.5)
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .topLeading)
         .background(.background, in: RoundedRectangle(cornerRadius: GanchoTokens.Radius.md))
@@ -176,7 +176,7 @@ extension OnboardingView {
                 .foregroundStyle(GanchoTokens.Palette.warningInk)
             }
         }
-        .font(.system(size: 12, weight: .semibold))
+        .panelFont(size: 12, .semibold)
         .accessibilityIdentifier("onboarding-accessibility-status")
     }
 
@@ -203,7 +203,7 @@ extension OnboardingView {
             firstCopyStatus
             Button("Import from Maccy or CSV…") { showMigrationImporter = true }
                 .ganchoTextButton()
-                .font(.system(size: 11.5, weight: .bold))
+                .panelFont(size: 11.5, .bold)
                 .accessibilityIdentifier("onboarding-open-migration-importer")
         }
     }
@@ -214,7 +214,7 @@ extension OnboardingView {
                 ClipCard(item: latest, previewsHidden: model.previewsHidden)
             }
             Text("Your next copy lands here")
-                .font(.system(size: 12))
+                .panelFont(size: 12)
                 .foregroundStyle(.tertiary)
                 .frame(maxWidth: .infinity)
                 .padding(GanchoTokens.Spacing.sm)
@@ -246,7 +246,7 @@ extension OnboardingView {
                     .foregroundStyle(GanchoTokens.Palette.ink2)
             }
         }
-        .font(.system(size: 11.5, weight: .semibold))
+        .panelFont(size: 11.5, .semibold)
         .lineLimit(1)
         .accessibilityIdentifier("onboarding-capture-status")
     }
