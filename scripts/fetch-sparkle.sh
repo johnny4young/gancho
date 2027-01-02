@@ -8,8 +8,8 @@ set -euo pipefail
 repo_root="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
 cd "$repo_root"
 
-SPARKLE_VERSION="${SPARKLE_VERSION:-2.11.1}"
-SPARKLE_SHA256="${SPARKLE_SHA256:-d1ab0b72bb04127d1bc3c530a65521a69399149c772d18937e4b5a18a73ade98}"
+SPARKLE_VERSION="${SPARKLE_VERSION:-2.11.2}"
+SPARKLE_SHA256="${SPARKLE_SHA256:-5bf1bedbee125ed4de7fa2499969976ba5bd8e2a5bd0c2e3a6ad8757178ac528}"
 VENDOR_DIR="${VENDOR_DIR:-Vendor}"
 FRAMEWORK="$VENDOR_DIR/Sparkle.framework"
 TOOLS="$VENDOR_DIR/bin"

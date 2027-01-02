@@ -210,8 +210,10 @@ jobs:
           restore-keys: |
             spm-${{ runner.os }}-
 
-      - name: CLI signature check self-test
-        run: python3 scripts/check-cli-signature.py --self-test
+      - name: App signing self-tests
+        run: |
+          python3 scripts/check-cli-signature.py --self-test
+          ./scripts/test-finalize-app-signing.sh
 
       - name: Unit tests (Swift Testing, coverage on)
         # Unbounded by default: every test starts at once and its time limit runs

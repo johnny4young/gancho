@@ -184,7 +184,9 @@ Sparkle is not an SPM dependency: `scripts/fetch-sparkle.sh` downloads the
 release tarball and verifies a pinned SHA-256. Updating = new version + new
 checksum in that script (the canary's `SPARKLE` pin cross-checks it), then the
 signed direct-download DMG must build with re-signed helpers and pass
-`codesign --verify --deep --strict` before merging.
+`codesign --verify --deep --strict` before merging. The DMG and the signed ZIP
+share `scripts/finalize-app-signing.sh`, which re-signs the helpers and fails if
+any executable in the app lacks the team or the hardened runtime.
 
 ## Bundled typefaces
 
@@ -231,6 +233,18 @@ pyftsubset "$FONTS/InstrumentSerif-Regular.ttf" --unicodes="$RANGE" --layout-fea
 ```
 
 ## December 2026 storage stack refresh
+
+### Sparkle 2.11.1 → 2.11.2
+
+[The release](https://github.com/sparkle-project/Sparkle/releases/tag/2.11.2)
+fixes `GHSA-x8vx-9cjg-vr2f`: a local process can gain root when `Autoupdate` has no
+Team ID and runs in the system domain. Gancho's published DMGs re-sign that helper
+with the team, so they were not exposed; the signed ZIP path did not, and now does.
+The release also fixes slow delta creation and two bugs in `generate_appcast`.
+It still requires macOS 12 or later, and the nested helpers are the same four.
+
+The download pin, the SHA-256 digest and the canary pin moved together. The
+[Sparkle](#sparkle) merge gate and the signed updater smoke check still apply.
 
 ### Sparkle 2.11.0 → 2.11.1
 

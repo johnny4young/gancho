@@ -23,6 +23,9 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Sparkle 2.11.2** (macOS direct download): fixes a way for a local process to
+  gain root through an updater without a team signature (`GHSA-x8vx-9cjg-vr2f`).
+  Gancho's published DMGs sign the updater with its team, so this is preventive.
 - **Lighter panel typography, warm search highlights, and redesigned popovers**
   (macOS): lowers overly heavy Geist font weights across rows, peek titles,
   metadata, and actions; highlights search matches with a soft warm wash
