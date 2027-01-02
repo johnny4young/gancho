@@ -7,8 +7,9 @@ import GanchoKit
 /// The extension cannot talk to the app process directly; it drops one JSON
 /// file per capture into the shared App Group container and the app drains
 /// the folder on activation. Files (not a shared database) on purpose: the
-/// extension lives ~seconds and must never contend for the store's locks —
-/// GRDB stays single-owner in the app process.
+/// extension lives ~seconds and must never contend for the store's locks.
+/// Widgets, intents and the keyboard store a waiting capture before they read
+/// (`ClipIngestionCoordinator.landPending`) and leave its file to the app.
 ///
 /// With a `key`, deposits are sealed via `SealedEnvelope` so queued captures
 /// never sit as plaintext in the container between the extension's write and
@@ -179,6 +180,50 @@ public struct SharedInbox: Sendable {
             nextCursor: candidates.count > batch.count ? batch.last?.1 : nil)
     }
 
+    /// A queued file read but not opened: its receipt can be checked without
+    /// decrypting it.
+    public struct QueuedFile: Sendable {
+        public let id: String
+        fileprivate let fileName: String
+        fileprivate let digest: Data
+        fileprivate let raw: Data
+    }
+
+    /// The queued files, oldest first. Nothing is read or removed.
+    public func pendingFiles(maxFileBytes: Int = .max) throws -> [URL] {
+        try orderedCandidates(after: nil).map(\.0).filter { file in
+            let size = try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize
+            return size ?? 0 <= maxFileBytes
+        }
+    }
+
+    /// Nil when the file is gone, unreadable or not a regular file.
+    public func load(_ file: URL) -> QueuedFile? {
+        let values = try? file.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
+        guard values?.isRegularFile == true, values?.isSymbolicLink != true,
+            let raw = try? Data(contentsOf: file)
+        else { return nil }
+        let digest = Data(SHA256.hash(data: raw))
+        var identity = Data(file.lastPathComponent.utf8)
+        identity.append(0)
+        identity.append(digest)
+        return QueuedFile(
+            id: ContentDigest.sha256Hex(of: identity), fileName: file.lastPathComponent,
+            digest: digest, raw: raw)
+    }
+
+    /// Nil when the file cannot be authenticated or is not a capture.
+    public func open(_ queued: QueuedFile) -> Delivery? {
+        if case .delivery(let delivery) = decode(queued) { delivery } else { nil }
+    }
+
+    /// Removes a file whose receipt is committed and whose clip is gone, unless
+    /// it was replaced since it was read.
+    public func remove(_ file: URL, id: String) throws {
+        guard load(file)?.id == id else { return }
+        try FileManager.default.removeItem(at: file)
+    }
+
     /// Pruning receipts is safe only once every delivery file is gone. A failed
     /// directory read must throw rather than silently authorize pruning.
     public func hasPendingFiles() throws -> Bool {
@@ -199,10 +244,11 @@ public struct SharedInbox: Sendable {
     }
 
     private func read(_ file: URL) -> FileRead {
-        let values = try? file.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
-        guard values?.isRegularFile == true, values?.isSymbolicLink != true,
-            let raw = try? Data(contentsOf: file)
-        else { return .unreadable }
+        load(file).map(decode) ?? .unreadable
+    }
+
+    private func decode(_ queued: QueuedFile) -> FileRead {
+        let raw = queued.raw
         let data: Data
         if SealedEnvelope.isSealed(raw) {
             guard let key, let opened = try? SealedEnvelope.open(raw, key: key) else {
@@ -218,13 +264,10 @@ public struct SharedInbox: Sendable {
                 PreparedCapture(capture: $0)
             }
         guard let prepared else { return .malformed }
-        let digest = Data(SHA256.hash(data: raw))
-        var identity = Data(file.lastPathComponent.utf8)
-        identity.append(0)
-        identity.append(digest)
-        let id = SHA256.hash(data: identity).map { String(format: "%02x", $0) }.joined()
         return .delivery(
-            Delivery(id: id, prepared: prepared, fileName: file.lastPathComponent, digest: digest))
+            Delivery(
+                id: queued.id, prepared: prepared, fileName: queued.fileName,
+                digest: queued.digest))
     }
 
     /// Call only after an atomic durable insert/receipt or a confirmed receipt

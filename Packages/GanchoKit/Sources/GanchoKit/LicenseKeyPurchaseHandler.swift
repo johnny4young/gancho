@@ -91,8 +91,15 @@ public final class LicenseKeyPurchaseHandler: PurchaseHandling {
     /// network. Surfaced so the paywall can tell "never bought" apart from
     /// "bought, but we haven't been able to confirm it lately".
     public var entitlement: LicenseEntitlement {
-        LicenseEntitlementPolicy.entitlement(
+        guard !holdsUnverifiableLicense else { return .pro }
+        return LicenseEntitlementPolicy.entitlement(
             for: storedRecord(), now: now(), activeProvider: activation.provider)
+    }
+
+    /// A build without the authority's identifiers can neither confirm nor revoke
+    /// the license it holds, so the offline grace clock must not lapse it.
+    public var holdsUnverifiableLicense: Bool {
+        !activation.isConfiguredForActivation && storedRecord()?.provider == activation.provider
     }
 
     /// Launch is never gated on the licensing service being reachable.

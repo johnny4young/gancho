@@ -272,8 +272,8 @@ struct LicensePurchaseHandlerTests {
         }
     }
 
-    @Test("A refunded license delivered as a 4xx denial revokes and clears")
-    func fourXXDenialRevokesStoredLicense() async throws {
+    @Test("A refunded license delivered as Polar's own 404 revokes and clears")
+    func refundedKeyRevokesStoredLicense() async throws {
         let stored = LicenseActivationRecord(
             licenseKey: "K", instanceID: "i-1",
             activatedAt: Date(timeIntervalSince1970: 0),
@@ -283,9 +283,11 @@ struct LicensePurchaseHandlerTests {
             timeIntervalSince1970: LicenseEntitlementPolicy.revalidationInterval + 1)
         let transport: PolarValidator.Transport = { request in
             (
-                Data(#"{"error":"NotPermitted","detail":"License key is disabled."}"#.utf8),
+                Data(
+                    #"{"error":"ResourceNotFound","detail":"License key is no longer active."}"#
+                        .utf8),
                 HTTPURLResponse(
-                    url: request.url!, statusCode: 403, httpVersion: nil, headerFields: nil)!
+                    url: request.url!, statusCode: 404, httpVersion: nil, headerFields: nil)!
             )
         }
         let handler = LicenseKeyPurchaseHandler(

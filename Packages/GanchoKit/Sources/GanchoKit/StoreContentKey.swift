@@ -28,4 +28,13 @@ public enum StoreContentKey {
             .loadOrCreateKey()
         return BlobStore.encryptionKeyData(for: passphrase)
     }
+
+    /// The content key if one exists; never creates it.
+    public static func loadExisting(keychainAccessGroup: String? = nil) throws -> Data? {
+        try loadExisting(from: KeychainPassphraseStore(accessGroup: keychainAccessGroup))
+    }
+
+    static func loadExisting(from keychain: KeychainPassphraseStore) throws -> Data? {
+        try keychain.loadExistingKey().map(BlobStore.encryptionKeyData(for:))
+    }
 }

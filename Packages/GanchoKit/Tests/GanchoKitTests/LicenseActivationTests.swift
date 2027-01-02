@@ -21,14 +21,12 @@ struct LicenseActivationTests {
     private static func makeValidator(
         transport: @escaping PolarValidator.Transport,
         organizationID: String? = testOrgID,
-        expectedBenefitID: String? = testBenefitID,
-        now: @escaping @Sendable () -> Date = { Date(timeIntervalSince1970: 1_770_000_000) }
+        expectedBenefitID: String? = testBenefitID
     ) -> PolarValidator {
         PolarValidator(
             organizationID: organizationID,
             expectedBenefitID: expectedBenefitID,
-            transport: transport,
-            now: now)
+            transport: transport)
     }
 
     private static let activatedJSON =
@@ -277,17 +275,16 @@ struct LicenseActivationTests {
         }
     }
 
-    @Test("Revoked, disabled, or expired keys reject on validate")
-    func explicitRevokedOrExpiredRejects() async {
+    @Test("Revoked or disabled keys reject on validate")
+    func explicitRevokedOrDisabledRejects() async {
         for json in [
             #"{"id":"lk-1","organization_id":"\#(Self.testOrgID)","benefit_id":"\#(Self.testBenefitID)","status":"revoked"}"#,
-            #"{"id":"lk-1","organization_id":"\#(Self.testOrgID)","benefit_id":"\#(Self.testBenefitID)","status":"disabled"}"#,
-            #"{"id":"lk-1","organization_id":"\#(Self.testOrgID)","benefit_id":"\#(Self.testBenefitID)","status":"granted","expires_at":"2020-01-01T00:00:00Z"}"#
+            #"{"id":"lk-1","organization_id":"\#(Self.testOrgID)","benefit_id":"\#(Self.testBenefitID)","status":"disabled"}"#
         ] {
             let validator = Self.makeValidator(transport: Self.transport(json))
             guard case .rejected = await validator.validate(licenseKey: "K", instanceID: "i-1")
             else {
-                Issue.record("revoked/disabled/expired payload \(json) must reject")
+                Issue.record("revoked/disabled payload \(json) must reject")
                 return
             }
         }
@@ -384,10 +381,10 @@ struct LicenseActivationTests {
         let revoking = LicenseActivationService(
             validator: Self.makeValidator(
                 transport: Self.transport(
-                    #"{"error":"NotPermitted","detail":"License key is disabled."}"#,
-                    status: 403)))
+                    #"{"error":"ResourceNotFound","detail":"License key is no longer active."}"#,
+                    status: 404)))
         #expect(
-            await revoking.refresh(record) == .revoked(reason: "License key is disabled."))
+            await revoking.refresh(record) == .revoked(reason: "License key is no longer active."))
 
         let offline = LicenseActivationService(
             validator: Self.makeValidator(transport: { _ in
@@ -467,20 +464,13 @@ struct PolarValidatorHardeningTests {
         }
     }
 
-    @Test("Validate revokes on a 403 denial; 422/400 and bodyless 404 preserve grace")
-    func denialBodiesOn4xxAreAuthoritative() async {
+    @Test("Validate keeps grace on 400, 403 and 422; deactivate reads only Polar's own 404")
+    func onlyPolarsOwnNotFoundIsAuthoritative() async {
         for body in [
             #"{"error":"NotPermitted","detail":"License key is disabled."}"#,
             #"{"detail":[{"msg":"License key is disabled."}]}"#
         ] {
-            let denied = PolarValidator(
-                organizationID: Self.testOrgID,
-                expectedBenefitID: Self.testBenefitID,
-                transport: Self.transport(body, status: 403))
-            #expect(
-                await denied.validate(licenseKey: "K", instanceID: "i-1")
-                    == .rejected(reason: "License key is disabled."))
-            for status in [400, 422] {
+            for status in [400, 403, 422] {
                 let validator = PolarValidator(
                     organizationID: Self.testOrgID,
                     expectedBenefitID: Self.testBenefitID,
@@ -561,9 +551,9 @@ struct PolarValidatorHardeningTests {
             #""license_key_id":"lk-42""#,
             """
             "license_key":{"organization_id":"\(testOrgID)","benefit_id":"\(testBenefitID)",
-             "status":"granted","expires_at":"corrupted-date"}
+             "status":"unknown-status"}
             """,
-            #""license_key":{"status":"granted","expires_at":1767000000}"#
+            #""license_key":{"status":1767000000}"#
         ])
     func unreadableActivationReleasesItsSlot(fields: String) async {
         final class Box: @unchecked Sendable { var paths: [String] = [] }

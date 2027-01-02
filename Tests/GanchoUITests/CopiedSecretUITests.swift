@@ -60,7 +60,7 @@ final class CopiedSecretUITests: XCTestCase {
         XCTAssertTrue(
             app.staticTexts[try XCTUnwrap(Self.details["en"])].firstMatch.appears(within: 5))
         XCTAssertTrue(
-            app.staticTexts["Copied — enable Accessibility to paste directly"].firstMatch.exists)
+            app.staticTexts[PasteBackUITests.copyOnlyNotice].firstMatch.exists)
         XCTAssertTrue(app.buttons["toast-action"].firstMatch.exists)
         try keepRender(of: "gancho-toast-panel", in: app, named: "paste-en-light")
     }

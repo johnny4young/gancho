@@ -81,9 +81,7 @@ public enum PasteTransform: String, Sendable, CaseIterable, Codable {
         case .urlDecode:
             return text.removingPercentEncoding ?? text
         case .sha256Hex:
-            return SHA256.hash(data: Data(text.utf8))
-                .map { String(format: "%02x", $0) }
-                .joined()
+            return ContentDigest.sha256Hex(of: Data(text.utf8))
         }
     }
 

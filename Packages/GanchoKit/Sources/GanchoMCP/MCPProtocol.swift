@@ -45,10 +45,38 @@ public struct JSONRPCError: Codable, Equatable, Sendable, Error {
     public static let parseFailure = JSONRPCError(code: -32700, message: "Parse error")
     public static let invalidRequest = JSONRPCError(code: -32600, message: "Invalid request")
     public static func methodNotFound(_ method: String) -> JSONRPCError {
-        JSONRPCError(code: -32601, message: "Method not found: \(method)")
+        JSONRPCError(code: -32601, message: "Method not found: \(echoed(method))")
     }
     public static func invalidParams(_ detail: String) -> JSONRPCError {
         JSONRPCError(code: -32602, message: "Invalid params: \(detail)")
+    }
+    public static func unsupportedProtocolVersion(
+        requested: String, supported: [String]
+    )
+        -> JSONRPCError
+    {
+        JSONRPCError(
+            code: -32022,
+            message: "Unsupported protocol version",
+            data: .object([
+                "supported": .array(supported.map(JSONValue.string)),
+                "requested": .string(echoed(requested))
+            ]))
+    }
+
+    /// Client text as it may be sent back: no control characters, at most 64
+    /// UTF-8 bytes, so combining marks and terminal escapes stay bounded.
+    static func echoed(_ text: String) -> String {
+        var bounded = ""
+        var byteCount = 0
+        for scalar in text.unicodeScalars
+        where !CharacterSet.controlCharacters.contains(scalar) {
+            let scalarBytes = scalar.utf8.count
+            guard byteCount + scalarBytes <= 64 else { break }
+            bounded.unicodeScalars.append(scalar)
+            byteCount += scalarBytes
+        }
+        return bounded
     }
 }
 
