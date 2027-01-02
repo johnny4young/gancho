@@ -1,3 +1,4 @@
+import AppKit
 import GanchoAppCore
 import GanchoDesign
 import SwiftUI
@@ -22,6 +23,7 @@ struct PeekActionPanel: View {
 
     @State private var query = ""
     @State private var highlighted = 0
+    @State private var pointer = PointerRest(at: .zero)
     @FocusState private var filterFocused: Bool
 
     private var filtered: [TransformGroup] {
@@ -52,6 +54,7 @@ struct PeekActionPanel: View {
         .ganchoElevation(.overlay, cornerRadius: GanchoTokens.Radius.lg)
         // Return runs the highlight, so it starts on a row that can run.
         .onChange(of: query, initial: true) { _, _ in
+            pointer = PointerRest(at: NSEvent.mouseLocation)
             highlighted = rows.firstIndex(where: isEnabled) ?? 0
         }
         // A field inserted this frame drops an immediate focus request.
@@ -132,6 +135,7 @@ struct PeekActionPanel: View {
                             Divider()
                                 .padding(.horizontal, 10)
                                 .padding(.vertical, 5)
+                                .tracksPointerRest($pointer)
                         }
                         let fullGroup = groups.first { $0.kind == group.kind } ?? group
                         HStack(spacing: 6) {
@@ -148,15 +152,22 @@ struct PeekActionPanel: View {
                         .padding(.horizontal, 10)
                         .padding(.top, groupIndex == 0 ? 6 : 2)
                         .padding(.bottom, 4)
+                        .tracksPointerRest($pointer)
 
                         ForEach(group.rows) { row in
                             if group.kind == .clip, row == .verb(.delete), group.rows.count > 1 {
                                 Divider()
                                     .padding(.horizontal, 10)
                                     .padding(.vertical, 4)
+                                    .tracksPointerRest($pointer)
                             }
                             rowButton(row, isHighlighted: row == current)
                                 .id(row.id)
+                                .pointerHighlights($pointer) {
+                                    guard isEnabled(row), let index = rows.firstIndex(of: row)
+                                    else { return }
+                                    highlighted = index
+                                }
                         }
                     }
                     if rows.isEmpty {
@@ -218,6 +229,7 @@ struct PeekActionPanel: View {
     }
 
     private func move(_ delta: Int, in rows: [TransformRow]) -> KeyPress.Result {
+        pointer = PointerRest(at: NSEvent.mouseLocation)
         highlighted = TransformCatalog.movedHighlight(
             highlighted, by: delta, count: rows.count
         ) { isEnabled(rows[$0]) }
