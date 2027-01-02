@@ -1,6 +1,7 @@
 import BackgroundTasks
 import Foundation
 import GanchoKit
+import WidgetKit
 
 /// Runs the retention purge on a phone the user has not opened.
 ///
@@ -17,8 +18,8 @@ import GanchoKit
 /// `runMaintenance` the foreground does, which deletes expired rows, records
 /// the content-free expiry count, enqueues CloudKit tombstones for the rows it
 /// just removed, and applies tier enforcement (archiving or releasing rows when
-/// the entitlement changed). All of that is metadata and row lifecycle; none of
-/// it reads or captures content.
+/// the entitlement changed). It then stores what the share extension left in
+/// the inbox, so a shared secret starts its short life without the app opening.
 ///
 /// BGAppRefresh is opportunistic by design: iOS decides when, based on usage,
 /// battery, and network. It shortens the worst case; it does not make expiry a
@@ -84,6 +85,11 @@ enum RetentionBackgroundTask {
             await model.runMaintenance(refreshingList: false, ignoringThrottle: true)
             // The purge is done here; a scrub cut short resumes later.
             let purged = !Task.isCancelled
+            if let store = model.grdbForEngines,
+                await IntentStore.landSharedItems(in: store) > 0
+            {
+                WidgetCenter.shared.reloadAllTimelines()
+            }
             await model.grdbForEngines?.waitForDeletedTextScrub()
             await model.waitForSpotlight()
             // Back to where we found it: still backgrounded means still

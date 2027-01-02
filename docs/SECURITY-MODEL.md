@@ -68,7 +68,9 @@ The inbox is the short-lived handoff from the share extension to the app. That
 extension uses the inbox rather than opening the store; it seals captures with the
 same content key (`StoreContentKey` → `SealedEnvelope`) and the app unseals it
 on the next drain. Without that key the extension refuses to deposit rather
-than writing plaintext. Everything else —
+than writing plaintext. The keyboard, the widgets, the intents that read history
+and the background refresh store waiting captures before the app opens, as
+described under Durable share handoff. Everything else —
 ignore events, purge logs, and private activity totals — is counters and
 timestamps by construction (the types carry no content field).
 
@@ -159,7 +161,7 @@ already delivered to the provider cannot be recalled by the app.
 | The notch shelf reading a drag the user didn't drop | hover decides from the drag's type list only; content is read once, at the drop, and re-checked against the capture veto; no global event monitor; refused in Private Mode, while the screen is shared or with a denylisted app in front, re-checked before every save or copy; secrets never filed on a board, recognized secrets never copied | `NotchShelfTests`, `NotchShelfUITests` |
 | Content leaking into logs/crashes | NO logging APIs in engine modules; debug prints content-free | automated source sweep (`NoContentLoggingTests`) |
 | Shortcuts, Siri or a widget reading or changing saved clips on a locked iPhone | every iOS intent that returns, copies, pins or answers from clips declares `authenticationPolicy = .requiresLocalDeviceAuthentication`; only saving the current clipboard, switching the widget's board and Clear Sensitive Clips (a panic button that deletes and shows nothing) run while locked. The clip list that Siri or Shortcuts can offer before an intent runs asks for the same from iOS 27.3; earlier versions have no such setting | `IOSIntentAuthenticationTests` |
-| Extensions corrupting/duplicating the store | the share extension uses a sealed inbox; keyboard and App Intent entry points can open the shared encrypted store through `IntentStore`. Cross-process database coordination and app-side dedupe remain required | inbox unit tests, WAL cross-process test |
+| Extensions corrupting/duplicating the store | the share extension uses a sealed inbox; keyboard and App Intent entry points can open the shared encrypted store through `IntentStore`. Cross-process database coordination and app-side dedupe remain required. The inbox receipt commits in the clip's own transaction, so several processes storing one shared item keep one clip | inbox unit tests, `InboxLandingTests`, WAL cross-process test |
 | Sync conflicts duplicating or resurrecting clips | hash+device dedupe key, last-writer-wins, tombstones | store tests; on-device verification checklist for the live path |
 | External AI seeing clips | tier 0/1 are fully on-device; tier 2 (PCC/external) is per-action opt-in, off by default | architecture boundary (`ClipAnnotating`) |
 | Exports grabbed by other software | exports are explicit user actions to user-chosen paths; no auto-export | settings/export code path |
@@ -216,5 +218,19 @@ of age: a wrong key is not evidence of corruption. Confirmed malformed plaintext
 and authenticated malformed JSON are discarded as poison. Receipts older than
 90 days are pruned only when no delivery file remains in the inbox; an unreadable
 directory blocks pruning. An in-memory fallback cannot acknowledge durable shares.
+
+The keyboard (with Full Access), the widgets, the intents that read history and
+the background refresh land waiting captures: they commit the same clip and
+receipt, under the same secret, expiry and size rules, and leave the file in the
+inbox. The app's drain finds the receipt, never inserts again, applies the share
+sheet's title, boards and pin, and then removes the file. The receipt is the only
+coordination between processes: whichever commits first wins, and a process killed
+midway leaves either the whole clip or nothing. A landed clip that has since been
+deleted or has expired has nothing left to apply, so the next landing removes its
+file; Clear Sensitive Clips lands first and then removes the files of what it
+deleted. Landing never creates a key or a store. Three cases still wait for the
+app: in the keyboard and widgets, a file over 1 MB, which includes most photos;
+everywhere, a bare JWT with a board chosen, which its 30-minute lifetime could
+otherwise remove before the app files it; and any file that cannot be read.
 The receipt migration is additive; a behavior rollback must retain the registered
 migration and receipts rather than erase delivery history.

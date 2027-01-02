@@ -1619,11 +1619,16 @@ final class IOSAppModel {
             }
             noteInboxDrain(outcome.isNew ? .insertedNew : .insertedExisting, flags: flags)
             await enrichInbox(outcome)
-        case .replayed(let outcome):
-            if let outcome, let choices = delivery.prepared.choices {
+        case .replayed(let outcome?):
+            // A widget, an intent or the keyboard stored it first; it is still news here.
+            await surface(outcome.item)
+            if let choices = delivery.prepared.choices {
                 await applyShareChoices(choices, to: outcome.item, isNew: outcome.isNew)
             }
-            if let outcome { await enrichInbox(outcome) }
+            noteInboxDrain(.insertedNew, flags: flags)
+            await enrichInbox(outcome)
+        case .replayed(nil):
+            break
         case .skippedOversized:
             try? await full?.recordPrivateSkippedCapture(
                 isProtected: false, count: 1, at: delivery.prepared.capture.capturedAt)
@@ -1812,13 +1817,17 @@ final class IOSAppModel {
             sourceAppBundleID: capture.sourceAppBundleID,
             count: 1,
             at: capture.capturedAt)
+        await surface(outcome.item)
+        if scheduleEnrichment { enrich(outcome) }
+    }
+
+    private func surface(_ item: ClipItem) async {
         // Bounded like every other load — search() pulls the first page only.
         await search()
         reloadWidgets()
         // Surface the just-captured clip as "ready to paste" (masked if
         // sensitive) on the Dynamic Island / lock screen.
-        clipActivity.show(outcome.item, sync: ClipSyncBadge(syncStatus, for: outcome.item))
-        if scheduleEnrichment { enrich(outcome) }
+        clipActivity.show(item, sync: ClipSyncBadge(syncStatus, for: item))
     }
 
     /// On-device enrichment of a clip captured ON this iPhone — Apple

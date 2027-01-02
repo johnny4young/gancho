@@ -53,10 +53,14 @@ final class KeyboardModel: ObservableObject {
     /// board's members, and sync-delete an entry. Held as facets so the keyboard
     /// depends on capabilities, not the concrete store.
     private let store:
-        (any ClipReading & ClipSearching & BoardStoring & ClipMutating & PasteEventLogging)?
+        (
+            any ClipReading & ClipSearching & BoardStoring & ClipMutating & PasteEventLogging
+                & InboxClipIngesting & PrivateActivityReceiptStoring
+        )?
     private var noteTask: Task<Void, Never>?
     /// The one in-flight list reload; each keystroke or board switch replaces it.
     private var reloadTask: Task<Void, Never>?
+    private var landTask: Task<Void, Never>?
 
     init(
         hasFullAccess: Bool,
@@ -177,7 +181,23 @@ final class KeyboardModel: ObservableObject {
             upNext = nil
         }
         scheduleReload()
+        landSharedItems()
     }
+
+    /// Waits for the list, so a shared item never delays the keyboard.
+    private func landSharedItems() {
+        guard let store else { return }
+        landTask?.cancel()
+        landTask = Task { [reloadTask] in
+            await reloadTask?.value
+            guard await IntentStore.landSharedItems(in: store) > 0 else { return }
+            scheduleReload()
+            WidgetCenter.shared.reloadAllTimelines()
+        }
+    }
+
+    /// iOS can suspend a hidden keyboard, which must not hold the store's locks.
+    func stopLanding() { landTask?.cancel() }
 
     private func scheduleReload() {
         reloadTask?.cancel()

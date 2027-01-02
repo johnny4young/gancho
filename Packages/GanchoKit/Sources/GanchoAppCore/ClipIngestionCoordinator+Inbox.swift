@@ -39,6 +39,45 @@ extension ClipIngestionCoordinator {
         }
     }
 
+    /// Stores the waiting captures so the keyboard, a widget or an intent can show
+    /// them before the app opens; returns how many were new to the store. Each
+    /// file stays for the app's drain, which finds the receipt and only then
+    /// applies the share sheet's choices, enriches, syncs and removes it. A clip
+    /// that is already gone needs none of that, so its file goes now.
+    @discardableResult
+    public func landPending(
+        from inbox: SharedInbox, maxFileBytes: Int = .max, configuration: Configuration,
+        store: any InboxClipIngesting & PrivateActivityReceiptStoring
+    ) async throws -> Int {
+        var landed = 0
+        try await inbox.visitPending(maxFileBytes: maxFileBytes) { delivery in
+            let prepared = delivery.prepared
+            // A board keeps a bare token past its short life, and only the app files it.
+            if prepared.kind == .jwt, let choices = prepared.choices,
+                !choices.boardIDs.isEmpty || choices.newBoardName != nil
+            {
+                return
+            }
+            var configuration = configuration
+            configuration.precomputedKind = prepared.kind
+            // One failure leaves its own file for the app and never stops the rest.
+            switch try? await ingestInbox(
+                delivery, configuration: configuration, store: store, syncEngine: NoopSyncEngine())
+            {
+            case .inserted:
+                landed += 1
+                try? await store.recordPrivateCapture(
+                    sourceAppBundleID: prepared.capture.sourceAppBundleID, count: 1,
+                    at: prepared.capture.capturedAt)
+            case .replayed(nil):
+                try? inbox.acknowledge(delivery)
+            case .replayed, .skippedOversized, nil:
+                break
+            }
+        }
+        return landed
+    }
+
     private func replay(
         _ delivery: SharedInbox.Delivery, configuration: Configuration,
         store: any InboxClipIngesting, syncEngine: any SyncEngine

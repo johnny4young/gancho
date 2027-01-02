@@ -54,7 +54,7 @@ struct SearchClipIntent: AppIntent {
     var maxResults: Int
 
     func perform() async throws -> some IntentResult & ReturnsValue<[ClipEntity]> {
-        let store = try IntentStore.open()
+        let store = try await IntentStore.openWithSharedItems()
         // Clamp so a shortcut can't ask for a runaway or empty result set.
         let limit = min(max(maxResults, 1), 100)
         let hits = try await store.search(
@@ -73,7 +73,7 @@ struct CopyLastURLIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
-        let store = try IntentStore.open()
+        let store = try await IntentStore.openWithSharedItems()
         // A filter-only search reaches every non-sensitive URL, not just a recent window.
         let item = try await store.search(
             ClipSearchQuery(text: "", kinds: [.url], excludesSensitive: true), limit: 1
@@ -100,9 +100,13 @@ struct ClearSensitiveIntent: AppIntent {
         "Deletes every clip Gancho marked as sensitive (keys, cards, passwords).")
 
     func perform() async throws -> some IntentResult & ProvidesDialog {
-        let store = try IntentStore.open()
+        let store = try await IntentStore.openWithSharedItems()
         let removed = try await store.deleteAllSensitive()
-        if removed > 0 { WidgetCenter.shared.reloadAllTimelines() }
+        if removed > 0 {
+            // Landing again drops the inbox files of the clips just deleted.
+            await IntentStore.landSharedItems(in: store)
+            WidgetCenter.shared.reloadAllTimelines()
+        }
         return .result(dialog: "Removed \(removed) sensitive clips.")
     }
 }
@@ -129,7 +133,7 @@ struct AskClipboardIntent: AppIntent {
         guard ClipboardQA.isAvailable else {
             return .result(dialog: "Ask needs Apple Intelligence on this device.")
         }
-        let store = try IntentStore.open()
+        let store = try await IntentStore.openWithSharedItems()
         // The same device-local toggle the app's Ask uses.
         let useSemantic = await MainActor.run {
             IntelligencePreferences.load(from: SharedCapture.preferences).semanticSearch
@@ -182,7 +186,7 @@ struct ClipEntityQuery: EntityQuery {
     }
 
     func suggestedEntities() async throws -> [ClipEntity] {
-        let store = try IntentStore.open()
+        let store = try await IntentStore.openWithSharedItems()
         return try await store.items(offset: 0, limit: 10).map(ClipEntity.init)
     }
 }

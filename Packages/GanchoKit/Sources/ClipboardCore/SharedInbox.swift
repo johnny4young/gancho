@@ -7,8 +7,9 @@ import GanchoKit
 /// The extension cannot talk to the app process directly; it drops one JSON
 /// file per capture into the shared App Group container and the app drains
 /// the folder on activation. Files (not a shared database) on purpose: the
-/// extension lives ~seconds and must never contend for the store's locks —
-/// GRDB stays single-owner in the app process.
+/// extension lives ~seconds and must never contend for the store's locks.
+/// Widgets, intents and the keyboard store a waiting capture before they read
+/// (`ClipIngestionCoordinator.landPending`) and leave its file to the app.
 ///
 /// With a `key`, deposits are sealed via `SealedEnvelope` so queued captures
 /// never sit as plaintext in the container between the extension's write and
@@ -177,6 +178,21 @@ public struct SharedInbox: Sendable {
             deliveries: deliveries, poisoned: poisoned, deferred: deferred,
             undeletable: undeletable,
             nextCursor: candidates.count > batch.count ? batch.last?.1 : nil)
+    }
+
+    /// Hands over each queued delivery, oldest first, with one payload in memory
+    /// at a time. Removes nothing: a file that is too large, unreadable or
+    /// malformed stays for the app's drain to report.
+    public func visitPending(
+        maxFileBytes: Int = .max, _ body: (Delivery) async throws -> Void
+    ) async throws {
+        for (file, _) in try orderedCandidates(after: nil) {
+            try Task.checkCancellation()
+            guard let size = try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize,
+                size <= maxFileBytes, case .delivery(let delivery) = read(file)
+            else { continue }
+            try await body(delivery)
+        }
     }
 
     /// Pruning receipts is safe only once every delivery file is gone. A failed
