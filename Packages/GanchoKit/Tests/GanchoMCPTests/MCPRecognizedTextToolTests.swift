@@ -285,6 +285,23 @@ struct MCPRecognizedTextToolTests {
         #expect(try await ids("orkers", scope: .all) == [fixture.image.id.uuidString])
         #expect(try await ids("oadmap", scope: .all).isEmpty)
     }
+
+    @Test("A mid-word match never takes the place of a word match in a reviewed clip")
+    func midWordMatchesYieldToReviewedClips() async throws {
+        let base = try await makeFixture()
+        let note = ClipItem(
+            updatedAt: base.note.updatedAt, title: "Teamwork", preview: "Teamwork",
+            contentHash: "mid-word-note")
+        try await base.store.insert(note, content: .text("Teamwork"))
+        let fixture = Fixture(store: base.store, image: base.image, note: note)
+        for (limit, expected) in [(1, [base.image.id]), (5, [base.image.id, note.id])] {
+            let result = await runner(fixture).call(
+                tool: "search_clips", arguments: searchArguments("work", mode: .fuzzy, limit: limit)
+            )
+            let ids = try resultJSON(result)["clips"]?.arrayValue?.map { $0["id"]?.stringValue }
+            #expect(ids == expected.map(\.uuidString))
+        }
+    }
 }
 
 /// Rewrites the image's recognized text after the runner's preliminary checks

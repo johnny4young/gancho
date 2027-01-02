@@ -295,6 +295,7 @@ public final class GRDBClipboardStore: ClipboardStore, ClipImporting {
     public func search(_ query: ClipSearchQuery, limit: Int = 50) async throws -> [ClipItem] {
         // Contradictory field limits leave nothing to match, not everything.
         if query.metadataOnly, query.bodyOnly { return [] }
+        if query.wordMatching == .inside, !query.searchesInsideWords { return [] }
         if query.mode == .regex {
             return try await regexSearch(query, limit: limit)
         }
@@ -312,9 +313,11 @@ public final class GRDBClipboardStore: ClipboardStore, ClipImporting {
             Self.appendFilters(for: query, to: &sql, arguments: &arguments)
             sql += " ORDER BY bm25(clip_fts) LIMIT ?"
             arguments.append(limit)
-            let hits = try ClipRow.fetchAll(
-                db, sql: sql, arguments: StatementArguments(arguments)
-            ).map(\.item)
+            let hits =
+                query.wordMatching == .inside
+                ? []
+                : try ClipRow.fetchAll(db, sql: sql, arguments: StatementArguments(arguments))
+                    .map(\.item)
             return try hits
                 + Self.substringMatches(
                     query, excluding: match, limit: limit - hits.count, in: db)

@@ -65,9 +65,11 @@ struct ClipSubstringSearchTests {
         try await insert("state useState", into: store, age: 40)
         let newest = try await insert("useState(1)", into: store, age: 10)
         let middle = try await insert("useState(2)", into: store, age: 20)
-        let words = try await ids(
-            ClipSearchQuery(text: "state", allowsSubstringFallback: false), in: store)
+        let words = try await ids(ClipSearchQuery(text: "state", wordMatching: .starts), in: store)
         #expect(words.count == 2)
+        #expect(
+            try await ids(ClipSearchQuery(text: "state", wordMatching: .inside), in: store)
+                == [newest, middle, oldest])
 
         let query = ClipSearchQuery(text: "state")
         #expect(try await ids(query, in: store) == words + [newest, middle, oldest])
@@ -103,6 +105,11 @@ struct ClipSubstringSearchTests {
         #expect(try await ids(ClipSearchQuery(text: "00%y"), in: store) == [percent])
         for text in ["o", "é", "%", "_", "a r", String(repeating: "oo ", count: 400)] {
             #expect(try await ids(ClipSearchQuery(text: text), in: store).isEmpty, "\(text)")
+        }
+        for mode in ClipSearchQuery.Mode.allCases {
+            let query = ClipSearchQuery(
+                text: mode == .fuzzy ? "" : "foo", mode: mode, wordMatching: .inside)
+            #expect(try await ids(query, in: store).isEmpty, "\(mode) has no mid-word group")
         }
     }
 
@@ -148,7 +155,7 @@ struct ClipSubstringSearchTests {
     }
 
     @Test("A scan stops at its row ceiling and at its text budget; filters extend the reach")
-    func scanIsBounded() async throws {
+    func readingIsBounded() async throws {
         let store = try makeStore()
         let old = try await insert("legacyUseState()", into: store, age: 100_000, kind: .code)
         let huge = String(repeating: "x ", count: GRDBClipboardStore.substringHaystackLimit / 2)
@@ -164,11 +171,27 @@ struct ClipSubstringSearchTests {
             try db.execute(sql: "DELETE FROM clip WHERE preview = 'huge'")
         }
         #expect(try await ids(ClipSearchQuery(text: "state"), in: store) == [old])
-        try await store.importBatch(
-            (0..<GRDBClipboardStore.substringScanCeiling).map { index in
-                (ClipItem(preview: "filler", contentHash: "f\(index)"), .text("filler \(index)"))
-            })
+        try await insertFillers(GRDBClipboardStore.substringScanCeiling, into: store)
         #expect(try await ids(ClipSearchQuery(text: "state"), in: store).isEmpty)
         #expect(try await ids(code, in: store) == [old])
+    }
+
+    @Test("A narrow filter looks no further back than the newest clips of the history")
+    func filteredScanIsBounded() async throws {
+        let store = try makeStore()
+        let old = try await insert("legacyUseState()", into: store, age: 100_000, kind: .code)
+        let code = ClipSearchQuery(text: "state", kinds: [.code])
+        try await insertFillers(GRDBClipboardStore.substringRecentLimit - 1, into: store)
+        #expect(try await ids(code, in: store) == [old])
+        try await insertFillers(1, into: store)
+        #expect(try await ids(code, in: store).isEmpty)
+    }
+
+    private func insertFillers(_ count: Int, into store: GRDBClipboardStore) async throws {
+        try await store.importBatch(
+            (0..<count).map { _ in
+                let text = UUID().uuidString
+                return (ClipItem(preview: text, contentHash: text), .text(text))
+            })
     }
 }

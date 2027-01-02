@@ -479,9 +479,13 @@ struct PerformanceHarnessTests {
         let store = try await makeSeededStore()
         var latencies: [Duration] = []
         for _ in 0..<Self.searchRounds {
-            for text in ["zznomatch", "mañana"] {
+            // `color` is in no fixture, so that scan gets past the kind filter.
+            for query in [
+                ClipSearchQuery(text: "zznomatch"), ClipSearchQuery(text: "mañana"),
+                ClipSearchQuery(text: "zznomatch", kinds: [.color])
+            ] {
                 let start = ContinuousClock.now
-                let hits = try await store.search(ClipSearchQuery(text: text), limit: 50)
+                let hits = try await store.search(query, limit: 50)
                 latencies.append(ContinuousClock.now - start)
                 #expect(hits.isEmpty)
             }

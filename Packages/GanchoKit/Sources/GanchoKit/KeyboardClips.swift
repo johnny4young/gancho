@@ -14,7 +14,7 @@ public enum KeyboardClips {
         ClipSearchQuery(
             text: text,
             kinds: ClipContentKind.unmaskedKinds, boardID: boardID, excludesSensitive: true,
-            allowsSubstringFallback: false)
+            wordMatching: .starts)
     }
 
     public static func ordered(

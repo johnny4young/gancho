@@ -2,12 +2,15 @@ import Foundation
 import GRDB
 
 extension GRDBClipboardStore {
-    /// A mid-word scan reads at most this many of the newest clips that pass the
-    /// filters.
+    /// A mid-word scan considers only this many of the newest clips in the whole
+    /// history, whatever the filters, so a narrow filter cannot walk all of it.
+    static let substringRecentLimit = 10_000
+
+    /// It reads the text of at most this many of those that pass the filters.
     static let substringScanCeiling = 2_000
 
     /// Text bytes one scan may match against before it stops.
-    static let substringScanByteBudget = 2_000_000
+    static let substringScanByteBudget = 1_000_000
 
     /// Characters of `contentText` matched per clip.
     static let substringHaystackLimit = 100_000
@@ -28,10 +31,13 @@ extension GRDBClipboardStore {
 
         // Ids first: sorting a large board together with its bodies reads them all.
         var sql = """
-            SELECT clip.rowid FROM clip WHERE clip.isArchived = 0
+            SELECT clip.rowid
+            FROM (SELECT rowid AS id FROM clip ORDER BY createdAt DESC LIMIT ?) AS recent
+            CROSS JOIN clip ON clip.rowid = recent.id
+            WHERE clip.isArchived = 0
             AND clip.rowid NOT IN (SELECT rowid FROM clip_fts WHERE clip_fts MATCH ?)
             """
-        var arguments: [any DatabaseValueConvertible] = [match]
+        var arguments: [any DatabaseValueConvertible] = [substringRecentLimit, match]
         appendFilters(for: scoped, to: &sql, arguments: &arguments)
         sql += " ORDER BY clip.createdAt DESC LIMIT ?"
         arguments.append(substringScanCeiling)
