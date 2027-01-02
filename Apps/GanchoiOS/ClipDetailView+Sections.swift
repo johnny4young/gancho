@@ -301,7 +301,7 @@ extension ClipDetailView {
             activeSheet = nil
             pendingNotSecretDialog = nil
             notSecretNotice = nil
-            session.updatedItem = updated
+            session.item = updated
             revealed = false
         case .partiallyAllowed(let remainingCount):
             activeSheet = nil

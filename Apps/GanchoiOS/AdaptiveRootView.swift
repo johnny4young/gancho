@@ -53,18 +53,28 @@ struct AdaptiveRootView: View {
                 activeSheet = .peek(clip)
             } else {
                 activeSheet = nil
-                open(clip.id, linked: isSplit ? nil : clip)
+                open(clip.id, linked: clip)
+            }
+        }
+        .onChange(of: model.undoableDeletion) { _, deletion in
+            if let id = session?.clipID, deletion?.clipIDs.contains(id) == true { open(nil) }
+        }
+        .onChange(of: model.reloadCount) { _, _ in
+            guard let session else { return }
+            Task {
+                let exists = await session.refresh(from: model.store)
+                if !exists, self.session === session { open(nil) }
             }
         }
     }
 
     private func open(_ id: UUID?, linked: ClipItem? = nil) {
-        guard id != session?.clipID else {
-            if let linked { session?.linkedClip = linked }
-            return
-        }
+        guard id != session?.clipID else { return }
         session?.isHeld = false
-        session = id.map { OpenClipSession(clipID: $0, linkedClip: linked, isHeld: true) }
+        session = id.map { id in
+            OpenClipSession(
+                clipID: id, item: linked ?? model.visibleClips.first { $0.id == id }, isHeld: true)
+        }
     }
 
     /// Invisible buttons whose only job is to carry `.keyboardShortcut`s for a
@@ -86,11 +96,8 @@ struct AdaptiveRootView: View {
     }
 
     private func copyOpenClip() {
-        guard let session,
-            let item = model.visibleClips.first(where: { $0.id == session.clipID })
-                ?? session.linkedClip
-        else { return }
-        Task { await model.copyToPasteboard(session.current(item)) }
+        guard let item = session?.resolve(in: model.visibleClips) else { return }
+        Task { await model.copyToPasteboard(item) }
     }
 
     /// Copy the Nth clip in the visible history (⌘1–9). Beside the detail it is

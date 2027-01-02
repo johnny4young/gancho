@@ -14,14 +14,15 @@ struct IPadSplitView: View {
     var searchFocused: FocusState<Bool>.Binding
     let scrollAnchor: HistoryScrollAnchor
     @State private var sidebarVisible = false
+    @State private var pickCount = 0
     private let keyboard = HardwareKeyboard.shared
 
     var body: some View {
         @Bindable var model = model
-        HistorySplitView(openClipID: selectedID) {
+        HistorySplitView(openClipID: openClip?.id, pickCount: pickCount) {
             IPadSidebar(isVisible: $sidebarVisible)
         } content: {
-            List(selection: $selectedID) {
+            List(selection: picks) {
                 if model.storageIsEphemeral { StorageWarningSection() }
                 SyncStatusSection()
                 // The docked card's status moves here with its Paste control.
@@ -50,17 +51,7 @@ struct IPadSplitView: View {
                     }
                 }
             }
-            // A search/filter replaces the list; drop a selection that's no
-            // longer in it so the detail pane's empty state is intentional,
-            // not a ghost of a filtered-out clip.
-            .onChange(of: model.visibleClips) { _, clips in
-                guard let id = selectedID, session?.linkedClip == nil else { return }
-                if !clips.contains(where: { $0.id == id }) { selectedID = nil }
-            }
-            .onChange(of: model.undoableDeletion) { _, deletion in
-                if let id = selectedID, deletion?.clipIDs.contains(id) == true { selectedID = nil }
-            }
-            .restoresScroll(from: scrollAnchor, firstID: model.visibleClips.first?.id)
+            .restoresScroll(from: scrollAnchor, clips: model.visibleClips)
             .safeAreaInset(edge: .bottom) {
                 if keyboard.isConnected { KeyboardLegend() }
             }
@@ -99,16 +90,24 @@ struct IPadSplitView: View {
         .onChange(of: model.selectedSourceAppBundleID) { _, _ in filterChanged() }
     }
 
-    private var openClip: ClipItem? {
-        model.visibleClips.first { $0.id == selectedID }
-            ?? session?.linkedClip.map(model.liveClip)
+    private var openClip: ClipItem? { session?.resolve(in: model.visibleClips) }
+
+    private var picks: Binding<UUID?> {
+        Binding(
+            get: { selectedID },
+            set: {
+                selectedID = $0
+                pickCount += 1
+            })
     }
 
-    /// The list decides again what stays open, a linked clip included.
+    /// A search or a filter drops a clip it leaves out, so the detail is not a
+    /// ghost of it. A plain reload does not: the clip may be past the loaded page.
     private func filterChanged() {
-        session?.linkedClip = nil
-        if openClip == nil { selectedID = nil }
-        Task { await model.search() }
+        Task {
+            await model.search()
+            if !model.visibleClips.contains(where: { $0.id == selectedID }) { selectedID = nil }
+        }
     }
 
     /// Pinned first, then the date sections, each with what it can vouch for;

@@ -39,10 +39,11 @@ final class WidthChangeUITests: XCTestCase {
     @MainActor
     func testAPhoneInLandscapeKeepsTheStack() throws {
         try XCTSkipIf(UIDevice.current.userInterfaceIdiom == .pad, "iPhone only")
-        let app = try launch(.portrait, widthFollowsOrientation: false)
+        let app = try launch(
+            .portrait, extra: ["-ui-test-wide-landscape"], widthFollowsOrientation: false)
         defer { finish(app) }
         XCUIDevice.shared.orientation = .landscapeLeft
-        XCTAssertFalse(app.navigationBars["History"].firstMatch.appears(within: 3))
+        XCTAssertFalse(app.buttons["Show Sidebar"].firstMatch.appears(within: 3))
         try row("greeting", in: app).requireAppearance(within: 5, "the stack keeps its list")
     }
 
@@ -68,6 +69,37 @@ final class WidthChangeUITests: XCTestCase {
 
         try rotate(app, to: .landscapeLeft)
         XCTAssertTrue(region.appears(within: 30), "its text stays")
+    }
+
+    @MainActor
+    func testAClipThatLeavesTheListStaysOpen() throws {
+        let app = try launch(.landscapeLeft)
+        defer { finish(app) }
+        let search = app.searchFields.firstMatch
+        try search.requireHittable(within: 5, "the history can be searched")
+        search.tap()
+        search.typeText("greeting\n")
+        let greeting = row("greeting", in: app)
+        XCTAssertTrue(row("example.com", in: app).waitForNonexistence(timeout: 5))
+        try greeting.requireHittable(within: 5, "the search finds the clip")
+        greeting.tap()
+
+        try rotate(app, to: .portrait)
+        let edit = app.buttons["detail-edit-content"].firstMatch
+        try edit.requireHittable(within: 5, "the clip stays open")
+        edit.tap()
+        let field = app.textViews["detail-content-field"].firstMatch
+        try field.requireAppearance(within: 5, "its text can be edited")
+        field.tap()
+        field.typeKey("a", modifierFlags: .command)
+        field.typeText("salute")
+        app.buttons["detail-save-content"].firstMatch.tap()
+        try app.staticTexts["salute"].firstMatch.requireAppearance(
+            within: 5, "the clip stays open once the search no longer finds it")
+
+        try rotate(app, to: .landscapeLeft)
+        try app.staticTexts["salute"].firstMatch.requireAppearance(
+            within: 5, "and across the next change")
     }
 
     /// The sidebar lists type groups, not single kinds.
@@ -166,6 +198,10 @@ final class WidthChangeUITests: XCTestCase {
             link.tap()
             XCTAssertTrue(link.waitForNonexistence(timeout: 5), "history gives way to the new clip")
             try edit.requireHittable(within: 5, "the new clip is not under the history")
+            sidebar.tap()
+            try link.requireHittable(within: 5, "history opens again")
+            link.tap()
+            XCTAssertTrue(link.waitForNonexistence(timeout: 5), "the open clip counts as a pick")
 
             XCUIDevice.shared.orientation = .portrait
             try greeting.requireHittable(within: 5, "history is back beside the clip")

@@ -8,18 +8,22 @@
     struct UITestWidthFollowsOrientation: ViewModifier {
         private let isActive = ProcessInfo.processInfo.arguments.contains(
             "-ui-test-width-follows-orientation")
+        /// `-ui-test-wide-landscape`: the size classes of a large iPhone, whose
+        /// landscape is regular in width only, on any iPhone.
+        private let isWideLandscape = ProcessInfo.processInfo.arguments.contains(
+            "-ui-test-wide-landscape")
 
         func body(content: Content) -> some View {
             content.onGeometryChange(for: CGSize.self) {
                 $0.size
             } action: { _ in
-                guard isActive,
+                guard isActive || isWideLandscape,
                     let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene
                 else { return }
                 let isLandscape = scene.effectiveGeometry.interfaceOrientation.isLandscape
                 for window in scene.windows {
                     window.traitOverrides.horizontalSizeClass = isLandscape ? .regular : .compact
-                    window.traitOverrides.verticalSizeClass = .regular
+                    if isActive { window.traitOverrides.verticalSizeClass = .regular }
                 }
             }
         }

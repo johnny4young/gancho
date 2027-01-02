@@ -55,6 +55,8 @@ final class IOSAppModel {
     var recentPasteSave: RecentPasteSave?
     /// The delete the banner can still undo; nil once it commits or is undone.
     private(set) var undoableDeletion: DeletionTransaction?
+    /// Goes up with every list load, which follows every change to the store.
+    private(set) var reloadCount = 0
     /// How many clips the active scope holds (All clips or the selected board),
     /// for its chip on the rail. Refreshed with every list load.
     var activeScopeCount: Int?
@@ -928,6 +930,7 @@ final class IOSAppModel {
     func search() async {
         let interval = Signpost.queryToResults.begin()
         await history.search()
+        reloadCount += 1
         Signpost.queryToResults.end(interval)
         await refreshActiveScopeCount()
         let recount = scopeCountGate.shouldRecount(query: query)

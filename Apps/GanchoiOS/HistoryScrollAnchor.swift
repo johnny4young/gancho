@@ -1,3 +1,4 @@
+import GanchoKit
 import SwiftUI
 
 /// The history row at the top of the screen. Each width draws its own list, so
@@ -14,12 +15,14 @@ private struct HistoryScrollRestorer: ViewModifier {
     /// At the first clip there is nothing to restore, and scrolling to it
     /// would hide the status rows above.
     let firstID: UUID?
+    let rowCount: Int
     /// Read when this list is created, before its rows start reporting.
     @State private var pending: UUID?
 
-    init(anchor: HistoryScrollAnchor, firstID: UUID?) {
+    init(anchor: HistoryScrollAnchor, clips: [ClipItem]) {
         self.anchor = anchor
-        self.firstID = firstID
+        firstID = clips.first?.id
+        rowCount = clips.count
         _pending = State(initialValue: anchor.clipID)
     }
 
@@ -31,6 +34,8 @@ private struct HistoryScrollRestorer: ViewModifier {
                 } action: {
                     anchor.listTop = $0
                 }
+                // Another list, after a filter say, starts where it starts.
+                .onChange(of: rowCount) { _, _ in pending = nil }
                 // Scrolling does nothing until the list has laid its rows out.
                 .onScrollGeometryChange(for: Bool.self) {
                     $0.contentSize.height > $0.containerSize.height
@@ -44,8 +49,8 @@ private struct HistoryScrollRestorer: ViewModifier {
 }
 
 extension View {
-    func restoresScroll(from anchor: HistoryScrollAnchor, firstID: UUID?) -> some View {
-        modifier(HistoryScrollRestorer(anchor: anchor, firstID: firstID))
+    func restoresScroll(from anchor: HistoryScrollAnchor, clips: [ClipItem]) -> some View {
+        modifier(HistoryScrollRestorer(anchor: anchor, clips: clips))
     }
 
     /// Reports this row while it is the one under the list's top edge.

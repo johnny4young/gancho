@@ -39,7 +39,7 @@ struct CaptureView: View {
                     .listStyle(.plain)
                     .environment(\.defaultMinListHeaderHeight, 0)
                     .scrollContentBackground(.hidden)
-                    .restoresScroll(from: scrollAnchor, firstID: model.visibleClips.first?.id)
+                    .restoresScroll(from: scrollAnchor, clips: model.visibleClips)
                     .searchable(text: $model.query, prompt: Text("Search your clipboard"))
                     .searchFocused(searchFocused)
                     .onChange(of: model.query) { _, _ in
@@ -446,8 +446,8 @@ struct CaptureView: View {
     }
 }
 
-/// A pushed clip detail that follows the live row, falling back to the
-/// deep-linked snapshot when the current list doesn't hold it.
+/// A pushed clip detail that follows the live row, or the session's copy when
+/// the current list doesn't hold it.
 private struct ClipDetailDestination: View {
     @Environment(IOSAppModel.self) private var model
     /// Kept as first passed, so the clip stays drawn while it is popped.
@@ -455,9 +455,7 @@ private struct ClipDetailDestination: View {
     @Binding var activeSheet: CaptureSheet?
 
     var body: some View {
-        if let item = model.captures.first(where: { $0.id == session.clipID })
-            ?? session.linkedClip
-        {
+        if let item = session.resolve(in: model.captures) {
             ClipDetailView(item: item, session: session, hostSheet: $activeSheet)
         } else {
             ContentUnavailableView("This clip is no longer available", systemImage: "tray")

@@ -238,6 +238,7 @@ struct ClipDetailView: View {
         }
         .onChange(of: activeSheet?.id ?? hostSheet?.wrappedValue?.id) { _, newID in
             if newID == nil {
+                if model.manualOCR.itemID != item.id { model.readImageText(item) }
                 Task { boardIDs = await model.boardMembership(for: item) }
             }
         }
@@ -252,7 +253,11 @@ struct ClipDetailView: View {
                 model.endImageText(for: item.id)
             }
         }
-        .task(id: item.id) { model.readImageText(item) }
+        .task(id: item.id) {
+            // A peek over this clip may be reading another image.
+            if case .peek = hostSheet?.wrappedValue { return }
+            model.readImageText(item)
+        }
         .onChange(of: model.manualOCR.requestID) { _, _ in
             ocrRevealed = []
             ocrCopiedLine = nil
@@ -505,7 +510,7 @@ struct ClipDetailView: View {
 
     /// The caller's copy may be a snapshot, so a saved change is read back.
     private func refreshItem(in session: OpenClipSession) async {
-        if let saved = try? await model.store.item(id: item.id) { session.updatedItem = saved }
+        if let saved = try? await model.store.item(id: item.id) { session.item = saved }
     }
 
     func markClipAsSecret() {
@@ -513,7 +518,7 @@ struct ClipDetailView: View {
         let session = session
         Task { @MainActor in
             if let updated = await model.markSecret(activeItem) {
-                session.updatedItem = updated
+                session.item = updated
                 editableText = nil
                 session.content = OpenClipSession.Edit()
                 session.savedText = nil

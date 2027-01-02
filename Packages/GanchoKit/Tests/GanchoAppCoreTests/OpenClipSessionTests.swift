@@ -13,11 +13,11 @@ struct OpenClipSessionTests {
 
     @Test("A clip marked as secret stays masked when a view passes its old snapshot")
     func updatedCopyWins() {
-        let session = OpenClipSession(clipID: opened.id, linkedClip: opened)
+        let session = OpenClipSession(clipID: opened.id, item: opened)
         var marked = opened
         marked.isSensitive = true
         marked.updatedAt = Date(timeIntervalSince1970: 200)
-        session.updatedItem = marked
+        session.item = marked
 
         #expect(session.current(opened).isSensitive)
 
@@ -29,6 +29,33 @@ struct OpenClipSessionTests {
         let other = ClipItem(
             updatedAt: Date(timeIntervalSince1970: 100), preview: "another", contentHash: "other")
         #expect(session.current(other) == other)
+    }
+
+    @Test("A clip past the loaded page stays open, with what changed in the store")
+    func storedCopyWinsOffThePage() async throws {
+        let store = InMemoryClipboardStore()
+        try await store.insert(opened, content: .text("synthetic value"))
+        let session = OpenClipSession(clipID: opened.id, item: opened)
+        #expect(session.resolve(in: []) == opened)
+
+        // Marked as secret from another screen, which knows no session.
+        var marked = opened
+        marked.isSensitive = true
+        marked.updatedAt = Date(timeIntervalSince1970: 200)
+        try await store.delete(id: opened.id)
+        try await store.insert(marked, content: .text("synthetic value"))
+        #expect(await session.refresh(from: store))
+        #expect(session.resolve(in: [])?.isSensitive == true)
+        #expect(session.resolve(in: [opened])?.isSensitive == true)
+
+        // A read that began before the change brings the older copy.
+        try await store.delete(id: opened.id)
+        try await store.insert(opened, content: .text("synthetic value"))
+        #expect(await session.refresh(from: store))
+        #expect(session.item?.isSensitive == true)
+
+        try await store.delete(id: opened.id)
+        #expect(await !session.refresh(from: store))
     }
 
     @Test("A save that ends after another clip opened leaves that clip's edit alone")
