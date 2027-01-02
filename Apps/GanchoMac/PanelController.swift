@@ -29,6 +29,8 @@ final class PanelController: NSObject, NSWindowDelegate {
     private static let maximumContentSize = CGSize(width: 1_400, height: 900)
 
     private var panel: KeyPanel?
+    var overlayIsShown = false
+    var clicksBeganOnOverlay: Bool { panel?.clicksBeganOnOverlay == true }
     private var largePreviewWindow: NSWindow?
     private weak var model: AppModel?
     private var activeFileDragSource: MultiFileDragSource?
@@ -423,6 +425,7 @@ final class PanelController: NSObject, NSWindowDelegate {
             // transparent and controls hidden below. Dismissed with Escape.
             styleMask: styleMask,
             backing: .buffered, defer: false)
+        created.overlayIsShown = { [weak self] in self?.overlayIsShown == true }
         created.title = "Gancho"
         created.setAccessibilityIdentifier("history-panel")
         #if DEBUG
@@ -578,6 +581,18 @@ final class KeyPanel: NSPanel {
     static let zoomRequestKey = "zoomRequest"
 
     override var canBecomeKey: Bool { true }
+
+    var overlayIsShown: () -> Bool = { false }
+    /// The click that dismisses an overlay is the first of a pair, and the second
+    /// reaches the row below as a double-click.
+    private(set) var clicksBeganOnOverlay = false
+
+    override func sendEvent(_ event: NSEvent) {
+        if event.type == .leftMouseDown, event.clickCount == 1 {
+            clicksBeganOnOverlay = overlayIsShown()
+        }
+        super.sendEvent(event)
+    }
 
     /// SwiftUI keeps re-rendering a hosting view in an ordered-out window; parked
     /// content is out of the window and always returns before the panel shows.

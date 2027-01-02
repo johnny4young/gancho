@@ -134,8 +134,6 @@ struct PanelView: View {
     @State private var uiTestStartedFileCount = 0
     @AppStorage private var panelTextSizeRaw: String
     @AppStorage private var panelContentFontRaw: String
-    /// The row the last click landed on, for telling its double-clicks apart.
-    @State private var clickedRow = DoubleClickOrigin<UUID>()
     /// One selection highlight shared by every row (see `ClipCard`).
     @Namespace private var selectionNamespace
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -311,6 +309,9 @@ struct PanelView: View {
                     search.endNewestFollow()
                     showFilterPopover = false
                 }
+            }
+            .onChange(of: overlayIsShown, initial: true) { _, shown in
+                model.panel.overlayIsShown = shown
             }
             .onChange(of: focus) { _, newFocus in
                 guard newFocus != .search else { return }
@@ -807,6 +808,9 @@ struct PanelView: View {
     private var historyIsEmpty: Bool { scopeCounts.total == 0 && search.filtered.isEmpty }
 
     private var isNarrowed: Bool { !ClipListShape.isBlank(search.query) || search.hasActiveFilter }
+
+    /// A card covers the list, so a click lands on it or on its backdrop.
+    private var overlayIsShown: Bool { blocksListKeys || showBoardPicker }
 
     /// A card over the list owns the keyboard.
     private var blocksListKeys: Bool {
@@ -1593,8 +1597,8 @@ struct PanelView: View {
             .clipDragSource(
                 item,
                 selectedItems: search.selectedItems,
-                select: { toggling in click(item, toggling: toggling) },
-                doubleClick: { click(item, toggling: false) }
+                select: { toggling in select(item, toggling: toggling) },
+                doubleClick: { doubleClick(item) }
             )
             // Load this image's thumbnail once it scrolls into view (LazyVStack
             // builds only visible rows — the view-level virtual scrolling).
@@ -1609,7 +1613,13 @@ struct PanelView: View {
             // tap even when AppKit has delivered a native double-click.
             .simultaneousGesture(
                 TapGesture().onEnded {
-                    click(item, toggling: NSEvent.modifierFlags.contains(.command))
+                    if let event = NSApp.currentEvent, event.type == .leftMouseUp,
+                        event.clickCount == 2
+                    {
+                        doubleClick(item)
+                    } else {
+                        select(item, toggling: NSEvent.modifierFlags.contains(.command))
+                    }
                 }
             )
             .contextMenu { contextMenu(for: item) }
@@ -2168,21 +2178,17 @@ struct PanelView: View {
         }
     }
 
-    /// Resolves a clicked row against the current list; a row that already
-    /// left it (mid-refresh) is ignored.
-    /// A click selects the row; the second of a pair that began on it pastes.
-    private func click(_ item: ClipItem, toggling: Bool) {
-        if let event = NSApp.currentEvent, event.type == .leftMouseUp,
-            clickedRow.completesDoubleClick(
-                on: item.id, clickCount: event.clickCount, at: event.timestamp,
-                interval: NSEvent.doubleClickInterval)
-        {
-            model.paste(item)
+    /// Pastes the row, unless the pair of clicks began on an overlay above it.
+    private func doubleClick(_ item: ClipItem) {
+        if model.panel.clicksBeganOnOverlay {
+            select(item, toggling: false)
         } else {
-            select(item, toggling: toggling)
+            model.paste(item)
         }
     }
 
+    /// Resolves a clicked row against the current list; a row that already
+    /// left it (mid-refresh) is ignored.
     private func select(_ item: ClipItem, toggling: Bool) {
         guard let index = search.visibleIndex(of: item.id) else { return }
         select(index, toggling: toggling)
