@@ -122,31 +122,26 @@ gancho boards --json
 gancho connect --client claude-desktop --board <board-id>
 ```
 
-- Clients: `claude-desktop`, `cursor`, `gemini-cli`, `vscode` and `windsurf`
-  get an entry in their own file (`~/.gemini/settings.json` for Gemini CLI,
-  `~/.copilot/mcp-config.json` for VS Code). For `claude-code` and `codex`,
-  Gancho gives you a CLI command (`claude mcp add` or `codex mcp add`) instead.
-- For VS Code, Gancho writes `"mcpServers"` with `"type": "stdio"` and adds
-  `"tools": ["*"]` only when `tools` is absent (preserving any narrower
-  allowlist you already set). `~/.copilot/mcp-config.json` is shared with GitHub
-  Copilot CLI, so approving VS Code also grants Copilot CLI access and records
-  it under `VS Code` in the ledger. If you still run an older VS Code version on
-  the deprecated profile `mcp.json` (`"servers"`), update and migrate to
-  `~/.copilot/mcp-config.json` rather than pasting `--print` output into the
-  legacy file.
+- Clients: `claude-desktop`, `cursor`, `gemini-cli`, `vscode` and `windsurf` get
+  an entry in their own file. For `claude-code` and `codex`, Gancho gives you
+  their own `mcp add` command instead. Codex shares its setup with the
+  ChatGPT desktop app and its IDE extension.
+- `vscode` writes `~/.copilot/mcp-config.json`. VS Code's Copilot agent and
+  GitHub Copilot CLI both read that file, so the grant gives access to both. The
+  older Local agent in VS Code reads `mcp.json` and isn't set up.
+- `gancho connect` follows `GEMINI_CLI_HOME` and `COPILOT_HOME`. The app can't see
+  a variable that only your shell sets; it shows the file before it writes.
 - Without options the grant is metadata only, read only, for the last week, and
   expires in 7 days. `--scope`, `--time`, `--write` and `--expires-hours` change that.
-- Only the `gancho` entry changes. Each time Gancho modifies an existing file,
-  it saves the previous version next to it with `gancho-backup` in its name and
-  `0600` permissions, then deletes older Gancho backups once the new grant is
-  saved so only the most recent backup remains. Backups may contain credentials
-  from other MCP servers; delete them once you no longer need to roll back.
-- A file Gancho can't parse is left alone (including `~/.gemini/settings.json`
-  or `~/.copilot/mcp-config.json` files with JSON comments like `//`). Use
-  `--print` and paste the entry manually in that case.
+- Only the `gancho` entry changes. The previous file stays next to the new one,
+  with `gancho-backup` in its name, and only you can read it. It may contain
+  credentials from other MCP servers. Once the change is saved, Gancho deletes
+  the older backups it made of that file.
+- A file Gancho can't parse is left alone, including one with comments. Use
+  `--print` and paste the entry.
 - `--print` creates the grant and prints the entry without writing any file.
 - Connecting again with other access revokes the grant that entry used before.
-  With `--print`, Claude Code, or Codex, revoke the earlier grant yourself.
+  With `--print`, Claude Code or Codex, revoke the earlier grant yourself.
 - If local agent access was off, connecting turns it on, and other valid grants
   work again.
 

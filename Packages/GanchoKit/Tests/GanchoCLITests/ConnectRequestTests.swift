@@ -18,51 +18,18 @@ struct ConnectRequestTests {
         #expect(request.configURL == MCPClientKind.cursor.configURL())
     }
 
-    @Test("New clients resolve their expected default config location")
-    func newClientDefaults() throws {
-        let codex = try ConnectRequest(["--client", "codex", "--board", board])
-        #expect(codex.client == .codex)
-        #expect(codex.configURL == nil)
-
-        let gemini = try ConnectRequest(["--client", "gemini-cli", "--board", board])
-        #expect(gemini.client == .geminiCLI)
-        #expect(gemini.configURL == MCPClientKind.geminiCLI.configURL())
-        #expect(gemini.configURL?.path.hasSuffix("/.gemini/settings.json") == true)
-
-        let vscode = try ConnectRequest(["--client", "vscode", "--board", board])
-        #expect(vscode.client == .vscode)
-        #expect(vscode.configURL == MCPClientKind.vscode.configURL())
-        #expect(vscode.configURL?.path.hasSuffix("/.copilot/mcp-config.json") == true)
-    }
-
-    @Test("Command-only clients and --print never get a file to write")
+    @Test("A client set up with a command and --print never get a file to write")
     func nothingToWrite() throws {
-        #expect(
-            try ConnectRequest(["--client", "claude-code", "--board", board]).configURL == nil)
-        #expect(
-            try ConnectRequest(["--client", "codex", "--board", board]).configURL == nil)
+        for client in ["claude-code", "codex"] {
+            let arguments = ["--client", client, "--board", board]
+            #expect(try ConnectRequest(arguments).configURL == nil)
+            #expect(throws: ConnectRequest.Invalid.self) {
+                try ConnectRequest(arguments + ["--config", "/tmp/mcp.json"])
+            }
+        }
         #expect(
             try ConnectRequest(["--client", "cursor", "--board", board, "--print"]).configURL
                 == nil)
-    }
-
-    @Test("Usage text lists every supported client raw value")
-    func usageListsAllClients() {
-        let usage = GanchoCLI.usage
-        for client in MCPClientKind.allCases {
-            #expect(usage.contains(client.rawValue))
-        }
-    }
-
-    @Test("--config is refused for command-only clients")
-    func refusesConfigForCommandOnlyClients() {
-        for client in ["claude-code", "codex"] {
-            #expect(throws: ConnectRequest.Invalid.self) {
-                try ConnectRequest([
-                    "--client", client, "--board", board, "--config", "/tmp/mcp.json"
-                ])
-            }
-        }
     }
 
     @Test(

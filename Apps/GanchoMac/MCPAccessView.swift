@@ -42,9 +42,6 @@ struct MCPAccessView: View {
                 onClose: { presentsNewGrant = false },
                 onConnected: { lastBackup = $0 })
         }
-        .onReceive(
-            NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)
-        ) { _ in pruneStaleBackupNote() }
         .task(id: model.mcpLedgerRevision) {
             log = await model.recentMCPAccesses(limit: 30)
         }
@@ -52,7 +49,6 @@ struct MCPAccessView: View {
             await model.refreshBoards()
             while !Task.isCancelled {
                 currentTime = .now
-                pruneStaleBackupNote()
                 log = await model.recentMCPAccesses(limit: 30)
                 do {
                     try await Task.sleep(for: .seconds(15))
@@ -376,12 +372,6 @@ struct MCPAccessView: View {
             .foregroundStyle(.secondary)
             .textSelection(.enabled)
             .accessibilityIdentifier("mcp-backup-note")
-        }
-    }
-
-    private func pruneStaleBackupNote() {
-        if let backup = lastBackup, !FileManager.default.fileExists(atPath: backup.path) {
-            lastBackup = nil
         }
     }
 

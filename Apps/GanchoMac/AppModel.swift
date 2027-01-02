@@ -2143,25 +2143,20 @@ final class AppModel {
         return result
     }
 
-    /// The client's config file, honoring the debug override only on a temp store.
+    /// The client's config file. UI tests pass a folder to use as the home, so
+    /// they never touch the real one.
     func mcpClientConfigURL(for client: MCPClientKind) -> URL? {
-        client.configURL(homeDirectory: Self.mcpClientHomeDirectory())
-    }
-
-    private static func mcpClientHomeDirectory() -> URL {
         #if DEBUG
             let arguments = CommandLine.arguments
-            if arguments.contains("-use-temp-durable-store"),
-                let index = arguments.firstIndex(of: "-mcp-client-home"),
+            if let index = arguments.firstIndex(of: "-mcp-client-home"),
                 arguments.indices.contains(index + 1)
             {
-                let value = arguments[index + 1]
-                if !value.isEmpty, !value.hasPrefix("-") {
-                    return URL(fileURLWithPath: value, isDirectory: true)
-                }
+                return client.configURL(
+                    homeDirectory: URL(fileURLWithPath: arguments[index + 1], isDirectory: true),
+                    environment: [:])
             }
         #endif
-        return URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true)
+        return client.configURL()
     }
 
     /// What ``connectMCPClient(_:)`` would add, with a placeholder for the grant.

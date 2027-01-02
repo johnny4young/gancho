@@ -9,6 +9,9 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Connect Codex, Gemini CLI and VS Code** (macOS): `gancho connect` and
+  **Add client…** set them up too. VS Code shares its file with GitHub Copilot
+  CLI, so that grant covers both.
 - **Buy Gancho Pro inside the app** (iOS): the Pro screen now buys and restores
   through the App Store instead of linking to the website.
 - **MCP 2026-07-28** (`gancho mcp`): clients can use the stateless protocol and
@@ -21,11 +24,6 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
   copy something else first or turn the setting off. Marking a detected secret as
   not a secret also keeps it; a bare JWT has no such action. Quitting Gancho never
   clears another app's copy.
-- **A complete list of keyboard shortcuts** (macOS): the `⌘/` card groups every
-  panel key by task and starts with the global shortcuts that have keys
-  assigned. The menu-bar menu opens it too, the arrows, Page Up, Page Down, Home
-  and End scroll it, VoiceOver reads each key by name, and
-  [docs/SHORTCUTS.md](docs/SHORTCUTS.md) also covers the other windows and iPad.
 - **Undo a delete, and feel what happened** (iOS): deleting a clip now offers
   **Undo** for six seconds. The clip is removed, on the device and in iCloud, when
   that time ends, when you save another clip or when you leave the app. Pinning,
@@ -37,6 +35,9 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Connecting an agent touches less** (macOS): Gancho changes only its own entry
+  in the client's file, so key order and formatting stay. It keeps one backup of
+  that file instead of one per change, and deletes the older ones it made.
 - **Search finds text inside a word** (macOS, iOS, `gancho` CLI, MCP): in Fuzzy,
   `state` now also finds `useState`, and `渋谷` finds an address that contains it.
   These clips come after the ones Gancho already found (the Library still sorts by
@@ -84,9 +85,6 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- **Keys behind the shortcuts card** (macOS): with `⌘/` opened from the peek,
-  Return pasted the clip behind the card and Delete removed it. The card now has
-  the keyboard until it closes, and then search gets it.
 - **Actions stays open when you click it in the peek** (macOS): right after you
   cancelled an edit or closed the board picker, the list could flash and close
   because the search field took the keyboard back.
