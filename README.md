@@ -123,6 +123,10 @@ between devices:
 - **Earn trust visibly.** No analytics, and no clipboard content in logs,
   diagnostics, or error reports — ever.
 
+Together on macOS: SQLCipher-encrypted local history, opt-in private iCloud
+sync (Pro) with no intermediary server, live notices when an MCP client reads
+your clips, and free manual OCR for images and screen regions.
+
 ## Platform plan
 
 | Platform | Role | Capture model |
@@ -169,9 +173,9 @@ stay in reusable modules.
 
 **Storage & search**
 
-- GRDB/SQLite store with content-addressed disk blobs, lazy thumbnails, paged
-  metadata-only lists, versioned migrations, device-aware dedup, and
-  always-available JSON/CSV export.
+- SQLCipher-encrypted GRDB/SQLite store with sealed content-addressed disk
+  blobs, lazy thumbnails, paged metadata-only lists, versioned migrations,
+  device-aware dedup, and always-available JSON/CSV export.
 - FTS5 full-text search (exact / fuzzy / regex; filters by kind, source app,
   date) with dedicated short-prefix indexes so fuzzy recall stays responsive
   while typing. The 100k-item performance harness measures cold startup and
@@ -238,6 +242,12 @@ stay in reusable modules.
 - Ask your clipboard — grounded Q&A over history (semantic retrieval + the
   on-device model), with sensitive clips filtered out.
 - Auto-board — suggest the board a clip belongs to from its semantic neighbors.
+- **Up next** (Mac, off by default in **Settings › Capture › Open
+  Intelligence…**) — offers a clip you have pasted from Gancho at least twice
+  into the app in front, says why, and pastes it with `⌘↩`. Ranked by recency
+  and frequency, without Apple Intelligence or the cloud. Its local 30-day log
+  holds clip IDs, target bundle IDs, and times only; it skips secrets and masked
+  kinds, never syncs or exports, and is erased when Up next is turned off.
 
 **Sync & integrations**
 
@@ -247,8 +257,11 @@ stay in reusable modules.
   pending and must use the released bytes.
 - `gancho` CLI and a local, opt-in MCP server with expiring, revocable
   per-client grants, explicit board/time context, independent read/write
-  permission, and a metadata-only access log, plus a VS Code "Save Selection"
-  command — see
+  permission, a metadata-only access log, and visible live read auditing
+  (menu-bar dot for 2 minutes and a HUD with client, count, scope, and
+  **Revoke**, both quiet in Private Mode and during screen sharing and
+  switchable in **Settings › Integrations**, with an **Exposed to agents** badge
+  on exposed Library boards), plus a VS Code "Save Selection" command — see
   [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md).
 
 **Monetization & operations**
