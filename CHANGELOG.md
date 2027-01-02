@@ -26,6 +26,9 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
   that time ends, when you save another clip or when you leave the app. Pinning,
   deleting, saving with Paste and reaching a Free limit each answer with their own
   haptic, and icons that change state swap in place.
+- **Shell completions** (`gancho` CLI): `gancho completions <zsh|bash|fish>` prints
+  a script that completes commands, flags and fixed values. The Homebrew cask
+  installs it for you.
 
 ### Changed
 

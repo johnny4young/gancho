@@ -41,7 +41,7 @@ swift build -c release --package-path Packages/GanchoKit --product gancho
 | `gancho grant --client <name> --board <id> ...` | Create an expiring client grant with explicit board/time context. |
 | `gancho connect --client <id> --board <id> ...` | Create the grant and set up the client with it. |
 | `gancho revoke <grant-id>` | Revoke a client; its next call fails closed without a restart. |
-| `gancho completions <zsh\|bash\|fish>` | Print static shell completion scripts for zsh, bash, or fish (offline, metadata-only). |
+| `gancho completions <zsh\|bash\|fish>` | Print a [completion script](#shell-completions) for the shell. |
 
 The store directory defaults to the app's; override it with the
 `GANCHO_STORE_DIR` environment variable (useful for tests or alternate
@@ -50,23 +50,19 @@ logged; only the MCP server logs (it serves automated agents).
 
 ### Shell completions
 
-`gancho completions` emits static, offline completion scripts for `zsh`, `bash`,
-and `fish` without opening the store or reading clipboard history. Starting with
-the next release after this change ships, the Homebrew cask and CLI formula
-templates install completions automatically.
-
-To enable them manually in the current shell:
+From the first release after 0.16.0, the Homebrew cask installs completions for
+`zsh`, `bash` and `fish`, where
+[your shell loads Homebrew's](https://docs.brew.sh/Shell-Completion). For any
+other install, add the line for your shell to its startup file:
 
 ```bash
-# zsh (after compinit)
-source <(gancho completions zsh)
-
-# bash
-source <(gancho completions bash)
-
-# fish
-gancho completions fish | source
+source <(gancho completions zsh)      # zsh, after compinit
+eval "$(gancho completions bash)"     # bash, including the 3.2 that macOS ships
+gancho completions fish | source      # fish
 ```
+
+The scripts complete commands, flags and fixed values. They never run `gancho`,
+so they never read your history.
 
 ---
 

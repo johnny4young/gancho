@@ -1,369 +1,175 @@
 import Foundation
-import GanchoKit
 
-/// Shells supported by `gancho completions`.
-enum CLIShell: String, CaseIterable, Sendable {
-    case zsh
-    case bash
-    case fish
-}
-
-/// Pure, offline metadata and script generators for static shell completions.
-/// Scripts never invoke `gancho` recursively or touch the store, Keychain, or network.
+/// Static shell completions, generated from the help text so the two cannot
+/// drift apart. The scripts never run `gancho`, so they never read the history.
 enum CLICompletions {
-    enum OptionKind: Sendable, Equatable {
-        case flag
-        case value
+    struct Command: Sendable {
+        let name: String
+        var operand: Value?
+        var options: [Option] = []
+    }
+
+    struct Option: Sendable {
+        let flag: String
+        var value: Value?
+    }
+
+    enum Value: Sendable {
         case choices([String])
-        case file
-    }
+        case path
+        case text
 
-    struct OptionSpec: Sendable, Equatable {
-        let name: String
-        let description: String
-        let kind: OptionKind
-
-        var cliFlag: String { "--\(name)" }
-    }
-
-    struct CommandSpec: Sendable, Equatable {
-        let name: String
-        let description: String
-        let options: [OptionSpec]
-        let positionalChoices: [String]
-
-        init(
-            name: String,
-            description: String,
-            options: [OptionSpec] = [],
-            positionalChoices: [String] = []
-        ) {
-            self.name = name
-            self.description = description
-            self.options = options
-            self.positionalChoices = positionalChoices
+        init(placeholder: String) {
+            let choices = placeholder.split(separator: "|").map(String.init)
+            self = choices.count > 1 ? .choices(choices) : placeholder == "path" ? .path : .text
         }
     }
 
-    static let usageLine = "usage: gancho completions zsh|bash|fish"
+    static let commands = parse(usage: GanchoCLI.usage)
 
-    static let commands: [CommandSpec] =
-        historyCommands + mcpCommands + utilityCommands
-
-    private static let historyCommands: [CommandSpec] = [
-        CommandSpec(
-            name: "search",
-            description: "Search clipboard history",
-            options: [
-                OptionSpec(name: "limit", description: "Maximum results", kind: .value),
-                OptionSpec(
-                    name: "mode",
-                    description: "Search mode",
-                    kind: .choices(ClipSearchQuery.Mode.allCases.map(\.rawValue))),
-                OptionSpec(
-                    name: "include-sensitive", description: "Include sensitive clips", kind: .flag),
-                OptionSpec(name: "json", description: "Output JSON", kind: .flag)
-            ]),
-        CommandSpec(
-            name: "copy",
-            description: "Copy a clip to the clipboard",
-            options: [
-                OptionSpec(name: "reveal", description: "Allow sensitive clip copy", kind: .flag),
-                OptionSpec(
-                    name: "local-only", description: "Disable Universal Clipboard", kind: .flag)
-            ]),
-        CommandSpec(
-            name: "save",
-            description: "Save a snippet to the Library",
-            options: [
-                OptionSpec(name: "title", description: "Snippet title", kind: .value),
-                OptionSpec(name: "language", description: "Syntax language", kind: .value),
-                OptionSpec(
-                    name: "content-base64", description: "Base64 UTF-8 content", kind: .value),
-                OptionSpec(
-                    name: "allow-secret", description: "Allow detected secret text", kind: .flag)
-            ]),
-        CommandSpec(
-            name: "export",
-            description: "Export history as JSON or CSV",
-            options: [
-                OptionSpec(name: "csv", description: "Export as CSV", kind: .flag),
-                OptionSpec(
-                    name: "include-sensitive", description: "Include sensitive clips", kind: .flag),
-                OptionSpec(name: "out", description: "Output file path", kind: .file)
-            ]),
-        CommandSpec(
-            name: "boards",
-            description: "List board identifiers",
-            options: [OptionSpec(name: "json", description: "Output JSON", kind: .flag)]),
-        CommandSpec(name: "pin", description: "Pin a clip by ID"),
-        CommandSpec(name: "unpin", description: "Unpin a clip by ID")
-    ]
-
-    private static let mcpCommands: [CommandSpec] = [
-        CommandSpec(
-            name: "mcp",
-            description: "Run an authorized stdio MCP session",
-            options: [OptionSpec(name: "grant", description: "Client grant ID", kind: .value)]),
-        CommandSpec(name: "status", description: "Show store and MCP status"),
-        CommandSpec(name: "enable", description: "Enable the local MCP server"),
-        CommandSpec(name: "disable", description: "Disable the local MCP server"),
-        CommandSpec(
-            name: "grant",
-            description: "Create an expiring MCP client grant",
-            options: grantOptions),
-        CommandSpec(
-            name: "connect",
-            description: "Create a grant and configure a client",
-            options: [
-                OptionSpec(
-                    name: "client",
-                    description: "Target MCP client",
-                    kind: .choices(MCPClientKind.allCases.map(\.rawValue)))
-            ] + sharedGrantOptions + [
-                OptionSpec(name: "print", description: "Print config entry only", kind: .flag),
-                OptionSpec(name: "config", description: "Config file path", kind: .file)
-            ]),
-        CommandSpec(name: "revoke", description: "Revoke a client grant by ID")
-    ]
-
-    private static let utilityCommands: [CommandSpec] = [
-        CommandSpec(
-            name: "completions",
-            description: "Print static shell completion script",
-            positionalChoices: CLIShell.allCases.map(\.rawValue)),
-        CommandSpec(name: "help", description: "Show CLI usage")
-    ]
-
-    private static let sharedGrantOptions: [OptionSpec] = [
-        OptionSpec(name: "board", description: "Board ID", kind: .value),
-        OptionSpec(
-            name: "scope",
-            description: "Read scope",
-            kind: .choices(MCPAccessScope.allCases.map(\.rawValue))),
-        OptionSpec(name: "write", description: "Allow pin mutations", kind: .flag),
-        OptionSpec(
-            name: "time",
-            description: "Relative time window",
-            kind: .choices(MCPTimeScope.allCases.map(\.rawValue))),
-        OptionSpec(name: "expires-hours", description: "Grant lifetime in hours", kind: .value)
-    ]
-
-    private static let grantOptions: [OptionSpec] =
-        [OptionSpec(name: "client", description: "Client name", kind: .value)]
-        + sharedGrantOptions
-
-    /// Parses exactly one shell name, case-insensitively.
-    static func parseShell(_ args: [String]) -> CLIShell? {
-        guard args.count == 1 else { return nil }
-        return CLIShell(rawValue: args[0].lowercased())
-    }
-
-    static func script(for shell: CLIShell) -> String {
+    static func script(for shell: String) -> String? {
         switch shell {
-        case .zsh: zshScript()
-        case .bash: bashScript()
-        case .fish: fishScript()
+        case "zsh": zsh
+        case "bash": bash
+        case "fish": fish
+        default: nil
         }
     }
 
-    // MARK: - Zsh
+    /// Reads the synopsis block: `gancho <verb>` opens a command, and a bare
+    /// word belongs to the flag before it, or is the command's operand.
+    private static func parse(usage: String) -> [Command] {
+        let synopsis =
+            usage.components(separatedBy: "USAGE:\n").last?
+            .components(separatedBy: "\n\n").first ?? ""
+        var commands: [Command] = []
+        for entry in synopsis.components(separatedBy: "gancho ").dropFirst() {
+            let words = entry.split { " \n[]<>".contains($0) }.map(String.init)
+            var command = Command(name: words[0])
+            var flagTakesValue = false
+            for word in words.dropFirst() where word != "|" {
+                if word.hasPrefix("--") {
+                    command.options.append(Option(flag: word))
+                } else if flagTakesValue {
+                    command.options[command.options.count - 1].value = Value(placeholder: word)
+                } else {
+                    command.operand = Value(placeholder: word)
+                }
+                flagTakesValue = word.hasPrefix("--")
+            }
+            commands.append(command)
+        }
+        return commands
+    }
 
-    private static func zshScript() -> String {
-        let commandList = commands.map {
-            "        '\($0.name):\(zshDescription($0.description))'"
-        }.joined(separator: "\n")
+    private static var names: String { commands.map(\.name).joined(separator: " ") }
 
-        let cases = commands.compactMap(zshCaseBlock).joined(separator: "\n")
+    // MARK: - zsh
 
+    private static var zsh: String {
+        let cases = commands.compactMap { command -> String? in
+            var specs = command.options.map { option in
+                switch option.value {
+                case nil: "'\(option.flag)'"
+                case .choices(let choices): "'\(option.flag): :(\(choices.joined(separator: " ")))'"
+                case .path: "'\(option.flag): :_files'"
+                case .text: "'\(option.flag): : '"
+                }
+            }
+            switch command.operand {
+            case nil: break
+            case .choices(let choices): specs.append("'1: :(\(choices.joined(separator: " ")))'")
+            // Without an operand spec zsh stops offering flags after the first word.
+            case .path, .text: if !specs.isEmpty { specs.append("'*: :()'") }
+            }
+            guard !specs.isEmpty else { return nil }
+            return "    \(command.name)) _arguments \(specs.joined(separator: " ")) ;;"
+        }
+        // Homebrew autoloads the file as the function itself; `source` has to register it.
         return """
             #compdef gancho
-
             _gancho() {
-              local context state state_descr line
-              typeset -A opt_args
-
-              _arguments -C \\
-                '1:command:->command' \\
-                '*::arg:->args'
-
-              case "$state" in
-                command)
-                  local -a commands=(
-            \(commandList)
-                  )
-                  _describe -t commands 'gancho command' commands
-                  ;;
-                args)
-                  case "${words[1]}" in
-            \(cases)
-                  esac
-                  ;;
+              if (( CURRENT == 2 )); then
+                compadd -- \(names)
+                return
+              fi
+              shift words
+              (( CURRENT-- ))
+              case $words[1] in
+            \(cases.joined(separator: "\n"))
               esac
             }
-
-            if [[ "${funcstack[1]-}" = _gancho ]]; then
+            if [[ "${funcstack[1]-}" == _gancho ]]; then
               _gancho "$@"
-            elif (( $+functions[compdef] )); then
+            else
               compdef _gancho gancho
             fi
             """
     }
 
-    private static func zshCaseBlock(for command: CommandSpec) -> String? {
-        var specs: [String] = command.options.map(zshOptionSpec)
-        if !command.positionalChoices.isEmpty {
-            let values = command.positionalChoices.joined(separator: " ")
-            specs.append("'1:shell:(\(values))'")
-        }
-        guard !specs.isEmpty else { return nil }
-        let argsBody = specs.map { "          \($0)" }.joined(separator: " \\\n")
-        return """
-                    \(command.name))
-                      _arguments \\
-            \(argsBody)
-                      ;;
-            """
-    }
+    // MARK: - bash
 
-    private static func zshOptionSpec(_ option: OptionSpec) -> String {
-        let desc = zshDescription(option.description)
-        switch option.kind {
-        case .flag:
-            return "'\(option.cliFlag)[\(desc)]'"
-        case .value:
-            return "'\(option.cliFlag)[\(desc)]:value:'"
-        case .choices(let values):
-            return "'\(option.cliFlag)[\(desc)]:value:(\(values.joined(separator: " ")))'"
-        case .file:
-            return "'\(option.cliFlag)[\(desc)]:path:_files'"
-        }
-    }
-
-    // MARK: - Bash
-
-    private static func bashScript() -> String {
-        let commandNames = commands.map(\.name).joined(separator: " ")
-        let cases = commands.compactMap(bashCaseBlock).joined(separator: "\n")
-
-        return """
-            # Static shell completions for gancho.
-            _gancho_completions() {
-              local cur prev cmd
-              cur="${COMP_WORDS[COMP_CWORD]}"
-              prev="${COMP_WORDS[COMP_CWORD-1]}"
-
-              if [[ "$COMP_CWORD" -eq 1 ]]; then
-                COMPREPLY=( $(compgen -W "\(commandNames)" -- "$cur") )
-                return 0
-              fi
-
-              cmd="${COMP_WORDS[1]}"
-              case "$cmd" in
-            \(cases)
-              esac
-            }
-
-            complete -F _gancho_completions gancho
-            """
-    }
-
-    private static func bashCaseBlock(for command: CommandSpec) -> String? {
-        guard !command.options.isEmpty || !command.positionalChoices.isEmpty else { return nil }
-        var lines: [String] = ["    \(command.name))"]
-
-        if !command.positionalChoices.isEmpty {
-            let values = command.positionalChoices.joined(separator: " ")
-            lines.append("      if [[ \"$COMP_CWORD\" -eq 2 ]]; then")
-            lines.append("        COMPREPLY=( $(compgen -W \"\(values)\" -- \"$cur\") )")
-            lines.append("      fi")
-        }
-
-        let valueBranches = command.options.compactMap { option -> String? in
-            switch option.kind {
-            case .choices(let values):
-                let joined = values.joined(separator: " ")
-                return
-                    "        \(option.cliFlag)) COMPREPLY=( $(compgen -W \"\(joined)\" -- \"$cur\") ); return 0 ;;"
-            case .file:
-                return
-                    "        \(option.cliFlag)) local IFS=$'\\n'; COMPREPLY=( $(compgen -f -- \"$cur\") ); return 0 ;;"
-            case .value:
-                return "        \(option.cliFlag)) return 0 ;;"
-            case .flag:
-                return nil
-            }
-        }
-        if !valueBranches.isEmpty {
-            lines.append("      case \"$prev\" in")
-            lines.append(contentsOf: valueBranches)
-            lines.append("      esac")
-        }
-
-        if !command.options.isEmpty {
-            let flags = command.options.map(\.cliFlag).joined(separator: " ")
-            lines.append("      COMPREPLY=( $(compgen -W \"\(flags)\" -- \"$cur\") )")
-        }
-
-        lines.append("      ;;")
-        return lines.joined(separator: "\n")
-    }
-
-    // MARK: - Fish
-
-    private static func fishScript() -> String {
-        var lines: [String] = [
-            "# Static shell completions for gancho.",
-            "complete -c gancho -f"
-        ]
-        for command in commands {
-            let desc = singleQuoted(command.description)
-            lines.append(
-                "complete -c gancho -n '__fish_use_subcommand' -a '\(command.name)' -d '\(desc)'"
-            )
-        }
+    /// `-o default` hands an empty answer to readline, which completes and
+    /// quotes file names. macOS ships bash 3.2, without `compopt` to do it per flag.
+    private static var bash: String {
+        var cases: [String] = []
         for command in commands {
             for option in command.options {
-                lines.append(fishOptionLine(command: command.name, option: option))
+                guard let value = option.value else { continue }
+                let pattern = "    \"\(command.name) \(option.flag)\")"
+                if case .choices(let choices) = value {
+                    cases.append("\(pattern) words=\"\(choices.joined(separator: " "))\" ;;")
+                } else {
+                    cases.append("\(pattern) return ;;")
+                }
             }
-            if !command.positionalChoices.isEmpty {
-                let choices = command.positionalChoices.joined(separator: " ")
-                let guardExpr =
-                    "__fish_seen_subcommand_from \(command.name); "
-                    + "and not __fish_seen_subcommand_from \(choices)"
-                lines.append("complete -c gancho -n '\(guardExpr)' -a '\(choices)'")
+            if case .choices(let choices) = command.operand {
+                cases.append(
+                    "    \"\(command.name) \(command.name)\") "
+                        + "words=\"\(choices.joined(separator: " "))\" ;;")
+            }
+            if !command.options.isEmpty {
+                let flags = command.options.map(\.flag).joined(separator: " ")
+                cases.append("    \"\(command.name) \"*) words=\"\(flags)\" ;;")
+            }
+        }
+        return """
+            _gancho() {
+              local words="" cur="${COMP_WORDS[COMP_CWORD]}"
+              case "${COMP_WORDS[1]} ${COMP_WORDS[COMP_CWORD-1]}" in
+            \(cases.joined(separator: "\n"))
+              esac
+              [[ $COMP_CWORD -eq 1 ]] && words="\(names)"
+              COMPREPLY=($(compgen -W "$words" -- "$cur"))
+            }
+            complete -o default -F _gancho gancho
+            """
+    }
+
+    // MARK: - fish
+
+    private static var fish: String {
+        var lines = [
+            "complete -c gancho -f",
+            "complete -c gancho -n __fish_use_subcommand -a '\(names)'"
+        ]
+        for command in commands {
+            let prefix = "complete -c gancho -n '__fish_seen_subcommand_from \(command.name)'"
+            for option in command.options {
+                let name = option.flag.dropFirst(2)
+                let value =
+                    switch option.value {
+                    case nil: ""
+                    case .choices(let choices): " -x -a '\(choices.joined(separator: " "))'"
+                    case .path: " -r -F"
+                    case .text: " -x"
+                    }
+                lines.append("\(prefix) -l \(name)\(value)")
+            }
+            if case .choices(let choices) = command.operand {
+                lines.append("\(prefix) -a '\(choices.joined(separator: " "))'")
             }
         }
         return lines.joined(separator: "\n")
-    }
-
-    private static func fishOptionLine(command: String, option: OptionSpec) -> String {
-        let prefix =
-            "complete -c gancho -n '__fish_seen_subcommand_from \(command)' -l '\(option.name)'"
-        let desc = "-d '\(singleQuoted(option.description))'"
-        switch option.kind {
-        case .flag:
-            return "\(prefix) \(desc)"
-        case .value:
-            return "\(prefix) -r \(desc)"
-        case .choices(let values):
-            return "\(prefix) -r -a '\(values.joined(separator: " "))' \(desc)"
-        case .file:
-            return "\(prefix) -r -F \(desc)"
-        }
-    }
-
-    private static func zshDescription(_ text: String) -> String {
-        let escaped =
-            text
-            .replacingOccurrences(of: "\\", with: "\\\\")
-            .replacingOccurrences(of: ":", with: "\\:")
-            .replacingOccurrences(of: "[", with: "\\[")
-            .replacingOccurrences(of: "]", with: "\\]")
-        return singleQuoted(escaped)
-    }
-
-    private static func singleQuoted(_ text: String) -> String {
-        text.replacingOccurrences(of: "'", with: "'\\''")
     }
 }
