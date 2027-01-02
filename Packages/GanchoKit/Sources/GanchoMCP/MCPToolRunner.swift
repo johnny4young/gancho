@@ -51,7 +51,7 @@ public struct MCPToolRunner: Sendable {
 
     public func call(tool name: String, arguments: JSONValue) async -> MCPToolResult {
         guard let tool = MCPToolName(rawValue: name) else {
-            return MCPToolResult(text: "Unknown tool: \(name)", isError: true)
+            return MCPToolResult(text: "Unknown tool: \(JSONRPCError.echoed(name))", isError: true)
         }
 
         let resolution = await grantProvider()
@@ -110,14 +110,13 @@ public struct MCPToolRunner: Sendable {
         }
         guard let pack = grant.contextPack, pack.isExplicit else {
             if !requiresContextPack {
-                var query = ClipSearchQuery(
+                let query = ClipSearchQuery(
                     text: args.query,
                     mode: Self.mode(args.mode),
                     kinds: ClipContentKind.unmaskedKinds,
                     markedOnly: grant.scope == .boards,
                     excludesSensitive: true,
                     metadataOnly: metadataOnly)
-                query.markedOnly = grant.scope == .boards
                 var hits = try await store.search(query, limit: min(max(args.limit ?? 25, 1), 100))
                 hits.removeAll(where: ClipSafePresentation.requiresMasking)
                 let summaries = hits.map { ClipSummary(item: $0) }
@@ -149,18 +148,8 @@ public struct MCPToolRunner: Sendable {
         // avoids an unnecessary second condition on the same junction table.
         if pack.boardID != nil { query.markedOnly = false }
 
-        var hits = try await store.search(query, limit: limit)
-        hits += try await reviewedHits(query, among: reviewed, in: pack, limit: limit)
-        hits.removeAll { item in
-            !pack.isReviewedRevision(item) || ClipSafePresentation.requiresMasking(item)
-                || (!pack.clipIDs.isEmpty && !pack.clipIDs.contains(item.id))
-        }
-        var current: [ClipItem] = []
-        for hit in hits where try await hasReviewedRepresentation(hit.id, in: pack, grant: grant) {
-            current.append(hit)
-        }
-        hits = Array(current.prefix(limit))
-
+        let hits = try await contextHits(
+            query, among: reviewed, in: pack, grant: grant, limit: limit)
         let summaries = hits.map { ClipSummary(item: $0, in: pack) }
         await record(.searchClips, grant: grant, count: summaries.count)
         return ok(
@@ -494,6 +483,31 @@ extension MCPToolRunner {
         let json = ok(detail)
         guard let granted, let image else { return json }
         return MCPToolResult(content: json.content + [.image(image, mimeType: granted.mimeType)])
+    }
+
+    /// Ordinary and reviewed clips that match. Mid-word matches only fill the room
+    /// that word matches in both groups leave.
+    func contextHits(
+        _ query: ClipSearchQuery, among reviewed: Set<UUID>, in pack: MCPContextPack,
+        grant: MCPClientGrant, limit: Int
+    ) async throws -> [ClipItem] {
+        var hits: [ClipItem] = []
+        for matching in [ClipSearchQuery.WordMatching.starts, .inside] where hits.count < limit {
+            var query = query
+            query.wordMatching = matching
+            var found = try await store.search(query, limit: limit)
+            found += try await reviewedHits(query, among: reviewed, in: pack, limit: limit)
+            for item in found
+            where pack.isReviewedRevision(item) && !ClipSafePresentation.requiresMasking(item)
+                && (pack.clipIDs.isEmpty || pack.clipIDs.contains(item.id))
+                && !hits.contains(where: { $0.id == item.id })
+            {
+                if try await hasReviewedRepresentation(item.id, in: pack, grant: grant) {
+                    hits.append(item)
+                }
+            }
+        }
+        return Array(hits.prefix(limit))
     }
 
     /// Reviewed clips may match only on the text the user reviewed: never on

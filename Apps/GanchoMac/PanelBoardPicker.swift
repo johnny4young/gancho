@@ -1,3 +1,4 @@
+import AppKit
 import GanchoAppCore
 import GanchoDesign
 import GanchoKit
@@ -16,6 +17,7 @@ struct PanelBoardPicker: View {
     @State private var filter = ""
     @State private var memberIDs: Set<UUID> = []
     @State private var selection = 0
+    @State private var pointer = PointerRest(at: .zero)
     @State private var isCreating = false
     @State private var membershipLoaded = false
     @State private var pendingBoardIDs: Set<UUID> = []
@@ -81,7 +83,10 @@ struct PanelBoardPicker: View {
                     }
                     return .handled
                 }
-                .onChange(of: filter) { _, _ in selection = 0 }
+                .onChange(of: filter, initial: true) { _, _ in
+                    pointer = PointerRest(at: NSEvent.mouseLocation)
+                    selection = 0
+                }
                 .onChange(of: rowCount) { _, count in
                     selection = count == 0 ? 0 : min(selection, count - 1)
                 }
@@ -150,6 +155,7 @@ struct PanelBoardPicker: View {
         .buttonStyle(.plain)
         .focusable(false)
         .disabled(!membershipLoaded || pendingBoardIDs.contains(board.id))
+        .pointerHighlights($pointer) { selection = index }
         .accessibilityValue(isMember ? Text("Selected") : Text("Not selected"))
         .accessibilityIdentifier("board-picker-board-row")
     }
@@ -179,6 +185,7 @@ struct PanelBoardPicker: View {
         .buttonStyle(.plain)
         .focusable(false)
         .disabled(isCreating)
+        .pointerHighlights($pointer) { selection = index }
         .accessibilityIdentifier("board-picker-create-row")
     }
 
@@ -186,6 +193,7 @@ struct PanelBoardPicker: View {
 
     private func move(_ delta: Int) -> KeyPress.Result {
         guard rowCount > 0 else { return .handled }
+        pointer = PointerRest(at: NSEvent.mouseLocation)
         selection = max(0, min(rowCount - 1, selection + delta))
         return .handled
     }

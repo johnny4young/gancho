@@ -266,6 +266,10 @@ struct DetachedPeekView: View {
                 .keyboardShortcut(",", modifiers: .command)
                 .disabled(isEditingInline || showBoardPicker)
             ToastUndoShortcut()
+            // esc closes Actions even when nothing in the window has the keyboard.
+            Button("") { actionPanelIsOpen = false }
+                .keyboardShortcut(.cancelAction)
+                .disabled(!actionPanelIsOpen)
             Group {
                 Button("") { transformRequest += 1 }
                     .keyboardShortcut("k", modifiers: .command)

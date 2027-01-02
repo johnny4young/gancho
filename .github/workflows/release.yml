@@ -19,20 +19,21 @@ jobs:
   verify:
     name: Verify tagged build
     # Builds for a macOS 15.0 / iOS 26 deployment target with SDK-26 APIs and
-    # Swift 6.2, verified on the same macOS 26 runner family as CI (not on 15).
+    # Swift 6.2, verified on the same macOS 26 runner family as CI.
     runs-on: macos-26
     timeout-minutes: 45
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+      HOMEBREW_NO_INSTALL_CLEANUP: "1"
+      XCODE_PACKAGE_FLAGS: >-
+        -disableAutomaticPackageResolution
+        COMPILER_INDEX_STORE_ENABLE=NO
     steps:
       - uses: actions/checkout@v7
 
-      - name: Install XcodeGen
-        run: brew install xcodegen
-
-      - name: Install SwiftLint
-        run: brew install swiftlint
-        env:
-          HOMEBREW_NO_AUTO_UPDATE: "1"
-          HOMEBREW_NO_INSTALL_CLEANUP: "1"
+      - name: Install XcodeGen and SwiftLint
+        run: brew install xcodegen swiftlint
 
       - name: Verify release metadata sync
         run: make release-check
@@ -103,11 +104,19 @@ jobs:
       - name: Build iOS app
         run: make build-ios
 
+  macos-15:
+    name: macOS 15
+    uses: ./.github/workflows/macos-15-canary.yml
+
   publish:
     name: Build, sign & publish the direct-download DMG
-    needs: verify
+    needs: [verify, macos-15]
     runs-on: macos-26
     timeout-minutes: 120
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+      HOMEBREW_NO_INSTALL_CLEANUP: "1"
     # The appcast deploy targets the github-pages environment.
     environment:
       name: github-pages

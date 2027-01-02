@@ -101,6 +101,59 @@ final class PeekDockUITests: XCTestCase {
         XCTAssertTrue(app.buttons["preview-paste"].firstMatch.isHittable, "Paste stays first")
     }
 
+    /// The pointer takes the highlight when it moves onto a row. At rest it leaves
+    /// the keyboard's highlight alone, even while the list scrolls under it.
+    @MainActor
+    func testActionPanelHighlightFollowsThePointer() throws {
+        continueAfterFailure = false
+        let app = GanchoUITestApplication()
+        app.launchArguments = [
+            "-open-panel-on-launch", "-use-temp-durable-store",
+            "-seed-clip-editing", "-force-free-tier", "-start-capture-paused",
+            "-AppleLanguages", "(en)", "-opaque-panel-for-ui-test", "-place-panel-for-ui-test",
+            "-suppress-storage-notice-for-ui-test",
+            "-ui-test-defaults-suite", "com.johnny4young.gancho.uitests.peek.\(UUID().uuidString)",
+            "-ui-test-paste-sink", "copy-only"
+        ]
+        app.launch()
+        defer { app.terminate() }
+        app.activate()
+        let row = app.descendants(matching: .any).matching(identifier: "clip-row").firstMatch
+        XCTAssertTrue(row.appears(within: 10))
+        try SynthesizedInput.requireForeground(app)
+        row.click()
+        app.typeKey("k", modifierFlags: .command)
+        let pin = app.buttons["action-row-pin"].firstMatch
+        XCTAssertTrue(pin.appears(within: 5))
+        XCTAssertFalse(pin.isSelected, "the highlight starts on the first row")
+        let filter = app.textFields["transform-filter"].firstMatch
+        XCTAssertTrue(SynthesizedInput.waitForKeyboardFocus(filter, timeout: 3))
+
+        pin.hover()
+        let selected = NSPredicate(format: "isSelected == true")
+        let followed = XCTNSPredicateExpectation(predicate: selected, object: pin)
+        XCTAssertEqual(XCTWaiter.wait(for: [followed], timeout: 5), .completed)
+
+        try SynthesizedInput.requireForeground(app)
+        XCTAssertTrue(SynthesizedInput.waitForKeyboardFocus(filter, timeout: 3))
+        app.typeKey(.downArrow, modifierFlags: [])
+        let left = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "isSelected == false"), object: pin)
+        XCTAssertEqual(
+            XCTWaiter.wait(for: [left], timeout: 5), .completed,
+            "a resting pointer leaves the keyboard's highlight alone")
+
+        // Scrolling reports a hover for each row that passes under the pointer.
+        let board = app.buttons["action-row-board"].firstMatch
+        XCTAssertTrue(board.isSelected)
+        let top = pin.frame.minY
+        pin.scroll(byDeltaX: 0, deltaY: -90)
+        let scrolled = XCTNSPredicateExpectation(
+            predicate: NSPredicate { _, _ in pin.frame.minY < top - 31 }, object: pin)
+        XCTAssertEqual(XCTWaiter.wait(for: [scrolled], timeout: 5), .completed)
+        XCTAssertTrue(board.isSelected, "a row scrolled under the pointer does not take it")
+    }
+
     /// ⌘K and ⌘T open the action panel over the peek while a transform runs:
     /// clip verbs still run, new transforms wait, esc closes it.
     @MainActor
@@ -128,6 +181,9 @@ final class PeekDockUITests: XCTestCase {
         XCTAssertTrue(transform.appears(within: 5))
         transform.click()
         XCTAssertTrue(panel.appears(within: 5))
+        // The row starts below the fold, where a click could miss it.
+        let filter = app.textFields["transform-filter"].firstMatch
+        filter.typeText("Spanish")
         let spanish = app.buttons["transform-row-translate-es"].firstMatch
         XCTAssertTrue(spanish.appears(within: 5))
         spanish.click()
@@ -138,11 +194,9 @@ final class PeekDockUITests: XCTestCase {
         app.typeKey("k", modifierFlags: .command)
         XCTAssertTrue(panel.appears(within: 5), "⌘K opens the panel while a transform runs")
         XCTAssertTrue(
-            SynthesizedInput.waitForKeyboardFocus(
-                app.textFields["transform-filter"].firstMatch, timeout: 3),
+            SynthesizedInput.waitForKeyboardFocus(filter, timeout: 3),
             "typing filters the panel at once")
         let pin = app.buttons["action-row-pin"].firstMatch
-        XCTAssertTrue(pin.exists)
         XCTAssertTrue(pin.isEnabled, "clip verbs stay runnable")
         XCTAssertFalse(spanish.isEnabled, "a new transform waits for the running one")
         app.typeKey(.escape, modifierFlags: [])

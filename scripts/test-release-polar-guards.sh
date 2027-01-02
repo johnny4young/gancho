@@ -222,5 +222,7 @@ expect_qa_fail "non-https checkout url" "$app_http" 1 0 \
 app_valid="$(make_mock_app "$tmp/valid" "org-123" "benefit-123" "https://buy.polar.sh/polar_cl_test" 1)"
 expect_qa_pass "valid Polar keys (REQUIRE_POLAR_CONFIG=1)" "$app_valid" 1 0 \
 	"GanchoPolarCheckoutURL is configured"
+expect_qa_fail "a failed minimum macOS or library link check" "$app_valid" 0 1 \
+	"the minimum macOS or library link check failed"
 
 printf '✓ release Polar guard tests passed\n'

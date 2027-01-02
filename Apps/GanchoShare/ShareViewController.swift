@@ -4,14 +4,15 @@ import GanchoKit
 import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
+import WidgetKit
 
 /// Share-sheet entry point: extract text/URL/image attachments, then either
 /// show what will be saved (title, boards, pin) or, with the instant switch
 /// on, drop them in the App Group inbox at once.
 ///
-/// Extensions live for seconds and must never own the store; the inbox file
-/// handoff keeps GRDB single-owner in the host app (see `SharedInbox`), and
-/// the boards come from the app's sealed snapshot.
+/// This extension lives for seconds and never opens the store: it hands files
+/// over through the inbox (see `SharedInbox`), and the boards come from the
+/// app's sealed snapshot.
 final class ShareViewController: UIViewController {
     private var started = false
 
@@ -79,6 +80,7 @@ final class ShareViewController: UIViewController {
     /// not, rather than letting the sheet vanish as though it had.
     private func finish(saved: Bool) {
         UINotificationFeedbackGenerator().notificationOccurred(saved ? .success : .error)
+        if saved { WidgetCenter.shared.reloadAllTimelines() }
         extensionContext?.completeRequest(returningItems: nil)
     }
 

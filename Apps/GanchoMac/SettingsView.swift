@@ -10,6 +10,7 @@ import SwiftUI
 /// 400 pt window.
 struct SettingsView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var tab: SettingsTab = .general
     @State private var showMigrationImporter = false
@@ -20,15 +21,20 @@ struct SettingsView: View {
         HStack(spacing: 0) {
             SettingsSidebar(selection: $tab)
             Divider()
-            VStack(alignment: .leading, spacing: 0) {
-                Text(tab.titleKey)
-                    .font(GanchoType.font(.title, size: 34))
-                    .accessibilityAddTraits(.isHeader)
-                    .padding(.horizontal, GanchoTokens.Spacing.xl)
-                    .padding(.top, GanchoTokens.Spacing.lg)
-                selectedTab
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            ZStack {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(tab.titleKey)
+                        .font(GanchoType.font(.title, size: 34))
+                        .accessibilityAddTraits(.isHeader)
+                        .padding(.horizontal, GanchoTokens.Spacing.xl)
+                        .padding(.top, GanchoTokens.Spacing.lg)
+                    selectedTab
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+                .id(tab)
+                .transition(GanchoMotion.replaceUnscaled(reduceMotion: reduceMotion))
             }
+            .animation(GanchoMotion.smooth(reduceMotion: reduceMotion), value: tab)
         }
         // Form buttons are neutral; only a dialog's default action is filled.
         .buttonStyle(GanchoButtonStyle(.secondary))

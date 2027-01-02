@@ -284,7 +284,7 @@ public enum GanchoArchive {
             }
             if reachedEnd { break }
         }
-        return hex(hasher.finalize())
+        return hasher.finalize().lowercasedHex
     }
 
     // MARK: - Restore (merge with dedupe; transactional rollback)
@@ -312,11 +312,7 @@ public enum GanchoArchive {
     }
 
     static func sha256(_ data: Data) -> String {
-        hex(SHA256.hash(data: data))
-    }
-
-    static func hex(_ digest: some Sequence<UInt8>) -> String {
-        digest.map { String(format: "%02x", $0) }.joined()
+        ContentDigest.sha256Hex(of: data)
     }
 
     /// Streams every exported clip row to `destination` and captures boards and
@@ -362,7 +358,7 @@ public enum GanchoArchive {
             return StreamedSnapshot(
                 clipCount: count,
                 blobs: blobs,
-                clipsDigest: hasher.finalize().map { String(format: "%02x", $0) }.joined(),
+                clipsDigest: hasher.finalize().lowercasedHex,
                 boards: boards,
                 memberships: memberships)
         }

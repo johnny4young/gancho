@@ -606,6 +606,7 @@ schemes:
         GanchoiOSUITests: [test]
     run:
       config: Debug
+      storeKitConfiguration: Apps/GanchoMac/Gancho.storekit
     test:
       config: Debug
       targets:

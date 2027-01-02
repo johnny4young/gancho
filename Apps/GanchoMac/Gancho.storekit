@@ -3,12 +3,12 @@
   "nonRenewingSubscriptions": [],
   "products": [
     {
-      "displayPrice": "19.00",
+      "displayPrice": "19.99",
       "familyShareable": true,
       "internalID": "8AA923DF-3C04-4A83-ACDB-D7F148270128",
       "localizations": [
         {
-          "description": "Unlimited history, pins, boards and on-device AI — forever. iCloud sync is coming soon.",
+          "description": "Unlimited history, pins, boards, encrypted iCloud sync, and on-device AI — forever.",
           "displayName": "Gancho Pro (Lifetime)",
           "locale": "en_US"
         }
