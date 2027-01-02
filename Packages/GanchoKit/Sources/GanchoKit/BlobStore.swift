@@ -77,9 +77,9 @@ public struct BlobStore: Sendable {
         try PrivateFilePermissions.ensurePrivateDirectory(directory)
         let hash = ContentDigest.sha256Hex(of: data)
         let file = blobURL(for: hash)
-        // A file left by an earlier store generation may be sealed under a key
-        // this store no longer has; reusing it would make the new row unreadable.
-        if !opensWithCurrentKey(file) {
+        // Reuse only a file that holds these bytes: one from an earlier store
+        // generation or with other content would leave the row unreadable or wrong.
+        if !holds(data, at: file) {
             try PrivateFilePermissions.writePrivateAtomically(encodeForDisk(data), to: file)
             // Its cached thumbnail came from the same generation; payloads too
             // large to warm below must rebuild it lazily rather than reuse it.
@@ -285,6 +285,15 @@ public struct BlobStore: Sendable {
         }
         if let unreadable { throw unreadable }
         return false
+    }
+
+    /// Whether the file is stored the way this store writes it (sealed, with a key)
+    /// and its opened bytes are `data`.
+    private func holds(_ data: Data, at file: URL) -> Bool {
+        guard let stored = try? Data(contentsOf: file) else { return false }
+        guard let encryptionKeyData else { return stored == data }
+        return SealedEnvelope.isSealed(stored)
+            && (try? SealedEnvelope.open(stored, key: encryptionKeyData)) == data
     }
 
     /// Whether an existing file can be kept as is. With a key, that means sealed
