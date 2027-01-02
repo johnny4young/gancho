@@ -80,19 +80,61 @@ final class MCPAccessUITests: XCTestCase {
     }
 
     @MainActor
-    private func launchMCPAccess() throws -> XCUIApplication {
+    func testConnectShowsAndClearsBackupNote() throws {
+        let clientHome = FileManager.default.temporaryDirectory
+            .appendingPathComponent("gancho-mcp-home-\(UUID().uuidString)", isDirectory: true)
+        let cursorDir = clientHome.appendingPathComponent(".cursor", isDirectory: true)
+        try FileManager.default.createDirectory(at: cursorDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: clientHome) }
+        try Data("{\"mcpServers\":{}}".utf8).write(
+            to: cursorDir.appendingPathComponent("mcp.json"))
+
+        let app = try launchMCPAccess(extraArguments: ["-mcp-client-home", clientHome.path])
+        defer { app.terminate() }
+
+        let add = app.buttons["mcp-add-client-button"].firstMatch
+        XCTAssertTrue(add.appears(within: 5))
+        add.click()
+        XCTAssertTrue(app.staticTexts["mcp-new-client-header"].firstMatch.appears(within: 3))
+        app.popUpButtons["mcp-new-client-picker"].firstMatch.click()
+        app.menuItems["Cursor"].firstMatch.click()
+        app.buttons["mcp-create-grant-button"].firstMatch.click()
+
+        let note = app.staticTexts["mcp-backup-note"].firstMatch
+        XCTAssertTrue(note.appears(within: 5), "backup path warning did not appear")
+        let noteText = (note.value as? String).flatMap { $0.isEmpty ? nil : $0 } ?? note.label
+        XCTAssertTrue(noteText.contains("mcp.json.gancho-backup-"))
+        XCTAssertTrue(noteText.contains("credentials"))
+        try keepMCPRender(in: app, named: "macOS MCP backup note")
+
+        add.click()
+        XCTAssertTrue(app.staticTexts["mcp-new-client-header"].firstMatch.appears(within: 3))
+        app.popUpButtons["mcp-new-client-picker"].firstMatch.click()
+        app.menuItems["Other"].firstMatch.click()
+        let name = app.textFields["mcp-new-client-name-field"].firstMatch
+        XCTAssertTrue(name.appears(within: 3))
+        name.click()
+        name.typeText("NoBackup")
+        app.buttons["mcp-create-grant-button"].firstMatch.click()
+
+        XCTAssertTrue(note.waitForNonexistence(timeout: 5), "subsequent connect left stale note")
+    }
+
+    @MainActor
+    private func launchMCPAccess(extraArguments: [String] = []) throws -> XCUIApplication {
         let app = GanchoUITestApplication()
-        app.launchArguments = [
-            "-regular-activation-for-ui-tests",
-            "-use-temp-durable-store",
-            "-force-capture-active",
-            "-disable-screen-share-auto-pause",
-            "-force-pasteboard-access-allowed",
-            "-seed-mcp-grants",
-            "-open-mcp-access-on-launch",
-            "-has-seen-welcome", "YES",
-            "-AppleLanguages", "(en)"
-        ]
+        app.launchArguments =
+            [
+                "-regular-activation-for-ui-tests",
+                "-use-temp-durable-store",
+                "-force-capture-active",
+                "-disable-screen-share-auto-pause",
+                "-force-pasteboard-access-allowed",
+                "-seed-mcp-grants",
+                "-open-mcp-access-on-launch",
+                "-has-seen-welcome", "YES",
+                "-AppleLanguages", "(en)"
+            ] + extraArguments
         app.launch()
         app.activate()
         guard app.wait(for: .runningForeground, timeout: 5) else {

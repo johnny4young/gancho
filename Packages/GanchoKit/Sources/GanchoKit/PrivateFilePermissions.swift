@@ -95,6 +95,11 @@ enum PrivateFilePermissions {
     /// Atomically and durably writes `data` to `url` with `0600` permissions from
     /// creation, avoiding the default-umask window left by `Data.write(options: .atomic)`.
     static func writePrivateAtomically(_ data: Data, to url: URL) throws {
+        try AtomicFileReplace.publish(staged: stage(data, for: url), as: url)
+    }
+
+    /// Writes `data` to a new `0600` file next to `url`, ready to be renamed.
+    static func stage(_ data: Data, for url: URL) throws -> URL {
         let parent = url.deletingLastPathComponent()
         let staged = parent.appendingPathComponent(
             ".\(url.lastPathComponent).\(UUID().uuidString)\(stagedSuffix)")
@@ -109,7 +114,7 @@ enum PrivateFilePermissions {
             try? FileManager.default.removeItem(at: staged)
             throw error
         }
-        try AtomicFileReplace.publish(staged: staged, as: url)
+        return staged
     }
 
     /// Removes the staged files a killed process left in `directory`. Recent ones
@@ -128,7 +133,7 @@ enum PrivateFilePermissions {
         }
     }
 
-    /// Only the exact names `writePrivateAtomically` makes: the store folder can be
+    /// Only the exact names ``stage(_:for:)`` makes: the store folder can be
     /// one the user chose, with other files in it.
     private static func isStagedName(_ name: String) -> Bool {
         guard name.hasPrefix("."), name.hasSuffix(stagedSuffix) else { return false }

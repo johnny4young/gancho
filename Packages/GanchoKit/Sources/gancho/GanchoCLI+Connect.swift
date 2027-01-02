@@ -1,12 +1,17 @@
 import Foundation
 import GanchoKit
 
+extension MCPClientKind {
+    /// The `--client` values, as the help text and the shell completions show them.
+    static let choices = allCases.map(\.rawValue).joined(separator: "|")
+}
+
 /// The validated arguments of `gancho connect`.
 struct ConnectRequest: Equatable {
     struct Invalid: Error, Equatable { let message: String }
 
     static let usage =
-        "usage: gancho connect --client \(MCPClientKind.allCases.map(\.rawValue).joined(separator: "|")) "
+        "usage: gancho connect --client \(MCPClientKind.choices) "
         + "--board <board-id> [--scope metadata|boards|all] [--write] "
         + "[--time last-hour|last-day|last-week|last-month|all-time] "
         + "[--expires-hours N] [--print | --config <path>]"
@@ -42,7 +47,7 @@ struct ConnectRequest: Equatable {
             throw Invalid(message: "Invalid --expires-hours value. Use 1 to 8760.")
         }
         let path = options.value("config")
-        guard path == nil || (!options.flag("print") && client != .claudeCode) else {
+        guard path == nil || (!options.flag("print") && client.configURL() != nil) else {
             throw Invalid(message: "--config can't be used here, because no file is written.")
         }
 
@@ -96,16 +101,21 @@ extension GanchoCLI {
             printErr("Local agent access is now on for every client with a valid grant.")
         }
         guard let configURL = request.configURL else {
+            if request.client == .codex {
+                printErr(
+                    "This replaces Gancho's settings in Codex. To keep them, change only --grant in config.toml."
+                )
+            }
             // Only the entry goes to stdout, so it can be piped.
-            let entry = result.entry
-            printData(
-                Data((request.client == .claudeCode ? entry.claudeCodeCommand : entry.json).utf8))
+            printData(Data(result.entry.setupText(for: request.client).utf8))
             return
         }
         printRow("Connected \(request.client.displayName) with grant \(result.grant.id).")
         printRow("Updated \(configURL.path). Restart \(request.client.displayName) to use it.")
         if let backup = result.backup {
-            printRow("Saved the previous file as \(backup.path).")
+            printRow(
+                "Saved the previous file as \(backup.path). "
+                    + "It may contain credentials from other MCP servers.")
         }
     }
 }

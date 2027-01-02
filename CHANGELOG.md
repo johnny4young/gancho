@@ -9,6 +9,9 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Connect Codex, Gemini CLI and VS Code** (macOS): `gancho connect` and
+  **Add client…** set them up too. VS Code shares its file with GitHub Copilot
+  CLI, so that grant covers both.
 - **Buy Gancho Pro inside the app** (iOS): the Pro screen now buys and restores
   through the App Store instead of linking to the website.
 - **MCP 2026-07-28** (`gancho mcp`): clients can use the stateless protocol and
@@ -44,6 +47,10 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
   landscape too. The open clip, an unsaved edit, a full-screen image, an open
   board sheet, your search and your place in the list stay as they were when the
   size changes.
+- **Connecting an agent touches less** (macOS): Gancho changes only its own entry
+  in the client's file, so key order and formatting stay. It keeps the newest
+  backup of that file and deletes the older ones it made, except any that has a
+  server or a setting you no longer have elsewhere.
 - **One right-click menu, one overlay look** (macOS): the panel and the Library now
   list a clip's actions in the same order with the same icons, and boards, saved
   filters and paste-stack rows follow suit. The board picker, the shortcuts card,

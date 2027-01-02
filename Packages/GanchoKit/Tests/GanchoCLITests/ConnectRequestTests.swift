@@ -18,10 +18,15 @@ struct ConnectRequestTests {
         #expect(request.configURL == MCPClientKind.cursor.configURL())
     }
 
-    @Test("Claude Code and --print never get a file to write")
+    @Test("A client set up with a command and --print never get a file to write")
     func nothingToWrite() throws {
-        #expect(
-            try ConnectRequest(["--client", "claude-code", "--board", board]).configURL == nil)
+        for client in ["claude-code", "codex"] {
+            let arguments = ["--client", client, "--board", board]
+            #expect(try ConnectRequest(arguments).configURL == nil)
+            #expect(throws: ConnectRequest.Invalid.self) {
+                try ConnectRequest(arguments + ["--config", "/tmp/mcp.json"])
+            }
+        }
         #expect(
             try ConnectRequest(["--client", "cursor", "--board", board, "--print"]).configURL
                 == nil)

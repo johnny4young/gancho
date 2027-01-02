@@ -122,16 +122,32 @@ gancho boards --json
 gancho connect --client claude-desktop --board <board-id>
 ```
 
-- Clients: `claude-desktop`, `cursor` and `windsurf` get an entry in their own
-  file. For `claude-code`, Gancho gives you a `claude mcp add` command instead.
+- Clients: `claude-desktop`, `cursor`, `gemini-cli`, `vscode` and `windsurf` get
+  an entry in their own file. For `claude-code` and `codex`, Gancho gives you
+  their own `mcp add` command instead. Codex shares its setup with the
+  ChatGPT desktop app and its IDE extension. Its command replaces any Gancho
+  settings you have in Codex; to keep them, change only the `--grant` value in
+  `config.toml`.
+- `vscode` writes `~/.copilot/mcp-config.json`. VS Code's Copilot agent and
+  GitHub Copilot CLI both read that file, so the grant gives access to both. The
+  older Local agent in VS Code reads `mcp.json` and isn't set up.
+- `gancho connect` follows `GEMINI_CLI_HOME` and `COPILOT_HOME`. The app can't see
+  a variable that only your shell sets; it shows the file before it writes.
 - Without options the grant is metadata only, read only, for the last week, and
   expires in 7 days. `--scope`, `--time`, `--write` and `--expires-hours` change that.
 - Only the `gancho` entry changes. The previous file stays next to the new one,
-  with `gancho-backup` in its name. A file Gancho can't read is left
-  alone.
+  with `gancho-backup` in its name, and only you can read it. It may contain
+  credentials from other MCP servers. Each time you connect, Gancho keeps the
+  newest backup and deletes the older ones it made of that file. An older one
+  stays if Gancho can't read it, or if it has a server or a setting that neither
+  the file nor a newer backup has.
+- If the client saves its file while Gancho is connecting, Gancho stops. A save in
+  the last instant before Gancho replaces the file can still be lost.
+- A file Gancho can't parse is left alone, including one with comments. Use
+  `--print` and paste the entry.
 - `--print` creates the grant and prints the entry without writing any file.
 - Connecting again with other access revokes the grant that entry used before.
-  With `--print` or Claude Code, revoke the earlier grant yourself.
+  With `--print`, Claude Code or Codex, revoke the earlier grant yourself.
 - If local agent access was off, connecting turns it on, and other valid grants
   work again.
 
