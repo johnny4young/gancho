@@ -40,6 +40,9 @@ enum GanchoDatabaseMigrator {
         case lastPasted = "v33-last-pasted"
         case quickPasteIndexes = "v34-quick-paste-indexes"
         case snippetLiteral = "v35-snippet-literal"
+        case restoredMembership = "v36-restored-membership"
+        case localMaskedKinds = "v37-local-masked-kinds"
+        case ftsScrub = "v38-fts-scrub-stages"
     }
 
     static var identifiers: [String] {
@@ -56,6 +59,23 @@ enum GanchoDatabaseMigrator {
         GRDBClipboardStore.registerMCPClientLedgerMigration(in: &migrator)
         GRDBClipboardStore.registerPrivateActivityReceiptMigration(in: &migrator)
         registerDiscoveryIndexMigrations(in: &migrator)
+        registerExtensionAndEnrichmentMigrations(in: &migrator)
+        registerLocalSecretsMigration(in: &migrator)
+        PasteEventLog.registerMigration(in: &migrator)
+        migrator.registerMigration(Identifier.clipParts.rawValue) { db in
+            // Part boundaries of a double-copy merge; synced encrypted.
+            try db.alter(table: "clip") { table in table.add(column: "parts", .text) }
+        }
+        GRDBClipboardStore.registerMCPAccessContextMigration(in: &migrator)
+        registerReuseMigrations(in: &migrator)
+        registerLocalMaskedKindsMigration(in: &migrator)
+        ClipIndexScrub.registerMigration(in: &migrator)
+        return migrator
+    }
+
+    private static func registerExtensionAndEnrichmentMigrations(
+        in migrator: inout DatabaseMigrator
+    ) {
         migrator.registerMigration(Identifier.savedFilters.rawValue) { db in
             try db.create(table: "saved_filter") { table in
                 table.primaryKey("id", .text)
@@ -103,15 +123,6 @@ enum GanchoDatabaseMigrator {
                 table.add(column: "imageHeight", .integer)
             }
         }
-        registerLocalSecretsMigration(in: &migrator)
-        PasteEventLog.registerMigration(in: &migrator)
-        migrator.registerMigration(Identifier.clipParts.rawValue) { db in
-            // Part boundaries of a double-copy merge; synced encrypted.
-            try db.alter(table: "clip") { table in table.add(column: "parts", .text) }
-        }
-        GRDBClipboardStore.registerMCPAccessContextMigration(in: &migrator)
-        registerReuseMigrations(in: &migrator)
-        return migrator
     }
 
     /// v32 snippet suggestions, then v33: the local paste time for "Move pasted
@@ -137,6 +148,7 @@ enum GanchoDatabaseMigrator {
                     + "WHERE isArchived = 0")
         }
         registerSnippetLiteralMigration(in: &migrator)
+        registerRestoredMembershipMigration(in: &migrator)
     }
 
     /// Registered after v27 in `make()`; GRDB applies migrations in registration order.
@@ -152,6 +164,30 @@ enum GanchoDatabaseMigrator {
             try db.execute(
                 sql: "UPDATE clip SET syncSystemFields = NULL, needsUpload = 0 "
                     + "WHERE isSensitive = 1")
+        }
+    }
+
+    private static func registerLocalMaskedKindsMigration(in migrator: inout DatabaseMigrator) {
+        migrator.registerMigration(Identifier.localMaskedKinds.rawValue) { db in
+            // Frozen literals keep historical migration semantics stable.
+            let now = Date()
+            try db.execute(
+                sql: "INSERT OR REPLACE INTO sync_tombstone (recordID, deletedAt) "
+                    + "SELECT id, ? FROM clip "
+                    + "WHERE kind IN ('secret', 'creditCard', 'jwt') "
+                    + "AND (syncSystemFields IS NOT NULL OR needsUpload > 0)",
+                arguments: [now])
+            try db.execute(
+                sql: "UPDATE clip SET syncSystemFields = NULL, needsUpload = 0 "
+                    + "WHERE kind IN ('secret', 'creditCard', 'jwt')")
+            // JWTs captured before they had a lifetime get one now, unless kept.
+            let expiry = now.addingTimeInterval(1_800)
+            try db.execute(
+                sql: "UPDATE clip SET expiresAt = ? WHERE kind = 'jwt' AND isSensitive = 0 "
+                    + "AND isPinned = 0 AND isSnippet = 0 "
+                    + "AND id NOT IN (SELECT clipID FROM clip_board) "
+                    + "AND (expiresAt IS NULL OR expiresAt > ?)",
+                arguments: [expiry, expiry])
         }
     }
 
@@ -550,6 +586,18 @@ extension GanchoDatabaseMigrator {
     /// text, with nothing to fill, so it must stay literal to paste unchanged.
     static func predatesBraceEscapes(_ text: String) -> Bool {
         (text.contains(#"\{"#) || text.contains(#"\}"#)) && !hasPreEscapePlaceholder(in: text)
+    }
+
+    /// Which boards a restore gave a clip, for `UploadMark.restoredBoards`. Local:
+    /// it never syncs.
+    fileprivate static func registerRestoredMembershipMigration(
+        in migrator: inout DatabaseMigrator
+    ) {
+        migrator.registerMigration(Identifier.restoredMembership.rawValue) { db in
+            try db.alter(table: "clip_board") { table in
+                table.add(column: "isRestored", .boolean).notNull().defaults(to: false)
+            }
+        }
     }
 
     /// Frozen pre-escape placeholder matcher for `v35-snippet-literal` only.

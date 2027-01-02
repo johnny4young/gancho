@@ -7,9 +7,9 @@ import GanchoKit
 /// composition roots: payload mapping, persistence/deduplication, initial sync
 /// enqueue, enrichment policy, enrichment IO, and the follow-up sync enqueue.
 ///
-/// Platform shells retain only their mechanical effects: telemetry, list/widget
+/// Platform shells retain only their mechanical effects: list/widget
 /// refresh, transient feedback, Live Activity presentation, and the macOS free
-/// title-taste counter. The coordinator imports no UI, telemetry, or transport.
+/// title-taste counter. The coordinator imports no UI or transport.
 public struct ClipIngestionCoordinator: Sendable {
     public struct Configuration: Sendable {
         public var sensitiveLifetime: TimeInterval
@@ -62,8 +62,9 @@ public struct ClipIngestionCoordinator: Sendable {
         public let item: ClipItem
         public let content: ClipContent?
         public let isNew: Bool
-        /// Content-free size used by telemetry bucket selection in the shell.
-        public let contentLength: Int
+        /// Whether this copy is masked under the current settings. On a recopy
+        /// `item` keeps what the earlier copy was saved as.
+        public let copyRequiresMasking: Bool
         public let enrichment: EnrichmentDecision
     }
 
@@ -127,8 +128,8 @@ public struct ClipIngestionCoordinator: Sendable {
         await syncEngine.enqueue([stored])
 
         return makeOutcome(
-            stored: stored, content: content, isNew: stored.id == proposed.id,
-            configuration: configuration)
+            stored: stored, copied: proposed, content: content,
+            isNew: stored.id == proposed.id, configuration: configuration)
     }
 
     /// Rebuild only the best-effort enrichment plan after a receipt replay;
@@ -141,7 +142,7 @@ public struct ClipIngestionCoordinator: Sendable {
         if case .accept(let payload) = configuration.sizeLimits.evaluate(capture.payload) {
             effectiveCapture.payload = payload
         }
-        let (_, content) = ClipItemFactory.make(
+        let (proposed, content) = ClipItemFactory.make(
             from: effectiveCapture,
             classifier: classifier,
             detector: detector,
@@ -151,7 +152,8 @@ public struct ClipIngestionCoordinator: Sendable {
             precomputedKind: configuration.precomputedKind,
             sourceDeviceName: configuration.sourceDeviceName)
         return makeOutcome(
-            stored: stored, content: content, isNew: false, configuration: configuration)
+            stored: stored, copied: proposed, content: content, isNew: false,
+            configuration: configuration)
     }
 
     /// Builds an enrichment outcome for a clip that just became eligible
@@ -159,11 +161,14 @@ public struct ClipIngestionCoordinator: Sendable {
     public func enrichmentOutcome(
         for stored: ClipItem, content: ClipContent?, configuration: Configuration
     ) -> Outcome {
-        makeOutcome(stored: stored, content: content, isNew: false, configuration: configuration)
+        makeOutcome(
+            stored: stored, copied: stored, content: content, isNew: false,
+            configuration: configuration)
     }
 
     private func makeOutcome(
-        stored: ClipItem, content: ClipContent?, isNew: Bool, configuration: Configuration
+        stored: ClipItem, copied: ClipItem, content: ClipContent?, isNew: Bool,
+        configuration: Configuration
     ) -> Outcome {
         let plan = EnrichmentPlan(
             content: content,
@@ -183,7 +188,7 @@ public struct ClipIngestionCoordinator: Sendable {
             item: stored,
             content: content,
             isNew: isNew,
-            contentLength: Self.contentLength(content, fallback: stored.preview),
+            copyRequiresMasking: ClipSafePresentation.requiresMasking(copied),
             enrichment: EnrichmentDecision(
                 plan: plan,
                 writesTitle: plan.runs(.title) || freeTitle,
@@ -218,15 +223,6 @@ public struct ClipIngestionCoordinator: Sendable {
             outcome.enrichment.writesTitle || outcome.enrichment.plan.runs(.ocr)
         if wroteSyncedField, let syncEngine {
             await syncEngine.enqueue([outcome.item])
-        }
-    }
-
-    private static func contentLength(_ content: ClipContent?, fallback: String) -> Int {
-        switch content {
-        case .text(let text): text.count
-        case .binary(let data, _): data.count
-        case .fileReferences(let paths): paths.joined(separator: "\n").count
-        case nil: fallback.count
         }
     }
 }

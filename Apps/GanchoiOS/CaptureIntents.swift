@@ -41,7 +41,7 @@ enum ClipKindFilterAppEnum: String, AppEnum {
 struct SearchClipIntent: AppIntent {
     static let title: LocalizedStringResource = "Search Clips"
     static let description = IntentDescription("Finds clips in your Gancho history.")
-    /// Clip previews must not be surfaced from a locked device.
+    /// No clip preview is shown from a locked iPhone.
     static let authenticationPolicy: IntentAuthenticationPolicy = .requiresLocalDeviceAuthentication
 
     @Parameter(title: "Search for")
@@ -93,8 +93,7 @@ struct CopyLastURLIntent: AppIntent {
 }
 
 /// Panic button: wipe everything sensitive, now.
-/// Deliberately omits an authentication policy so a user can still trigger
-/// emergency sensitive-clip removal from a locked device.
+/// Runs while the device is locked, since it deletes and shows no clip.
 struct ClearSensitiveIntent: AppIntent {
     static let title: LocalizedStringResource = "Clear Sensitive Clips"
     static let description = IntentDescription(
@@ -115,7 +114,7 @@ struct AskClipboardIntent: AppIntent {
     static let title: LocalizedStringResource = "Ask Your Clipboard"
     static let description = IntentDescription(
         "Answers a question grounded only in your clip history, on-device.")
-    /// Grounded answers read from history and must require an unlocked device.
+    /// The answer quotes the history, so a locked iPhone never gives one.
     static let authenticationPolicy: IntentAuthenticationPolicy = .requiresLocalDeviceAuthentication
 
     @Parameter(title: "Question")

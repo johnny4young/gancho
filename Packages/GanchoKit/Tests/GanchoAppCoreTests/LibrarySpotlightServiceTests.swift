@@ -21,6 +21,23 @@ private struct BrokenIndex: SpotlightIndexing {
     func removeAll() async throws { throw Failure() }
 }
 
+/// A system index that does not answer until released.
+private actor HangingIndex: SpotlightIndexing {
+    private var waiting: [CheckedContinuation<Void, Never>] = []
+    private(set) var entered = false
+
+    func replaceAll(with entries: [SpotlightEntry]) async throws { await hang() }
+    func removeAll() async throws { await hang() }
+    private func hang() async {
+        entered = true
+        await withCheckedContinuation { waiting.append($0) }
+    }
+    func release() {
+        for continuation in waiting { continuation.resume() }
+        waiting = []
+    }
+}
+
 /// Minimal curated-store fake: `snippets()` plus a scripted browse order.
 private actor FakeCuratedStore: ClipReading, SnippetStoring {
     struct ReadFailure: Error {}
@@ -71,6 +88,30 @@ private actor FakeCuratedStore: ClipReading, SnippetStoring {
 
 @Suite("Library Spotlight — curated-only donation")
 struct LibrarySpotlightServiceTests {
+    @Test("A background run that expires stops waiting for an index that hangs")
+    @MainActor
+    func cancelledWaitLeavesAHangingIndex() async {
+        let index = HangingIndex()
+        let store = FakeCuratedStore(snippets: [], browse: [])
+        let update = Task<Void, Never> {
+            await LibrarySpotlightService(index: index).reconcile(store: store, enabled: false)
+        }
+        var returned = false
+        let background = Task {
+            await update.valueUnlessCancelled()
+            returned = true
+        }
+        while await !index.entered { await Task.yield() }
+        #expect(!returned)
+
+        background.cancel()
+        for _ in 0..<2_000 where !returned { try? await Task.sleep(for: .milliseconds(1)) }
+
+        #expect(returned, "the run must still reach its cleanup")
+        await index.release()
+        await update.valueUnlessCancelled()
+    }
+
     private func clip(
         _ preview: String, title: String = "", pinned: Bool = false,
         sensitive: Bool = false, kind: ClipContentKind = .text, expires: Date? = nil

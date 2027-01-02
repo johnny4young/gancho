@@ -40,6 +40,23 @@ struct ClipboardQATests {
         #expect(hits.contains { $0.preview == "apollo mission notes" })
     }
 
+    @Test("retrieve() leaves out a clip whose delete can still be undone")
+    func retrieveLeavesOutExcludedClips() async throws {
+        let (store, dir) = try makeStore()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let kept = try await store.insert(
+            ClipItem(preview: "apollo mission notes", contentHash: "a1"),
+            content: .text("apollo mission notes"))
+        let deleted = try await store.insert(
+            ClipItem(preview: "apollo launch checklist", contentHash: "a2"),
+            content: .text("apollo launch checklist"))
+
+        let hits = await ClipboardQA.retrieve(
+            question: "apollo", store: store, useSemantic: false, excluding: [deleted.id])
+
+        #expect(hits.map(\.id) == [kept.id])
+    }
+
     @Test("retrieve() is empty for a blank question")
     func retrieveEmptyForBlank() async throws {
         let (store, dir) = try makeStore()
@@ -50,49 +67,25 @@ struct ClipboardQATests {
         #expect(hits.isEmpty)
     }
 
-    @Test("retrieve() excludes intrinsically masked kinds even when isSensitive is false")
-    func retrieveExcludesIntrinsicallyMaskedKinds() async throws {
+    @Test("Protected clips that match better neither ground an answer nor use up the limit")
+    func protectedClipsNeverCrowdOutSafeOnes() async throws {
         let (store, dir) = try makeStore()
         defer { try? FileManager.default.removeItem(at: dir) }
 
+        // Shorter text ranks first, so these six fill the limit before the safe note.
+        for (index, kind) in [ClipContentKind.jwt, .creditCard, .secret].enumerated() {
+            try await store.insert(
+                ClipItem(kind: kind, preview: "apollo", contentHash: "kind\(index)"),
+                content: .text("apollo"))
+            try await store.insert(
+                ClipItem(preview: "apollo", contentHash: "flag\(index)", isSensitive: true),
+                content: .text("apollo"))
+        }
+        let note = "the launch checklist for apollo, with every step in order"
         try await store.insert(
-            ClipItem(
-                kind: .jwt, preview: "apollo jwt token", contentHash: "j1", isSensitive: false),
-            content: .text("apollo jwt token"))
-        try await store.insert(
-            ClipItem(
-                kind: .creditCard, preview: "apollo card", contentHash: "c1", isSensitive: false),
-            content: .text("apollo card"))
-        try await store.insert(
-            ClipItem(kind: .text, preview: "apollo doc", contentHash: "t1", isSensitive: false),
-            content: .text("apollo doc"))
+            ClipItem(preview: note, contentHash: "safe"), content: .text(note))
 
         let hits = await ClipboardQA.retrieve(question: "apollo", store: store, useSemantic: false)
-        #expect(hits.map(\.preview) == ["apollo doc"])
-    }
-
-    @Test(
-        "retrieve() filters sensitive rows in FTS so non-sensitive hits beyond top 6 still surface")
-    func retrieveFiltersSensitiveBeforeLimit() async throws {
-        let (store, dir) = try makeStore()
-        defer { try? FileManager.default.removeItem(at: dir) }
-
-        let base = Date(timeIntervalSince1970: 1_700_000_000)
-        // Oldest clip is safe; 7 newer matching clips are sensitive.
-        try await store.insert(
-            ClipItem(
-                createdAt: base, preview: "nebula safe checklist", contentHash: "safe1",
-                isSensitive: false),
-            content: .text("nebula safe checklist"))
-        for idx in 1...7 {
-            try await store.insert(
-                ClipItem(
-                    createdAt: base.addingTimeInterval(TimeInterval(idx * 10)),
-                    preview: "nebula secret \(idx)", contentHash: "sec\(idx)", isSensitive: true),
-                content: .text("nebula secret \(idx)"))
-        }
-
-        let hits = await ClipboardQA.retrieve(question: "nebula", store: store, useSemantic: false)
-        #expect(hits.map(\.preview) == ["nebula safe checklist"])
+        #expect(hits.map(\.preview) == [note])
     }
 }

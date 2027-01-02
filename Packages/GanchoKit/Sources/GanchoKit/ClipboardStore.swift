@@ -74,6 +74,10 @@ public protocol ClipboardStore: ClipIngesting {
 
     func delete(id: UUID) async throws
 
+    /// `delete(id:)` for a delete that waited: in the same transaction, leaves a
+    /// row captured again after `cutoff` alone. Returns whether it deleted.
+    func delete(id: UUID, unlessSavedAfter cutoff: Date) async throws -> Bool
+
     /// Full content for paste-back/detail — the only blob-loading call.
     func content(for id: UUID) async throws -> ClipContent?
 
@@ -127,8 +131,7 @@ public actor InMemoryClipboardStore: ClipboardStore, ClipImporting {
             existing.lastUsedAt = now
             existing.updatedAt = now
             let dates = RecopyPolicy.resolve(
-                existingCreatedAt: existing.createdAt, existingExpiresAt: existing.expiresAt,
-                isSensitive: existing.isSensitive, incomingCreatedAt: item.createdAt,
+                existing: existing, incomingCreatedAt: item.createdAt,
                 incomingExpiresAt: item.expiresAt, now: now)
             existing.createdAt = dates.createdAt
             existing.expiresAt = dates.expiresAt
@@ -200,6 +203,13 @@ public actor InMemoryClipboardStore: ClipboardStore, ClipImporting {
         contents[id] = nil
     }
 
+    public func delete(id: UUID, unlessSavedAfter cutoff: Date) async throws -> Bool {
+        let item = storage.first { $0.id == id }
+        if RecopyPolicy.isSavedAgain(item, after: cutoff) { return false }
+        try await delete(id: id)
+        return true
+    }
+
     public func content(for id: UUID) async throws -> ClipContent? {
         contents[id]
     }
@@ -214,13 +224,9 @@ public actor InMemoryClipboardStore: ClipboardStore, ClipImporting {
         var csv = "id,createdAt,kind,preview\n"
         let formatter = ISO8601DateFormatter()
         for item in storage {
-            let fields = [
-                item.id.uuidString,
-                formatter.string(from: item.createdAt),
-                item.kind.rawValue,
-                item.preview
-            ]
-            csv += fields.map(ClipExporter.csvEscape).joined(separator: ",") + "\n"
+            csv += "\(item.id),\(formatter.string(from: item.createdAt)),"
+            csv +=
+                "\(item.kind.rawValue),\"\(item.preview.replacingOccurrences(of: "\"", with: "\"\""))\"\n"
         }
         return Data(csv.utf8)
     }

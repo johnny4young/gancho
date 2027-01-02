@@ -41,8 +41,10 @@ struct OnboardingView: View {
         .sheet(isPresented: $showMigrationImporter) {
             MigrationImportView()
         }
-        .onReceive(NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)) {
-            _ in
+        .onReceive(
+            NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)
+                .receive(on: DispatchQueue.main)
+        ) { _ in
             panelShortcut = KeyboardShortcuts.getShortcut(for: .togglePanel)
         }
     }
@@ -94,11 +96,11 @@ struct OnboardingView: View {
         case .advance:
             if let next = step.next { step = next }
         case .close:
-            model.finishOnboarding(completed: false, openPanel: false)
+            model.finishOnboarding(openPanel: false)
         case .openAccessibilitySettings:
             model.requestAccessibilityPrompt()
         case .openPanel:
-            model.finishOnboarding(completed: true, openPanel: true)
+            model.finishOnboarding(openPanel: true)
         }
     }
 
@@ -157,13 +159,12 @@ struct OnboardingStepHeader<Icon: View>: View {
         VStack(alignment: .leading, spacing: GanchoTokens.Spacing.xs) {
             icon.accessibilityHidden(true)
             Text(title)
-                .font(.system(size: 19, weight: .heavy))
-                .tracking(-0.19)
+                .panelFont(size: 27, design: .serif)
                 .accessibilityAddTraits(.isHeader)
             message
-                .font(.system(size: 12.5))
+                .panelFont(size: 12.5)
                 .foregroundStyle(.secondary)
-                .lineSpacing(3)
+                .lineSpacing(2)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -215,6 +216,6 @@ final class WelcomeWindowController: NSObject, NSWindowDelegate {
         let model = self.model
         self.model = nil
         window?.contentViewController = nil
-        model?.finishOnboarding(completed: false, openPanel: false)
+        model?.finishOnboarding(openPanel: false)
     }
 }

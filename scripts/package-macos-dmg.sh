@@ -29,8 +29,6 @@ RESULT_BUNDLE="${RESULT_BUNDLE:-build/release-macos-direct.xcresult}"
 REQUIRE_PRODUCTION_RELEASE="${REQUIRE_PRODUCTION_RELEASE:-0}"
 PROVISIONING_PROFILE="${MACOS_PROVISIONING_PROFILE:-}"
 PROFILE_UUID=""
-WORK_TMP="$(mktemp -d -t gancho-dmg-work.XXXXXX)"
-trap 'rm -rf "${WORK_TMP:-}"' EXIT
 
 if [ -z "$VERSION" ]; then
 	echo "error: VERSION is empty and MARKETING_VERSION could not be read" >&2
@@ -107,7 +105,7 @@ if [ -n "$PROVISIONING_PROFILE" ]; then
 		|| { echo "error: provisioning profile not found: $PROVISIONING_PROFILE" >&2; exit 1; }
 	printf '==> Validating Developer ID provisioning profile\n'
 	./scripts/validate-macos-release-profile.sh "$PROVISIONING_PROFILE"
-	profile_plist="$WORK_TMP/profile-build.plist"
+	profile_plist="$(mktemp -t gancho-profile-build.XXXXXX).plist"
 	security cms -D -i "$PROVISIONING_PROFILE" > "$profile_plist" 2>/dev/null
 	PROFILE_UUID="$(plutil -extract UUID raw -o - "$profile_plist")"
 	rm -f "$profile_plist"
@@ -176,7 +174,7 @@ if [ -n "${CODE_SIGN_IDENTITY:-}" ] && [ -n "$PROVISIONING_PROFILE" ]; then
 	# still intact, then embed the profile. Copying embedded.provisionprofile
 	# into the bundle first would break the seal before we read it. Fail closed
 	# if extraction yields anything but a valid entitlements plist.
-	GENERATED_ENTITLEMENTS="$WORK_TMP/signed-entitlements.plist"
+	GENERATED_ENTITLEMENTS="$(mktemp -t gancho-signed-entitlements.XXXXXX).plist"
 	codesign --display --entitlements :- "$APP_PATH" > "$GENERATED_ENTITLEMENTS" 2>/dev/null \
 		|| { echo "error: could not read signed app entitlements" >&2; exit 1; }
 	plutil -lint "$GENERATED_ENTITLEMENTS" >/dev/null \
@@ -200,7 +198,7 @@ strip_get_task_allow_and_resign() {
 	if [ "$(basename "$target")" = "gancho-cli" ]; then
 		id_args=(--identifier com.johnny4young.gancho.cli)
 	fi
-	ents="$WORK_TMP/strip-$(basename "$target").plist"
+	ents="$(mktemp -t gancho-strip.XXXXXX).plist"
 	if codesign --display --entitlements :- "$target" > "$ents" 2>/dev/null \
 		&& [ -s "$ents" ] && plutil -lint "$ents" >/dev/null 2>&1; then
 		# Escape the dots: plutil treats "." in a key path as a level separator.
@@ -287,7 +285,7 @@ notarize() {
 	fi
 	printf '==> Notarizing %s\n' "$staple"
 	local plist
-	plist="$WORK_TMP/notary-$(basename "$staple").plist"
+	plist="$(mktemp -t gancho-notary.XXXXXX).plist"
 	if [ -n "$notary_profile" ]; then
 		xcrun notarytool submit "$submit" --keychain-profile "$notary_profile" --wait --output-format plist > "$plist"
 	else
@@ -329,7 +327,7 @@ if [ -n "${CODE_SIGN_IDENTITY:-}" ]; then
 		echo "error: signed app is missing the hardened runtime" >&2
 		exit 1
 	fi
-	app_zip="$WORK_TMP/app.zip"
+	app_zip="$(mktemp -t gancho-app.XXXXXX).zip"
 	ditto -c -k --keepParent "$APP_PATH" "$app_zip"
 	notarize "$app_zip" "$APP_PATH"
 	rm -f "$app_zip"
@@ -339,8 +337,7 @@ if [ -n "$GENERATED_ENTITLEMENTS" ]; then
 fi
 
 printf '==> Creating %s\n' "$DMG_PATH"
-staging="$WORK_TMP/dmg-staging"
-mkdir -p "$staging"
+staging="$(mktemp -d -t gancho-dmg)"
 cp -R "$APP_PATH" "$staging/"
 ln -s /Applications "$staging/Applications"
 if diskutil image create from --help >/dev/null 2>&1; then

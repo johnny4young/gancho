@@ -23,10 +23,12 @@ public struct ClipboardQA: Sendable {
     public static var isAvailable: Bool { ClipboardQAService.isAvailable }
 
     /// The grounding set for a question: semantic hits when embeddings are ready,
-    /// else FTS, with sensitive clips removed. Pure retrieval (no model), so the
+    /// else FTS, with protected clips removed. Pure retrieval (no model), so the
     /// "never ground on a secret" contract is unit-testable on its own.
+    /// `excluded` holds clips the user deleted that are still in the store.
     public static func retrieve(
-        question: String, store: any ClipReading & ClipSearching, useSemantic: Bool
+        question: String, store: any ClipReading & ClipSearching, useSemantic: Bool,
+        excluding excluded: Set<UUID> = []
     ) async -> [ClipItem] {
         let trimmed = question.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return [] }
@@ -41,13 +43,14 @@ public struct ClipboardQA: Sendable {
             clips =
                 ((try? await store.semanticSearch(
                     queryVector: vector, topK: 6, snippetsOnly: false)) ?? [])
-                .filter { ClipSafeDelivery.isEligible($0) }
+                .filter { !$0.isSensitive && !excluded.contains($0.id) }
         }
         if clips.isEmpty {
+            // Filtered in the query: six better-ranked protected clips would use up the limit.
             let query = ClipSearchQuery(
                 text: trimmed, kinds: ClipContentKind.unmaskedKinds, excludesSensitive: true)
             clips = ((try? await store.search(query, limit: 6)) ?? [])
-                .filter { ClipSafeDelivery.isEligible($0) }
+                .filter { !$0.isSensitive && !excluded.contains($0.id) }
         }
         return clips
     }
@@ -57,36 +60,29 @@ public struct ClipboardQA: Sendable {
     /// Retrieve, ground, and answer. The caller maps `Outcome` to its own
     /// localized copy (the app's answer card, the intent's dialog).
     public func answer(
-        question: String, store: any ClipReading & ClipSearching, useSemantic: Bool
+        question: String, store: any ClipReading & ClipSearching, useSemantic: Bool,
+        excluding excluded: Set<UUID> = []
     ) async -> Outcome {
         let trimmed = question.trimmingCharacters(in: .whitespacesAndNewlines)
         guard Self.isAvailable, !trimmed.isEmpty else { return .unavailable }
 
-        let safe = await Self.retrieve(question: trimmed, store: store, useSemantic: useSemantic)
+        let safe = await Self.retrieve(
+            question: trimmed, store: store, useSemantic: useSemantic, excluding: excluded)
         guard !safe.isEmpty else { return .noMatch }
 
-        var grounded: [ClipItem] = []
         var sources: [String] = []
         for clip in safe {
-            guard
-                let payload = await ClipSafeDelivery.load(
-                    id: clip.id,
-                    metadata: { try await store.item(id: $0) },
-                    content: { try await store.content(for: $0) })
-            else { continue }
             let body: String
-            if case .text(let text) = payload.content {
+            if case .text(let text)? = try? await store.content(for: clip.id) {
                 body = text
             } else {
-                body = payload.item.preview
+                body = clip.preview
             }
-            grounded.append(payload.item)
-            sources.append(payload.item.title.isEmpty ? body : "\(payload.item.title): \(body)")
+            sources.append(clip.title.isEmpty ? body : "\(clip.title): \(body)")
         }
-        guard !grounded.isEmpty else { return .noMatch }
         guard let answer = try? await service.answer(question: trimmed, sources: sources) else {
-            return .failed(grounded)
+            return .failed(safe)
         }
-        return .answered(answer, grounded)
+        return .answered(answer, safe)
     }
 }

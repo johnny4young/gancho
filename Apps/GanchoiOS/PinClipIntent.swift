@@ -24,7 +24,7 @@ enum PinClipActionAppEnum: String, AppEnum {
 struct PinClipIntent: AppIntent {
     static let title: LocalizedStringResource = "Pin Clip"
     static let description = IntentDescription("Pins or unpins a clip.")
-    /// Mutating saved history requires an unlocked device.
+    /// No clip is pinned or unpinned from a locked iPhone.
     static let authenticationPolicy: IntentAuthenticationPolicy = .requiresLocalDeviceAuthentication
 
     @Parameter(title: "Clip")

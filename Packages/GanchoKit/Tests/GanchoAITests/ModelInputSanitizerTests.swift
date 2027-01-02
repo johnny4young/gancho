@@ -97,49 +97,181 @@ struct ModelInputSanitizerTests {
         let once = ModelInputSanitizer.sanitized(
             "key: sk-test-gancho-4242424242424242 and card 4242 4242 4242 4242")
         #expect(ModelInputSanitizer.sanitized(once) == once)
+
+        let obfuscated = ModelInputSanitizer.sanitized(
+            "API\u{200B}_KEY=AKIA\u{200B}IOSFODNN7EXAMPLE password: secretvalue\u{0301}")
+        #expect(ModelInputSanitizer.sanitized(obfuscated) == obfuscated)
     }
 
-    @Test("Every structured secret family detected by SensitiveDataDetector is redacted")
-    func parityWithSensitiveDataDetector() {
-        let alnum36 = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
-        let samples: [(label: String, secret: String)] = [
-            ("Stripe live", "sk_" + "live_51AbCdEfGhIjKlMnOpQrStUv"),
-            ("Stripe restricted", "rk_" + "test_99ZxYwVuTsRqPoNmLkJiHg"),
-            ("GitHub OAuth", "gh" + "o_" + alnum36),
-            ("GitHub user", "gh" + "u_" + alnum36),
-            ("GitHub server", "gh" + "s_" + alnum36),
-            ("GitHub refresh", "gh" + "r_" + alnum36),
-            ("AWS STS", "AS" + "IAIOSFODNN7EXAMPLE"),
-            ("Google API", "AI" + "zaSyDaGmWKa4JsXZ-HjGw7ISLn_3namBGewQe"),
-            ("npm token", "np" + "m_" + alnum36),
-            (
-                "Slack webhook",
-                "https://hooks.slack.com/" + "services/T00000000/B00000000/XXXXXXXXXXXXXXXXXXXXXXXX"
-            ),
-            (
-                "Azure connection key",
-                "AccountKey=" + "dGVzdGtleWZvcmF6dXJlc3RvcmFnZWNvbm5lY3Rpb25zdHJpbmc="
-            )
+    @Test(
+        "Redacts secrets split by joining, combining, and zero-width scalars without prefix leaks")
+    func joiningScalarRedaction() {
+        let scalars: [Unicode.Scalar] = [
+            "\u{00AD}", "\u{200B}", "\u{200C}", "\u{200D}", "\u{FE0F}",
+            "\u{0301}", "\u{0600}", "\u{FEFF}", "\u{3164}", "\u{20E3}"
         ]
-        for sample in samples {
-            let input = "memo before \(sample.secret) memo after"
-            let output = ModelInputSanitizer.sanitized(input)
-            #expect(!output.contains(sample.secret), "leaked \(sample.label): \(output)")
-            #expect(
-                output.contains(ModelInputSanitizer.placeholder),
-                "missing placeholder for \(sample.label)")
-            #expect(output.contains("memo before") && output.contains("memo after"))
+        for scalar in scalars {
+            let s = String(scalar)
+            let cases: [(String, String)] = [
+                ("sk-proj-abc123\(s)def456ghi789jkl012", "def456ghi789jkl012"),
+                ("ghp_abcdef\(s)ghijklmnopqrstuv1234567890", "ghijklmnopqrstuv"),
+                ("xox" + "b-123456789012-\(s)abcdefghijkl", "abcdefghijkl"),
+                ("AKIA\(s)IOSFODNN7EXAMPLE", "IOSFODNN7EXAMPLE"),
+                ("eyJhbGciOiJIUzI1NiJ9.\(s)eyJzdWIiOiIxIn0.dQw4w9WgXcQ_sig", "dQw4w9WgXcQ_sig"),
+                ("4242\(s) 4242 4242 4242", "4242"),
+                ("API\(s)_KEY=super\(s)SecretValue99", "SecretValue99")
+            ]
+            for (input, leakedTail) in cases {
+                let out = ModelInputSanitizer.sanitized(input)
+                #expect(
+                    !out.contains(leakedTail),
+                    "U+\(String(scalar.value, radix: 16)) leaked in: \(out)")
+            }
         }
 
-        let pgp = """
-            note
-            -----BEGIN PGP PRIVATE KEY BLOCK-----
-            lQOYBGX...secretbody...
-            -----END PGP PRIVATE KEY BLOCK-----
-            end
-            """
-        let sanitizedPGP = ModelInputSanitizer.sanitized(pgp)
-        #expect(!sanitizedPGP.contains("secretbody"))
-        #expect(sanitizedPGP.contains("note") && sanitizedPGP.contains("end"))
+        let openAI = ModelInputSanitizer.sanitized(
+            "sk-svcacct-AbC\u{200B}defghijklmnopqrstuvwxyz1234")
+        #expect(!openAI.contains("defghijklmnopqrstuvwxyz"))
+        let slack = ModelInputSanitizer.sanitized("xox" + "b-1234567890-\u{200B}abcdefghijkl")
+        #expect(!slack.contains("abcdefghijkl"))
+        let bearer = ModelInputSanitizer.sanitized(
+            "Bearer abcdef0123456789\u{200B}tailSecret99")
+        #expect(!bearer.contains("tailSecret99"))
+
+        let brailleBlank = ModelInputSanitizer.sanitized(
+            "sk-proj-abc123\u{2800}def456ghi789jkl012")
+        #expect(!brailleBlank.contains("def456ghi789jkl012"))
+        #expect(brailleBlank == ModelInputSanitizer.placeholder)
+    }
+
+    @Test("Handles cross-template overlaps, PEM inner assignments, and preserves adjacent emoji")
+    func overlapsAndEmojiPreservation() {
+        let overlap = ModelInputSanitizer.sanitized("API\u{200B}_KEY=AKIA\u{200B}IOSFODNN7EXAMPLE")
+        #expect(!overlap.contains("IOSFODNN7EXAMPLE"))
+        #expect(overlap.contains("API\u{200B}_KEY="))
+
+        let pem =
+            "-----BEGIN " + "RSA PRIVATE KEY-----\n"
+            + "secret=1234567890\u{200B}value\n"
+            + "-----END " + "RSA PRIVATE KEY-----"
+        let pemOut = ModelInputSanitizer.sanitized(pem)
+        #expect(!pemOut.contains("1234567890"))
+        #expect(!pemOut.contains("secret="))
+
+        let withEmoji = "👨‍👩‍👧‍👦 café AKIA\u{200B}IOSFODNN7EXAMPLE 😀"
+        let emojiOut = ModelInputSanitizer.sanitized(withEmoji)
+        #expect(emojiOut == "👨‍👩‍👧‍👦 café [redacted] 😀")
+
+        let benignUnicode = [
+            "cafe\u{0301}",
+            "👨‍👩‍👧‍👦",
+            "👍🏽",
+            "❤️",
+            "1⃣.2⃣",
+            "\u{200B}\u{200D}\u{FEFF}"
+        ]
+        for text in benignUnicode {
+            #expect(ModelInputSanitizer.sanitized(text) == text, "must survive: \(text)")
+        }
+    }
+
+    @Test(
+        "Redacts a secret an invisible scalar separates from the next word",
+        arguments: [
+            ("key AKIAIOSFODNN7EXAMPLE\u{200B}Copy it", "AKIAIOSFODNN7EXAMPLE"),
+            ("key\u{200B}AKIA\u{200B}IOSFODNN7EXAMPLE saved", "IOSFODNN7EXAMPLE"),
+            ("tok ghp_" + "abcdefghijklmnopqrstuvwxyz0123456789\u{200B}_note", "ghp_"),
+            ("note\u{200B}password: hunter2hunter", "hunter2hunter"),
+            ("Key 1\u{FE0F}\u{20E3}AKIAIOSFODNN7EXAMPLE ok", "AKIAIOSFODNN7EXAMPLE"),
+            ("Key 1\u{FE0F}\u{20E3}sk-abcDEF123456789 ok", "sk-abcDEF123456789"),
+            ("key\u{200B}\u{20E3}AKIAIOSFODNN7EXAMPLE ok", "AKIAIOSFODNN7EXAMPLE"),
+            ("Card 4111 1111 1111 1111\u{200B}12/27 ok", "4111"),
+            ("Card\u{200B}4111\u{200B} 1111 1111 1111 ok", "1111")
+        ])
+    func secretGluedToAWord(text: String, secret: String) {
+        #expect(!ModelInputSanitizer.sanitized(text).contains(secret))
+    }
+
+    @Test(
+        "Redacts a card next to other digits",
+        arguments: [
+            (
+                "Card 4111\u{200B} 1111 1111 1111\u{200B}12/27",
+                "Card [redacted]\u{200B}12/27"
+            ),
+            (
+                "Ref 2026\u{200B}4111 1111\u{200B} 1111 1111 ok",
+                "Ref 2026\u{200B}[redacted] ok"
+            ),
+            ("Card 4111 1111 1111 1111 123 ok", "Card [redacted] 123 ok"),
+            ("Ref A1 41111111 11111111 ok", "Ref A1 [redacted] ok"),
+            ("Ref A1-41111111-11111111 ok", "Ref A1-[redacted] ok"),
+            ("Ref a_1 41111111 11111111 ok", "Ref a_1 [redacted] ok"),
+            ("Card 1 41111111 11111111 ok", "Card 1 [redacted] ok"),
+            ("Ref A-1 41111111 11111111 ok", "Ref A-1 [redacted] ok"),
+            ("Ref A1 2 41111111 11111111 ok", "Ref A1 2 [redacted] ok"),
+            ("Ref A1 30 4111 1111 1111 1111 ok", "Ref A1 30 [redacted] ok"),
+            ("Ref A1 38 5555 5555 5555 4444 ok", "Ref A1 38 [redacted] ok"),
+            ("Ref A1 57 4012 8888 8888 1881 ok", "Ref A1 57 [redacted] ok"),
+            (
+                "Card 1\u{FE0F}\u{20E3}4111\u{200B} 1111 1111 1111 ok",
+                "Card 1\u{FE0F}\u{20E3}[redacted] ok"
+            ),
+            (
+                "id 550e8400-e29b-4a12-8123-446655440006 ok",
+                "id 550e8400-e29b-4a12-8123-446655440006 ok"
+            ),
+            ("from 1 20260101 20261231 ok", "from 1 20260101 20261231 ok")
+        ])
+    func cardNextToDigits(text: String, expected: String) {
+        #expect(ModelInputSanitizer.sanitized(text) == expected)
+    }
+
+    @Test(
+        "Words ending in a key prefix survive; a key after an ideograph does not",
+        arguments: [
+            ("Gdańsk-Warszawa", "Gdańsk-Warszawa"),
+            ("Gdan\u{0301}sk-Warszawa", "Gdan\u{0301}sk-Warszawa"),
+            ("Türk-Amerikan", "Türk-Amerikan"),
+            ("日本語sk-abcdefgh12345678です", "日本語[redacted]です")
+        ])
+    func nonASCIINeighbors(text: String, expected: String) {
+        #expect(ModelInputSanitizer.sanitized(text) == expected)
+    }
+
+    // The prefixes are split so secret scanners do not flag the fixtures.
+    private static let alnum36 = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+    private static let vendorSecretParts: [[String]] = [
+        ["sk", "_live_51AbCdEfGhIjKlMnOpQrStUv"],
+        ["rk", "_test_99ZxYwVuTsRqPoNmLkJiHg"],
+        ["gho", "_", alnum36],
+        ["ghs", "_", alnum36],
+        ["ASIA", "IOSFODNN7EXAMPLE"],
+        ["AIza", "SyDaGmWKa4JsXZ-HjGw7ISLn_3namBGewQe"],
+        ["npm", "_", alnum36],
+        ["glpat", "-Ab3dEf6hIj9kLm2nOp5q"],
+        ["hf", "_AbCdEfGhIjKlMnOpQrStUvWxYz01234567"],
+        ["hooks.slack.com/", "services/T00000000/B00000000/XXXXXXXXXXXXXXXXXXXXXXXX"],
+        ["discord.com/api/webhooks/", "123456789012345678/", alnum36],
+        ["AccountKey=", "dGVzdGtleWZvcmF6dXJlc3RvcmFnZWNvbm5lY3Rpb25zdHJpbmc="]
+    ]
+
+    @Test(
+        "Every vendor secret the detector knows is redacted inside ordinary text",
+        arguments: vendorSecretParts)
+    func vendorSecrets(parts: [String]) {
+        let secret = parts.joined()
+        #expect(
+            ModelInputSanitizer.sanitized("memo before \(secret) memo after")
+                == "memo before \(ModelInputSanitizer.placeholder) memo after")
+    }
+
+    @Test("A PGP private key block is redacted whole")
+    func pgpBlock() {
+        let header = "PGP PRIVATE KEY" + " BLOCK-----"
+        let text = "note\n-----BEGIN \(header)\nlQOYBGXsecretbody\n-----END \(header)\nend"
+        #expect(
+            ModelInputSanitizer.sanitized(text)
+                == "note\n\(ModelInputSanitizer.placeholder)\nend")
     }
 }

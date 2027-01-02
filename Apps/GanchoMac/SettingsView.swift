@@ -224,7 +224,7 @@ private struct SettingsSidebar: View {
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 1) {
                     Text("Privacy Center").font(.callout.weight(.semibold))
-                    Text("No content analytics · receipt · agents")
+                    Text("No analytics")
                         .font(.caption2).foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 0)
@@ -251,7 +251,7 @@ private struct SettingsSidebar: View {
         .onHover { isPrivacyCardHovered = $0 }
         .padding(.bottom, GanchoTokens.Spacing.sm)
         .accessibilityLabel(Text("Privacy Center"))
-        .accessibilityHint(Text("No content analytics · receipt · agents"))
+        .accessibilityHint(Text("No analytics"))
         .accessibilityIdentifier("settings-privacy-center-card")
     }
 

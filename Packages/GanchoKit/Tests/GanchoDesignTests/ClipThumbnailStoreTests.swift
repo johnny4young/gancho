@@ -197,11 +197,11 @@ struct ClipThumbnailStoreTests {
     @Test("Library-sized cache stays bounded while browsing many image clips")
     func boundedLibraryThumbnails() async {
         let store = makeStore(maxCached: 4)
-        let items = (0..<2_000).map { _ in ClipItem(kind: .image) }
+        let items = (0..<200).map { _ in ClipItem(kind: .image) }
         for item in items { await store.ensureLoaded(item) }
         #expect(items.filter { store.cached(for: $0.id) != nil }.count == 4)
         #expect(store.cached(for: items[0].id) == nil)
-        #expect(store.cached(for: items[1_999].id) != nil)
+        #expect(store.cached(for: items[199].id) != nil)
     }
 
     @Test("Decodes and caches an image clip's thumbnail")

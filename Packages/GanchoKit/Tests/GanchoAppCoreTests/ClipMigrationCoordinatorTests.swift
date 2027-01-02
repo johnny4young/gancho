@@ -113,6 +113,35 @@ struct ClipMigrationCoordinatorTests {
         #expect(!imported.isSensitive)
     }
 
+    @Test("An imported bare JWT stays masked without receiving the 30-minute capture expiry")
+    func importedBareJWTHasNoCaptureExpiry() async throws {
+        func base64URL(_ text: String) -> String {
+            Data(text.utf8).base64EncodedString()
+                .replacingOccurrences(of: "+", with: "-")
+                .replacingOccurrences(of: "/", with: "_")
+                .replacingOccurrences(of: "=", with: "")
+        }
+        let jwt = [
+            base64URL(#"{"alg":"HS256","typ":"JWT"}"#),
+            base64URL(#"{"sub":"1234567890","name":"Test User"}"#),
+            base64URL("synthetic-test-signature")
+        ].joined(separator: ".")
+        let store = InMemoryClipboardStore()
+        let coordinator = ClipMigrationCoordinator()
+        let document = ClipImporter.Document(candidates: [.init(text: jwt)])
+
+        let plan = try await coordinator.preview(
+            document, sourceName: "migration.csv",
+            configuration: .init(retentionPolicy: .init(sensitiveLifetime: 90)), store: store)
+        _ = try await coordinator.execute(plan, store: store, syncEngine: ImportSyncSpy())
+
+        let imported = try #require(await store.items().first)
+        #expect(imported.kind == .jwt)
+        #expect(!imported.isSensitive)
+        #expect(imported.expiresAt == nil)
+        #expect(imported.preview.hasPrefix("●●●●"))
+    }
+
     @Test("A secret in source metadata does not shorten ordinary content retention")
     func sensitiveTitleProtectsMetadataOnly() async throws {
         let store = InMemoryClipboardStore()
@@ -227,6 +256,37 @@ struct ClipMigrationCoordinatorTests {
         #expect(items.map(\.preview) == ["old pin", "past Free history", "older still", "recent"])
         #expect(items.first?.createdAt == daysAgo(900))
         #expect(items.last?.createdAt == daysAgo(5))
+    }
+
+    @Test("A new install keeps imported copy dates and clips older than 30 days")
+    func freshInstallImportKeepsOlderClips() async throws {
+        let suite = "com.johnny4young.gancho.tests.migration.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        RetentionPolicy.bootstrapIfNeeded(in: defaults, storeDirectory: nil)
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("migration-fresh-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = try GRDBClipboardStore(directory: dir)
+        let now = Date(timeIntervalSinceReferenceDate: 800_000_000)
+        let copied = now.addingTimeInterval(-200 * 86_400)
+        let coordinator = ClipMigrationCoordinator()
+
+        let plan = try await coordinator.preview(
+            .init(candidates: [.init(text: "old note", copiedAt: copied)]),
+            sourceName: "Storage.sqlite",
+            configuration: .init(
+                retentionPolicy: RetentionPolicy.effectivePolicyForRestore(in: defaults)),
+            store: store, now: now)
+        _ = try await RetentionPolicy.withRestorePolicy(
+            in: defaults, syncIsOn: { false },
+            { _ in
+                try await coordinator.execute(plan, store: store, syncEngine: ImportSyncSpy())
+            })
+        let purge = try await RetentionEngine(store: store).runPurge(
+            policy: RetentionPolicy.load(from: defaults), now: now)
+        #expect(purge.totalRowsPurged == 0)
+        #expect(try await store.items().map(\.createdAt) == [copied])
     }
 
     @Test("Protected rows ignore the source copy date, so secrets keep their full lifetime")
