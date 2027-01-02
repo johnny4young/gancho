@@ -104,6 +104,59 @@ final class PanelFreshOpenEscapeUITests: XCTestCase {
     }
 
     @MainActor
+    func testMenuEntryOpensTheHiddenPanelWithTheShortcutsCard() throws {
+        let commandToken = UUID().uuidString
+        let app = launchSeededPanel(
+            suitePrefix: "shortcuts-menu", extraArguments: ["-command-nonce", commandToken])
+        defer { app.terminate() }
+
+        let search = app.textFields["search-field"].firstMatch
+        XCTAssertTrue(search.appears(within: 15))
+        try SynthesizedInput.requireForeground(app)
+        app.typeKey("w", modifierFlags: .command)
+        XCTAssertTrue(search.waitForNonexistence(timeout: 5))
+
+        GanchoUITestCommands.post("keyboardShortcuts", token: commandToken)
+        let shortcuts = app.descendants(matching: .any)["panel-shortcuts"].firstMatch
+        XCTAssertTrue(shortcuts.appears(within: 10))
+        GanchoUITestCommands.post("keyboardShortcuts", token: commandToken)
+        XCTAssertFalse(
+            shortcuts.waitForNonexistence(timeout: 2), "the entry shows the card, never closes it")
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(shortcuts.waitForNonexistence(timeout: 3))
+        XCTAssertTrue(search.exists, "Escape closes only the card")
+    }
+
+    /// The card's Escape would cancel the edit, so the entry explains itself instead.
+    @MainActor
+    func testMenuEntryKeepsAnOpenEditAndSaysWhyTheCardIsMissing() throws {
+        let commandToken = UUID().uuidString
+        let app = launchSeededPanel(
+            suitePrefix: "shortcuts-edit", extraArguments: ["-command-nonce", commandToken])
+        defer { app.terminate() }
+
+        let search = app.textFields["search-field"].firstMatch
+        XCTAssertTrue(search.appears(within: 15))
+        try SynthesizedInput.requireForeground(app)
+        app.typeText("greeting")
+        let edit = app.buttons["preview-edit-content"].firstMatch
+        XCTAssertTrue(edit.waitForHittable(timeout: 5))
+        edit.click()
+        let field = app.textViews["preview-content-field"].firstMatch
+        XCTAssertTrue(SynthesizedInput.waitForKeyboardFocus(field, timeout: 5))
+        app.typeText("draft")
+        app.typeKey("w", modifierFlags: .command)
+        XCTAssertTrue(field.waitForNonexistence(timeout: 5))
+
+        GanchoUITestCommands.post("keyboardShortcuts", token: commandToken)
+        XCTAssertTrue(field.appears(within: 10))
+        XCTAssertTrue(
+            app.descendants(matching: .any)["gancho-toast"].firstMatch.appears(within: 5))
+        XCTAssertFalse(app.descendants(matching: .any)["panel-shortcuts"].firstMatch.exists)
+        XCTAssertTrue((field.value as? String)?.contains("draft") == true)
+    }
+
+    @MainActor
     func testHidingAndReopeningPanelDismissesTransientOverlays() throws {
         let commandToken = UUID().uuidString
         let app = launchSeededPanel(
@@ -114,9 +167,7 @@ final class PanelFreshOpenEscapeUITests: XCTestCase {
         XCTAssertTrue(search.appears(within: 15))
         try SynthesizedInput.requireForeground(app)
 
-        let shortcutsButton = app.buttons["panel-shortcuts-button"].firstMatch
-        XCTAssertTrue(shortcutsButton.appears(within: 5))
-        shortcutsButton.click()
+        app.typeKey("/", modifierFlags: .command)
         let shortcuts = app.descendants(matching: .any)["panel-shortcuts"].firstMatch
         XCTAssertTrue(shortcuts.appears(within: 5))
 

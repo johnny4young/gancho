@@ -1,12 +1,17 @@
 import Foundation
 import GanchoKit
 
+extension MCPClientKind {
+    /// The `--client` values, as the help text and the shell completions show them.
+    static let choices = allCases.map(\.rawValue).joined(separator: "|")
+}
+
 /// The validated arguments of `gancho connect`.
 struct ConnectRequest: Equatable {
     struct Invalid: Error, Equatable { let message: String }
 
     static let usage =
-        "usage: gancho connect --client \(MCPClientKind.allCases.map(\.rawValue).joined(separator: "|")) "
+        "usage: gancho connect --client \(MCPClientKind.choices) "
         + "--board <board-id> [--scope metadata|boards|all] [--write] "
         + "[--time last-hour|last-day|last-week|last-month|all-time] "
         + "[--expires-hours N] [--print | --config <path>]"

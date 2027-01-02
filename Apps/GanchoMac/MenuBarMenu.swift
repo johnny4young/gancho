@@ -314,6 +314,8 @@ final class MenuBarMenu: NSObject, NSMenuDelegate {
 }
 
 extension GanchoMenuBarCommand {
+    // One case per command.
+    // swiftlint:disable:next cyclomatic_complexity
     init(_ command: MenuBarMenuPlan.Command) {
         self =
             switch command {
@@ -327,6 +329,7 @@ extension GanchoMenuBarCommand {
             case .privacyCenter: .privacyCenter
             case .welcome: .welcome
             case .wrapped: .wrapped
+            case .keyboardShortcuts: .keyboardShortcuts
             case .fixClipboardAccess: .fixClipboardAccess
             case .quit: .quit
             }

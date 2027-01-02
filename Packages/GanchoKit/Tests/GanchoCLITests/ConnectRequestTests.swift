@@ -48,7 +48,7 @@ struct ConnectRequestTests {
 
     @Test("Usage text lists every supported client raw value")
     func usageListsAllClients() {
-        let usage = GanchoCLI.usageText
+        let usage = GanchoCLI.usage
         for client in MCPClientKind.allCases {
             #expect(usage.contains(client.rawValue))
         }

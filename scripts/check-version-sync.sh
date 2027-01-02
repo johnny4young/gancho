@@ -42,6 +42,12 @@ formula_version="$(sed -nE 's/^[[:space:]]*version "([0-9]+\.[0-9]+\.[0-9]+)"[[:
 [ "$formula_version" = "$marketing_version" ] || fail "$formula version ($formula_version) != MARKETING_VERSION ($marketing_version)"
 grep -q 'archive/refs/tags/v#{version}.tar.gz' "$formula" || fail "$formula must build from the versioned GitHub tag tarball"
 
+mcp_server="Packages/GanchoKit/Sources/GanchoMCP/MCPServer.swift"
+[ -f "$mcp_server" ] || fail "$mcp_server is missing"
+mcp_server_version="$(sed -nE 's/^[[:space:]]*public static let defaultServerVersion = "([0-9]+\.[0-9]+\.[0-9]+)"[[:space:]]*$/\1/p' "$mcp_server" | head -n1)"
+[ -n "$mcp_server_version" ] || fail "$mcp_server is missing defaultServerVersion"
+[ "$mcp_server_version" = "$marketing_version" ] || fail "$mcp_server defaultServerVersion ($mcp_server_version) != MARKETING_VERSION ($marketing_version)"
+
 # Read a plist string value. Prefers PlistBuddy (macOS); falls back to a
 # portable parser (the <string> immediately following the matching <key>) so the
 # gate also runs on Linux dev boxes and minimal CI images that lack PlistBuddy.
@@ -89,4 +95,5 @@ pass "CHANGELOG.md top release matches $marketing_version"
 pass "$release_notes is ready for the GitHub Release"
 pass "CHANGELOG.md has no duplicate section headings"
 pass "Homebrew formula template matches $marketing_version"
+pass "MCPServer defaultServerVersion matches $marketing_version"
 pass "Info.plist bundle versions expand from project.yml build settings"

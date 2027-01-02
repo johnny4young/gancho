@@ -14,6 +14,9 @@ struct GanchoMotionTests {
         #expect(GanchoMotion.pressScale(reduceMotion: false) == GanchoMotion.pressScale)
         #expect(GanchoMotion.usesBlurReplace(reduceMotion: false))
         #expect(GanchoMotion.usesTravel(reduceMotion: false))
+        #expect(GanchoMotion.arriveDuration(reduceMotion: false) == GanchoMotion.smoothDuration)
+        #expect(GanchoMotion.leaveDuration(reduceMotion: false) == GanchoMotion.leaveDuration)
+        #expect(GanchoMotion.noticeTravel(reduceMotion: false) == GanchoMotion.noticeTravel)
     }
 
     @Test("Reduce Motion: settle is instant, arrive and leave fade, no blur, no press scale")
@@ -25,6 +28,9 @@ struct GanchoMotionTests {
         #expect(GanchoMotion.pressScale(reduceMotion: true) == 1)
         #expect(!GanchoMotion.usesBlurReplace(reduceMotion: true))
         #expect(!GanchoMotion.usesTravel(reduceMotion: true))
+        #expect(GanchoMotion.arriveDuration(reduceMotion: true) == GanchoMotion.fadeDuration)
+        #expect(GanchoMotion.leaveDuration(reduceMotion: true) == GanchoMotion.fadeDuration)
+        #expect(GanchoMotion.noticeTravel(reduceMotion: true) == 0)
     }
 
     @Test("Press shrinks a little, never collapses")

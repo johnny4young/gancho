@@ -7,10 +7,21 @@ public struct ClipSearchQuery: Sendable, Equatable {
     public enum Mode: String, Sendable, Equatable, Codable, CaseIterable {
         /// Whole input as one phrase, in order.
         case exact
-        /// Every token prefix-matches (type-to-search from the 1st key).
+        /// Every token prefix-matches (type-to-search from the 1st key); a page
+        /// with room left adds recent clips holding the tokens mid-word.
         case fuzzy
         /// Regular expression over content/preview (scan, not FTS).
         case regex
+    }
+
+    /// Callers that rerank or merge results ask for each group on its own, so a
+    /// mid-word match never goes above a ranked one.
+    public enum WordMatching: Sendable, Equatable {
+        /// Ranked word starts, then mid-word matches in the room left.
+        case startsThenInside
+        case starts
+        /// Only the clips that `starts` does not find.
+        case inside
     }
 
     public var text: String
@@ -42,6 +53,8 @@ public struct ClipSearchQuery: Sendable, Equatable {
     /// Match only the stored body, never title or preview. Combined with
     /// `metadataOnly`, no field can match.
     public var bodyOnly: Bool
+    /// Where in a word a fuzzy search may match.
+    public var wordMatching: WordMatching
 
     public init(
         text: String,
@@ -57,7 +70,8 @@ public struct ClipSearchQuery: Sendable, Equatable {
         includedIDs: Set<UUID>? = nil,
         excludesSensitive: Bool = false,
         metadataOnly: Bool = false,
-        bodyOnly: Bool = false
+        bodyOnly: Bool = false,
+        wordMatching: WordMatching = .startsThenInside
     ) {
         self.text = text
         self.mode = mode
@@ -73,6 +87,7 @@ public struct ClipSearchQuery: Sendable, Equatable {
         self.excludesSensitive = excludesSensitive
         self.metadataOnly = metadataOnly
         self.bodyOnly = bodyOnly
+        self.wordMatching = wordMatching
     }
 
     /// Builds the FTS5 MATCH expression. Every token is double-quoted (with
@@ -84,6 +99,23 @@ public struct ClipSearchQuery: Sendable, Equatable {
         guard let expression = unscopedMatchExpression() else { return nil }
         if bodyOnly { return "{contentText} : (\(expression))" }
         return metadataOnly ? "{title preview} : (\(expression))" : expression
+    }
+
+    /// Whether mid-word matches are possible for this query.
+    public var searchesInsideWords: Bool { substringTokens != nil }
+
+    /// The words a mid-word scan looks for, or nil when it must not run: one
+    /// letter or bare punctuation is in almost every clip, unless the letter is
+    /// an ideograph, and a pasted page would make each row expensive.
+    var substringTokens: [String]? {
+        guard mode == .fuzzy, wordMatching != .starts, text.utf8.count <= 1_024 else { return nil }
+        let tokens = text.split(whereSeparator: \.isWhitespace).map(String.init)
+        let isSelective = tokens.contains { token in
+            token.contains { $0.isLetter || $0.isNumber }
+                && (token.count > 1
+                    || token.unicodeScalars.contains(where: \.properties.isIdeographic))
+        }
+        return isSelective ? tokens : nil
     }
 
     private func unscopedMatchExpression() -> String? {

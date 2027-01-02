@@ -42,8 +42,7 @@ struct GanchoMacApp: App {
             CommandGroup(after: .help) {
                 let language = AppLanguage(rawValue: languageRaw) ?? .system
                 Button(language.localizedString("Keyboard shortcuts")) {
-                    NotificationCenter.default.post(
-                        name: .ganchoToggleShortcuts, object: NSApp.keyWindow)
+                    model.panel.showShortcuts(model: model)
                 }
                 .keyboardShortcut("/", modifiers: .command)
             }
@@ -478,6 +477,7 @@ final class GanchoAppDelegate: NSObject, NSApplicationDelegate {
             DistributedNotificationCenter.default().removeObserver(self)
         #endif
         GanchoRuntime.model?.copier.clearSecretBeforeQuitting()
+        GanchoRuntime.model?.commitDeletionsBeforeQuitting()
         GanchoRuntime.model?.stopStoreKeyBroker()
         GanchoRuntime.menuBarLifecycleGuard.stop()
     }

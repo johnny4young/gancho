@@ -20,6 +20,7 @@ import GanchoMCP
 ///   gancho mcp --grant <grant-id>   # run one authorized stdio MCP session
 ///   gancho grant --client <name> --board <board-id> [policy options]
 ///   gancho status | enable | disable | revoke <grant-id>
+///   gancho completions <zsh|bash|fish>
 ///
 /// `search`/`copy`/`save`/`export`/`boards`/`pin` are the user's own actions
 /// and are not logged; the `mcp` server (which serves automated agents) logs
@@ -53,6 +54,7 @@ struct GanchoCLI {
             case "connect": try await runConnect(args)
             case "grant": try await runGrant(args)
             case "revoke": try runRevoke(args)
+            case "completions": runCompletions(args)
             case "help", "--help", "-h": printUsage()
             default:
                 printErr("Unknown command: \(command)")
@@ -396,6 +398,14 @@ struct GanchoCLI {
         printRow("Revoked client grant \(rawID). New calls now fail closed.")
     }
 
+    private static func runCompletions(_ args: [String]) {
+        guard args.count == 1, let script = CLICompletions.script(for: args[0]) else {
+            printErr("usage: gancho completions <zsh|bash|fish>")
+            exit(2)
+        }
+        printData(Data(script.utf8))
+    }
+
     // MARK: - Helpers
 
     /// The store directory: the app's by default, overridable with
@@ -472,46 +482,45 @@ struct GanchoCLI {
 extension GanchoCLI {
     /// The only multi-line output the CLI produces on purpose, so it goes out
     /// as bytes rather than through ``printRow(_:)`` — flattening it would
-    /// collapse the whole help screen onto one line. The only interpolated value
-    /// is the static list of ``MCPClientKind`` raw values.
-    static var usageText: String {
-        let clients = MCPClientKind.allCases.map(\.rawValue).joined(separator: "|")
-        return """
-            gancho — the Gancho clipboard CLI
+    /// collapse the whole help screen onto one line. Only fixed client names are
+    /// interpolated, so there is nothing here to sanitize.
+    static func printUsage() { printData(Data(usage.utf8)) }
 
-            USAGE:
-              gancho search <query> [--limit N] [--mode exact|fuzzy|regex]
-                            [--include-sensitive] [--json]
-              gancho copy <clip-id> [--reveal] [--local-only]
-              gancho save [--title <t>] [--language <id>] [--content-base64 <b64>]
-                          [--allow-secret]
-              gancho export [--csv] [--include-sensitive] [--out <path>]
-              gancho boards [--json]
-              gancho pin <clip-id>
-              gancho unpin <clip-id>
-              gancho mcp --grant <grant-id>
-              gancho status
-              gancho enable
-              gancho disable
-              gancho grant --client <name> --board <board-id> [--scope metadata|boards|all]
-                           [--write] [--time last-hour|last-day|last-week|last-month|all-time]
-                           [--expires-hours N]
-              gancho connect --client \(clients)
-                             --board <board-id> [--scope metadata|boards|all] [--write]
-                             [--time last-hour|last-day|last-week|last-month|all-time]
-                             [--expires-hours N] [--print | --config <path>]
-              gancho revoke <grant-id>
+    /// Also the source of the shell completions: ``CLICompletions`` reads every
+    /// command, flag and choice from the synopsis.
+    static let usage = """
+        gancho — the Gancho clipboard CLI
 
-            Exports skip detector-flagged sensitive clips unless you pass
-            --include-sensitive. The MCP server (gancho mcp) is opt-in and OFF
-            by default. Each MCP process needs a client grant created in Gancho
-            Settings or with `gancho grant`; revoke applies to its next call.
-            """
-    }
+        USAGE:
+          gancho search <query> [--limit N] [--mode exact|fuzzy|regex]
+                        [--include-sensitive] [--json]
+          gancho copy <clip-id> [--reveal] [--local-only]
+          gancho save [--title <t>] [--language <id>] [--content-base64 <b64>]
+                      [--allow-secret]
+          gancho export [--csv] [--include-sensitive] [--out <path>]
+          gancho boards [--json]
+          gancho pin <clip-id>
+          gancho unpin <clip-id>
+          gancho mcp --grant <grant-id>
+          gancho status
+          gancho enable
+          gancho disable
+          gancho grant --client <name> --board <board-id> [--scope metadata|boards|all]
+                       [--write] [--time last-hour|last-day|last-week|last-month|all-time]
+                       [--expires-hours N]
+          gancho connect --client \(MCPClientKind.choices)
+                         --board <board-id> [--scope metadata|boards|all] [--write]
+                         [--time last-hour|last-day|last-week|last-month|all-time]
+                         [--expires-hours N] [--print | --config <path>]
+          gancho revoke <grant-id>
+          gancho completions <zsh|bash|fish>
+          gancho help
 
-    static func printUsage() {
-        printData(Data(usageText.utf8))
-    }
+        Exports skip detector-flagged sensitive clips unless you pass
+        --include-sensitive. The MCP server (gancho mcp) is opt-in and OFF
+        by default. Each MCP process needs a client grant created in Gancho
+        Settings or with `gancho grant`; revoke applies to its next call.
+        """
 
     static func topLevelErrorMessage(for error: Error) -> String {
         if let failure = error as? KeychainPassphraseStore.Failure, failure == .keyUnreachable {

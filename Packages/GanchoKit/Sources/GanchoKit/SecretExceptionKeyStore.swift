@@ -48,6 +48,11 @@ public struct SecretExceptionKeyStore: Sendable {
         loadKey().key
     }
 
+    /// The key if one exists; never creates it.
+    public func existingKey() -> SecretExceptionKey? {
+        if case .found(let key) = read() { key } else { nil }
+    }
+
     public func loadKey() -> KeyLoad {
         switch read() {
         case .found(let key): return .loaded(key)
