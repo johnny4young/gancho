@@ -76,6 +76,14 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Actions stays open when you click it in the peek** (macOS): right after you
+  cancelled an edit or closed the board picker, the list could flash and close
+  because the search field took the keyboard back.
+- **Actions closes on any click outside it, and Escape always closes it first**
+  (macOS): right after opening, a click in the footer could leave it stuck, and
+  Escape could do nothing or hide the whole panel.
+- **Every part of a "Not a secret" finding row is clickable** (macOS), not only
+  its checkbox and text.
 - **The MCP server reports its release version** (`gancho mcp`) instead of
   0.1.0.
 - **MCP requests containing Unicode line separators get their answer**

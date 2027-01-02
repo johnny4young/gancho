@@ -62,6 +62,8 @@ struct ClipPeek: View {
     @State var actionPanelReturnFocus: PanelFocus = .search
     /// A fresh identity for each opening of the action panel.
     @State var actionPanelOpenCount = 0
+    /// The opening whose filter has had its turn at the keyboard.
+    @State var settledActionPanel = 0
     /// The dock verbs the row has room for; empty until the dock reports.
     @State var visibleDockIDs: [String] = []
     @Environment(\.panelTypeScale) var typeScale
@@ -266,7 +268,7 @@ struct ClipPeek: View {
                 syncState = state
             }
             // Outside the peek's key handlers, so they never see the panel's keys.
-            .overlay { actionPanelLayer.animation(peekContentAnimation, value: showsActionPanel) }
+            .overlay { actionPanelHost }
     }
 
     @State private var textCounts: ClipPeekMetrics.TextCounts?
@@ -508,20 +510,20 @@ extension ClipPeek {
             .focusEffectDisabled()
             .focused(focus, equals: .peek)
             .onKeyPress(.upArrow) {
-                guard !isInlineEditing else { return .ignored }
+                guard !yieldsKeys else { return .ignored }
                 return moveAction(-1)
             }
             .onKeyPress(.downArrow) {
-                guard !isInlineEditing else { return .ignored }
+                guard !yieldsKeys else { return .ignored }
                 return moveAction(1)
             }
             .onKeyPress(.leftArrow) {
-                guard !isDetached, !isInlineEditing else { return .ignored }
+                guard !isDetached, !yieldsKeys else { return .ignored }
                 focus.wrappedValue = .search
                 return .handled
             }
             .onKeyPress(.return, phases: .down) { press in
-                guard !isInlineEditing else { return .ignored }
+                guard !yieldsKeys else { return .ignored }
                 if press.modifiers.contains(.option), press.modifiers.contains(.command) {
                     model.pushToStack(item)
                 } else if press.modifiers.contains(.option) {
@@ -539,7 +541,7 @@ extension ClipPeek {
             }
             .onKeyPress(characters: CharacterSet(charactersIn: "pPbB"), phases: .down) { press in
                 // Same modifier semantics as the list's handlers, including ⇧⌘B.
-                guard !isInlineEditing, press.modifiers.contains(.command) else { return .ignored }
+                guard !yieldsKeys, press.modifiers.contains(.command) else { return .ignored }
                 if press.characters.lowercased() == "p" {
                     model.togglePin(item)
                 } else if press.modifiers.contains(.shift) {
@@ -551,7 +553,7 @@ extension ClipPeek {
             }
             // The dock shows ⌘J on Context, which can fold away into Actions.
             .onKeyPress(characters: CharacterSet(charactersIn: "jJ"), phases: .down) { press in
-                guard !isInlineEditing, press.modifiers.contains(.command), let showContext else {
+                guard !yieldsKeys, press.modifiers.contains(.command), let showContext else {
                     return .ignored
                 }
                 showContext()
@@ -559,11 +561,11 @@ extension ClipPeek {
             }
             // ⌫ arrives as the system Delete command; the undo toast takes it back.
             .onDeleteCommand {
-                guard !isInlineEditing else { return }
+                guard !yieldsKeys else { return }
                 model.delete(item)
             }
             .onKeyPress(characters: CharacterSet(charactersIn: "iI"), phases: .down) { press in
-                guard !isInlineEditing, press.modifiers.isEmpty, canPickColor else {
+                guard !yieldsKeys, press.modifiers.isEmpty, canPickColor else {
                     return .ignored
                 }
                 isPickingColor.toggle()
@@ -572,7 +574,9 @@ extension ClipPeek {
             .onKeyPress(.escape) {
                 guard !isInlineEditing else { return .ignored }
                 // esc puts the eyedropper down, then closes a transform, before it hides the panel.
-                if isPickingColor {
+                if showsActionPanel {
+                    closeActionPanel()
+                } else if isPickingColor {
                     isPickingColor = false
                 } else if isDetached {
                     onCloseDetached?()
@@ -591,8 +595,11 @@ extension ClipPeek {
         peekKeyHandling
             .onChange(of: focus.wrappedValue) { _, newValue in
                 if newValue == .peek { actionIndex = 0 }
-                // A click into the search field or the list leaves the action panel.
-                if newValue != nil, showsActionPanel { closeActionPanel(restoringFocus: false) }
+                // A click into the search field or the list leaves the action panel. Until
+                // its filter settles, focus can land there by itself.
+                if newValue != nil, showsActionPanel, settledActionPanel == actionPanelOpenCount {
+                    closeActionPanel(restoringFocus: false)
+                }
             }
             // Opens while a transform runs too: its verbs stay runnable.
             .onChange(of: transformRequest) { _, _ in openActionPanel() }
@@ -735,7 +742,7 @@ extension ClipPeek {
                 maxHeight: nil,
                 onEditingChanged: { editing in
                     isEditingText = editing
-                    focus.wrappedValue = editing ? nil : .peek
+                    focus.wrappedValue = editing || showsActionPanel ? nil : .peek
                 },
                 onSave: { edited in
                     await model.updateClipText(item, text: edited)
@@ -797,7 +804,8 @@ extension ClipPeek {
             titleDraft = normalized
             isTitleFieldFocused = false
             isEditingTitle = false
-            focus.wrappedValue = .peek
+            // Actions may have opened while the save ran.
+            focus.wrappedValue = showsActionPanel ? nil : .peek
         }
     }
 
