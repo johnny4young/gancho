@@ -28,6 +28,7 @@ struct PeekActionPanel: View {
     @State private var query = ""
     @State private var highlighted = 0
     @State private var pointer = PointerRest(at: .zero)
+    @State private var frame = CGRect.zero
     @FocusState private var filterFocused: Bool
 
     private var filtered: [TransformGroup] {
@@ -62,10 +63,26 @@ struct PeekActionPanel: View {
             highlighted = rows.firstIndex(where: isEnabled) ?? 0
         }
         // A field still being inserted drops a focus request, so ask until it takes:
-        // about two seconds, longer while the main thread is busy.
+        // about two seconds, longer while the main thread is busy. A click elsewhere ends it.
+        .onGeometryChange(for: CGRect.self) {
+            $0.frame(in: .global)
+        } action: {
+            frame = $0
+        }
         .task {
+            var clickedAway = false
+            let clicks = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { event in
+                let height = event.window?.contentView?.frame.height ?? 0
+                let point = event.locationInWindow
+                if isOpen(), !frame.contains(CGPoint(x: point.x, y: height - point.y)) {
+                    clickedAway = true
+                    onFilterSettled(false)
+                }
+                return event
+            }
+            defer { clicks.map(NSEvent.removeMonitor) }
             for _ in 0..<120 {
-                guard isOpen(), !Task.isCancelled, !filterFocused else { return }
+                guard isOpen(), !Task.isCancelled, !filterFocused, !clickedAway else { return }
                 filterFocused = true
                 try? await Task.sleep(for: .milliseconds(16))
             }

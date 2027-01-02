@@ -4,17 +4,8 @@ import XCTest
 final class PeekActionsFocusUITests: XCTestCase {
     @MainActor
     func testActionsCloseOnceTheKeyboardGoesElsewhere() throws {
-        continueAfterFailure = false
-        let app = GanchoUITestApplication()
-        app.launchArguments = [
-            "-open-panel-on-launch", "-force-ephemeral-store", "-seed-sample-clips",
-            "-force-free-tier", "-start-capture-paused", "-AppleLanguages", "(en)",
-            "-opaque-panel-for-ui-test", "-place-panel-for-ui-test",
-            "-suppress-storage-notice-for-ui-test", "-ui-test-paste-sink", "pasted"
-        ]
-        app.launch()
+        let app = launchPanel()
         defer { app.terminate() }
-        app.activate()
         let search = app.textFields["search-field"].firstMatch
         XCTAssertTrue(search.appears(within: 15))
         try SynthesizedInput.requireForeground(app)
@@ -37,6 +28,32 @@ final class PeekActionsFocusUITests: XCTestCase {
         rowPoint.click()
         XCTAssertTrue(actions.waitForNonexistence(timeout: 5), "another clip closes Actions")
         XCTAssertTrue(app.dialogs["history-panel"].firstMatch.exists, "the panel stays open")
+    }
+
+    @MainActor
+    func testReturnInActionsPastesTheClip() throws {
+        let app = launchPanel()
+        defer { app.terminate() }
+        XCTAssertTrue(app.textFields["search-field"].firstMatch.appears(within: 15))
+        try SynthesizedInput.requireForeground(app)
+        _ = try openActions(in: app)
+        app.typeKey(.return, modifierFlags: [])
+        XCTAssertTrue(app.dialogs["history-panel"].firstMatch.waitForNonexistence(timeout: 5))
+    }
+
+    @MainActor
+    private func launchPanel() -> XCUIApplication {
+        continueAfterFailure = false
+        let app = GanchoUITestApplication()
+        app.launchArguments = [
+            "-open-panel-on-launch", "-force-ephemeral-store", "-seed-sample-clips",
+            "-force-free-tier", "-start-capture-paused", "-AppleLanguages", "(en)",
+            "-opaque-panel-for-ui-test", "-place-panel-for-ui-test",
+            "-suppress-storage-notice-for-ui-test", "-ui-test-paste-sink", "pasted"
+        ]
+        app.launch()
+        app.activate()
+        return app
     }
 
     @MainActor

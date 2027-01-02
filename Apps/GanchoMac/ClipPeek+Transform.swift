@@ -103,6 +103,9 @@ extension ClipPeek {
         .accessibilityIdentifier("transform-button")
     }
 
+    /// An inline editor or the action panel takes the keys, not the dock behind it.
+    var yieldsKeys: Bool { isInlineEditing || showsActionPanel }
+
     /// The action panel, anchored to the peek's top-trailing corner; a click beside it closes it.
     @ViewBuilder var actionPanelLayer: some View {
         if showsActionPanel {
@@ -132,6 +135,10 @@ extension ClipPeek {
                 // A reopen during the closing transition would revive the old panel,
                 // whose focus task never runs again.
                 .id(actionPanelOpenCount)
+            }
+            // esc in the search field closes the panel from outside.
+            .onChange(of: actionPanelIsOpen) { _, open in
+                if !open, showsActionPanel { closeActionPanel() }
             }
             // Unscaled: the panel holds a text field and a scroll view.
             .transition(

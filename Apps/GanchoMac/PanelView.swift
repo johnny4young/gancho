@@ -806,9 +806,10 @@ struct PanelView: View {
 
     private var isNarrowed: Bool { !ClipListShape.isBlank(search.query) || search.hasActiveFilter }
 
-    /// A card over the list owns the keyboard.
+    /// A card over the list owns the keyboard, even while the search field still has it.
     private var blocksListKeys: Bool {
-        showShortcuts || showFilterPopover || model.isSyncOptInPromptPresented
+        showShortcuts || showFilterPopover || peekActionPanelIsOpen
+            || model.isSyncOptInPromptPresented
     }
 
     /// The colour the ambient wash takes: an image's average, otherwise the
@@ -926,6 +927,7 @@ struct PanelView: View {
                 return handleNav(.focusRail)
             }
             .onKeyPress(.downArrow, phases: [.down, .repeat]) { press in
+                if blocksListKeys { return .handled }
                 if railFocus == nil, press.modifiers.contains(.shift),
                     !press.modifiers.contains(.command)
                 {
@@ -942,6 +944,7 @@ struct PanelView: View {
                     ? recallSearch(.newer) : handleNav(.down)
             }
             .onKeyPress(.upArrow, phases: [.down, .repeat]) { press in
+                if blocksListKeys { return .handled }
                 // Plain ↑↓ navigate the list (and must keep key-repeat);
                 // ⌘↑/⌘↓ cycle recent searches, shell-style.
                 if railFocus == nil, press.modifiers.contains(.shift),
@@ -2073,6 +2076,10 @@ struct PanelView: View {
         }
         if showFilterPopover {
             closeFilterPopover()
+            return
+        }
+        if peekActionPanelIsOpen {
+            peekActionPanelIsOpen = false
             return
         }
         let action = search.nextEscapeAction(
