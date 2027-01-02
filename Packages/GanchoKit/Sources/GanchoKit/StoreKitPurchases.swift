@@ -70,8 +70,13 @@ public final class StoreKitPurchaseHandler: PurchaseHandling {
     public var onTierChange: ((UserTier) -> Void)?
 
     private var updatesListener: Task<Void, Never>?
+    private let appStoreSync: @Sendable () async throws -> Void
 
-    public init() {
+    /// `appStoreSync` is replaceable so tests can make the sync fail.
+    public init(
+        appStoreSync: @escaping @Sendable () async throws -> Void = { try await AppStore.sync() }
+    ) {
+        self.appStoreSync = appStoreSync
         // Catch transactions that happen outside an explicit purchase call:
         // renewals, Ask-to-Buy approvals, refunds, cross-device buys.
         updatesListener = Task { [weak self] in
@@ -135,17 +140,24 @@ public final class StoreKitPurchaseHandler: PurchaseHandling {
     }
 
     public func restorePurchases() async throws -> Bool {
-        try await AppStore.sync()
-        await notifyTierChange()
-        return await currentTier() == .pro
+        do {
+            try await appStoreSync()
+        } catch {
+            // Offline or a dismissed sign-in must not lock a purchase already here.
+            guard await notifyTierChange() == .pro else { throw error }
+            return true
+        }
+        return await notifyTierChange() == .pro
     }
 
     public func currentTier() async -> UserTier {
         await StoreKitEntitlement.currentTier()
     }
 
-    private func notifyTierChange() async {
+    @discardableResult
+    private func notifyTierChange() async -> UserTier {
         let tier = await currentTier()
         onTierChange?(tier)
+        return tier
     }
 }

@@ -22,6 +22,12 @@ struct ProInfoView: View {
         case restore
     }
 
+    /// The root control tint reads as disabled in dark, and an explicit color
+    /// needs its own busy dimming.
+    private var actionInk: Color {
+        busyAction == nil ? GanchoTokens.Palette.ink : GanchoTokens.Palette.ink3
+    }
+
     var body: some View {
         List {
             Section {
@@ -62,7 +68,9 @@ struct ProInfoView: View {
                                 } else {
                                     Label(
                                         LocalizedStringKey("Upgrade — \(product.displayName)"),
-                                        systemImage: "star.fill")
+                                        systemImage: "star.fill"
+                                    )
+                                    .foregroundStyle(actionInk)
                                 }
                             }
                             .disabled(busyAction != nil)
@@ -81,6 +89,7 @@ struct ProInfoView: View {
                             ProgressView()
                         } else {
                             Label("Restore purchase", systemImage: "arrow.clockwise")
+                                .foregroundStyle(actionInk)
                         }
                     }
                     .disabled(busyAction != nil)
