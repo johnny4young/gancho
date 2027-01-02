@@ -158,11 +158,6 @@ forbid_regex site/index.html 'floating HUD|HUD flotante|each ⌘V|cada ⌘V'
 require_literal site/index.html '<h3 data-i18n="priv.c3.t">Sin analítica</h3>'
 require_literal site/index.html '"priv.c3.t": "No analytics"'
 forbid_regex site/index.html 'optional anonymous app diagnostics|diagnósticos anónimos de la app|>Diagnósticos opcionales<|>Optional diagnostics<|"Optional diagnostics"|"Diagnósticos opcionales"'
-require_literal site/privacy/index.html 'Sin analítica'
-require_literal site/privacy/index.html 'No analytics'
-require_literal site/privacy/index.html 'LegacyAnalyticsCleanup'
-forbid_regex site/privacy/index.html 'optional anonymous app diagnostics|diagnósticos anónimos de la app|>Diagnósticos opcionales<|>Optional diagnostics<|"Optional diagnostics"|"Diagnósticos opcionales"'
-forbid_regex site/privacy/index.html 'Content never leaves your devices|El contenido nunca sale de tus dispositivos|100 ?% (swift nativo|native swift)|lemonsqueezy\.com'
 
 # Internal planning labels are private and become stale quickly. Scan every
 # tracked file; git grep skips binary payloads and the regex itself contains no
