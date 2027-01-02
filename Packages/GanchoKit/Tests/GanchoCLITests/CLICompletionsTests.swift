@@ -32,9 +32,10 @@ struct CLICompletionsTests {
                 ($0.name, Set($0.options.map(\.flag)))
             })
         #expect(completed == parsed)
-        #expect(
-            Set(CLICompletions.commands.flatMap(\.options).filter { $0.value == nil }.map(\.flag))
-                == Set(CLIOptions.switches.map { "--\($0)" }))
+        let options: [CLICompletions.Option] = CLICompletions.commands.flatMap(\.options)
+        let switches: [String] = options.filter { $0.value == nil }.map(\.flag)
+        let expected: [String] = CLIOptions.switches.map { "--\($0)" }
+        #expect(Set(switches) == Set(expected))
     }
 
     @Test("The help text lists every value of each enum option")
@@ -78,7 +79,7 @@ struct CLICompletionsTests {
             (["completions", ""], "zsh bash fish"),
             (["completions", "zsh", ""], ""),
             (["pin", ""], "")
-        ])
+        ] as [([String], String)])
     func bashCompletes(words: [String], expected: String) throws {
         let script = try #require(CLICompletions.script(for: "bash"))
         let line = words.map { "'\($0)'" }.joined(separator: " ")
