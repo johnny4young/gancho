@@ -89,22 +89,26 @@ public struct LibrarySpotlightService: Sendable {
     /// redaction the model inputs use — a vendor token hiding inside an
     /// otherwise ordinary pinned memo must not become system-searchable just
     /// because the detector didn't classify the whole clip.
-    /// `text` is the clip's full text, where the preview may be a cut of it: only
-    /// there is a secret that the cut splits still recognizable.
+    /// `text` is the clip's full text, needed when the preview may be a cut of it:
+    /// half a secret matches no pattern, so without it a cut clip stays out.
     public static func entry(for item: ClipItem, text: String? = nil) -> SpotlightEntry? {
-        guard isDonatable(item) else { return nil }
-        let summary: String
-        if let text, let shown = text.range(of: item.preview) {
-            summary = ModelInputSanitizer.sanitizedPrefix(
-                of: String(text[shown.lowerBound...]), length: item.preview.count)
-        } else {
-            summary = ModelInputSanitizer.sanitized(item.preview)
-        }
+        guard isDonatable(item), let source = text ?? (needsText(item) ? nil : item.preview)
+        else { return nil }
+        let summary = ModelInputSanitizer.sanitizedPrefix(
+            of: source, length: max(previewLength, item.preview.count))
         let firstLine = summary.split(separator: "\n").first.map(String.init) ?? ""
-        let title = item.title.isEmpty ? firstLine : ModelInputSanitizer.sanitized(item.title)
+        let title =
+            item.title.isEmpty
+            ? firstLine
+            : HeuristicAnnotator.sanitizedTitle(item.title, of: source, kind: item.kind)
         guard !title.isEmpty else { return nil }
         return SpotlightEntry(
             id: item.id, title: title, summary: summary, kindLabel: item.kind.rawValue)
+    }
+
+    /// Image and file previews are labels, not cuts of a text.
+    private static func needsText(_ item: ClipItem) -> Bool {
+        item.preview.count >= previewLength && item.kind != .image && item.kind != .fileReference
     }
 
     private static func isDonatable(_ item: ClipItem) -> Bool {
@@ -138,14 +142,11 @@ public struct LibrarySpotlightService: Sendable {
             var seen = Set<UUID>()
             for item in try await store.snippets() + pinnedItems(store: store)
             where seen.insert(item.id).inserted && Self.isDonatable(item) {
-                var text: String?
-                if item.preview.count >= Self.previewLength {
-                    // Without its content a cut preview cannot be checked, so it stays out.
-                    guard let content = try? await store.content(for: item.id) else { continue }
-                    text = content.plainText.map {
+                let text =
+                    Self.needsText(item)
+                    ? (try? await store.content(for: item.id))?.plainText.map {
                         ContentNormalizer.canonicalText($0, kind: item.kind)
-                    }
-                }
+                    } : nil
                 if let entry = Self.entry(for: item, text: text) { entries.append(entry) }
             }
         } catch {

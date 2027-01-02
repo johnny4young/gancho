@@ -209,6 +209,27 @@ struct LibrarySpotlightServiceTests {
         #expect(entries.map(\.summary) == [lead + "[redacted]", "[redacted]"])
     }
 
+    @Test("A cut preview that differs from the text never falls back to the cut")
+    func cutPreviewIsNeverTrusted() throws {
+        let token = "ghp" + "_" + String(repeating: "fake", count: 10)
+        let lead = String(repeating: "a ", count: 50)
+        let cut = String((lead + token).prefix(120))
+        #expect(LibrarySpotlightService.entry(for: clip(cut, title: "Note")) == nil)
+        let edited = try #require(
+            LibrarySpotlightService.entry(for: clip(cut, title: "Note"), text: "b " + lead + token))
+        #expect(edited.summary == "b " + lead + "[redacted]")
+        // A file list is a label, not a cut of a text, so it needs none.
+        let files = String(repeating: "report.pdf, ", count: 12)
+        #expect(
+            LibrarySpotlightService.entry(for: clip(files, kind: .fileReference))?.summary == files)
+        // A generated title may hold half a secret that the preview holds whole.
+        let short = "deploy with " + token
+        let stored = "deploy with " + String(token.prefix(36)) + "…"
+        #expect(
+            LibrarySpotlightService.entry(for: clip(short, title: stored))?.title
+                == "deploy with [redacted]")
+    }
+
     @Test("Reconcile donates snippets plus the pinned browse prefix, de-duplicated")
     func reconcileComposesTheCuratedSet() async {
         var snippet = clip("deploy checklist", title: "Deploy")

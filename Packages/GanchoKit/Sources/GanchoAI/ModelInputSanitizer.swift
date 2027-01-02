@@ -86,24 +86,32 @@ public enum ModelInputSanitizer {
         }
     }
 
-    /// Up to the closing quote, or to the end of the line when there is none. Scanned by
-    /// hand: a regex that skips escapes runs out of stack on a long value and finds nothing.
+    /// Up to a closing quote with a separator after it, else the rest of the line: quotes
+    /// nest and double in too many ways to parse, and hiding too much is safe. Scanned by
+    /// hand, as a regex that skips escapes runs out of stack on a long value.
     private static func quotedValue(after opening: NSRange, in source: NSString) -> NSRange {
-        let (backslash, newline): (unichar, unichar) = (0x5C, 0x0A)
         let start = NSMaxRange(opening)
         let quote = source.character(at: start - 1)
-        var end = start
-        while end < source.length, source.character(at: end) != newline {
-            let character = source.character(at: end)
-            if character == quote { break }
-            if character == backslash, end + 1 < source.length {
-                if opening.length == 2, source.character(at: end + 1) == quote { break }
-                end += 1
+        let line = source.rangeOfCharacter(
+            from: .newlines, range: NSRange(start..<source.length))
+        let lineEnd = line.location == NSNotFound ? source.length : line.location
+        let rest = NSRange(start..<lineEnd)
+        guard opening.length == 1 else { return rest }
+        var index = start
+        while index < lineEnd {
+            let character = source.character(at: index)
+            let isLast = index + 1 == lineEnd
+            if character == quote,
+                isLast || separators.contains(source.character(at: index + 1))
+            {
+                return NSRange(start..<index)
             }
-            end += 1
+            index += character == 0x5C ? 2 : 1
         }
-        return NSRange(start..<end)
+        return rest
     }
+
+    private static let separators = Set(" \t,;:)}]".utf16)
 
     // MARK: - Patterns
 
@@ -130,7 +138,7 @@ public enum ModelInputSanitizer {
     /// reads. Compound names follow `SecretNamePattern`, so `keyword:`, `monkey:`, and
     /// `NOPASSWD:` never match.
     private static let assignmentPattern: NSRegularExpression = {
-        let quote = #"\\?["']"#
+        let quote = #"\\*["']"#
         // The detector reads the last three names, except where a quote closes them. A bare
         // `key` before a quoted value is an ordinary field, not a secret.
         let name =
