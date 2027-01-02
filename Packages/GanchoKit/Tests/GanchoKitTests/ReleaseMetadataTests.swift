@@ -127,7 +127,7 @@ struct ReleaseMetadataTests {
         let doc = try Self.text("docs", "DEPLOYMENT-FLOOR.md")
         #expect(doc.contains("`macOS 15.0 / iOS 26`"))
         #expect(doc.contains("The deployment target itself is the gate"))
-        // Package gates never compile the app target, and CI never runs on 15.
+        // Package gates never compile the app target; PR CI runs on macOS 26.
         #expect(!doc.contains("compile error in every regular build"))
         #expect(doc.contains("## Runtime evidence"))
         #expect(doc.contains("15.0, 15.1 and 15.4"))

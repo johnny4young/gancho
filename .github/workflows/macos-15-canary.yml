@@ -1,0 +1,76 @@
+# Runs Gancho on macOS 15, its minimum. Every other macOS job runs on macOS 26.
+# release.yml calls it before publishing; dispatch it to check a branch or a published tag.
+name: macOS 15 canary
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Published tag to launch (e.g. v0.16.0); empty builds this ref"
+        type: string
+        default: ""
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-15-${{ github.workflow }}-${{ github.ref }}-${{ inputs.release_tag }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build unsigned DMG (macOS 26)
+    if: inputs.release_tag == ''
+    runs-on: macos-26
+    timeout-minutes: 30
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+      HOMEBREW_NO_INSTALL_CLEANUP: "1"
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Package the direct-download app
+        run: make package-dmg
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: gancho-macos-15-canary
+          path: dist/Gancho-*.dmg
+          retention-days: 1
+          if-no-files-found: error
+
+  launch:
+    name: First launch on macOS 15
+    needs: build
+    if: ${{ !failure() && !cancelled() }}
+    runs-on: macos-15
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v7
+        if: inputs.release_tag == ''
+        with:
+          name: gancho-macos-15-canary
+          path: dist
+
+      - name: Download the published DMG
+        if: inputs.release_tag != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: gh release download "$RELEASE_TAG" --pattern 'Gancho-*.dmg' --dir dist
+
+      - name: Launch the packaged app
+        run: |
+          sw_vers
+          hdiutil attach -readonly -nobrowse -mountpoint "$RUNNER_TEMP/gancho" dist/Gancho-*.dmg
+          app="$RUNNER_TEMP/gancho/Gancho.app"
+          python3 scripts/check-macos-floor-links.py "$app"
+          "$app/Contents/MacOS/gancho-cli" --help > /dev/null
+          swift scripts/smoke-launch-macos.swift "$app"

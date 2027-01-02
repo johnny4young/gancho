@@ -289,11 +289,13 @@ public final class GRDBClipboardStore: ClipboardStore, ClipImporting {
     // MARK: - Search (FTS5)
 
     /// Full-text search. Exact/fuzzy run on FTS5 (sanitized MATCH, ranked by
-    /// BM25); regex scans the text columns with `NSRegularExpression`.
+    /// BM25), and a fuzzy page with room left adds mid-word matches after them;
+    /// regex scans the text columns with `NSRegularExpression`.
     /// Filters (kind / source app / date) apply to every mode.
     public func search(_ query: ClipSearchQuery, limit: Int = 50) async throws -> [ClipItem] {
         // Contradictory field limits leave nothing to match, not everything.
         if query.metadataOnly, query.bodyOnly { return [] }
+        if query.wordMatching == .inside, !query.searchesInsideWords { return [] }
         if query.mode == .regex {
             return try await regexSearch(query, limit: limit)
         }
@@ -311,8 +313,14 @@ public final class GRDBClipboardStore: ClipboardStore, ClipImporting {
             Self.appendFilters(for: query, to: &sql, arguments: &arguments)
             sql += " ORDER BY bm25(clip_fts) LIMIT ?"
             arguments.append(limit)
-            return try ClipRow.fetchAll(db, sql: sql, arguments: StatementArguments(arguments))
-                .map(\.item)
+            let hits =
+                query.wordMatching == .inside
+                ? []
+                : try ClipRow.fetchAll(db, sql: sql, arguments: StatementArguments(arguments))
+                    .map(\.item)
+            return try hits
+                + Self.substringMatches(
+                    query, excluding: match, limit: limit - hits.count, in: db)
         }
     }
 
@@ -508,34 +516,6 @@ public final class GRDBClipboardStore: ClipboardStore, ClipImporting {
                 .filter(sql: Self.unexpiredPredicate, arguments: [Date.now])
                 .fetchCount(db)
         }
-    }
-
-    public func delete(id: UUID) async throws {
-        try await delete(id: id, tombstoning: true)
-    }
-
-    /// Never tombstones, so the iCloud copy and other devices are untouched.
-    public func deleteLocalOnly(id: UUID) async throws {
-        try await delete(id: id, tombstoning: false)
-    }
-
-    private func delete(id: UUID, tombstoning: Bool) async throws {
-        let blobHash = try await writer.write { db -> String? in
-            let hash = try ClipRow
-                .filter(key: id.uuidString)
-                .fetchOne(db)?.contentBlobHash
-            // A row that ever reached iCloud keeps a tombstone even with sync
-            // off, so re-enabling sync cannot resurrect it from the cloud.
-            if tombstoning {
-                try db.execute(
-                    sql: "INSERT OR REPLACE INTO sync_tombstone (recordID, deletedAt) "
-                        + "SELECT id, ? FROM clip WHERE id = ? AND syncSystemFields IS NOT NULL",
-                    arguments: [Date.now, id.uuidString])
-            }
-            try ClipRow.deleteOne(db, key: id.uuidString)
-            return hash
-        }
-        await removeBlobIfOrphaned(blobHash)
     }
 
     /// Drops a content-addressed blob once its last referencing row is gone.

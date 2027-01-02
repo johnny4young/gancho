@@ -310,7 +310,7 @@ struct ClipPeek: View {
         return HStack(spacing: GanchoTokens.Spacing.xs) {
             if showsSecretHero {
                 Text(item.kind.cardName)
-                    .panelFont(size: 20, .semibold)
+                    .panelFont(size: 18, .medium)
                     .accessibilityIdentifier("preview-title")
             } else if hidesPreview {
                 // The mask stays as the spoken title; a bar is what shows.
@@ -375,7 +375,7 @@ struct ClipPeek: View {
             kind: item.kind)
         {
             Text(verbatim: standIn)
-                .panelFont(size: 18, .semibold)
+                .panelFont(size: 16, .medium)
                 .foregroundStyle(GanchoTokens.Palette.ink)
                 .lineLimit(1)
                 .truncationMode(.middle)
@@ -385,7 +385,7 @@ struct ClipPeek: View {
                 || ClipPathParts(text: trimmed) != nil
         {
             Text(verbatim: trimmed)
-                .panelFont(size: 19, .semibold)
+                .panelFont(size: 16, .medium)
                 .foregroundStyle(GanchoTokens.Palette.ink)
                 .lineLimit(1)
                 .truncationMode(.middle)

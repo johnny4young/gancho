@@ -19,8 +19,9 @@ What you expected to happen instead.
 
 **Environment**
 - Device: [e.g. MacBook Air M2, iPhone 15 Pro]
-- OS: [e.g. macOS 26.1, iOS 26.0]
-- Gancho version: [e.g. 0.1.0]
+- OS: [e.g. macOS 15.x / 26.x, iOS 26.x]
+- Gancho version: [e.g. 0.16.0]
+- Install channel: [Direct DMG / Homebrew cask / Built from source]
 
 **Privacy note**
 Please do **not** paste clipboard contents, screenshots of sensitive data, or
