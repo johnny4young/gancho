@@ -20,7 +20,9 @@ final class PeekActionsFocusUITests: XCTestCase {
         XCTAssertTrue(actions.waitForNonexistence(timeout: 5), "a click in search closes Actions")
         XCTAssertTrue(SynthesizedInput.waitForKeyboardFocus(search, timeout: 5))
 
+        // With text, Tab would reach the filter's own clear button.
         _ = try openActions(in: app)
+        app.typeText("p")
         app.typeKey(.tab, modifierFlags: [])
         XCTAssertTrue(actions.waitForNonexistence(timeout: 5), "Tab out of the filter closes it")
 

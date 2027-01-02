@@ -101,8 +101,9 @@ struct PeekActionPanel: View {
                     onSelect(rows[highlighted])
                     return .handled
                 }
-                .onKeyPress(.escape) {
-                    // Closed next turn, so this esc never reaches the panel behind and hides it.
+                // Tab and ⇧Tab too: they can land where no focus change says to close.
+                .onKeyPress(keys: [.escape, .tab, "\u{19}"]) { _ in
+                    // Closed next turn, so esc never reaches the panel behind and hides it.
                     Task { @MainActor in
                         await Task.yield()
                         onClose()
