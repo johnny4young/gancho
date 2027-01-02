@@ -22,8 +22,9 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
   not a secret also keeps it; a bare JWT has no such action. Quitting Gancho never
   clears another app's copy.
 - **A complete list of keyboard shortcuts** (macOS): the `⌘/` card groups every
-  panel key by task and starts with the global shortcuts you recorded. The
-  menu-bar menu opens it too, VoiceOver reads each key by name, and
+  panel key by task and starts with the global shortcuts that have keys
+  assigned. The menu-bar menu opens it too, the arrows, Page Up, Page Down, Home
+  and End scroll it, VoiceOver reads each key by name, and
   [docs/SHORTCUTS.md](docs/SHORTCUTS.md) also covers the other windows and iPad.
 - **Undo a delete, and feel what happened** (iOS): deleting a clip now offers
   **Undo** for six seconds. The clip is removed, on the device and in iCloud, when
@@ -81,8 +82,8 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - **Keys behind the shortcuts card** (macOS): with `⌘/` opened from the peek,
-  Return pasted the clip behind the card and Delete removed it. The keyboard now
-  goes to the search field.
+  Return pasted the clip behind the card and Delete removed it. The card now has
+  the keyboard until it closes, and then search gets it.
 - **Actions stays open when you click it in the peek** (macOS): right after you
   cancelled an edit or closed the board picker, the list could flash and close
   because the search field took the keyboard back.

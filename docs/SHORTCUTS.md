@@ -1,7 +1,8 @@
 # Keyboard shortcuts and gestures
 
 Press `⌘/` in the macOS panel, or choose **Keyboard shortcuts** in the menu-bar
-menu, to see the panel's keys next to the global shortcuts you recorded.
+menu, to see the panel's keys and the global shortcuts that have keys assigned.
+`↑` `↓`, `Page Up`, `Page Down`, `Home` and `End` scroll that list.
 
 ## macOS, from any app
 
@@ -12,14 +13,26 @@ Each saved text recipe can have its own shortcut too.
 | --- | --- |
 | Open or close the panel | `⇧⌘V` |
 | Copy text from the screen | `⌃⌥T` |
-| Quick Paste list | Not set |
-| Cyclic paste: each press pastes the next clip in the history | Not set |
-| Paste from stack | Not set |
-| Skip, or go back, in a stack run | Not set |
-| Paste the clipboard through the last transform | Not set |
-| Turn Private Mode on or off | Not set |
+| Quick Paste list | None |
+| Cyclic paste: each press pastes the next clip in the history | None |
+| Paste from stack | None |
+| Skip, or go back, in a stack run | None |
+| Paste the clipboard through the last transform | None |
+| Turn Private Mode on or off | None |
 
 ## macOS panel
+
+### Paste & Stack
+
+| Keys | Action |
+| --- | --- |
+| `↩` | Paste the selection, a snippet whose keyword you typed, or the next clip while the stack is open |
+| `⌥↩` | Paste the selection, or that snippet, without formatting |
+| `⌘V` | Paste the selection |
+| `⌥⌘V` | Paste the selection without formatting |
+| `⌘1`–`⌘9` | Paste that numbered clip |
+| `⌘↩` | Paste the Up next clip, while one is offered |
+| `⌥⌘↩` | Add the selection to the paste stack |
 
 ### Recall
 
@@ -37,18 +50,6 @@ Each saved text recipe can have its own shortcut too.
 | `⇧⌘M` | Next search mode |
 | `⇧⌘S` | Save the search as a filter |
 | `⌘J` | Show the clips copied around the selected one |
-
-### Paste & Stack
-
-| Keys | Action |
-| --- | --- |
-| `↩` | Paste the selection, a snippet whose keyword you typed, or the next clip while the stack is open |
-| `⌥↩` | Paste the selection, or that snippet, without formatting |
-| `⌘V` | Paste the selection |
-| `⌥⌘V` | Paste the selection without formatting |
-| `⌘1`–`⌘9` | Paste that numbered clip |
-| `⌘↩` | Paste the Up next clip, while one is offered |
-| `⌥⌘↩` | Add the selection to the paste stack |
 
 ### Peek & Transforms
 

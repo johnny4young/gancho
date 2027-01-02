@@ -101,11 +101,17 @@ final class PeekActionsFocusUITests: XCTestCase {
         app.typeKey("/", modifierFlags: .command)
         let card = app.descendants(matching: .any)["panel-shortcuts"].firstMatch
         XCTAssertTrue(card.appears(within: 3))
-        XCTAssertTrue(SynthesizedInput.waitForKeyboardFocus(search, timeout: 5))
+        app.typeKey(.tab, modifierFlags: [])
         app.typeKey(.delete, modifierFlags: [])
         XCTAssertFalse(
             app.descendants(matching: .any)["gancho-toast"].firstMatch.appears(within: 2),
             "Delete must not reach the clip behind the card")
+        let lastRow = card.descendants(matching: .any)
+            .matching(NSPredicate(format: "label == 'Show this list'")).firstMatch
+        XCTAssertGreaterThan(lastRow.frame.maxY, card.frame.maxY, "the list starts at its top")
+        app.typeKey(.end, modifierFlags: [])
+        XCTAssertTrue(lastRow.waitForHittable(timeout: 5))
+        XCTAssertLessThanOrEqual(lastRow.frame.maxY, card.frame.maxY, "End shows the last row")
         app.typeKey(.escape, modifierFlags: [])
         XCTAssertTrue(card.waitForNonexistence(timeout: 3))
         app.typeText("q")

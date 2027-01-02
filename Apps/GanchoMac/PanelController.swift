@@ -75,18 +75,11 @@ final class PanelController: NSObject, NSWindowDelegate {
 
     func isPanelWindow(_ window: NSWindow) -> Bool { window === panel }
 
-    /// Asks the visible panel to toggle its shortcuts card; the key window is
+    /// Asks the visible panel for its shortcuts card; the key window is
     /// unreliable here, since the panel never activates the app.
-    func requestShortcutsToggle() {
+    func requestShortcutsCard() {
         guard let panel else { return }
         NotificationCenter.default.post(name: .ganchoToggleShortcuts, object: panel)
-    }
-
-    /// The menu entries' way in, which opens the panel first.
-    func showShortcuts(model: AppModel) {
-        if !isVisible { show(model: model) }
-        // A panel on its first open only hears notifications from the next turn.
-        DispatchQueue.main.async { self.requestShortcutsToggle() }
     }
 
     var position: PanelPosition {
@@ -544,6 +537,16 @@ final class PanelController: NSObject, NSWindowDelegate {
     }
 
     private static var targetScreen: NSScreen? { NSScreen.underPointer }
+}
+
+extension PanelController {
+    /// The menu entries' way in, which opens the panel first.
+    func showShortcuts(model: AppModel) {
+        guard panel?.attachedSheet == nil else { return }
+        if !isVisible { show(model: model) }
+        // A panel on its first open only hears notifications from the next turn.
+        DispatchQueue.main.async { self.requestShortcutsCard() }
+    }
 }
 
 /// Retained only for the lifetime of one AppKit drag. The source owns no app

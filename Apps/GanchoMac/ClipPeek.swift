@@ -222,7 +222,7 @@ struct ClipPeek: View {
                 isEditingInline = editing
                 if !editing, opensShortcutsWhenPanelCloses {
                     opensShortcutsWhenPanelCloses = false
-                    model.panel.requestShortcutsToggle()
+                    model.panel.requestShortcutsCard()
                 }
             }
             .onChange(of: showsActionPanel) { _, open in actionPanelIsOpen = open }

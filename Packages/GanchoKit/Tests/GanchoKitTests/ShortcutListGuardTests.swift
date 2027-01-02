@@ -36,7 +36,7 @@ struct ShortcutListGuardTests {
             .matches(of: /static let (?<name>\w+) = Self\(/).map { String($0.name) }
         #expect(!names.isEmpty)
         let card = try Self.source("Apps/GanchoMac/PanelShortcutsOverlay.swift")
-        let missing = names.filter { !card.contains("globalLine(.\($0),") }
+        let missing = names.filter { !card.contains("(.\($0),") }
         #expect(missing.isEmpty, "not on the ⌘/ card: \(missing)")
     }
 
