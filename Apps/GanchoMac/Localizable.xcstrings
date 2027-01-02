@@ -4277,12 +4277,12 @@
         }
       }
     },
-    "Copied — enable Accessibility to paste directly": {
+    "Copied — enable %@ to paste directly": {
       "localizations": {
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Copiado — activa Accesibilidad para pegar directo"
+            "value": "Copiado — activa %@ para pegar directo"
           }
         }
       }
@@ -12525,12 +12525,42 @@
         }
       }
     },
-    "Gancho presses ⌘V for you in the app you came from. That needs Accessibility — the only permission it asks for, and never used to read your screen.": {
+    "Gancho presses ⌘V for you in the app you came from. That needs %@ under Privacy & Security, never used to read your screen.": {
       "localizations": {
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Gancho presiona ⌘V por ti en la app de la que vienes. Eso requiere Accesibilidad — el único permiso que pide, y nunca se usa para leer tu pantalla."
+            "value": "Gancho presiona ⌘V por ti en la app de la que vienes. Eso requiere %@, en Privacidad y seguridad, y Gancho nunca lo usa para leer tu pantalla."
+          }
+        }
+      }
+    },
+    "Accessibility": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Accesibilidad"
+          }
+        }
+      }
+    },
+    "Device Control and Data Access": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Control de dispositivos y acceso a datos"
+          }
+        }
+      }
+    },
+    "System & App Protection Override": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anulación de las protecciones del sistema y las apps"
           }
         }
       }

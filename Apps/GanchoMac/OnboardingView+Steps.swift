@@ -55,13 +55,14 @@ extension OnboardingView {
         .accessibilityElement(children: .combine)
     }
 
-    /// Step 2: direct pasting permission as a with/without choice, with the live status.
+    /// Step 2: the paste-back permission as a with/without choice, with the live status.
     var permissionStep: some View {
-        let pane = Self.activePastePermissionPane()
-        return VStack(alignment: .leading, spacing: GanchoTokens.Spacing.xs) {
+        VStack(alignment: .leading, spacing: GanchoTokens.Spacing.xs) {
             OnboardingStepHeader(
-                title: "Permission for instant pasting",
-                message: Text(Self.onboardingPermissionBody(for: pane))
+                title: "One permission for instant pasting",
+                message: Text(
+                    "Gancho presses ⌘V for you in the app you came from. That needs \(PastePermissionPane().settingsName) under Privacy & Security, never used to read your screen."
+                )
             ) {
                 Image(systemName: accessibilityGranted ? "checkmark.circle.fill" : "hand.raised")
                     .font(.system(size: 30))
@@ -83,9 +84,6 @@ extension OnboardingView {
                         "Gancho copies the clip and you press ⌘V yourself. Everything else works the same."
                 )
             }
-            if pane.showsOverrideGuidance {
-                overrideGuidanceCallout
-            }
             permissionStatus
         }
         // Polled only while this step is visible; cancels automatically on leave or close.
@@ -96,54 +94,6 @@ extension OnboardingView {
                 guard !Task.isCancelled else { break }
                 accessibilityGranted = Self.isAccessibilityTrusted()
             }
-        }
-    }
-
-    private var overrideGuidanceCallout: some View {
-        Text(
-            // swiftlint:disable:next line_length
-            "macOS 27.3+ shows five confirmation warnings for Override System Protections (all apps), or use Choose Apps for selected apps only. A Live Activity indicator stays in the menu bar while active. Gancho only sends ⌘V — it never reads keystrokes or background windows."
-        )
-        .font(.system(size: 10.5))
-        .foregroundStyle(.secondary)
-        .lineSpacing(1.5)
-        .fixedSize(horizontal: false, vertical: true)
-        .padding(.horizontal, 10)
-        .padding(.vertical, 7)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.background, in: RoundedRectangle(cornerRadius: GanchoTokens.Radius.md))
-        .overlay(
-            RoundedRectangle(cornerRadius: GanchoTokens.Radius.md)
-                .strokeBorder(.separator, lineWidth: GanchoTokens.Stroke.hairline)
-        )
-        .accessibilityIdentifier("onboarding-override-guidance")
-    }
-
-    static func activePastePermissionPane() -> PastePermissionPane {
-        #if DEBUG
-            if let index = CommandLine.arguments.firstIndex(of: "-ui-test-os-version"),
-                CommandLine.arguments.indices.contains(index + 1),
-                let version = PastePermissionCopy.parseVersion(CommandLine.arguments[index + 1])
-            {
-                return PastePermissionCopy.pane(for: version)
-            }
-        #endif
-        return PastePermissionPane.current()
-    }
-
-    private static func onboardingPermissionBody(
-        for pane: PastePermissionPane
-    ) -> LocalizedStringKey {
-        switch pane {
-        case .accessibility:
-            // swiftlint:disable:next line_length
-            "Gancho presses ⌘V for you in the app you came from using Accessibility. Screen Recording (for screen text) and Paste from Other Apps are optional and only requested when you use them."
-        case .deviceControlAndDataAccess:
-            // swiftlint:disable:next line_length
-            "Gancho presses ⌘V for you in the app you came from using Device Control and Data Access. Screen Recording (for screen text) and Paste from Other Apps are optional and only requested when you use them."
-        case .systemAndAppProtectionOverride:
-            // swiftlint:disable:next line_length
-            "Gancho presses ⌘V for you in the app you came from using System & App Protection Override. Screen Recording (for screen text) and Paste from Other Apps are optional and only requested when you use them."
         }
     }
 
@@ -249,5 +199,18 @@ extension OnboardingView {
         .panelFont(size: 11.5, .semibold)
         .lineLimit(1)
         .accessibilityIdentifier("onboarding-capture-status")
+    }
+}
+
+extension PastePermissionPane {
+    /// The entry's name as System Settings shows it, in the app's language.
+    var settingsName: String {
+        switch self {
+        case .accessibility: AppLanguage.localizedString("Accessibility")
+        case .deviceControlAndDataAccess:
+            AppLanguage.localizedString("Device Control and Data Access")
+        case .systemAndAppProtectionOverride:
+            AppLanguage.localizedString("System & App Protection Override")
+        }
     }
 }

@@ -1578,17 +1578,8 @@ final class AppModel {
     }
 
     private var copyOnlyToast: GanchoToast {
-        let message: LocalizedStringResource =
-            switch OnboardingView.activePastePermissionPane() {
-            case .accessibility:
-                "Copied — enable Accessibility to paste directly"
-            case .deviceControlAndDataAccess:
-                "Copied — enable Device Control and Data Access to paste directly"
-            case .systemAndAppProtectionOverride:
-                "Copied — enable System & App Protection Override to paste directly"
-            }
-        return GanchoToast(
-            message: message,
+        GanchoToast(
+            message: "Copied — enable \(PastePermissionPane().settingsName) to paste directly",
             style: .warning,
             action: ToastAction(title: "Enable") { [weak self] in
                 self?.requestAccessibilityPrompt()
@@ -1613,14 +1604,12 @@ final class AppModel {
             duration: .seconds(6))
     }
 
-    /// Show the system paste-back permission prompt (it pre-adds Gancho to the
-    /// list) and open the matching System Settings pane so the user can enable
-    /// direct pasting without hunting for the app.
+    /// Show the system paste-back prompt (it pre-adds Gancho to the list) and
+    /// open System Settings, so the user can enable direct pasting without
+    /// hunting for the app.
     func requestAccessibilityPrompt() {
         // `kAXTrustedCheckOptionPrompt` is imported as a global var that Swift 6
         // flags as not concurrency-safe; its value is this stable API string.
-        // Per-target macOS 27.3 checks (`kAXTrustedCheckOptionTargetBundleIdentifier`)
-        // stay deferred until CI builds with the Xcode 27 SDK.
         let options = ["AXTrustedCheckOptionPrompt": true] as CFDictionary
         _ = AXIsProcessTrustedWithOptions(options)
         if let url = URL(

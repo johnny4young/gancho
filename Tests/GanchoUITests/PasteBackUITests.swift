@@ -5,15 +5,16 @@ import XCTest
 /// developer's clipboard or post ⌘V into another app, and they choose the
 /// Accessibility answer instead of inheriting whatever this Mac has granted.
 final class PasteBackUITests: XCTestCase {
+    /// Names the host's Privacy & Security entry; this bundle cannot import the package.
     static var copyOnlyNotice: String {
         let version = ProcessInfo.processInfo.operatingSystemVersion
-        if version.majorVersion < 27 {
-            return "Copied — enable Accessibility to paste directly"
-        }
-        if version.majorVersion == 27 && version.minorVersion < 3 {
-            return "Copied — enable Device Control and Data Access to paste directly"
-        }
-        return "Copied — enable System & App Protection Override to paste directly"
+        let entry =
+            switch (version.majorVersion, version.minorVersion) {
+            case (..<27, _): "Accessibility"
+            case (27, ..<3): "Device Control and Data Access"
+            default: "System & App Protection Override"
+            }
+        return "Copied — enable \(entry) to paste directly"
     }
 
     @MainActor
