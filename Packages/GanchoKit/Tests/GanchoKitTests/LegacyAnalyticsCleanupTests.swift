@@ -145,6 +145,66 @@ struct LegacyAnalyticsCleanupTests {
         }
     }
 
+    /// A cache file and the defaults that outlive each launch.
+    private func withCache(_ body: (URL, UserDefaults) throws -> Void) throws {
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("signals-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try withDefaults { defaults, _ in try body(url, defaults) }
+    }
+
+    @Test(
+        "The same unparseable bytes are deleted on the next launch",
+        arguments: [#"[{"appID":"47011A23-EF67"#, #"{"appID":"47011A23-EF67"}"#])
+    func abandoned(contents: String) throws {
+        try withCache { url, defaults in
+            try Data(contents.utf8).write(to: url)
+            LegacyAnalyticsCleanup.cleanSignalCache(at: url, defaults: defaults)
+            #expect(FileManager.default.fileExists(atPath: url.path))
+            #expect(!defaults.bool(forKey: LegacyAnalyticsCleanup.signalsDoneKey))
+
+            LegacyAnalyticsCleanup.cleanSignalCache(at: url, defaults: defaults)
+            #expect(!FileManager.default.fileExists(atPath: url.path))
+            #expect(defaults.bool(forKey: LegacyAnalyticsCleanup.signalsDoneKey))
+            #expect(defaults.object(forKey: LegacyAnalyticsCleanup.unparseableDigestKey) == nil)
+        }
+    }
+
+    @Test("Different unparseable bytes on each launch are kept")
+    func changing() throws {
+        try withCache { url, defaults in
+            for contents in ["[", "[{", "[{}"] {
+                try Data(contents.utf8).write(to: url)
+                LegacyAnalyticsCleanup.cleanSignalCache(at: url, defaults: defaults)
+                #expect(try Data(contentsOf: url) == Data(contents.utf8))
+                #expect(!defaults.bool(forKey: LegacyAnalyticsCleanup.signalsDoneKey))
+            }
+
+            try FileManager.default.removeItem(at: url)
+            LegacyAnalyticsCleanup.cleanSignalCache(at: url, defaults: defaults)
+            #expect(defaults.object(forKey: LegacyAnalyticsCleanup.unparseableDigestKey) == nil)
+        }
+    }
+
+    @Test("A file that parses in between starts the wait over")
+    func startsOver() throws {
+        let broken = Data(#"[{"appID":"47011A23-EF67"#.utf8)
+        try withCache { url, defaults in
+            try broken.write(to: url)
+            LegacyAnalyticsCleanup.cleanSignalCache(at: url, defaults: defaults)
+            // Parses, but stays because it changes meanwhile.
+            try Self.signals(Self.gancho).write(to: url)
+            LegacyAnalyticsCleanup.cleanSignalCache(at: url, defaults: defaults) {
+                try? Self.signals(Self.other).write(to: url)
+            }
+            try broken.write(to: url)
+            LegacyAnalyticsCleanup.cleanSignalCache(at: url, defaults: defaults)
+
+            #expect(try Data(contentsOf: url) == broken)
+            #expect(!defaults.bool(forKey: LegacyAnalyticsCleanup.signalsDoneKey))
+        }
+    }
+
     @Test("A failed write is retried on the next launch")
     func failedWrite() throws {
         let folder = FileManager.default.temporaryDirectory

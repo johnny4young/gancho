@@ -7,6 +7,7 @@ public enum LegacyAnalyticsCleanup {
     /// The SDK names its suite after the last 12 hex digits of the app ID's SHA-256.
     static let sdkSuite = "com.telemetrydeck.055cef3030b6"
     static let signalsDoneKey = "legacy-signal-cache-cleaned"
+    static let unparseableDigestKey = "legacy-signal-cache-unparseable-digest"
 
     private static let keys =
         [
@@ -42,25 +43,40 @@ public enum LegacyAnalyticsCleanup {
     ) {
         guard !defaults.bool(forKey: signalsDoneKey) else { return }
         do {
-            if try removeSignals(at: url, beforeWrite: beforeWrite) {
-                defaults.set(true, forKey: signalsDoneKey)
+            if try removeSignals(at: url, defaults: defaults, beforeWrite: beforeWrite) {
+                markDone(in: defaults)
             }
         } catch CocoaError.fileReadNoSuchFile {
-            defaults.set(true, forKey: signalsDoneKey)
+            markDone(in: defaults)
         } catch {
             // Not marked as done, so the next launch tries again.
         }
     }
 
+    private static func markDone(in defaults: UserDefaults) {
+        defaults.set(true, forKey: signalsDoneKey)
+        defaults.removeObject(forKey: unparseableDigestKey)
+    }
+
     /// Outside a sandbox every app using the SDK shares this file, so only
-    /// Gancho's signals go. False when another app changed it meanwhile.
-    private static func removeSignals(at url: URL, beforeWrite: () -> Void) throws -> Bool {
+    /// Gancho's signals go. False when the file has to wait for a later launch.
+    private static func removeSignals(
+        at url: URL, defaults: UserDefaults, beforeWrite: () -> Void
+    ) throws -> Bool {
         let data = try Data(contentsOf: url)
-        guard let signals = try JSONSerialization.jsonObject(with: data) as? [[String: Any]] else {
-            return false
+        var others: [[String: Any]] = []
+        if let signals = (try? JSONSerialization.jsonObject(with: data)) as? [[String: Any]] {
+            defaults.removeObject(forKey: unparseableDigestKey)
+            others = signals.filter { $0["appID"] as? String != appID }
+            guard others.count < signals.count else { return true }
+        } else {
+            // No SDK can load this. A write in progress changes by the next launch; a leftover doesn't.
+            let digest = ContentDigest.sha256Hex(of: data)
+            guard defaults.string(forKey: unparseableDigestKey) == digest else {
+                defaults.set(digest, forKey: unparseableDigestKey)
+                return false
+            }
         }
-        let others = signals.filter { $0["appID"] as? String != appID }
-        guard others.count < signals.count else { return true }
         let kept = others.isEmpty ? nil : try JSONSerialization.data(withJSONObject: others)
         beforeWrite()
         guard (try? Data(contentsOf: url)) == data else { return false }
