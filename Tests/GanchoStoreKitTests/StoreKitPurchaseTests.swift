@@ -66,6 +66,37 @@ struct StoreKitPurchaseTests {
         #expect(await handler.currentTier() == .pro)
     }
 
+    @Test("A purchase on the device restores even when the App Store sync fails")
+    func restoreSurvivesFailedSync() async throws {
+        let session = try makeSession()
+        defer { reset(session) }
+        try await session.buyProduct(identifier: ProCatalog.lifetime.id)
+        let failures: [any Error] = [
+            URLError(.notConnectedToInternet), StoreKitError.userCancelled
+        ]
+
+        for failure in failures {
+            let handler = StoreKitPurchaseHandler(appStoreSync: { throw failure })
+            #expect(await eventuallyTier(.pro, from: handler))
+            // The app is still on the free tier until the handler says otherwise.
+            var reportedTiers = [UserTier]()
+            handler.onTierChange = { reportedTiers.append($0) }
+
+            #expect(try await handler.restorePurchases())
+            #expect(reportedTiers.contains(.pro))
+        }
+    }
+
+    @Test("A failed sync with nothing bought still reports the failure")
+    func failedSyncWithoutPurchaseThrows() async throws {
+        let session = try makeSession()
+        defer { reset(session) }
+        let handler = StoreKitPurchaseHandler(appStoreSync: { throw StoreKitError.userCancelled })
+
+        await #expect(throws: StoreKitError.self) { try await handler.restorePurchases() }
+        #expect(await handler.currentTier() == .free)
+    }
+
     private func makeSession() throws -> SKTestSession {
         let configurationURL = try #require(
             Bundle(for: StoreKitTestBundleToken.self).url(

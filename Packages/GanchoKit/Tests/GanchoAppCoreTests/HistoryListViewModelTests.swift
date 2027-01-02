@@ -672,3 +672,137 @@ extension HistoryListViewModelTests {
         #expect(model.meaning.status == .idle)
     }
 }
+
+// Clips held out of the list while their delete can still be undone.
+extension HistoryListViewModelTests {
+    @Test("A hidden clip leaves the rows and their counts, and comes back when shown")
+    func hiddenClipsLeaveTheListButKeepThePagingOffset() async {
+        let source = FakeSource()
+        source.recent = items(150)
+        let model = HistoryListViewModel(source: source)
+        await model.search()
+        let hidden = model.captures[3]
+
+        model.hiddenIDs = [hidden.id]
+
+        #expect(model.captures.count == 100, "the raw page is the pagination offset")
+        #expect(model.visibleClips.count == model.captures.count - 1)
+        #expect(!model.sections.flatMap(\.clips).contains { $0.id == hidden.id })
+
+        await model.loadMoreIfNeeded(model.captures[85])
+        #expect(model.captures.count == 150, "the next page starts after the raw rows")
+        #expect(model.listCount?.value == model.captures.count - 1)
+
+        model.hiddenIDs = []
+        #expect(model.visibleClips.count == model.captures.count)
+        #expect(model.sections.flatMap(\.clips).contains { $0.id == hidden.id })
+    }
+
+    @Test("A hidden clip is not offered as related either")
+    func hiddenClipsLeaveTheRelatedRows() async {
+        let source = FakeSource()
+        let meaning = FakeMeaning()
+        let related = items(2)
+        meaning.items = related
+        let model = HistoryListViewModel(source: source)
+        model.meaningSource = meaning
+        model.query = "invoice"
+        await model.search()
+        await waitForMeaning(model)
+        #expect(model.related.count == related.count)
+
+        model.hiddenIDs = [related[0].id]
+
+        #expect(model.related.map(\.id) == [related[1].id])
+
+        model.remove([related[0].id])
+        model.hiddenIDs = []
+        #expect(model.related.map(\.id) == [related[1].id], "a deleted clip stays out")
+    }
+
+    @Test("Removing a deleted clip keeps the loaded pages")
+    func removedClipsLeaveTheLoadedPages() async {
+        let source = FakeSource()
+        source.recent = items(150)
+        let model = HistoryListViewModel(source: source)
+        await model.search()
+        await model.loadMoreIfNeeded(model.captures[85])
+        let removed = model.captures[120].id
+        model.hiddenIDs = [removed]
+
+        model.remove([removed])
+        model.hiddenIDs = []
+
+        #expect(model.captures.count == 149, "no page may be dropped")
+        #expect(!model.visibleClips.contains { $0.id == removed })
+        #expect(!model.sections.flatMap(\.clips).contains { $0.id == removed })
+    }
+
+    @Test("A search that read the store before the delete cannot bring the clip back")
+    func aLateAnswerDoesNotRestoreARemovedClip() async {
+        let source = FakeSource()
+        source.recent = items(3)
+        let model = HistoryListViewModel(source: source)
+        let gate = SearchGate()
+        source.holdNextRecentBrowse = gate
+        let search = Task { await model.search() }
+        #expect(await gate.waitUntilEntered())
+        let removed = source.recent[1].id
+
+        model.remove([removed])
+        await gate.release()
+        await search.value
+
+        #expect(model.captures.count == 2)
+        #expect(!model.captures.contains { $0.id == removed })
+    }
+
+    @Test("Deleting from a search at its ceiling still counts as at least")
+    func removingFromACappedSearchKeepsItsCeiling() async {
+        let source = FakeSource()
+        source.searchResults = items(60)
+        let model = HistoryListViewModel(source: source)
+        model.query = "invoice"
+        await model.search()
+        let ceiling = model.captures.count
+        #expect(model.listCount == HeaderCount(value: ceiling, isAtLeast: true))
+
+        model.remove([model.captures[0].id])
+
+        #expect(model.listCount == HeaderCount(value: ceiling - 1, isAtLeast: true))
+    }
+
+    @Test("Deleting a clip the search never returned leaves its count exact")
+    func removingAClipOutsideTheSearchKeepsTheCountExact() async {
+        let source = FakeSource()
+        let ceiling = ClipListConfiguration.iOSHistory.searchLimitWithQuery
+        source.searchResults = items(ceiling - 1)
+        let model = HistoryListViewModel(source: source)
+        model.query = "invoice"
+        await model.search()
+
+        model.remove([UUID()])
+
+        #expect(model.listCount == HeaderCount(value: ceiling - 1, isAtLeast: false))
+    }
+
+    @Test("A delete during a reload counts its row once")
+    func removingDuringAReloadCountsTheRowOnce() async {
+        let source = FakeSource()
+        let ceiling = ClipListConfiguration.iOSHistory.searchLimitWithQuery
+        source.searchResults = items(ceiling - 1)
+        let model = HistoryListViewModel(source: source)
+        model.query = "invoice"
+        await model.search()
+        let gate = SearchGate()
+        source.holdNextSearch = gate
+        let reload = Task { await model.search() }
+        #expect(await gate.waitUntilEntered())
+
+        model.remove([model.captures[0].id])
+        await gate.release()
+        await reload.value
+
+        #expect(model.listCount == HeaderCount(value: ceiling - 2, isAtLeast: false))
+    }
+}

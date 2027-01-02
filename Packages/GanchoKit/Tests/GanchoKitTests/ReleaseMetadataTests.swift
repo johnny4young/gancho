@@ -64,6 +64,8 @@ struct ReleaseMetadataTests {
         let project = try Self.text("project.yml")
         let changelog = try Self.text("CHANGELOG.md")
         let formula = try Self.text("scripts", "homebrew", "gancho.rb")
+        let mcpServer = try Self.text(
+            "Packages", "GanchoKit", "Sources", "GanchoMCP", "MCPServer.swift")
 
         let marketingVersion = try Self.firstCapture(
             in: project,
@@ -77,11 +79,16 @@ struct ReleaseMetadataTests {
         let formulaVersion = try Self.firstCapture(
             in: formula,
             pattern: #"(?m)^\s*version "([0-9]+\.[0-9]+\.[0-9]+)"\s*$"#)
+        let mcpServerVersion = try Self.firstCapture(
+            in: mcpServer,
+            pattern:
+                #"(?m)^\s*public static let defaultServerVersion = "([0-9]+\.[0-9]+\.[0-9]+)"\s*$"#)
 
         #expect(Int(buildVersion) ?? 0 >= 1)
         #expect(changelog.contains("## [Unreleased]"))
         #expect(changelogVersion == marketingVersion)
         #expect(formulaVersion == marketingVersion)
+        #expect(mcpServerVersion == marketingVersion)
         #expect(formula.contains("archive/refs/tags/v#{version}.tar.gz"))
 
         for plistPath in [
@@ -120,7 +127,7 @@ struct ReleaseMetadataTests {
         let doc = try Self.text("docs", "DEPLOYMENT-FLOOR.md")
         #expect(doc.contains("`macOS 15.0 / iOS 26`"))
         #expect(doc.contains("The deployment target itself is the gate"))
-        // Package gates never compile the app target, and CI never runs on 15.
+        // Package gates never compile the app target; PR CI runs on macOS 26.
         #expect(!doc.contains("compile error in every regular build"))
         #expect(doc.contains("## Runtime evidence"))
         #expect(doc.contains("15.0, 15.1 and 15.4"))
@@ -453,10 +460,11 @@ struct ReleaseMetadataTests {
         #expect(process.terminationStatus == 0, Comment(rawValue: message))
     }
 
-    @Test func storeKitProductCopyDoesNotShipSyncEarly() throws {
+    @Test func storeKitProductMatchesCurrentPriceAndShippedSync() throws {
         let storeKit = try Self.text("Apps", "GanchoMac", "Gancho.storekit")
 
-        #expect(storeKit.contains("iCloud sync is coming soon"))
-        #expect(!storeKit.contains("sync and AI"))
+        #expect(storeKit.contains(#""displayPrice": "19.99""#))
+        #expect(!storeKit.localizedCaseInsensitiveContains("coming soon"))
+        #expect(storeKit.contains("encrypted iCloud sync"))
     }
 }

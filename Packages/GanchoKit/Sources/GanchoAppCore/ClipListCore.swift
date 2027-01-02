@@ -189,12 +189,36 @@ public enum ClipListShape {
     /// Ranked top results, with failures preserved independently of an empty success.
     /// A cancelled read yields an empty page; callers drop a cancelled task's result.
     public func searchPage(_ query: ClipSearchQuery, limit: Int) async -> ClipListPage {
-        switch await source.searchOutcome(query, limit: limit) {
-        case .success(let items): return ClipListPage(items: ranked(items), reachedEnd: true)
+        switch await rankedOutcome(query, limit: limit) {
+        case .success(let items): return ClipListPage(items: items, reachedEnd: true)
         case .failure(let failure):
             return ClipListPage(items: [], reachedEnd: true, searchFailure: failure)
         case .cancelled: return ClipListPage(items: [], reachedEnd: true)
         }
+    }
+
+    /// Habit reorders only the matches at word starts. A mid-word match in the
+    /// first row would be what Return pastes.
+    private func rankedOutcome(
+        _ query: ClipSearchQuery, limit: Int
+    ) async -> ClipListSearchOutcome {
+        guard configuration.rerankSearchByFrecency else {
+            return await source.searchOutcome(query, limit: limit)
+        }
+        var starts = query
+        starts.wordMatching = .starts
+        let outcome = await source.searchOutcome(starts, limit: limit)
+        guard case .success(let hits) = outcome else { return outcome }
+        let first = ranked(hits)
+        guard query.searchesInsideWords, first.count < limit else { return .success(first) }
+
+        var inside = query
+        inside.wordMatching = .inside
+        let rest = await source.searchOutcome(inside, limit: limit - first.count)
+        guard case .success(let others) = rest else { return rest }
+        // A clip edited between the two reads can be in both.
+        let seen = Set(first.map(\.id))
+        return .success(first + others.filter { !seen.contains($0.id) })
     }
 
     /// The predicates FTS would evaluate (kind, pin, search mode), without a

@@ -46,6 +46,11 @@ private actor ReuseStoreSpy: ClipboardStore, ReuseUsageStoring {
 
     func count() async throws -> Int { storage.count }
 
+    func delete(id: UUID, unlessSavedAfter _: Date) async throws -> Bool {
+        try await delete(id: id)
+        return true
+    }
+
     func delete(id: UUID) async throws {
         deleteCount += 1
         storage.removeAll { $0.id == id }
@@ -335,7 +340,7 @@ struct ReuseControllerTests {
     }
 
     @Test("Paste-stack mutations preserve duplicate identity and FIFO consumption")
-    func pasteStack() {
+    func pasteStack() async {
         let store = ReuseStoreSpy()
         let controller = makeController(store: store)
         let first = clip("first")
@@ -348,9 +353,15 @@ struct ReuseControllerTests {
         #expect(Set(duplicateIDs).count == 2)
 
         controller.removeFromStack(entryID: duplicateIDs[0])
-        #expect(controller.popNextFromStack()?.id == first.id)
-        #expect(controller.popNextFromStack()?.id == second.id)
-        #expect(controller.popNextFromStack() == nil)
+        var delivered: [UUID?] = []
+        for _ in 0..<3 {
+            await controller.pasteNextFromStack(
+                isPendingDeletion: { _ in false },
+                contentExists: { _ in true },
+                deliver: { delivered.append($0?.id) }
+            ).value
+        }
+        #expect(delivered == [first.id, second.id, nil])
         #expect(controller.pasteStackEntries.isEmpty)
     }
 
