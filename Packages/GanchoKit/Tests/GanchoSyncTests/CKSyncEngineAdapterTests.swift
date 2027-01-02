@@ -1,6 +1,7 @@
 import CloudKit
 import Foundation
 import GanchoKit
+import Synchronization
 import Testing
 
 @testable import GanchoSync
@@ -22,14 +23,16 @@ struct CKSyncEngineAdapterTests {
     private func makeAdapter(
         store: RecordingStore, diagnostics: DiagnosticLog? = nil,
         stateStore: SyncStateStore = SyncStateStore(load: { nil }, save: { _ in }),
-        onStatus: (@Sendable (SyncStatus) -> Void)? = nil
+        onStatus: (@Sendable (SyncStatus) -> Void)? = nil,
+        pollStateStore: SyncStateStore? = nil
     ) -> CKSyncEngineAdapter {
         CKSyncEngineAdapter(
             store: store,
             containerIdentifier: "iCloud.test.gancho",
             stateStore: stateStore,
             onStatus: onStatus,
-            diagnostics: diagnostics)
+            diagnostics: diagnostics,
+            pollStateStore: pollStateStore)
     }
 
     @Test("Undecodable saved engine state starts fresh and leaves a content-free trace")
@@ -87,6 +90,47 @@ struct CKSyncEngineAdapterTests {
         await #expect(throws: CancellationError.self) { try await adapter.start() }
 
         #expect(await adapter.hasLiveEngine == false)
+    }
+
+    @Test("A purge found on start stops before an engine exists and keeps the checkpoint")
+    func purgeStopsBeforeAnEngineExists() async throws {
+        let checkpoint = try PropertyListEncoder().encode(SyncPollTokens(database: Data([1])))
+        let saves = Mutex(0)
+        let statuses = Mutex<[SyncStatus]>([])
+        let log = DiagnosticLog()
+        let adapter = makeAdapter(
+            store: RecordingStore(), diagnostics: log,
+            onStatus: { status in statuses.withLock { $0.append(status) } },
+            pollStateStore: SyncStateStore(
+                load: { checkpoint }, save: { _ in saves.withLock { $0 += 1 } }))
+        await adapter.replaceDatabasePage { _ in
+            .init(changedZones: [], purgedZones: [ClipRecordMapper.zoneName], token: Data([2]))
+        }
+
+        await #expect(throws: CancellationError.self) { try await adapter.start() }
+        await #expect(throws: CancellationError.self) { try await adapter.start() }
+        await adapter.emitCurrentStatus()
+
+        #expect(await adapter.hasLiveEngine == false)
+        #expect(statuses.withLock { $0 } == [.syncing, .paused(.iCloudDataDeleted)])
+        #expect(saves.withLock { $0 } == 0, "a relaunch must find the same purge again")
+        #expect(log.entries.count == 1)
+    }
+
+    @Test("A purge older than this device's first sync does not stop it")
+    func purgeBeforeTheFirstCheckpointIsHistory() async throws {
+        let bytes = Mutex<Data?>(nil)
+        let store = SyncStateStore(
+            load: { bytes.withLock { $0 } }, save: { data in bytes.withLock { $0 = data } })
+        let adapter = makeAdapter(store: RecordingStore(), pollStateStore: store)
+        await adapter.replaceDatabasePage { _ in
+            .init(changedZones: [], purgedZones: [ClipRecordMapper.zoneName], token: Data([2]))
+        }
+
+        try await adapter.pollRemoteChanges()
+        #expect(SyncPollTokens.load(from: store).database == Data([2]))
+        // With a checkpoint, the same report is news.
+        await #expect(throws: CancellationError.self) { try await adapter.pollRemoteChanges() }
     }
 
     @Test(
@@ -281,7 +325,7 @@ struct CKSyncEngineAdapterTests {
             NSError(domain: CKError.errorDomain, code: code.rawValue, userInfo: userInfo)
         }
         #expect(CloudKitSyncPolicy.isMissingZone(ck(.zoneNotFound)))
-        #expect(CloudKitSyncPolicy.isMissingZone(ck(.userDeletedZone)))
+        #expect(!CloudKitSyncPolicy.isMissingZone(ck(.userDeletedZone)))
         #expect(
             CloudKitSyncPolicy.isMissingZone(
                 ck(

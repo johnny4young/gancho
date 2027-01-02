@@ -35,6 +35,27 @@ final class SyncOptInUITests: XCTestCase {
     }
 
     @MainActor
+    func testThePanelAsksAgainAfterAPurge() throws {
+        let app = GanchoUITestApplication()
+        app.launchArguments = [
+            "-open-panel-on-launch", "-opaque-panel-for-ui-test",
+            "-force-capture-active", "-force-pasteboard-access-allowed",
+            "-disable-screen-share-auto-pause", "-show-sync-opt-in",
+            "-icloud-sync-opt-in", "disabled", "-icloud-sync-stopped-by-purge", "YES",
+            "-AppleLanguages", "(en)"
+        ]
+        app.launch()
+        defer { app.terminate() }
+
+        let prompt = app.descendants(matching: .any)["sync-opt-in-prompt"].firstMatch
+        XCTAssertTrue(prompt.appears(within: 5))
+        XCTAssertTrue(app.staticTexts["iCloud data was deleted"].firstMatch.exists)
+        XCTAssertTrue(app.buttons["sync-opt-in-accept"].firstMatch.exists)
+        XCTAssertFalse(app.staticTexts["sync-opt-in-clip-count"].firstMatch.exists)
+        try keepRender(of: "history-panel", in: app, named: "sync-purge-prompt")
+    }
+
+    @MainActor
     func testEscapeHidesThePanelAndLeavesTheQuestionUnanswered() throws {
         let commandToken = UUID().uuidString
         let app = GanchoUITestApplication()

@@ -8,6 +8,8 @@ struct SyncPullDriver: Sendable {
     struct DatabasePage: Sendable {
         var changedZones: Set<String>
         var deletedZones: Set<String> = []
+        /// Zones the person deleted in iCloud settings, never in `deletedZones`.
+        var purgedZones: Set<String> = []
         var token: Data
         var moreComing = false
     }
@@ -26,17 +28,25 @@ struct SyncPullDriver: Sendable {
     /// Count of records a page could never deliver, reported content-free.
     var skipped: @Sendable (Int) async -> Void = { _ in }
 
-    func pull(from checkpoint: SyncPollTokens, zones: [String]) async throws -> SyncPollTokens {
+    /// Throws `.userDeletedZone` for a purge. `honorsPurge` is false on a device
+    /// with no checkpoint: that purge is older than its decision to sync.
+    func pull(
+        from checkpoint: SyncPollTokens, zones: [String], honorsPurge: Bool = true
+    ) async throws -> SyncPollTokens {
         var candidate = checkpoint
         var changed: Set<String> = []
+        // Reset only after the last page, which may still report a purge.
+        var deleted: Set<String> = []
         var resetDatabase = false
         while true {
             try Task.checkCancellation()
             do {
                 let page = try await databasePage(candidate.database)
                 try Task.checkCancellation()
-                let deleted = page.deletedZones.intersection(zones)
-                if !deleted.isEmpty { try await resetZones(deleted) }
+                if honorsPurge, !page.purgedZones.isDisjoint(with: zones) {
+                    throw CKError(.userDeletedZone)
+                }
+                deleted.formUnion(page.deletedZones.intersection(zones))
                 changed.formUnion(page.changedZones)
                 for zone in page.deletedZones { candidate.zones[zone] = nil }
                 if page.moreComing, page.token == candidate.database {
@@ -52,6 +62,7 @@ struct SyncPullDriver: Sendable {
                 resetDatabase = true
             }
         }
+        if !deleted.isEmpty { try await resetZones(deleted) }
         for zone in zones where changed.contains(zone) {
             do {
                 candidate.zones[zone] = try await pullZone(zone, since: candidate.zones[zone])

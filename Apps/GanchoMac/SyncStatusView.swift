@@ -92,6 +92,7 @@ struct SyncStatusView: View {
     static func causeText(_ cause: SyncInterruption) -> LocalizedStringKey {
         switch cause {
         case .iCloudFull: "iCloud storage is full"
+        case .iCloudDataDeleted: "iCloud data was deleted"
         case .notSignedIn: "Not signed in to iCloud"
         case .offline: "No internet connection"
         case .unknown: "Sync error"
@@ -101,6 +102,7 @@ struct SyncStatusView: View {
     static func suggestionText(_ cause: SyncInterruption) -> LocalizedStringKey {
         switch cause {
         case .iCloudFull: "Free up space in iCloud settings."
+        case .iCloudDataDeleted: "Turn sync on in Settings › Privacy to upload again."
         case .notSignedIn: "Sign in to iCloud in System Settings."
         case .offline: "Reconnect and Gancho will retry."
         case .unknown: "Gancho will retry automatically."

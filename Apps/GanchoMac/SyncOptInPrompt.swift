@@ -3,7 +3,8 @@ import GanchoKit
 import SwiftUI
 
 /// The panel's one question about iCloud sync. A Mac that never synced is asked
-/// before anything uploads; one that already did is asked whether to keep going.
+/// before anything uploads; one that already did is asked whether to keep going;
+/// one whose iCloud data was deleted is asked before it uploads again.
 struct SyncOptInPrompt: View {
     @Environment(AppModel.self) private var model
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -30,16 +31,13 @@ struct SyncOptInPrompt: View {
 
     private var card: some View {
         VStack(alignment: .leading, spacing: GanchoTokens.Spacing.md) {
-            Label(
-                alreadySyncing ? "Keep iCloud sync on?" : "Sync this Mac with iCloud?",
-                systemImage: "icloud"
-            )
-            .panelFont(.headline)
+            Label(title, systemImage: "icloud")
+                .panelFont(.headline)
             explanation
                 .panelFont(.callout)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
-            if !alreadySyncing, let pendingClips {
+            if model.syncOptIn == .notAsked, let pendingClips {
                 Text("Clips that would upload: \(pendingClips)")
                     .panelFont(.callout)
                     .accessibilityIdentifier("sync-opt-in-clip-count")
@@ -65,8 +63,21 @@ struct SyncOptInPrompt: View {
         .accessibilityIdentifier("sync-opt-in-prompt")
     }
 
+    private var title: LocalizedStringKey {
+        switch model.syncOptIn {
+        case .alreadySyncing: "Keep iCloud sync on?"
+        case .pausedAfterPurge: "iCloud data was deleted"
+        default: "Sync this Mac with iCloud?"
+        }
+    }
+
     private var explanation: Text {
-        if alreadySyncing {
+        if model.syncOptIn == .pausedAfterPurge {
+            Text(
+                // swiftlint:disable:next line_length
+                "Gancho stopped syncing. Your clips and boards are still on this Mac, and turning sync on uploads them to iCloud again."
+            )
+        } else if alreadySyncing {
             Text(
                 // swiftlint:disable:next line_length
                 "This Mac already syncs its clips and boards with your private iCloud database. You can change this later in Settings › Privacy."

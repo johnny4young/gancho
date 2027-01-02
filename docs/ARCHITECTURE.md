@@ -681,6 +681,28 @@ must finish or retain any pending identity-reset journal before using an older
 binary that does not understand it. Live account switching and multi-device
 CloudKit acceptance remain separate from deterministic local fault injection.
 
+### When the iCloud data is deleted
+
+Why a zone disappeared decides what happens. A plain deletion, an encrypted-data
+reset and `.zoneNotFound` recreate the zone and upload local history again. A
+purge, which is the person deleting Gancho's data in iCloud settings (reason
+`.purged`, a reason this version does not know, or `.userDeletedZone` on any
+fetch, save or delete), stops sync on this device and keeps every local clip.
+
+- The adapter polls before it creates an engine and queues a zone save only
+  after a poll that found no purge, so nothing recreates the zone first.
+- It stops without touching either checkpoint and reports
+  `.paused(.iCloudDataDeleted)`. A crash before the shell records the answer
+  finds the same purge on the next launch.
+- The shell stores `SyncOptIn.pausedAfterPurge`, and `SyncController` then
+  forgets the CloudKit identities and removes the checkpoints, in that order.
+  A version that does not know this answer reads it as `disabled`.
+- The app asks the sync question again. A yes starts like a first sync, where a
+  purge older than the first checkpoint is history and is ignored. A no leaves sync off until the switch is turned on.
+
+Each device decides for itself. A device on an older version still recreates the
+zone and uploads its own history, which does not turn sync on anywhere else.
+
 
 ## Intelligence tiers
 

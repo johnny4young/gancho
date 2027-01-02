@@ -92,7 +92,9 @@ exists, so nothing can be queued for upload. The app asks once where sync could
 run, and the switch stays in Settings › Privacy on the Mac and in the Privacy
 Center on iOS. Turning it off stops the engine and keeps both the local history
 and what is already in iCloud. A device that was syncing before the question
-existed keeps syncing and is asked whether to continue. The answer is stored per
+existed keeps syncing and is asked whether to continue. Deleting Gancho's data
+in iCloud settings turns sync off on each device that sees it, keeps the local
+clips, and asks again before anything uploads. The answer is stored per
 device: it does not sync and is not part of a settings export.
 
 On macOS, fresh installs default to a 30-day global retention window (existing

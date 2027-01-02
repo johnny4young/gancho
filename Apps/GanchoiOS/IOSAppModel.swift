@@ -247,6 +247,7 @@ final class IOSAppModel {
             guard let self else { return }
             let wasSyncing = self.syncStatus == .syncing
             self.syncStatus = status
+            if status == .paused(.iCloudDataDeleted) { self.setSyncOptIn(.pausedAfterPurge) }
             if case .upToDate(let at) = status { WidgetState.syncedAt = at ?? .now }
             // A finished cycle may have pulled new boards/clips from iCloud.
             // Refresh the lists so they appear without having to background and
@@ -259,8 +260,8 @@ final class IOSAppModel {
                 self.refreshSpotlight()
             }
         }
-        syncController.onIdle = { [weak self] in
-            self?.syncStatus = .idle
+        syncController.onIdle = { [weak self] status in
+            self?.syncStatus = status
             WidgetState.syncedAt = nil
         }
         // Content-free sync-trouble trail → the Privacy Center's "Recent issues"

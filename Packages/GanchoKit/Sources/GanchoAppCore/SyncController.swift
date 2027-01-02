@@ -53,11 +53,12 @@ public final class SyncController {
     /// self-capturing closure in the shell's own stored-property init).
     public var onStatus: (@MainActor (SyncStatus) async -> Void)?
 
-    /// The disable transition's raw `syncStatus = .idle`. Kept separate from
-    /// `onStatus` on purpose: both shells' disable branch assigns `.idle`
-    /// DIRECTLY, bypassing the status mapping's side effects (privacy events,
+    /// The raw `syncStatus` while no engine runs: `.idle`, or the pause a purge
+    /// left behind. Kept separate from `onStatus` on purpose: both shells assign
+    /// it DIRECTLY, bypassing the status mapping's side effects (privacy events,
     /// refresh-on-settle) — routing it through `onStatus` would change behavior.
-    public var onIdle: (@MainActor () -> Void)?
+    public var onIdle: (@MainActor (SyncStatus) -> Void)?
+    private var lastResting: SyncStatus = .idle
 
     /// Called on the main actor right before a live sync engine is constructed
     /// and started (when `SyncEnablement.shouldEnable` is true). Shells use this
@@ -95,7 +96,7 @@ public final class SyncController {
         },
         hasCloudKitEntitlement: @escaping @Sendable () -> Bool,
         onStatus: (@MainActor (SyncStatus) async -> Void)? = nil,
-        onIdle: (@MainActor () -> Void)? = nil,
+        onIdle: (@MainActor (SyncStatus) -> Void)? = nil,
         onWillEnable: (@MainActor () -> Void)? = nil,
         makeEngine: @escaping EngineFactory
     ) {
@@ -149,15 +150,17 @@ public final class SyncController {
             optIn: optIn,
             iCloudAvailable: iCloud,
             hasCloudKitEntitlement: entitled)
-        guard enable != enabled || removingState else { return }
+        let forgetsRecords = hasRecordsToForget(after: optIn)
+        let resting = restingStatus(tier: tier, optIn: optIn)
+        guard enable != enabled || removingState || forgetsRecords else {
+            if !enable, resting != lastResting { rest(resting) }
+            return
+        }
         enabled = enable
         generation += 1
         let currentGeneration = generation
 
         let previous = engine
-        let stateStore = SyncStateStore.file(at: stateStoreURL)
-        let pollStateStore = SyncStateStore.file(
-            at: SyncStateStore.pollURL(for: stateStoreURL))
         if enable {
             onWillEnable?()
             engine = makeEngine(
@@ -165,7 +168,7 @@ public final class SyncController {
                 tier,
                 iCloud,
                 entitled,
-                stateStore,
+                .file(at: stateStoreURL),
                 { [weak self] status in
                     Task { @MainActor in
                         guard let self, self.generation == currentGeneration else { return }
@@ -175,7 +178,7 @@ public final class SyncController {
                 diagnostics,
                 // The explicit pull's change tokens live beside the engine blob
                 // (same directory, `.poll` suffix), so reset(tier:optIn:) wipes both.
-                pollStateStore)
+                .file(at: SyncStateStore.pollURL(for: stateStoreURL)))
         } else {
             // Never the live adapter while sync is off: the shells keep enqueuing
             // into `engine`, and the adapter would open its transport to upload.
@@ -183,11 +186,13 @@ public final class SyncController {
         }
         let next = engine
         let prior = lifecycle
-        let stateStoreURL = stateStoreURL
-        let handoff = Task {
+        let handoff = Task { [stateStoreURL] in
             await prior?.value
             await previous.stop()
-            if removingState { Self.removeStateFiles(at: stateStoreURL) }
+            if forgetsRecords || removingState {
+                await Self.startOver(
+                    forgetting: forgetsRecords ? store : nil, stateURL: stateStoreURL)
+            }
         }
         lifecycle = handoff
         if enable {
@@ -197,8 +202,38 @@ public final class SyncController {
                 try? await next.start()
             }
         } else {
-            onIdle?()
+            rest(resting)
         }
+    }
+
+    private func rest(_ status: SyncStatus) {
+        lastResting = status
+        onIdle?(status)
+    }
+
+    private func restingStatus(tier: UserTier, optIn: SyncOptIn) -> SyncStatus {
+        optIn == .pausedAfterPurge && canSync(tier: tier) ? .paused(.iCloudDataDeleted) : .idle
+    }
+
+    /// After a purge the records are gone from iCloud, so the next engine starts
+    /// from nothing. A leftover checkpoint means an earlier cleanup did not finish.
+    private func hasRecordsToForget(after optIn: SyncOptIn) -> Bool {
+        optIn == .pausedAfterPurge
+            && (enabled
+                || [stateStoreURL, SyncStateStore.pollURL(for: stateStoreURL)]
+                    .contains { FileManager.default.fileExists(atPath: $0.path) })
+    }
+
+    /// Forgets the records before their checkpoint: cut short in between, turning
+    /// sync on finds the purge again instead of leaving clips out of iCloud.
+    nonisolated private static func startOver(
+        forgetting store: (any SyncLocalStore)?, stateURL: URL
+    ) async {
+        do {
+            try await store?.forgetAllSyncFields()
+            try await store?.forgetAllBoardSyncFields()
+        } catch { return }
+        removeStateFiles(at: stateURL)
     }
 
     nonisolated private static func removeStateFiles(at url: URL) {

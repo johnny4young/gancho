@@ -7,9 +7,8 @@ import Testing
 
 /// Drives the sync enablement state machine deterministically, with a fake
 /// engine injected through the controller's `makeEngine` seam so no test ever
-/// touches CloudKit. The controller only ever hands the store to `makeEngine`
-/// (it never calls a store method itself), so the fake store is a trivial
-/// conformer; the real behavior under test is the enable/disable transitions,
+/// touches CloudKit. The controller calls the store only to forget its records
+/// after a purge, so the fake store is a near-trivial conformer; the real behavior under test is the enable/disable transitions,
 /// the engine swap, the raw idle assignment, and the status routing.
 @Suite("Sync controller — engine lifecycle")
 @MainActor
@@ -107,7 +106,7 @@ struct SyncControllerTests {
             stateStoreURL: Self.tempURL(),
             iCloudAvailable: { true },
             hasCloudKitEntitlement: { true },
-            onIdle: { idleFired = true },
+            onIdle: { _ in idleFired = true },
             makeEngine: { _, _, _, _, _, _, _, _ in fake })
 
         controller.configure(tier: .pro, optIn: .enabled)
@@ -131,7 +130,7 @@ struct SyncControllerTests {
             stateStoreURL: Self.tempURL(),
             iCloudAvailable: { true },
             hasCloudKitEntitlement: { true },
-            onIdle: { idleCount += 1 },
+            onIdle: { _ in idleCount += 1 },
             makeEngine: { _, _, _, _, _, _, _, _ in fake })
 
         controller.configure(tier: .pro, optIn: .enabled)  // arm
@@ -333,6 +332,82 @@ struct SyncControllerTests {
         await live.settle()
     }
 
+    @Test("A purge turns sync off, forgets the records, and a new yes starts from nothing")
+    func purgeStartsOverOnlyWhenAsked() async {
+        let url = Self.tempURL()
+        let events = EventLog()
+        let forgotten = Mutex(0)
+        var built = 0
+        var resting: [SyncStatus] = []
+        let controller = SyncController(
+            store: FakeSyncLocalStore(onForget: {
+                #expect(FileManager.default.fileExists(atPath: url.path))
+                forgotten.withLock { $0 += 1 }
+            }),
+            stateStoreURL: url,
+            iCloudAvailable: { true },
+            hasCloudKitEntitlement: { true },
+            onIdle: { resting.append($0) },
+            makeEngine: { _, _, _, _, _, _, _, _ in
+                built += 1
+                return OrderedFakeEngine(name: "engine\(built)", stateURL: url, events: events)
+            })
+        controller.configure(tier: .pro, optIn: .enabled)
+        await Self.until { await events.entries.count == 1 }
+
+        controller.configure(tier: .pro, optIn: .pausedAfterPurge)
+        await controller.settle()
+        #expect(controller.engine is NoopSyncEngine)
+        #expect(resting == [.paused(.iCloudDataDeleted)])
+        #expect(forgotten.withLock { $0 } == 2, "clips and boards")
+        #expect(!FileManager.default.fileExists(atPath: url.path))
+
+        controller.configure(tier: .free, optIn: .pausedAfterPurge)
+        #expect(resting.last == .idle, "Free has no sync to turn on")
+
+        controller.configure(tier: .pro, optIn: .enabled)
+        await Self.until { await events.entries.count == 3 }
+        #expect(
+            await events.entries == [
+                "engine1 start (state: false)", "engine1 stop", "engine2 start (state: false)"
+            ])
+        #expect(forgotten.withLock { $0 } == 2)
+    }
+
+    @Test("A cleanup cut short after a purge keeps the checkpoint and runs again next launch")
+    func purgeCleanupIsRetried() async throws {
+        struct Failure: Error {}
+        let url = Self.tempURL()
+        defer { try? FileManager.default.removeItem(at: url) }
+        try Data("token".utf8).write(to: url)
+        let fails = Mutex(true)
+        var resting: [SyncStatus] = []
+        func launch() async {
+            let controller = SyncController(
+                store: FakeSyncLocalStore(onForget: {
+                    if fails.withLock({ $0 }) { throw Failure() }
+                }),
+                stateStoreURL: url,
+                iCloudAvailable: { true },
+                hasCloudKitEntitlement: { true },
+                onIdle: { resting.append($0) },
+                makeEngine: { _, _, _, _, _, _, _, _ in
+                    Issue.record("nothing may upload before a new yes")
+                    return FakeSyncEngine()
+                })
+            controller.configure(tier: .pro, optIn: .pausedAfterPurge)
+            await controller.settle()
+        }
+
+        await launch()
+        #expect(FileManager.default.fileExists(atPath: url.path))
+        fails.withLock { $0 = false }
+        await launch()
+        #expect(!FileManager.default.fileExists(atPath: url.path))
+        await launch()
+        #expect(resting == Array(repeating: .paused(.iCloudDataDeleted), count: 3))
+    }
+
     /// A unique, unused temp path for the injected state store.
     private static func tempURL() -> URL {
         FileManager.default.temporaryDirectory
@@ -364,9 +439,9 @@ private actor FakeSyncEngine: SyncEngine {
     func enqueueBoardDeletion(ids: [UUID]) async {}
 }
 
-/// Minimal conformer — the controller only forwards it to `makeEngine`, so no
-/// method here is ever called; they exist solely to satisfy the protocol.
+/// Minimal conformer: only the two `forgetAll` calls do anything.
 private struct FakeSyncLocalStore: SyncLocalStore {
+    var onForget: @Sendable () throws -> Void = {}
     func pendingUploads() async throws -> [(item: ClipItem, content: ClipContent?)] { [] }
     func pendingUploadCount() async throws -> Int { 0 }
     func pendingUploadIDs() async throws -> [UUID] { [] }
@@ -380,7 +455,7 @@ private struct FakeSyncLocalStore: SyncLocalStore {
     ) async throws -> Bool { true }
     func applyRemoteDeletion(recordID: String) async throws {}
     func clearTombstone(recordID: String) async throws {}
-    func forgetAllSyncFields() async throws {}
+    func forgetAllSyncFields() async throws { try onForget() }
     func boardIDs(forClip clipID: UUID) async throws -> Set<UUID> { [] }
     func setBoardMembership(clipID: UUID, boardIDs: Set<UUID>) async throws {}
     func pendingBoardUploads() async throws -> [Pinboard] { [] }
@@ -388,7 +463,7 @@ private struct FakeSyncLocalStore: SyncLocalStore {
     func markBoardUploaded(id: UUID, systemFields: Data, uploaded: Pinboard?) async throws {}
     func boardSystemFields(for id: UUID) async throws -> Data? { nil }
     func applyRemoteBoardUpsert(_ board: Pinboard, systemFields: Data) async throws {}
-    func forgetAllBoardSyncFields() async throws {}
+    func forgetAllBoardSyncFields() async throws { try onForget() }
     func pendingBoardDeletionRecordIDs() async throws -> [String] { [] }
     func applyRemoteBoardDeletion(recordID: String) async throws {}
     func clearBoardTombstone(recordID: String) async throws {}

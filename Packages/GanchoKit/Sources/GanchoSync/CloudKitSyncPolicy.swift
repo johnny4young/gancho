@@ -12,18 +12,34 @@ enum CloudKitSyncPolicy {
         case deferToEngine
     }
 
+    /// The person deleted Gancho's data in iCloud settings, so nothing may be
+    /// uploaded again until they ask. An unknown future reason counts too:
+    /// stopping costs a tap, while an upload can't be taken back.
+    static func isPurge(_ reason: CKDatabase.DatabaseChange.Deletion.Reason) -> Bool {
+        switch reason {
+        case .deleted, .encryptedDataReset: return false
+        case .purged: return true
+        @unknown default: return true
+        }
+    }
+
+    static func isPurge(_ error: any Error) -> Bool {
+        guard let error = error as? CKError else { return false }
+        return error.code == .userDeletedZone
+            || error.partialErrorsByItemID?.values.contains { isPurge($0) } == true
+    }
+
     static func isMissingZone(_ error: Error) -> Bool {
         guard let ckError = error as? CKError else { return false }
         switch ckError.code {
-        case .zoneNotFound, .userDeletedZone:
+        case .zoneNotFound:
             return true
         case .partialFailure:
             guard let partial = ckError.partialErrorsByItemID?.values, !partial.isEmpty else {
                 return false
             }
             return partial.allSatisfy { error in
-                guard let child = error as? CKError else { return false }
-                return child.code == .zoneNotFound || child.code == .userDeletedZone
+                (error as? CKError)?.code == .zoneNotFound
             }
         default:
             return false
@@ -49,7 +65,7 @@ enum CloudKitSyncPolicy {
     static func failedSaveRecovery(for code: CKError.Code) -> FailedSaveRecovery {
         switch code {
         case .serverRecordChanged: return .resolveConflict
-        case .zoneNotFound, .userDeletedZone: return .recreateZone
+        case .zoneNotFound: return .recreateZone
         case .quotaExceeded: return .pauseForQuota
         default: return .deferToEngine
         }

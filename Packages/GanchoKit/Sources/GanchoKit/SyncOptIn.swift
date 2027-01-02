@@ -11,13 +11,19 @@ public enum SyncOptIn: String, Sendable, Equatable, CaseIterable {
     case alreadySyncing
     case enabled
     case disabled
+    /// Off because Gancho's data was deleted in iCloud settings. This device is
+    /// asked again before it uploads anything.
+    case pausedAfterPurge
 
     public static let storageKey = "icloud-sync-opt-in"
+    private static let purgeKey = "icloud-sync-stopped-by-purge"
 
     public var allowsSync: Bool { self == .enabled || self == .alreadySyncing }
 
     /// Whether the app still owes this device the question.
-    public var needsAnswer: Bool { self == .notAsked || self == .alreadySyncing }
+    public var needsAnswer: Bool {
+        self == .notAsked || self == .alreadySyncing || self == .pausedAfterPurge
+    }
 
     /// `syncStateURL` is where the engine keeps its checkpoint: a file there
     /// means this device synced before the question existed.
@@ -25,7 +31,8 @@ public enum SyncOptIn: String, Sendable, Equatable, CaseIterable {
         if let rawValue = defaults.string(forKey: storageKey),
             let stored = Self(rawValue: rawValue)
         {
-            return stored
+            return stored == .disabled && defaults.bool(forKey: purgeKey)
+                ? .pausedAfterPurge : stored
         }
         let hasSynced = [syncStateURL, SyncStateStore.pollURL(for: syncStateURL)]
             .contains { FileManager.default.fileExists(atPath: $0.path) }
@@ -35,7 +42,11 @@ public enum SyncOptIn: String, Sendable, Equatable, CaseIterable {
         return .alreadySyncing
     }
 
+    /// A purge is stored as `disabled` plus its reason: an older version would
+    /// read an unknown value as a device that is still syncing.
     public func save(to defaults: UserDefaults) {
-        defaults.set(rawValue, forKey: Self.storageKey)
+        let purged = self == .pausedAfterPurge
+        defaults.set((purged ? .disabled : self).rawValue, forKey: Self.storageKey)
+        defaults.set(purged, forKey: Self.purgeKey)
     }
 }
