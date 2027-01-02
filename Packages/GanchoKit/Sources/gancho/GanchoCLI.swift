@@ -482,8 +482,8 @@ struct GanchoCLI {
 extension GanchoCLI {
     /// The only multi-line output the CLI produces on purpose, so it goes out
     /// as bytes rather than through ``printRow(_:)`` — flattening it would
-    /// collapse the whole help screen onto one line. It is a fixed literal
-    /// with nothing interpolated, so there is nothing here to sanitize.
+    /// collapse the whole help screen onto one line. Only fixed client names are
+    /// interpolated, so there is nothing here to sanitize.
     static func printUsage() { printData(Data(usage.utf8)) }
 
     /// Also the source of the shell completions: ``CLICompletions`` reads every
@@ -508,7 +508,7 @@ extension GanchoCLI {
           gancho grant --client <name> --board <board-id> [--scope metadata|boards|all]
                        [--write] [--time last-hour|last-day|last-week|last-month|all-time]
                        [--expires-hours N]
-          gancho connect --client claude-desktop|claude-code|cursor|windsurf
+          gancho connect --client \(MCPClientKind.choices)
                          --board <board-id> [--scope metadata|boards|all] [--write]
                          [--time last-hour|last-day|last-week|last-month|all-time]
                          [--expires-hours N] [--print | --config <path>]

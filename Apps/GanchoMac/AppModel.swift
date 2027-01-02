@@ -2135,11 +2135,28 @@ final class AppModel {
         _ connection: MCPClientConnection
     ) throws -> MCPClientConnection.Result {
         let result = try connection.connect(
-            configURL: connection.client.configURL(), command: Self.bundledCLI.path,
+            configURL: mcpClientConfigURL(for: connection.client),
+            command: Self.bundledCLI.path,
             storeDirectory: mcpConfigDirectory)
         mcpConfig = result.config
         removeUnservedReviewedImages()
         return result
+    }
+
+    /// The client's config file. UI tests pass a folder to use as the home, so
+    /// they never touch the real one.
+    func mcpClientConfigURL(for client: MCPClientKind) -> URL? {
+        #if DEBUG
+            let arguments = CommandLine.arguments
+            if let index = arguments.firstIndex(of: "-mcp-client-home"),
+                arguments.indices.contains(index + 1)
+            {
+                return client.configURL(
+                    homeDirectory: URL(fileURLWithPath: arguments[index + 1], isDirectory: true),
+                    environment: [:])
+            }
+        #endif
+        return client.configURL()
     }
 
     /// What ``connectMCPClient(_:)`` would add, with a placeholder for the grant.

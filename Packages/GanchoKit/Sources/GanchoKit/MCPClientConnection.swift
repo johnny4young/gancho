@@ -47,11 +47,11 @@ public struct MCPClientConnection: Sendable {
         configURL: URL?, command: String, storeDirectory: URL, now: Date,
         restore: (Data?, URL) throws -> Void
     ) throws -> Result {
-        let existing = try configURL.flatMap(MCPClientConfigFile.read)
-        let currentID = try MCPClientConfigFile.grantID(in: existing)
+        var existing: Data?
         var grant = newGrant(at: now)
         var turnedServerOn = false
         var backup: URL?
+        var olderBackups: [URL] = []
         var wroteFile = false
         func entry() -> MCPClientEntry {
             MCPClientEntry(
@@ -62,6 +62,8 @@ public struct MCPClientConnection: Sendable {
             // The client's file is written before the policy is saved, so a
             // failed write leaves no grant behind.
             let config = try MCPServerConfig.update(in: storeDirectory) { config in
+                existing = try configURL.flatMap(MCPClientConfigFile.read)
+                let currentID = try MCPClientConfigFile.grantID(in: existing)
                 turnedServerOn = !config.isEnabled
                 config.isEnabled = true
                 let current = config.grants.firstIndex {
@@ -78,9 +80,14 @@ public struct MCPClientConnection: Sendable {
                     config.grants.append(grant)
                 }
                 if let configURL {
-                    backup = try MCPClientConfigFile.write(entry(), to: configURL, now: now)
+                    olderBackups = MCPClientConfigFile.backups(of: configURL)
+                    backup = try MCPClientConfigFile.write(
+                        entry(), client: client, replacing: existing, to: configURL, now: now)
                     wroteFile = true
                 }
+            }
+            if let configURL {
+                MCPClientConfigFile.pruneBackups(olderBackups, of: configURL, keeping: backup)
             }
             return Result(
                 config: config, grant: grant, entry: entry(), backup: backup,

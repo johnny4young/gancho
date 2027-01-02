@@ -18349,6 +18349,38 @@
         }
       }
     },
+    "Previous file saved as %@. It may contain credentials from other MCP servers.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Previous file saved as %@. It may contain credentials from other MCP servers."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Archivo anterior guardado como %@. Puede contener credenciales de otros servidores MCP."
+          }
+        }
+      }
+    },
+    "This replaces Gancho's settings in Codex. To keep them, change only --grant in config.toml.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This replaces Gancho's settings in Codex. To keep them, change only --grant in config.toml."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esto reemplaza los ajustes de Gancho en Codex. Para conservarlos, cambia solo --grant en config.toml."
+          }
+        }
+      }
+    },
     "Filter clips (⌘F)": {
       "localizations": {
         "en": {
