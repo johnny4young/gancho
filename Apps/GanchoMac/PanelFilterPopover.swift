@@ -39,7 +39,6 @@ struct PanelFilterPopover: View {
     }
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: GanchoTokens.Radius.lg, style: .continuous)
         let rows = entries
         VStack(alignment: .leading, spacing: 0) {
             modeSection
@@ -49,15 +48,7 @@ struct PanelFilterPopover: View {
             footer
         }
         .frame(width: 284 * max(1, min(typeScale, 1.15)))
-        .background(GanchoTokens.Palette.surface(.panel), in: shape)
-        .overlay {
-            shape.strokeBorder(
-                GanchoTokens.Palette.hairline2, lineWidth: GanchoTokens.Stroke.hairline
-            )
-            .allowsHitTesting(false)
-        }
-        .clipShape(shape)
-        .ganchoElevation(.overlay, cornerRadius: GanchoTokens.Radius.lg)
+        .ganchoOverlayCard()
         .focusable()
         .focusEffectDisabled()
         .focused($popoverFocused)

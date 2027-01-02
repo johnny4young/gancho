@@ -37,6 +37,11 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **One right-click menu, one overlay look** (macOS): the panel and the Library now
+  list a clip's actions in the same order with the same icons, and boards, saved
+  filters and paste-stack rows follow suit. The board picker, the shortcuts card,
+  the filter popover, the action panel, the search suggestions and the sync prompt
+  share one card, edge and shadow; icon-only buttons tint on hover.
 - **Search finds text inside a word** (macOS, iOS, `gancho` CLI, MCP): in Fuzzy,
   `state` now also finds `useState`, and `渋谷` finds an address that contains it.
   These clips come after the ones Gancho already found (the Library still sorts by
@@ -84,6 +89,9 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A double-click that closes an overlay no longer pastes** (macOS): double-clicking
+  outside the board picker, the shortcuts card or the filter popover closes it and
+  leaves the clip underneath alone.
 - **Keys behind the shortcuts card** (macOS): with `⌘/` opened from the peek,
   Return pasted the clip behind the card and Delete removed it. The card now has
   the keyboard until it closes, and then search gets it.

@@ -38,14 +38,8 @@ struct PanelBoardPicker: View {
     }
 
     var body: some View {
-        ZStack {
-            Color.black.opacity(0.18)
-                .contentShape(Rectangle())
-                .onTapGesture { onClose() }
-            card
-        }
-        .transition(.opacity)
-        .task(id: items.map(\.id)) { await refreshMembership(resetting: true) }
+        PanelModalLayer(backdrop: .dim, onDismiss: onClose) { card }
+            .task(id: items.map(\.id)) { await refreshMembership(resetting: true) }
     }
 
     private var card: some View {
@@ -116,7 +110,7 @@ struct PanelBoardPicker: View {
         }
         .padding(GanchoTokens.Spacing.md)
         .frame(width: 320)
-        .ganchoSurface(radius: GanchoTokens.Radius.lg)
+        .ganchoOverlayCard()
         .task {
             await Task.yield()
             guard !Task.isCancelled else { return }

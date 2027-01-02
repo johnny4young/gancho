@@ -311,6 +311,9 @@ struct PanelView: View {
                     showFilterPopover = false
                 }
             }
+            .onChange(of: overlayIsShown, initial: true) { _, shown in
+                model.panel.overlayIsShown = shown
+            }
             .onChange(of: focus) { _, newFocus in
                 guard newFocus != .search else { return }
                 search.endNewestFollow()
@@ -826,6 +829,12 @@ struct PanelView: View {
     private var historyIsEmpty: Bool { scopeCounts.total == 0 && search.filtered.isEmpty }
 
     private var isNarrowed: Bool { !ClipListShape.isBlank(search.query) || search.hasActiveFilter }
+
+    /// A card covers the list, so a click lands on it or on its backdrop. Actions
+    /// covers only the peek.
+    private var overlayIsShown: Bool {
+        showShortcuts || showFilterPopover || showBoardPicker || model.isSyncOptInPromptPresented
+    }
 
     /// A card over the list owns the keyboard, even while the search field still has it.
     private var blocksListKeys: Bool {
@@ -1472,21 +1481,17 @@ struct PanelView: View {
             .boardDropTarget(board, ring: railShape)
         }
         .contextMenu {
-            if !board.isSystem {
-                Button("Customize board…") {
-                    // Context-menu views can outlive an async model refresh.
-                    // Resolve the latest value by id so a second edit starts
-                    // from the durable metadata, not the old menu's snapshot.
-                    let current = model.boards.first { $0.id == board.id } ?? board
-                    presentedSheet = .boardAppearance(current)
-                }
-                Button("Rename board…") {
-                    boardNameField = board.name
-                    boardSheet = .rename(board)
-                }
-                Button("Delete board", role: .destructive) {
-                    boardPendingDeletion = board
-                }
+            BoardContextMenu(board: board) {
+                // Context-menu views can outlive an async model refresh.
+                // Resolve the latest value by id so a second edit starts
+                // from the durable metadata, not the old menu's snapshot.
+                let current = model.boards.first { $0.id == board.id } ?? board
+                presentedSheet = .boardAppearance(current)
+            } rename: {
+                boardNameField = board.name
+                boardSheet = .rename(board)
+            } delete: {
+                boardPendingDeletion = board
             }
         }
     }
@@ -1620,7 +1625,7 @@ struct PanelView: View {
                 item,
                 selectedItems: search.selectedItems,
                 select: { toggling in select(item, toggling: toggling) },
-                doubleClick: { model.paste(item) }
+                doubleClick: { doubleClick(item) }
             )
             // Load this image's thumbnail once it scrolls into view (LazyVStack
             // builds only visible rows — the view-level virtual scrolling).
@@ -1638,7 +1643,7 @@ struct PanelView: View {
                     if let event = NSApp.currentEvent, event.type == .leftMouseUp,
                         event.clickCount == 2
                     {
-                        model.paste(item)
+                        doubleClick(item)
                     } else {
                         select(item, toggling: NSEvent.modifierFlags.contains(.command))
                     }
@@ -1693,7 +1698,6 @@ struct PanelView: View {
                 showBoardPicker = false
                 focus = boardPickerReturnFocus
             }
-            .transition(.opacity)
         }
     }
 
@@ -1740,25 +1744,22 @@ struct PanelView: View {
 
     @ViewBuilder private var filterPopoverOverlay: some View {
         if showFilterPopover {
-            ZStack(alignment: .topTrailing) {
-                Color.black.opacity(colorScheme == .dark ? 0.18 : 0.06)
-                    .contentShape(.rect)
-                    .onTapGesture { closeFilterPopover() }
-                    .accessibilityHidden(true)
-                PanelFilterPopover(
-                    search: search,
-                    scopeCounts: scopeCounts,
-                    showsMeaning: meaningAvailable,
-                    canSaveFilter: model.fullStore != nil,
-                    onSaveFilter: {
-                        presentedSheet = .savedFilter(search.savedRule(named: ""))
-                    },
-                    onClose: { closeFilterPopover() }
-                )
-                .padding(.top, 92 * railScale)
-                .padding(.trailing, GanchoTokens.Spacing.sm)
-            }
-            .transition(.opacity)
+            PanelModalLayer(
+                backdrop: .soft, alignment: .topTrailing, onDismiss: { closeFilterPopover() },
+                card: {
+                    PanelFilterPopover(
+                        search: search,
+                        scopeCounts: scopeCounts,
+                        showsMeaning: meaningAvailable,
+                        canSaveFilter: model.fullStore != nil,
+                        onSaveFilter: {
+                            presentedSheet = .savedFilter(search.savedRule(named: ""))
+                        },
+                        onClose: { closeFilterPopover() }
+                    )
+                    .padding(.top, 92 * railScale)
+                    .padding(.trailing, GanchoTokens.Spacing.sm)
+                })
         }
     }
 
@@ -1951,7 +1952,7 @@ struct PanelView: View {
     @ViewBuilder
     private func quickOpenContextMenuItems(for item: ClipItem) -> some View {
         if ClipQuickOpenTarget.canOfferOpenURL(item: item, previewsHidden: model.previewsHidden) {
-            Button("Open in browser") {
+            Button("Open in browser", systemImage: "globe") {
                 model.openInBrowser(item, dismissesMainPanel: true)
             }
             .keyboardShortcut("o", modifiers: [.command, .shift])
@@ -1960,7 +1961,7 @@ struct PanelView: View {
         if ClipQuickOpenTarget.canOfferRevealInFinder(
             item: item, previewsHidden: model.previewsHidden)
         {
-            Button("Reveal in Finder") {
+            Button("Reveal in Finder", systemImage: "folder") {
                 model.revealInFinder(item, dismissesMainPanel: true)
             }
             .keyboardShortcut("r", modifiers: [.command, .shift])
@@ -1968,20 +1969,11 @@ struct PanelView: View {
         }
     }
 
-    /// A row's context menu: quick-open, context, pin and board assignment, and the rest.
-    @ViewBuilder
+    /// A row's context menu: the shared clip menu, led by quick-open and context.
     private func contextMenu(for item: ClipItem) -> some View {
-        quickOpenContextMenuItems(for: item)
-        if !search.isShowingContext {
-            Button("Show context") {
-                if let index = search.visibleIndex(of: item.id) { select(index) }
-                showContext()
-            }
-            .keyboardShortcut("j", modifiers: .command)
-            .accessibilityIdentifier("row-show-context")
-        }
-        if model.canCopyImageText(item) {
-            Button("Copy text from image") {
+        ClipContextMenu(
+            clip: item, model: model, boards: model.boards, deleteIdentifier: "row-delete",
+            copyImageText: {
                 // Land the result in the peek when this row can be selected;
                 // otherwise fall back to the detached toast flow — never silence.
                 if let index = search.filtered.firstIndex(where: { $0.id == item.id }) {
@@ -1990,49 +1982,25 @@ struct PanelView: View {
                 let surface: AppModel.ManualOCRSurface =
                     search.selectedItem?.id == item.id ? .peek : .detached
                 model.copyImageText(item, surface: surface)
-            }
-            .accessibilityIdentifier("image-copy-text")
-        }
-        Button(item.isPinned ? "Unpin" : "Pin") {
-            model.togglePin(item)
-        }
-        Button("Save as snippet") {
-            model.promoteToSnippet(item)
-        }
-        Button("Add to paste stack") {
-            model.pushToStack(item)
-        }
-        Menu("Paste as") {
-            ForEach(PasteTransform.allCases, id: \.self) { transform in
-                Button(LocalizedStringKey(transform.title)) {
-                    model.paste(item, transform: transform)
-                }
-            }
-        }
-        Menu("Add to board") {
-            ForEach(model.boards) { board in
-                Button {
-                    model.assign(item, toBoard: board)
-                } label: {
-                    board.displayTitle
-                }
-            }
-            Divider()
-            Button("New board…") {
+            },
+            paste: { model.paste(item, transform: $0) },
+            newBoard: {
                 boardNameField = ""
                 boardSheet = .newForClip(item)
-            }
-            Button("Remove from board") { model.removeFromAllBoards(item) }
-        }
-        if item.isSensitive, item.kind != .image, model.secretRevealAllowed {
-            Button("Not a secret") { model.beginNotSecretFlow(item) }
-        } else if model.canMarkSecret(item) {
-            Button("Mark as secret") { model.markSecret(item) }
-        }
-        Divider()
-        Button("Delete", role: .destructive) {
-            model.delete(item)
-        }
+            },
+            removeFromBoard: { model.removeFromAllBoards(item) },
+            offersStack: true, offersSecrecy: true,
+            primary: {
+                quickOpenContextMenuItems(for: item)
+                if !search.isShowingContext {
+                    Button("Show context", systemImage: "clock") {
+                        if let index = search.visibleIndex(of: item.id) { select(index) }
+                        showContext()
+                    }
+                    .keyboardShortcut("j", modifiers: .command)
+                    .accessibilityIdentifier("row-show-context")
+                }
+            })
     }
 
     /// The peek beside the list, for the row under the cursor.
@@ -2238,6 +2206,15 @@ struct PanelView: View {
             } else {
                 model.paste(target.item, asPlainText: plain)
             }
+        }
+    }
+
+    /// Pastes the row, unless the pair of clicks began on an overlay above it.
+    private func doubleClick(_ item: ClipItem) {
+        if model.panel.clicksBeganOnOverlay {
+            select(item, toggling: false)
+        } else {
+            model.paste(item)
         }
     }
 

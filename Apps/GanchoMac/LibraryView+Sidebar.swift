@@ -79,18 +79,13 @@ extension LibraryView {
             )
             .accessibilityIdentifier("library-board-\(board.id.uuidString)")
             .contextMenu {
-                if !board.isSystem {
-                    Button("Customize board…") {
-                        boardAppearanceTarget =
-                            boards.first { $0.id == board.id } ?? board
-                    }
-                    Button("Rename board…") {
-                        boardNameField = board.name
-                        boardSheet = .rename(board)
-                    }
-                    Button("Delete board", role: .destructive) {
-                        boardPendingDeletion = board
-                    }
+                BoardContextMenu(board: board) {
+                    boardAppearanceTarget = boards.first { $0.id == board.id } ?? board
+                } rename: {
+                    boardNameField = board.name
+                    boardSheet = .rename(board)
+                } delete: {
+                    boardPendingDeletion = board
                 }
             }
         }
@@ -107,15 +102,19 @@ extension LibraryView {
             selectable(savedFilterRow(rule), .savedFilter(rule.id))
                 .accessibilityIdentifier("saved-filter-row")
                 .contextMenu {
-                    Button("Edit filter…") { filterDraft = rule }
-                    Button("Delete filter", role: .destructive) {
-                        Task {
-                            await model.savedFilters.delete(rule.id)
-                            if selection == .savedFilter(rule.id) {
-                                selection = .allClips
+                    Group {
+                        Button("Edit filter…", systemImage: "pencil") { filterDraft = rule }
+                        Divider()
+                        Button("Delete filter", systemImage: "trash", role: .destructive) {
+                            Task {
+                                await model.savedFilters.delete(rule.id)
+                                if selection == .savedFilter(rule.id) {
+                                    selection = .allClips
+                                }
                             }
                         }
                     }
+                    .contextMenuIcons()
                 }
         }
         if model.savedFilters.failed {
