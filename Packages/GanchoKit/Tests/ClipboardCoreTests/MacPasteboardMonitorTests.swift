@@ -15,8 +15,6 @@
         private var payload: PasteboardCapture.Payload?
         private(set) var readCalls = 0
         private(set) var readSawMainThread: Bool?
-        /// Simulates the pasteboard-privacy "Ask" stall.
-        var readDelay: TimeInterval = 0
         /// When set, `currentTypes()` returns this from the SECOND call on —
         /// simulates a fast A→B swap landing between the poll-time veto and
         /// the detached read's re-check (the TOCTOU window).
@@ -24,7 +22,8 @@
         private var typeCalls = 0
         /// A copy that lands while the payload read is in flight.
         var writeDuringRead: (payload: PasteboardCapture.Payload, types: Set<String>)?
-        /// Holds the payload read until signalled, so a test can act mid-read.
+        /// Holds the payload read until signalled, like an "Ask" stall. The wait is
+        /// bounded so a read moved onto the main thread fails instead of hanging.
         var readGate: DispatchSemaphore?
 
         func currentChangeCount() -> Int {
@@ -40,13 +39,12 @@
         }
 
         func readPayload() -> PasteboardCapture.Payload? {
-            let (delay, gate) = lock.withLock {
+            let gate = lock.withLock {
                 readCalls += 1
                 readSawMainThread = Thread.isMainThread
-                return (readDelay, readGate)
+                return readGate
             }
-            gate?.wait()
-            if delay > 0 { Thread.sleep(forTimeInterval: delay) }
+            _ = gate?.wait(timeout: .now() + 10)
             let landed = lock.withLock {
                 defer { writeDuringRead = nil }
                 return writeDuringRead
@@ -118,6 +116,15 @@
         for _ in 0..<attempts where captures().count < count {
             try? await Task.sleep(for: .milliseconds(10))
         }
+    }
+
+    /// Waits until the detached read has reached the fake.
+    @MainActor
+    private func waitForRead(_ pasteboard: FakePasteboard) async {
+        for _ in 0..<500 where pasteboard.readCalls == 0 {
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(pasteboard.readCalls == 1, "the read must be in flight")
     }
 
     @Suite("MacPasteboardMonitor — capture pipeline")
@@ -299,10 +306,7 @@
             monitor.pollOnce()
             // pollOnce returns before the gated off-main read completes.
             #expect(captures.isEmpty)
-            for _ in 0..<500 where pasteboard.readCalls == 0 {
-                try? await Task.sleep(for: .milliseconds(5))
-            }
-            #expect(pasteboard.readCalls == 1)
+            await waitForRead(pasteboard)
 
             gate.signal()
             await monitor.drainPendingRead()
@@ -321,10 +325,7 @@
 
             pasteboard.write(.text("first"), types: ["public.utf8-plain-text"])
             monitor.pollOnce()
-            for _ in 0..<500 where pasteboard.readCalls == 0 {
-                try? await Task.sleep(for: .milliseconds(5))
-            }
-            #expect(pasteboard.readCalls == 1)
+            await waitForRead(pasteboard)
 
             // Queue a newer copy while read #1 is still blocked on the gate.
             pasteboard.write(.text("second"), types: ["public.utf8-plain-text"])
@@ -350,10 +351,7 @@
 
             pasteboard.write(.text("copied as the pause starts"), types: ["public.utf8-plain-text"])
             monitor.pollOnce()
-            for _ in 0..<500 where pasteboard.readCalls == 0 {
-                try? await Task.sleep(for: .milliseconds(10))
-            }
-            #expect(pasteboard.readCalls == 1, "the read must be in flight")
+            await waitForRead(pasteboard)
 
             pause.engage(on: monitor)
             gate.signal()

@@ -322,17 +322,19 @@
         func restorePreviousDoesNotOverwriteConcurrentCopy() async {
             let writer = SpyWriter()
             writer.current = "what was there before"
-            let poster = SpyPoster()
+            var slept: [Duration] = []
             let service = makeService(
-                writer: writer, poster: poster, trusted: true,
-                sleep: { _ in
+                writer: writer, poster: SpyPoster(), trusted: true,
+                sleep: {
+                    slept.append($0)
                     writer.simulateExternalCopy()
                 })
 
             service.paste(.text("new content"), restorePrevious: true)
-            await Task.yield()
-            await Task.yield()
+            // The restore runs in the same main-actor turn as the injected sleep.
+            for _ in 0..<1_000 where slept.isEmpty { await Task.yield() }
 
+            #expect(slept == [PasteBackService.readingTime])
             #expect(writer.writes.map(\.content) == [.text("new content")])
         }
 

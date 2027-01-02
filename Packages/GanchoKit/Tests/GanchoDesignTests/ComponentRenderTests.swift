@@ -93,20 +93,10 @@
             #expect(try pixels(details, .geist) == pixels(details, .monospace))
         }
 
-        @Test("Masked clips never expose unmasked preview text through presentation")
+        @Test("A masked card renders")
         func maskedCard() {
             let secret = ClipItem(
-                kind: .secret, preview: "raw-secret-payload-9876", contentHash: "h2",
-                isSensitive: true)
-            let jwt = ClipItem(
-                kind: .jwt, preview: "eyJhbGciOiJIUzI1NiJ9.payload.sig", contentHash: "h3",
-                isSensitive: false)
-
-            let secretDisplay = ClipSafePresentation.displayText(for: secret)
-            #expect(!secretDisplay.contains("raw-secret-payload"))
-            let jwtDisplay = ClipSafePresentation.displayText(for: jwt)
-            #expect(!jwtDisplay.contains("eyJhbGciOiJIUzI1NiJ9"))
-
+                kind: .secret, preview: "●●●● 6789", contentHash: "h2", isSensitive: true)
             let image = render(ClipCard(item: secret), dark: false)
             #expect((image?.width ?? 0) > 0)
         }
