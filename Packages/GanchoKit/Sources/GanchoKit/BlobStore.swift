@@ -23,6 +23,11 @@ public struct BlobStore: Sendable {
     /// re-scan every file. New writes always seal, so nothing plaintext reappears.
     static let migrationMarker = ".blobs-encrypted"
 
+    /// Sentinel written once existing blob directories and files have been
+    /// tightened to `0700`/`0600`. Kept separate from `.blobs-encrypted` so
+    /// already-encrypted installs still run the one-time permission sweep.
+    static let permissionsMarker = ".permissions-hardened"
+
     private var thumbnailDirectory: URL {
         directory.appendingPathComponent("thumbnails", isDirectory: true)
     }
@@ -69,13 +74,13 @@ public struct BlobStore: Sendable {
     /// Stores the data (idempotent) and returns its content hash reference.
     @discardableResult
     public func write(_ data: Data) throws -> String {
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        let hash = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+        try PrivateFilePermissions.ensurePrivateDirectory(directory)
+        let hash = ContentDigest.sha256Hex(of: data)
         let file = blobURL(for: hash)
         // A file left by an earlier store generation may be sealed under a key
         // this store no longer has; reusing it would make the new row unreadable.
         if !opensWithCurrentKey(file) {
-            try encodeForDisk(data).write(to: file, options: .atomic)
+            try PrivateFilePermissions.writePrivateAtomically(encodeForDisk(data), to: file)
             // Its cached thumbnail came from the same generation; payloads too
             // large to warm below must rebuild it lazily rather than reuse it.
             try? FileManager.default.removeItem(at: thumbnailURLIfCached(for: hash))
@@ -130,9 +135,8 @@ public struct BlobStore: Sendable {
         let cached = thumbnailURLIfCached(for: hash)
         guard !opensWithCurrentKey(cached), let thumbnail = Self.makeThumbnailData(from: data)
         else { return }
-        try FileManager.default.createDirectory(
-            at: thumbnailDirectory, withIntermediateDirectories: true)
-        try encodeForDisk(thumbnail).write(to: cached, options: .atomic)
+        try PrivateFilePermissions.ensurePrivateDirectory(thumbnailDirectory)
+        try PrivateFilePermissions.writePrivateAtomically(encodeForDisk(thumbnail), to: cached)
     }
 
     /// Lazy plaintext thumbnail file URL for non-encrypted stores. Encrypted
@@ -157,14 +161,15 @@ public struct BlobStore: Sendable {
                 ] as CFDictionary)
         else { return nil }
 
-        try FileManager.default.createDirectory(
-            at: thumbnailDirectory, withIntermediateDirectories: true)
+        try PrivateFilePermissions.ensurePrivateDirectory(thumbnailDirectory)
+        let output = NSMutableData()
         guard
-            let destination = CGImageDestinationCreateWithURL(
-                cached as CFURL, "public.png" as CFString, 1, nil)
+            let destination = CGImageDestinationCreateWithData(
+                output, "public.png" as CFString, 1, nil)
         else { return nil }
         CGImageDestinationAddImage(destination, thumbnail, nil)
         guard CGImageDestinationFinalize(destination) else { return nil }
+        try PrivateFilePermissions.writePrivateAtomically(output as Data, to: cached)
         return cached
     }
 
@@ -176,8 +181,38 @@ public struct BlobStore: Sendable {
         guard !FileManager.default.fileExists(atPath: marker.path) else { return }
         try encryptPlaintextFiles(in: directory)
         try encryptPlaintextFiles(in: thumbnailDirectory)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        FileManager.default.createFile(atPath: marker.path, contents: Data())
+        try PrivateFilePermissions.ensurePrivateDirectory(directory)
+        // Best effort: without the marker the next open just scans again.
+        try? PrivateFilePermissions.writePrivateAtomically(Data(), to: marker)
+    }
+
+    /// Tightens `blobs/`, `blobs/thumbnails/`, `blobs/reviewed-images/`,
+    /// `blobs/reviewed-images/thumbnails/`, and existing regular files to
+    /// `0700`/`0600`. Writes the sentinel only when every sweep succeeds so
+    /// transient errors retry on the next open instead of failing this one.
+    func hardenPermissionsIfNeeded(
+        tighten: (URL) -> Bool = PrivateFilePermissions.tightenDirectoryContents
+    ) {
+        let marker = directory.appendingPathComponent(Self.permissionsMarker)
+        let targetDirectories = [
+            directory,
+            thumbnailDirectory,
+            reviewedImages.directory,
+            reviewedImages.thumbnailDirectory
+        ]
+        if FileManager.default.fileExists(atPath: marker.path) {
+            for target in targetDirectories {
+                PrivateFilePermissions.tightenPrivateDirectoryIfPresent(target)
+            }
+            return
+        }
+        try? PrivateFilePermissions.ensurePrivateDirectory(directory)
+        var allSucceeded = true
+        for target in targetDirectories where !tighten(target) {
+            allSucceeded = false
+        }
+        guard allSucceeded else { return }
+        try? PrivateFilePermissions.writePrivateAtomically(Data(), to: marker)
     }
 
     /// Sweeps every blob whose hash is NOT in `referenced` (and its cached
@@ -194,6 +229,9 @@ public struct BlobStore: Sendable {
         {
             delete(hash: name)
             removed += 1
+        }
+        for staged in [directory, thumbnailDirectory] {
+            PrivateFilePermissions.removeAbandonedStagedFiles(in: staged)
         }
         return removed
     }
@@ -280,7 +318,7 @@ public struct BlobStore: Sendable {
             // files that actually need re-encrypting (rare after the first pass).
             guard !Self.isEncryptedFileOnDisk(file) else { continue }
             let stored = try Data(contentsOf: file)
-            try encodeForDisk(stored).write(to: file, options: .atomic)
+            try PrivateFilePermissions.writePrivateAtomically(encodeForDisk(stored), to: file)
         }
     }
 

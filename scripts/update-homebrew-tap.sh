@@ -77,6 +77,7 @@ fi
 
 # --- resolve the deploy key (fork-friendly: warn + skip when absent) -------------
 cleanup_key=""
+tap_dir=""
 if [ -z "$key_file" ]; then
   if [ -z "${TAP_DEPLOY_KEY:-}" ]; then
     echo "::warning::TAP_DEPLOY_KEY is not configured; update ${tap_repo} manually (docs/RELEASING.md)."
@@ -87,10 +88,11 @@ if [ -z "$key_file" ]; then
   printf '%s\n' "$TAP_DEPLOY_KEY" > "$key_file"
   chmod 600 "$key_file"
 fi
-# Remove the key we created on exit. The hosted runner is ephemeral, but this keeps
-# the private key off disk the moment the script ends and stays correct on a
-# self-hosted runner. A caller-provided key file is left untouched.
-cleanup() { if [ -n "$cleanup_key" ]; then rm -f "$key_file"; fi; }
+# Remove temporary files we created on exit. A caller-provided key file is left untouched.
+cleanup() {
+  if [ -n "$cleanup_key" ]; then rm -f "$key_file"; fi
+  if [ -n "$tap_dir" ]; then rm -rf "$tap_dir"; fi
+}
 trap cleanup EXIT
 
 # --- clone the tap ---------------------------------------------------------------

@@ -63,6 +63,11 @@ private actor CurationStoreSpy:
     }
 
     func delete(id _: UUID) async throws { item = nil }
+    func deleteForSync(id: UUID, now: Date, unlessSavedAfter _: Date) async throws -> Bool {
+        try await deleteForSync(id: id, now: now)
+        return true
+    }
+
     func deleteForSync(id _: UUID, now _: Date) async throws { item = nil }
     func deleteAllSensitive() async throws -> Int { 0 }
 
