@@ -41,8 +41,9 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - **Connecting an agent touches less** (macOS): Gancho changes only its own entry
-  in the client's file, so key order and formatting stay. It keeps one backup of
-  that file instead of one per change, and deletes the older ones it made.
+  in the client's file, so key order and formatting stay. It keeps the newest
+  backup of that file and deletes the older ones it made, except any that has a
+  server or a setting you no longer have elsewhere.
 - **Search finds text inside a word** (macOS, iOS, `gancho` CLI, MCP): in Fuzzy,
   `state` now also finds `useState`, and `渋谷` finds an address that contains it.
   These clips come after the ones Gancho already found (the Library still sorts by

@@ -101,6 +101,11 @@ extension GanchoCLI {
             printErr("Local agent access is now on for every client with a valid grant.")
         }
         guard let configURL = request.configURL else {
+            if request.client == .codex {
+                printErr(
+                    "This replaces Gancho's settings in Codex. To keep them, change only --grant in config.toml."
+                )
+            }
             // Only the entry goes to stdout, so it can be piped.
             printData(Data(result.entry.setupText(for: request.client).utf8))
             return

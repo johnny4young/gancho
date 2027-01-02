@@ -86,9 +86,8 @@ public struct MCPClientConnection: Sendable {
                     wroteFile = true
                 }
             }
-            if let configURL, backup != nil {
-                MCPClientConfigFile.removeBackups(
-                    olderBackups, of: configURL, replacedBy: grant.id)
+            if let configURL {
+                MCPClientConfigFile.pruneBackups(olderBackups, of: configURL, keeping: backup)
             }
             return Result(
                 config: config, grant: grant, entry: entry(), backup: backup,

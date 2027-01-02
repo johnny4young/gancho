@@ -146,6 +146,14 @@ struct NewMCPGrantView: View {
                 .font(.caption.monospaced())
                 .textSelection(.enabled)
                 .accessibilityIdentifier("mcp-connect-preview")
+            if client == .codex {
+                Text(
+                    "This replaces Gancho's settings in Codex. To keep them, change only --grant in config.toml."
+                )
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .accessibilityIdentifier("mcp-codex-replace-note")
+            }
         } header: {
             if let configURL {
                 Text("Will be added to \((configURL.path as NSString).abbreviatingWithTildeInPath)")

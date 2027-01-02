@@ -203,27 +203,83 @@ final class MCPClientConnectionTests {
         #expect(attributes[.posixPermissions] as? Int == 0o600)
     }
 
-    @Test("Older backups stay when the new file can't be read back")
-    func unverifiedWriteKeepsBackups() throws {
-        let older = directory.appendingPathComponent("mcp.json.gancho-backup-20250101-000000")
-        try Data().write(to: older)
-        for text in ["{ cut", "{}"] {
-            try Data(text.utf8).write(to: file)
-            MCPClientConfigFile.removeBackups([older], of: file, replacedBy: UUID())
-            #expect(FileManager.default.fileExists(atPath: older.path))
-        }
+    private func makeBackup(_ text: String, age: TimeInterval) throws -> String {
+        let name = "mcp.json.gancho-backup-20250101-\(Int(100_000 + age))"
+        let url = directory.appendingPathComponent(name)
+        try Data(text.utf8).write(to: url)
+        try FileManager.default.setAttributes(
+            [.modificationDate: Date(timeIntervalSinceNow: -age)], ofItemAtPath: url.path)
+        return name
+    }
+
+    @Test(
+        "An older backup stays while it has something the file and the newest one lost",
+        arguments: [
+            (#"{"mcpServers":{"a":{"env":{"KEY":"1"}}}}"#, ""),
+            (#"{"mcpServers":{"a":{"env":{"KEY":"1"}}}}"#, #"{"mcpServers":{}}"#),
+            (#"{"mcpServers":{"a":{"env":{"KEY":"1"}}}}"#, #"{"mcpServers":{"a":{"env":{}}}}"#),
+            (#"{"theme":"dark"}"#, "{}"),
+            ("{ cut", "{}")
+        ])
+    func lostContentKeepsItsBackup(older: String, reset: String) throws {
+        let name = try makeBackup(older, age: 60)
+        if older != "{ cut" { _ = try makeBackup(older, age: 90) }
+        try Data(reset.utf8).write(to: file)
+        #expect(try connect().backup != nil)
+        #expect(try backups().count == 2)
+        #expect(try backups().contains(name))
+
+        // Nothing is missing once the client has it again.
+        guard older != "{ cut" else { return }
+        try Data(older.utf8).write(to: file)
+        _ = try connect(after: 60)
+        #expect(try !backups().contains(name))
+    }
+
+    @Test("A connection that makes no backup still deletes the older ones")
+    func pruningWithoutANewBackup() throws {
+        let server = #"{"mcpServers":{"a":{"command":"/a"},"gancho":{"command":"/old"}}}"#
+        _ = try makeBackup(server, age: 90)
+        let newest = try makeBackup(server, age: 60)
+        _ = try makeBackup("{}", age: 30)
+        // The client's file is gone, so only the backup has the server.
+        #expect(try connect().backup == nil)
+        #expect(try backups() == [newest])
+
+        _ = try makeBackup("{}", age: 90)
+        #expect(try connect(after: 60).backup == nil)
+        #expect(try backups() == [newest])
     }
 
     @Test("A change the client saved meanwhile is not overwritten")
     func concurrentChangeWins() throws {
-        try Data(#"{"saved":"by the client"}"#.utf8).write(to: file)
+        let original = Data("{}".utf8)
+        try original.write(to: file)
+        try FileManager.default.setAttributes(
+            [.posixPermissions: 0o644], ofItemAtPath: file.path)
         let entry = MCPClientEntry(command: "/gancho", grant: "ID", storeDirectory: store)
+        func hidden() throws -> [URL] {
+            try FileManager.default.contentsOfDirectory(
+                at: directory, includingPropertiesForKeys: nil
+            ).filter { $0.lastPathComponent.hasPrefix(".") }
+        }
         #expect(throws: MCPClientConfigError.writeFailed) {
             try MCPClientConfigFile.write(
-                entry, client: .cursor, replacing: Data("{}".utf8), to: file, now: now)
+                entry, client: .cursor, replacing: original, to: file, now: now
+            ) {
+                let staged = try #require(try hidden().first)
+                let attributes = try FileManager.default.attributesOfItem(atPath: staged.path)
+                #expect(attributes[.posixPermissions] as? Int == 0o600)
+                try Data(#"{"saved":"by the client"}"#.utf8).write(to: file)
+            }
         }
         #expect(try String(contentsOf: file, encoding: .utf8) == #"{"saved":"by the client"}"#)
         #expect(try backups().isEmpty)
+        #expect(try hidden().isEmpty)
+
+        _ = try connect()
+        let attributes = try FileManager.default.attributesOfItem(atPath: file.path)
+        #expect(attributes[.posixPermissions] as? Int == 0o644)
     }
 
     @Test("When the grant can't be saved, the client's file goes back to how it was")

@@ -185,7 +185,7 @@ enum MCPClientConfigFile {
     /// nil when there was no file or nothing changed.
     static func write(
         _ entry: MCPClientEntry, client: MCPClientKind, replacing existing: Data?, to url: URL,
-        now: Date
+        now: Date, onStaged: () throws -> Void = {}
     ) throws -> URL? {
         let merged = try merge(entry, client: client, into: existing)
         guard merged != existing else { return nil }
@@ -215,9 +215,11 @@ enum MCPClientConfigFile {
             backup = url
         }
         do {
-            // The client may have saved its own change since `existing` was read.
-            guard try read(url) == existing else { throw MCPClientConfigError.writeFailed }
-            try publish(merged, as: target, permissions: permissions(of: target))
+            try publish(merged, as: target, permissions: permissions(of: target)) {
+                try onStaged()
+                // The client may have saved its own change since `existing` was read.
+                guard try read(url) == existing else { throw MCPClientConfigError.writeFailed }
+            }
         } catch {
             if let backup { try? FileManager.default.removeItem(at: backup) }
             throw error
@@ -225,29 +227,63 @@ enum MCPClientConfigFile {
         return backup
     }
 
-    /// The backups Gancho made of this exact file. Links and folders don't count.
+    /// The backups Gancho made of this exact file, newest first. Links and
+    /// folders don't count.
     static func backups(of url: URL) -> [URL] {
         let target = url.resolvingSymlinksInPath()
         let prefix = "\(target.lastPathComponent).gancho-backup-"
         let files =
             try? FileManager.default.contentsOfDirectory(
                 at: target.deletingLastPathComponent(),
-                includingPropertiesForKeys: [.isRegularFileKey])
-        return (files ?? []).filter { file in
+                includingPropertiesForKeys: nil)
+        return (files ?? []).compactMap { file -> (url: URL, date: Date)? in
             let name = file.lastPathComponent
-            return name.hasPrefix(prefix)
-                && name.dropFirst(prefix.count)
-                    .wholeMatch(of: /[0-9]{8}-[0-9]{6}(-([2-9]|[1-9][0-9]+))?/) != nil
-                && (try? file.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true
+            guard name.hasPrefix(prefix),
+                name.dropFirst(prefix.count)
+                    .wholeMatch(of: /[0-9]{8}-[0-9]{6}(-([2-9]|[1-9][0-9]+))?/) != nil,
+                let values = try? file.resourceValues(
+                    forKeys: [.isRegularFileKey, .contentModificationDateKey]),
+                values.isRegularFile == true, let date = values.contentModificationDate
+            else { return nil }
+            return (file, date)
+        }
+        .sorted { $0.date > $1.date }.map(\.url)
+    }
+
+    /// Deletes older backups, because they hold credentials. One goes only when
+    /// the file or a newer backup that stays has everything in it. `latest` stays,
+    /// or without it the newest one that has something.
+    static func pruneBackups(_ older: [URL], of url: URL, keeping latest: URL?) {
+        guard let current = try? contents(of: read(url)) else { return }
+        let backups = ([latest].compactMap(\.self) + older).compactMap { backup in
+            (try? contents(of: Data(contentsOf: backup))).map { (url: backup, contents: $0) }
+        }
+        let stays = latest ?? (backups.first { !$0.contents.isEmpty } ?? backups.first)?.url
+        var sources = [current] + backups.filter { $0.url == stays }.map(\.contents)
+        for backup in backups where backup.url != stays {
+            let isCovered = backup.contents.allSatisfy { item in
+                sources.contains { $0[item.key] == item.value }
+            }
+            if isCovered {
+                // Unlike `removeItem`, this never deletes a folder.
+                unlink(backup.url.path)
+            } else {
+                sources.append(backup.contents)
+            }
         }
     }
 
-    /// They hold credentials of other servers. Kept when `url` can't be read back
-    /// with `grant` in it, because they may then be the only good copy.
-    static func removeBackups(_ backups: [URL], of url: URL, replacedBy grant: UUID) {
-        guard (try? grantID(in: read(url))) == grant else { return }
-        // Unlike `removeItem`, this never deletes a folder.
-        for backup in backups { unlink(backup.path) }
+    /// What is not Gancho's: each other server, and the name of each other
+    /// setting, whose value changes in normal use.
+    private static func contents(of data: Data?) throws -> [[String]: NSObject] {
+        var root = try object(in: data)
+        var servers = try servers(in: root)
+        root[serversKey] = nil
+        servers[MCPClientEntry.serverName] = nil
+        var contents: [[String]: NSObject] = [:]
+        for key in root.keys { contents[[key]] = NSNull() }
+        for (name, server) in servers { contents[[serversKey, name]] = server as? NSObject }
+        return contents
     }
 
     /// Puts back what ``read(_:)`` returned before a write.
@@ -262,13 +298,18 @@ enum MCPClientConfigFile {
         return attributes?[.posixPermissions] as? Int ?? 0o600
     }
 
-    private static func publish(_ data: Data, as url: URL, permissions: Int) throws {
-        let staged = url.deletingLastPathComponent().appendingPathComponent(
-            ".\(url.lastPathComponent).\(UUID().uuidString)")
-        guard
-            FileManager.default.createFile(
-                atPath: staged.path, contents: data, attributes: [.posixPermissions: permissions])
-        else { throw MCPClientConfigError.writeFailed }
+    private static func publish(
+        _ data: Data, as url: URL, permissions: Int, check: () throws -> Void = {}
+    ) throws {
+        let staged = try PrivateFilePermissions.stage(data, for: url)
+        do {
+            try check()
+            try FileManager.default.setAttributes(
+                [.posixPermissions: permissions], ofItemAtPath: staged.path)
+        } catch {
+            try? FileManager.default.removeItem(at: staged)
+            throw error
+        }
         try AtomicFileReplace.publish(staged: staged, as: url)
     }
 
