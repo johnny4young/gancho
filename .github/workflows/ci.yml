@@ -1,8 +1,7 @@
 # CI: fast Linux lint/metadata gate on every event; macOS package tests run on
 # pushes to main (swift/contract changes), forks, bot/non-owner commits,
-# manifest changes, manual dispatches, and PRs labeled `ci: macos`. App
-# compilation (`compile-apps`) follows `run_macos && swift` (excluding manual
-# dispatch, where `build-apps` compiles both apps and runs UI/StoreKit tests).
+# manifest changes, manual dispatches, and PRs labeled `ci: macos`. Those runs
+# compile both apps too; UI and StoreKit regressions run via manual dispatch.
 name: CI
 
 on:
@@ -239,76 +238,38 @@ jobs:
           ./scripts/check-coverage.sh --self-test
           ./scripts/check-coverage.sh
 
-  # Compile both app targets without running UI/StoreKit suites. Serialized
-  # after `test` so a run holds at most one of the five shared macOS runners.
-  compile-apps:
-    name: Compile macOS + iOS apps
-    needs: [changes, test]
-    if: github.event_name != 'workflow_dispatch' && needs.changes.outputs.run_macos == 'true' && needs.changes.outputs.swift == 'true' && needs.test.result == 'success'
-    runs-on: ${{ vars.USE_LOCAL_MACOS_RUNNER == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'tart-macos-26' || 'macos-26' }}
-    timeout-minutes: 25
-    env:
-      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
-      HOMEBREW_NO_AUTO_UPDATE: "1"
-      HOMEBREW_NO_INSTALL_CLEANUP: "1"
-      XCODE_PACKAGE_FLAGS: >-
-        -disableAutomaticPackageResolution
-        -clonedSourcePackagesDirPath build/xcode-packages
-        COMPILER_INDEX_STORE_ENABLE=NO
-    steps:
-      - uses: actions/checkout@v7
-
+      # The app targets are outside the package, so `swift test` never compiles
+      # them. On dispatch, `build-apps` does. Same runner: no second macOS slot.
       - name: Cache resolved Swift packages
-        if: runner.environment == 'github-hosted'
+        if: github.event_name != 'workflow_dispatch' && runner.environment == 'github-hosted'
         uses: actions/cache@v6
         with:
           path: build/xcode-packages
-          key: xcode-spm-${{ runner.os }}-${{ hashFiles('Dependencies/Package.resolved') }}
+          key: xcode-spm-${{ runner.os }}-${{ github.workspace }}-${{ hashFiles('Dependencies/Package.resolved') }}
           restore-keys: |
-            xcode-spm-${{ runner.os }}-
+            xcode-spm-${{ runner.os }}-${{ github.workspace }}-
 
-      - name: Generate project
+      - name: Compile macOS and iOS apps
+        if: github.event_name != 'workflow_dispatch'
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_INSTALL_CLEANUP: "1"
+          XCODE_PACKAGE_FLAGS: >-
+            -disableAutomaticPackageResolution
+            -clonedSourcePackagesDirPath build/xcode-packages
+            COMPILER_INDEX_STORE_ENABLE=NO
         run: |
           brew install xcodegen
-          make project
-
-      - name: Compile macOS app
-        run: |
           mkdir -p build
           set -o pipefail
-          # shellcheck disable=SC2086
-          xcodebuild $XCODE_PACKAGE_FLAGS \
-            -project Gancho.xcodeproj -scheme Gancho -configuration Debug \
-            -destination 'platform=macOS,arch=arm64' \
-            CODE_SIGNING_ALLOWED=NO build \
-            2>&1 | tee build/mac-compile.log
-          ./scripts/check-build-warnings.sh build/mac-compile.log
-
-      - name: Compile iOS app
-        run: |
-          mkdir -p build
-          set -o pipefail
-          # shellcheck disable=SC2086
-          xcodebuild $XCODE_PACKAGE_FLAGS \
-            -project Gancho.xcodeproj -scheme GanchoiOS -configuration Debug \
-            -destination 'generic/platform=iOS' \
-            CODE_SIGNING_ALLOWED=NO build \
-            2>&1 | tee build/ios-compile.log
-          ./scripts/check-build-warnings.sh build/ios-compile.log
-
-      - name: Upload compile logs on failure
-        if: failure()
-        uses: actions/upload-artifact@v7
-        with:
-          name: compile-apps-${{ github.run_id }}-${{ github.run_attempt }}
-          path: build/*-compile.log
-          retention-days: 7
+          make build build-ios 2>&1 | tee build/app-compile.log
+          ./scripts/check-build-warnings.sh build/app-compile.log
 
   # Required status check aggregator. Runs even on cancellation (`if: always()`
   # without `!cancelled()`) so a cancelled run fails instead of passing as skipped.
   pr-gate:
     name: PR Gate (Linux)
-    needs: [changes, linux-checks, test, compile-apps]
+    needs: [changes, linux-checks, test]
     if: always()
     runs-on: ubuntu-26.04
     timeout-minutes: 5
@@ -318,9 +279,8 @@ jobs:
           CHANGES_RESULT: ${{ needs.changes.result }}
           LINUX_RESULT: ${{ needs.linux-checks.result }}
           TEST_RESULT: ${{ needs.test.result }}
-          COMPILE_APPS_RESULT: ${{ needs.compile-apps.result }}
         run: |
-          echo "changes=$CHANGES_RESULT linux-checks=$LINUX_RESULT test=$TEST_RESULT compile-apps=$COMPILE_APPS_RESULT"
+          echo "changes=$CHANGES_RESULT linux-checks=$LINUX_RESULT test=$TEST_RESULT"
           if [ "$CHANGES_RESULT" != "success" ]; then
             echo "::error::changes job did not succeed ($CHANGES_RESULT)"
             exit 1
@@ -333,16 +293,12 @@ jobs:
             echo "::error::macOS package test job did not succeed ($TEST_RESULT)"
             exit 1
           fi
-          if [ "$COMPILE_APPS_RESULT" != "success" ] && [ "$COMPILE_APPS_RESULT" != "skipped" ]; then
-            echo "::error::app compile job did not succeed ($COMPILE_APPS_RESULT)"
-            exit 1
-          fi
 
   # Maintainer PRs rely on local pre-push plus this async main net; keep any red
   # push to main visible in an idempotent issue and close it on full recovery.
   report-main-failure:
     name: Report CI failure on main
-    needs: [changes, linux-checks, test, compile-apps]
+    needs: [changes, linux-checks, test]
     if: always() && github.event_name == 'push'
     runs-on: ubuntu-26.04
     timeout-minutes: 5
@@ -353,37 +309,31 @@ jobs:
       - name: Open, update, or close main CI failure issue
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TITLE: "CI failed on main"
           CHANGES_RESULT: ${{ needs.changes.result }}
           LINUX_RESULT: ${{ needs.linux-checks.result }}
           TEST_RESULT: ${{ needs.test.result }}
-          COMPILE_APPS_RESULT: ${{ needs.compile-apps.result }}
-          SWIFT_CHANGED: ${{ needs.changes.outputs.swift }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
+          title="CI failed on main"
           existing=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open \
-            --search "in:title \"$TITLE\"" --json number,title \
-            --jq 'map(select(.title == env.TITLE)) | .[0].number // empty')
+            --search "in:title \"$title\"" --json number --jq '.[0].number')
           failed=false
           if [ "$CHANGES_RESULT" != "success" ] \
             || [ "$LINUX_RESULT" != "success" ] \
-            || { [ "$TEST_RESULT" != "success" ] && [ "$TEST_RESULT" != "skipped" ]; } \
-            || { [ "$COMPILE_APPS_RESULT" != "success" ] && [ "$COMPILE_APPS_RESULT" != "skipped" ]; }; then
+            || { [ "$TEST_RESULT" != "success" ] && [ "$TEST_RESULT" != "skipped" ]; }; then
             failed=true
           fi
 
           if [ "$failed" = "true" ]; then
-            body="CI on \`main\` for ${GITHUB_SHA::12} finished with: changes=${CHANGES_RESULT}, linux-checks=${LINUX_RESULT}, test=${TEST_RESULT}, compile-apps=${COMPILE_APPS_RESULT}.
+            body="CI on \`main\` for ${GITHUB_SHA::12} finished with: changes=${CHANGES_RESULT}, linux-checks=${LINUX_RESULT}, test=${TEST_RESULT}.
 
           ${RUN_URL}"
             if [ -n "$existing" ]; then
               gh issue comment "$existing" --repo "$GITHUB_REPOSITORY" --body "$body"
             else
-              gh issue create --repo "$GITHUB_REPOSITORY" --title "$TITLE" --body "$body"
+              gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body "$body"
             fi
-          elif [ "$CHANGES_RESULT" = "success" ] && [ "$LINUX_RESULT" = "success" ] \
-            && [ "$TEST_RESULT" = "success" ] && [ "$COMPILE_APPS_RESULT" = "success" ] \
-            && [ "$SWIFT_CHANGED" = "true" ]; then
+          elif [ "$CHANGES_RESULT" = "success" ] && [ "$LINUX_RESULT" = "success" ] && [ "$TEST_RESULT" = "success" ]; then
             if [ -n "$existing" ]; then
               gh issue close "$existing" --repo "$GITHUB_REPOSITORY" \
                 --comment "Resolved: full CI on \`main\` (${GITHUB_SHA::12}) passed (${RUN_URL})."
@@ -420,9 +370,9 @@ jobs:
         uses: actions/cache@v6
         with:
           path: build/xcode-packages
-          key: xcode-spm-${{ runner.os }}-${{ hashFiles('Dependencies/Package.resolved') }}
+          key: xcode-spm-${{ runner.os }}-${{ github.workspace }}-${{ hashFiles('Dependencies/Package.resolved') }}
           restore-keys: |
-            xcode-spm-${{ runner.os }}-
+            xcode-spm-${{ runner.os }}-${{ github.workspace }}-
 
       - name: Generate project
         run: |
@@ -545,9 +495,9 @@ jobs:
         uses: actions/cache@v6
         with:
           path: build/xcode-packages
-          key: xcode-spm-${{ runner.os }}-${{ hashFiles('Dependencies/Package.resolved') }}
+          key: xcode-spm-${{ runner.os }}-${{ github.workspace }}-${{ hashFiles('Dependencies/Package.resolved') }}
           restore-keys: |
-            xcode-spm-${{ runner.os }}-
+            xcode-spm-${{ runner.os }}-${{ github.workspace }}-
 
       # Booting takes about two minutes; it overlaps the build instead.
       - name: Start an available iPhone simulator

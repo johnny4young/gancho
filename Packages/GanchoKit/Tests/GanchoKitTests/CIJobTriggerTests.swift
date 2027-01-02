@@ -29,77 +29,27 @@ struct CIJobTriggerTests {
         #expect(try !evaluate(condition, ["needs.changes.outputs.run_macos": "false"]))
     }
 
-    @Test("The app compile job follows run_macos && swift after test and skips workflow_dispatch")
-    func compileAppsFollowsMacOSRoutingAndSkipsDispatch() throws {
-        let block = try jobBlock("compile-apps")
-        #expect(block.contains("needs: [changes, test]"))
-        let condition = try jobCondition("compile-apps")
-        for event in Self.events {
-            for runMacOS in ["true", "false"] {
-                for swift in ["true", "false"] {
-                    for testResult in ["success", "failure", "skipped", "cancelled"] {
-                        let actual = try evaluate(
-                            condition,
-                            [
-                                "github.event_name": event,
-                                "needs.changes.outputs.run_macos": runMacOS,
-                                "needs.changes.outputs.swift": swift,
-                                "needs.test.result": testResult
-                            ])
-                        let expected =
-                            event != "workflow_dispatch"
-                            && runMacOS == "true"
-                            && swift == "true"
-                            && testResult == "success"
-                        #expect(
-                            actual == expected,
-                            "event=\(event) run_macos=\(runMacOS) swift=\(swift) test=\(testResult)"
-                        )
-                    }
-                }
-            }
-        }
-    }
-
     @Test("PR Gate (Linux) aggregates all checks and fails on cancellation")
     func prGateAggregatesAndFailsOnCancellation() throws {
         let block = try jobBlock("pr-gate")
         #expect(block.contains("name: PR Gate (Linux)"))
-        #expect(block.contains("needs: [changes, linux-checks, test, compile-apps]"))
+        #expect(block.contains("needs: [changes, linux-checks, test]"))
         #expect(block.contains("if: always()"))
         #expect(!block.contains("!cancelled()"))
-        #expect(
-            block.contains(
-                #"[ "$COMPILE_APPS_RESULT" != "success" ] && [ "$COMPILE_APPS_RESULT" != "skipped" ]"#
-            ),
-            "must use allowlist semantics so cancelled compile-apps fails the gate")
     }
 
     @Test("Main CI failure reporting runs only on push and scopes issues: write to the job")
     func mainFailureReportScopesPermissions() throws {
         let source = try Self.workflowSource()
         let parts = source.components(separatedBy: "\n  report-main-failure:\n")
-        _ = try #require(parts.dropFirst().first, "no report-main-failure job")
+        let job = try #require(parts.dropFirst().first, "no report-main-failure job")
         #expect(!parts[0].contains("issues: write"), "only report-main-failure may write issues")
-        let job = try jobBlock("report-main-failure")
-        #expect(job.contains("needs: [changes, linux-checks, test, compile-apps]"))
+        #expect(job.contains("needs: [changes, linux-checks, test]"))
         #expect(job.contains("if: always() && github.event_name == 'push'"))
         #expect(job.contains("issues: write"))
-        #expect(job.contains(#"TITLE: "CI failed on main""#))
-        #expect(job.contains("select(.title == env.TITLE)"))
-        #expect(job.contains("SWIFT_CHANGED: ${{ needs.changes.outputs.swift }}"))
         #expect(
             job.contains(#"[ "$TEST_RESULT" != "success" ] && [ "$TEST_RESULT" != "skipped" ]"#),
             "must use allowlist semantics so abandoned runs also open an issue")
-        #expect(
-            job.contains(
-                #"[ "$COMPILE_APPS_RESULT" != "success" ] && [ "$COMPILE_APPS_RESULT" != "skipped" ]"#
-            ),
-            "must use allowlist semantics so cancelled compile-apps also opens an issue")
-        #expect(
-            job.contains(#"[ "$COMPILE_APPS_RESULT" = "success" ]"#)
-                && job.contains(#"[ "$SWIFT_CHANGED" = "true" ]"#),
-            "must not auto-close an app-compile failure when compile-apps was skipped")
     }
 
     @Test("SwiftPM and Xcode cache keys stay unified across workflows")
@@ -119,6 +69,12 @@ struct CIJobTriggerTests {
             #expect(
                 !content.contains("xcode-spm-${{ runner.os }}-${{ runner.environment }}-"),
                 "\(file) fragments Xcode package cache keys by runner.environment")
+            // SwiftPM records absolute artifact paths, and runner kinds check out elsewhere.
+            for line in content.split(separator: "\n") where line.contains("xcode-spm-${{") {
+                #expect(
+                    line.contains("xcode-spm-${{ runner.os }}-${{ github.workspace }}-"),
+                    "\(file) shares a package cache across workspace paths")
+            }
         }
     }
 
@@ -135,9 +91,6 @@ struct CIJobTriggerTests {
         let testJob = try jobBlock("test")
         #expect(testJob.contains(forkSafeExpr))
         #expect(testJob.contains("if: runner.environment == 'github-hosted'"))
-        let compileAppsJob = try jobBlock("compile-apps")
-        #expect(compileAppsJob.contains(forkSafeExpr))
-        #expect(compileAppsJob.contains("if: runner.environment == 'github-hosted'"))
         #expect(try jobBlock("build-apps").contains(forkSafeExpr))
         #expect(try jobBlock("ios-ui").contains(dispatchOnlyExpr))
 
