@@ -40,6 +40,13 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **The layout follows the window's size** (iOS, iPadOS): an open iPhone Duo shows
+  your history beside the clip, or over it when held upright, with the sidebar
+  one tap away. A narrow or short iPad window shows the iPhone layout instead of
+  a sidebar with no way to reach history. Other iPhones keep their layout, in
+  landscape too. The open clip, an unsaved edit, a full-screen image, an open
+  board sheet, your search and your place in the list stay as they were when the
+  size changes.
 - **Connecting an agent touches less** (macOS): Gancho changes only its own entry
   in the client's file, so key order and formatting stay. It keeps the newest
   backup of that file and deletes the older ones it made, except any that has a

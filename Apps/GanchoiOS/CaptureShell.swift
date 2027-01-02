@@ -1,4 +1,5 @@
 import ClipboardCore
+import GanchoAppCore
 import GanchoDesign
 import GanchoKit
 import SwiftUI
@@ -25,9 +26,8 @@ enum CaptureSheet: Identifiable {
     }
 }
 
-/// What the iPhone stack and the iPad split view share around their lists:
-/// the sheets, the Pro gate, foreground activation, pasteboard re-sensing and
-/// widget deep links.
+/// What surrounds the lists at every width: the sheets, the Pro gate,
+/// foreground activation, pasteboard re-sensing and widget deep links.
 struct CaptureShell: ViewModifier {
     @Environment(IOSAppModel.self) private var model
     @Environment(\.scenePhase) private var scenePhase
@@ -125,7 +125,9 @@ private struct CaptureSheetContent: View {
             // drag-to-dismiss isn't discoverable. The row resolves live so a
             // pin or an edit shows without reopening the peek.
             NavigationStack {
-                ClipDetailView(item: model.liveClip(clip), onDone: close)
+                ClipDetailView(
+                    item: model.liveClip(clip), session: OpenClipSession(clipID: clip.id),
+                    onDone: close)
             }
         case .move(let clip): MoveToBoardSheet(item: clip)
         case .pro:
@@ -141,20 +143,20 @@ private struct CaptureSheetContent: View {
     }
 }
 
-/// The capture toolbar for both layouts. The iPhone keeps search and the
-/// paste control in the bottom bar, within thumb reach; the iPad docks the
-/// paste control under its sidebar and brings it here only while the
-/// sidebar is hidden.
+/// The capture toolbar for both widths. Compact keeps search and the paste
+/// control in the bottom bar, within thumb reach; the split view docks the
+/// paste control under its sidebar and brings it here only while the sidebar
+/// is hidden.
 struct CaptureToolbar: ToolbarContent {
-    enum Layout { case phone, pad }
+    enum Layout { case compact, split }
 
     let layout: Layout
     let model: IOSAppModel
     @Binding var activeSheet: CaptureSheet?
-    var padShowsPaste = true
+    var splitShowsPaste = true
 
     var body: some ToolbarContent {
-        if layout == .phone {
+        if layout == .compact {
             DefaultToolbarItem(kind: .search, placement: .bottomBar)
             // The control's own filled capsule would double the shared glass.
             ToolbarItem(placement: .bottomBar) { pasteControl }
@@ -165,7 +167,7 @@ struct CaptureToolbar: ToolbarContent {
                     selectedSourceAppBundleID: Bindable(model).selectedSourceAppBundleID,
                     sourceApps: model.sourceApps)
             }
-        } else if padShowsPaste {
+        } else if splitShowsPaste {
             ToolbarItem(placement: .topBarTrailing) { pasteControl }
                 .sharedBackgroundVisibility(.hidden)
         }
@@ -178,7 +180,7 @@ struct CaptureToolbar: ToolbarContent {
             .accessibilityLabel(Text("Boards"))
             .accessibilityIdentifier("boards-home-open")
         }
-        ToolbarItem(placement: layout == .phone ? .topBarLeading : .topBarTrailing) {
+        ToolbarItem(placement: layout == .compact ? .topBarLeading : .topBarTrailing) {
             Button {
                 activeSheet = .settings
             } label: {

@@ -55,8 +55,9 @@ extension ClipDetailView {
                         .lineLimit(2)
                     Spacer(minLength: 0)
                     // An editable link keeps its edit, behind the hero.
-                    if editableText != nil {
+                    if let editableText {
                         Button {
+                            session.content.draft = editableText
                             editingLink = true
                         } label: {
                             Image(systemName: "pencil")
@@ -103,7 +104,7 @@ extension ClipDetailView {
         Section {
             FlowLayout(spacing: GanchoTokens.Spacing.xs) {
                 Button {
-                    activeSheet = .move
+                    showMoveSheet()
                 } label: {
                     quietAction("Board", systemImage: "rectangle.stack")
                 }
@@ -161,7 +162,7 @@ extension ClipDetailView {
                     .background(.quaternary, in: Capsule())
                 }
                 Button {
-                    activeSheet = .move
+                    showMoveSheet()
                 } label: {
                     Label("Add", systemImage: "plus")
                         .font(.subheadline)
@@ -243,6 +244,10 @@ extension ClipDetailView {
         }
     }
 
+    private func showMoveSheet() {
+        if let hostSheet { hostSheet.wrappedValue = .move(item) } else { activeSheet = .move }
+    }
+
     func presentQueuedNotSecretDialog() {
         guard let queued = queuedNotSecretDialog else { return }
         queuedNotSecretDialog = nil
@@ -262,6 +267,7 @@ extension ClipDetailView {
             switch result {
             case .loaded(let summaries, let contentHash):
                 if case .move = activeSheet { return }
+                if hostSheet?.wrappedValue != nil { return }
                 let pending = IOSAppModel.PendingNotSecret(
                     item: targetItem, summaries: summaries, contentHash: contentHash)
                 if summaries.count >= 2 {
@@ -285,6 +291,7 @@ extension ClipDetailView {
     func applyNotSecret(
         _ pending: IOSAppModel.PendingNotSecret, selectedGroupIDs: Set<String>
     ) async -> IOSAppModel.NotSecretResult {
+        let session = session
         let result = await model.markNotSecret(
             pending.item,
             selectedGroupIDs: selectedGroupIDs,
@@ -294,7 +301,7 @@ extension ClipDetailView {
             activeSheet = nil
             pendingNotSecretDialog = nil
             notSecretNotice = nil
-            updatedItem = updated
+            session.updatedItem = updated
             revealed = false
         case .partiallyAllowed(let remainingCount):
             activeSheet = nil

@@ -1,0 +1,40 @@
+import SwiftUI
+
+/// The three columns. An open iPhone Duo has room for two of them, or one when
+/// held upright, and there the system can show the detail alone: an empty
+/// screen while no clip is open. This keeps the history in reach.
+struct HistorySplitView<Sidebar: View, Content: View, Detail: View>: View {
+    let openClipID: UUID?
+    @ViewBuilder let sidebar: () -> Sidebar
+    @ViewBuilder let content: () -> Content
+    @ViewBuilder let detail: () -> Detail
+    @State private var columns = NavigationSplitViewVisibility.doubleColumn
+    @State private var historyCoversClip = false
+
+    var body: some View {
+        // Not a layout choice: with a binding, an iPad in landscape starts
+        // without its sidebar.
+        if UIDevice.current.userInterfaceIdiom == .pad {
+            NavigationSplitView(sidebar: sidebar, content: content, detail: detail)
+        } else {
+            NavigationSplitView(
+                columnVisibility: $columns, sidebar: sidebar, content: content, detail: detail
+            )
+            .onGeometryChange(for: Bool.self) {
+                $0.size.width < 900
+            } action: {
+                historyCoversClip = $0
+                showWhatMatters()
+            }
+            .onChange(of: openClipID) { _, _ in showWhatMatters() }
+            // The system hides the history by itself after a rotation.
+            .onChange(of: columns) { _, new in
+                if new == .detailOnly { showWhatMatters() }
+            }
+        }
+    }
+
+    private func showWhatMatters() {
+        columns = historyCoversClip && openClipID != nil ? .detailOnly : .doubleColumn
+    }
+}

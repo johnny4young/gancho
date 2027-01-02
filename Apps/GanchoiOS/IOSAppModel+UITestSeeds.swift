@@ -230,6 +230,18 @@ extension IOSAppModel {
                 return (pin, "Pin \(index)")
             }
         }
+
+        /// `-seed-home-many`: enough older clips to scroll, numbered from the newest.
+        private static func manyRows(now: Date) -> [(ClipItem, String)] {
+            guard ProcessInfo.processInfo.arguments.contains("-seed-home-many") else { return [] }
+            return (1...40).map { index in
+                let text = "Synthetic line \(index)"
+                let clip = ClipItem(
+                    createdAt: now.addingTimeInterval(-7_200 - Double(index)), preview: text,
+                    contentHash: "ios-home-many-\(index)")
+                return (clip, text)
+            }
+        }
     #endif
 
     /// `-seed-home-v4`: the v4 Home rows — a clip from another device, a
@@ -285,7 +297,7 @@ extension IOSAppModel {
                         sourceAppBundleID: "com.figma.Desktop", sourceDeviceName: "Studio Mac")
                     rows.append((coral, "#FF6B4A"))
                 }
-                rows += Self.pinLimitRows(now: now)
+                rows += Self.pinLimitRows(now: now) + Self.manyRows(now: now)
                 for (item, text) in rows { _ = try? await full.insert(item, content: .text(text)) }
                 // The pinned note doubles as a snippet with a keyword, for the boards home.
                 if let note = rows.first?.0 {

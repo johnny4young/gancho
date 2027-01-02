@@ -1,4 +1,5 @@
 import Foundation
+import GanchoAppCore
 import GanchoDesign
 import GanchoKit
 import SwiftUI
@@ -7,24 +8,17 @@ import SwiftUI
 /// only after Save succeeds; Cancel and failed writes leave history untouched.
 struct ClipTextEditor: View {
     @Binding var text: String
+    let session: OpenClipSession
     let kind: ClipContentKind
     let onSave: @MainActor (String) async -> Bool
 
-    @State private var draft: String
-    @State private var isEditing = false
-    @State private var isSaving = false
-    @State private var saveFailed = false
     @State private var showsRawMarkdown = false
 
-    init(
-        text: Binding<String>, kind: ClipContentKind, startsEditing: Bool = false,
-        onSave: @escaping @MainActor (String) async -> Bool
-    ) {
-        _text = text
-        self.kind = kind
-        self.onSave = onSave
-        _draft = State(initialValue: text.wrappedValue)
-        _isEditing = State(initialValue: startsEditing)
+    private var edit: OpenClipSession.Edit { session.content }
+    private var isEditing: Bool { edit.draft != nil }
+    private var draftText: Binding<String> {
+        Binding(
+            get: { edit.draft ?? "" }, set: { if isEditing { session.content.draft = $0 } })
     }
 
     var body: some View {
@@ -59,16 +53,15 @@ struct ClipTextEditor: View {
                 }
             }
         }
-        .onChange(of: text) { _, newText in
+        .onChange(of: text) { _, _ in
             guard !isEditing else { return }
-            draft = newText
             showsRawMarkdown = false
         }
     }
 
     private var editor: some View {
         Group {
-            TextEditor(text: $draft)
+            TextEditor(text: draftText)
                 .font(kind == .code ? .body.monospaced() : .body)
                 .frame(minHeight: 220)
                 .accessibilityIdentifier("detail-content-field")
@@ -76,26 +69,26 @@ struct ClipTextEditor: View {
                 Text("Content can’t be empty.")
                     .font(.caption)
                     .foregroundStyle(GanchoTokens.Palette.danger)
-            } else if saveFailed {
+            } else if edit.saveFailed {
                 Text("Couldn’t save the content.")
                     .font(.caption)
                     .foregroundStyle(GanchoTokens.Palette.danger)
             }
             HStack {
                 Button("Cancel") { cancel() }
-                    .disabled(isSaving)
+                    .disabled(edit.isSaving)
                     .accessibilityIdentifier("detail-cancel-content")
                 Spacer()
                 Button("Save") { save() }
                     .ganchoButtonStyle(.secondary)
-                    .disabled(isSaving || isBlank)
+                    .disabled(edit.isSaving || isBlank)
                     .accessibilityIdentifier("detail-save-content")
             }
         }
     }
 
     private var isBlank: Bool {
-        draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        (edit.draft ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     private var displayText: String {
@@ -103,33 +96,23 @@ struct ClipTextEditor: View {
     }
 
     private func beginEditing() {
-        draft = text
-        saveFailed = false
-        isEditing = true
+        session.content = OpenClipSession.Edit()
+        session.content.draft = text
     }
 
     private func save() {
-        guard !isSaving, !isBlank else { return }
-        isSaving = true
-        saveFailed = false
-        let pending = draft
+        guard !isBlank else { return }
         Task {
-            let saved = await onSave(pending)
-            isSaving = false
-            guard saved else {
-                saveFailed = true
-                return
+            await session.save(\.content) { pending in
+                guard await onSave(pending) else { return false }
+                text = pending
+                showsRawMarkdown = false
+                return true
             }
-            text = pending
-            draft = pending
-            isEditing = false
-            showsRawMarkdown = false
         }
     }
 
     private func cancel() {
-        draft = text
-        saveFailed = false
-        isEditing = false
+        session.content = OpenClipSession.Edit()
     }
 }

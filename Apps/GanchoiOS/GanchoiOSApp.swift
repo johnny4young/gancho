@@ -66,11 +66,11 @@ struct GanchoiOSApp: App {
             Group {
                 if routeToPrivacyCenter {
                     NavigationStack { IOSPrivacyCenterView() }
-                } else if UIDevice.current.userInterfaceIdiom == .pad {
-                    // iPad gets the sidebar layout; iPhone keeps the stack.
-                    IPadSplitView()
                 } else {
-                    CaptureView()
+                    AdaptiveRootView()
+                        #if DEBUG
+                            .modifier(UITestWidthFollowsOrientation())
+                        #endif
                 }
             }
             .environment(model)

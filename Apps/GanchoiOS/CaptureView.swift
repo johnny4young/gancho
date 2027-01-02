@@ -10,24 +10,28 @@ import WidgetKit
 
 struct CaptureView: View {
     @Environment(IOSAppModel.self) var model
+    @Binding var openClipID: UUID?
+    let session: OpenClipSession?
     /// One sheet at a time; see `CaptureShell`.
-    @State private var activeSheet: CaptureSheet?
+    @Binding var activeSheet: CaptureSheet?
+    var searchFocused: FocusState<Bool>.Binding
+    let scrollAnchor: HistoryScrollAnchor
     @State private var showNewBoard = false
     @State private var newBoardName = ""
     @State private var renameTarget: Pinboard?
     @State private var renameField = ""
-    @State private var path: [UUID] = []
-    /// Deep-linked clips by id, so the pushed detail survives a list refresh
-    /// that no longer contains them.
-    @State private var deepLinkedClips: [UUID: ClipItem] = [:]
     @State private var boardPendingDeletion: Pinboard?
     @State private var answer: IOSAppModel.ClipboardAnswer?
     @State private var isAsking = false
     @State private var askTask: Task<Void, Never>?
 
+    private var path: Binding<[UUID]> {
+        Binding(get: { openClipID.map { [$0] } ?? [] }, set: { openClipID = $0.last })
+    }
+
     var body: some View {
         @Bindable var model = model
-        NavigationStack(path: $path) {
+        NavigationStack(path: path) {
             VStack(spacing: 0) {
                 boardRail
                 HistoryFilterChipsRow()
@@ -35,7 +39,9 @@ struct CaptureView: View {
                     .listStyle(.plain)
                     .environment(\.defaultMinListHeaderHeight, 0)
                     .scrollContentBackground(.hidden)
+                    .restoresScroll(from: scrollAnchor, firstID: model.visibleClips.first?.id)
                     .searchable(text: $model.query, prompt: Text("Search your clipboard"))
+                    .searchFocused(searchFocused)
                     .onChange(of: model.query) { _, _ in
                         askTask?.cancel()
                         askTask = nil
@@ -46,6 +52,9 @@ struct CaptureView: View {
                     .onChange(of: model.kindFilter) { _, _ in
                         Task { await model.search() }
                     }
+                    .onChange(of: model.kindGroup) { _, _ in
+                        Task { await model.search() }
+                    }
                     .onChange(of: model.selectedSourceAppBundleID) { _, _ in
                         Task { await model.search() }
                     }
@@ -54,11 +63,19 @@ struct CaptureView: View {
                         model.activeScopeCount.map { Text("\($0) clips") }
                             ?? Text(verbatim: "")
                     )
+                    // iPadOS docks search in the bar, which clips a large title.
+                    .toolbarTitleDisplayMode(
+                        UIDevice.current.userInterfaceIdiom == .pad ? .inline : .automatic
+                    )
                     .navigationDestination(for: UUID.self) { id in
-                        ClipDetailDestination(id: id, fallback: deepLinkedClips[id])
+                        ClipDetailDestination(
+                            session: session ?? OpenClipSession(clipID: id),
+                            activeSheet: $activeSheet
+                        )
+                        .id(id)
                     }
                     .toolbar {
-                        CaptureToolbar(layout: .phone, model: model, activeSheet: $activeSheet)
+                        CaptureToolbar(layout: .compact, model: model, activeSheet: $activeSheet)
                     }
                     .alert("New board", isPresented: $showNewBoard) {
                         TextField("Board name", text: $newBoardName)
@@ -86,11 +103,6 @@ struct CaptureView: View {
                     .deletionUndoInset()
             }
             .background(GanchoTokens.Palette.listSurface.ignoresSafeArea())
-        }
-        .captureShell(activeSheet: $activeSheet) { clip in
-            activeSheet = nil
-            deepLinkedClips[clip.id] = clip
-            path = [clip.id]
         }
         .confirmationDialog(
             "Delete this board?",
@@ -270,6 +282,8 @@ struct CaptureView: View {
                 currentDeviceName: model.currentDeviceName, showsDomainBadge: true)
         }
         .buttonStyle(.plain)
+        .tracksScroll(item.id, in: scrollAnchor)
+        .clipDragSource(item, model: model)
         .listRowInsets(Self.rowInsets(vertical: 10))
         .listRowSeparatorTint(GanchoTokens.Palette.hairline)
         .alignmentGuide(.listRowSeparatorTrailing) { $0[.trailing] }
@@ -380,12 +394,13 @@ struct CaptureView: View {
     }
 
     private var hasActiveFilter: Bool {
-        model.kindFilter != nil || model.selectedBoardID != nil
+        model.kindFilter != nil || model.kindGroup != .all || model.selectedBoardID != nil
             || model.selectedSourceAppBundleID != nil
     }
 
     private func clearFilters() {
         model.kindFilter = nil
+        model.kindGroup = .all
         model.selectedSourceAppBundleID = nil
         model.selectBoard(nil)
     }
@@ -435,12 +450,15 @@ struct CaptureView: View {
 /// deep-linked snapshot when the current list doesn't hold it.
 private struct ClipDetailDestination: View {
     @Environment(IOSAppModel.self) private var model
-    let id: UUID
-    let fallback: ClipItem?
+    /// Kept as first passed, so the clip stays drawn while it is popped.
+    @State var session: OpenClipSession
+    @Binding var activeSheet: CaptureSheet?
 
     var body: some View {
-        if let item = model.captures.first(where: { $0.id == id }) ?? fallback {
-            ClipDetailView(item: item)
+        if let item = model.captures.first(where: { $0.id == session.clipID })
+            ?? session.linkedClip
+        {
+            ClipDetailView(item: item, session: session, hostSheet: $activeSheet)
         } else {
             ContentUnavailableView("This clip is no longer available", systemImage: "tray")
         }
