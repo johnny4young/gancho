@@ -1579,7 +1579,7 @@ final class AppModel {
 
     private var copyOnlyToast: GanchoToast {
         GanchoToast(
-            message: "Copied — enable Accessibility to paste directly",
+            message: "Copied — enable \(PastePermissionPane().settingsName) to paste directly",
             style: .warning,
             action: ToastAction(title: "Enable") { [weak self] in
                 self?.requestAccessibilityPrompt()
@@ -1604,9 +1604,9 @@ final class AppModel {
             duration: .seconds(6))
     }
 
-    /// Show the system Accessibility prompt (it pre-adds Gancho to the list) and
-    /// open the Accessibility settings pane, so the user can enable paste-back
-    /// without hunting for the app.
+    /// Show the system paste-back prompt (it pre-adds Gancho to the list) and
+    /// open System Settings, so the user can enable direct pasting without
+    /// hunting for the app.
     func requestAccessibilityPrompt() {
         // `kAXTrustedCheckOptionPrompt` is imported as a global var that Swift 6
         // flags as not concurrency-safe; its value is this stable API string.
