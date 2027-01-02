@@ -173,7 +173,7 @@ struct IPadSidebar: View {
 
 extension ClipKindFilter {
     /// The sidebar's name for a type group, as the Mac's type rail names it.
-    fileprivate var sidebarTitle: Text {
+    var sidebarTitle: Text {
         switch self {
         case .all: Text("All types")
         case .links: Text("Links")

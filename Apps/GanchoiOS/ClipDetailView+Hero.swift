@@ -129,7 +129,6 @@ extension ClipDetailView {
                 .accessibilityIdentifier("detail-share")
                 Button {
                     model.delete(item)
-                    onDelete?(item.id)
                     dismiss()
                 } label: {
                     barIcon("trash").foregroundStyle(GanchoTokens.Palette.danger)

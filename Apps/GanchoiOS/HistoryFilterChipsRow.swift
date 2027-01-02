@@ -10,7 +10,8 @@ struct HistoryFilterChipsRow: View {
 
     private var chips: [HistoryFilterChip] {
         HistoryFilterChip.chips(
-            kind: model.kindFilter, appBundleID: model.selectedSourceAppBundleID)
+            kind: model.kindFilter, group: model.kindGroup,
+            appBundleID: model.selectedSourceAppBundleID)
     }
 
     var body: some View {
@@ -39,6 +40,7 @@ struct HistoryFilterChipsRow: View {
                     }
                     Button {
                         model.kindFilter = nil
+                        model.kindGroup = .all
                         model.selectedSourceAppBundleID = nil
                     } label: {
                         Text("Clear filters")
@@ -63,6 +65,7 @@ struct HistoryFilterChipsRow: View {
     private func remove(_ chip: HistoryFilterChip) {
         switch chip {
         case .kind: model.kindFilter = nil
+        case .group: model.kindGroup = .all
         case .app: model.selectedSourceAppBundleID = nil
         }
     }
@@ -70,6 +73,7 @@ struct HistoryFilterChipsRow: View {
     private func name(_ chip: HistoryFilterChip) -> Text {
         switch chip {
         case .kind(let kind): Text(LocalizedStringKey(kind.rawValue))
+        case .group(let group): group.sidebarTitle
         case .app(let bundleID): Text(verbatim: SourceApp.fallbackName(forBundleID: bundleID))
         }
     }
@@ -77,6 +81,7 @@ struct HistoryFilterChipsRow: View {
     private func symbol(_ chip: HistoryFilterChip) -> String {
         switch chip {
         case .kind(let kind): kind.symbolName
+        case .group(let group): group.tintKind?.symbolName ?? "square.grid.2x2"
         case .app: "app.dashed"
         }
     }
@@ -84,6 +89,7 @@ struct HistoryFilterChipsRow: View {
     private func identifier(_ chip: HistoryFilterChip) -> String {
         switch chip {
         case .kind: "filter-chip-kind"
+        case .group: "filter-chip-group"
         case .app: "filter-chip-app"
         }
     }

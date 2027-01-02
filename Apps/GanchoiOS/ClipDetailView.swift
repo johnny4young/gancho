@@ -82,11 +82,11 @@ struct ClipDetailView: View {
     var showsCopyShortcut = false
     /// The hero lifts into another app; only the iPad has one beside Gancho.
     var allowsDragOut = false
+    /// Where the unsaved edit lives when it must outlive this view.
+    var sharedDraft: Binding<ClipDraft>?
+    @State private var ownDraft = ClipDraft()
     /// Closes a peek; the bar shows Done only when set.
     var onDone: (() -> Void)?
-    /// Notified right when the user deletes this clip so owning shells drop
-    /// selection and any cached deep-link snapshot immediately.
-    var onDelete: ((UUID) -> Void)?
     @State var fullText = ""
     @State var hasLoadedFullText = false
     @State var showsRawMarkdown = false
@@ -175,6 +175,8 @@ struct ClipDetailView: View {
     var canSmartPaste: Bool {
         model.smartPasteAvailable && hasLoadedFullText && !requiresMasking && isTextLike
     }
+
+    var draft: Binding<ClipDraft> { sharedDraft ?? $ownDraft }
 
     /// The boards this clip currently belongs to — shown as chips in the peek.
     var currentBoards: [Pinboard] {
@@ -349,18 +351,20 @@ struct ClipDetailView: View {
     private var detailList: some View {
         List {
             if colorValue == nil { provenanceRow }
-            ClipTitleEditor(title: activeItem.title, prominent: true) { title in
+            ClipTitleEditor(
+                title: activeItem.title, draft: draft[title: item.id], prominent: true
+            ) { title in
                 await model.updateClipTitle(activeItem, title: title)
             }
             .id(item.id)
             if let colorValue { colorFormats(colorValue) }
-            if let linkParts, !editingLink {
+            if let linkParts, !editingLink, draft.wrappedValue[content: item.id] == nil {
                 linkHero(linkParts)
             } else if colorValue != nil {
                 // The hero and the format rows already show the value.
             } else if editableText != nil {
                 ClipTextEditor(
-                    text: editableTextBinding, kind: activeItem.kind, startsEditing: editingLink
+                    text: editableTextBinding, draft: draft[content: item.id], kind: activeItem.kind
                 ) { text in
                     let saved = await model.updateClipText(activeItem, text: text)
                     if saved { editingLink = false }
@@ -503,6 +507,7 @@ struct ClipDetailView: View {
             if let updated = await model.markSecret(activeItem) {
                 updatedItem = updated
                 editableText = nil
+                draft.wrappedValue[content: item.id] = nil
                 editingLink = false
                 showsRawMarkdown = false
                 revealed = false

@@ -68,6 +68,9 @@ struct GanchoiOSApp: App {
                     NavigationStack { IOSPrivacyCenterView() }
                 } else {
                     AdaptiveRootView()
+                        #if DEBUG
+                            .modifier(UITestWidthFollowsOrientation())
+                        #endif
                 }
             }
             .environment(model)

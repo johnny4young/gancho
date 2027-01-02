@@ -10,25 +10,31 @@ import WidgetKit
 
 struct CaptureView: View {
     @Environment(IOSAppModel.self) var model
+    @Binding var openClipID: UUID?
+    /// A deep-linked clip, so the pushed detail survives a list refresh that no
+    /// longer contains it.
+    let linkedClip: ClipItem?
+    @Binding var draft: ClipDraft
     /// One sheet at a time; see `CaptureShell`.
     @Binding var activeSheet: CaptureSheet?
+    var searchFocused: FocusState<Bool>.Binding
+    let scrollAnchor: HistoryScrollAnchor
     @State private var showNewBoard = false
     @State private var newBoardName = ""
     @State private var renameTarget: Pinboard?
     @State private var renameField = ""
-    @Binding var path: [UUID]
-    /// Deep-linked clips by id, so the pushed detail survives a list refresh
-    /// that no longer contains them.
-    @Binding var deepLinkedClips: [UUID: ClipItem]
-    let onDeleteClip: (UUID) -> Void
     @State private var boardPendingDeletion: Pinboard?
     @State private var answer: IOSAppModel.ClipboardAnswer?
     @State private var isAsking = false
     @State private var askTask: Task<Void, Never>?
 
+    private var path: Binding<[UUID]> {
+        Binding(get: { openClipID.map { [$0] } ?? [] }, set: { openClipID = $0.last })
+    }
+
     var body: some View {
         @Bindable var model = model
-        NavigationStack(path: $path) {
+        NavigationStack(path: path) {
             VStack(spacing: 0) {
                 boardRail
                 HistoryFilterChipsRow()
@@ -36,27 +42,23 @@ struct CaptureView: View {
                     .listStyle(.plain)
                     .environment(\.defaultMinListHeaderHeight, 0)
                     .scrollContentBackground(.hidden)
+                    .restoresScroll(from: scrollAnchor, firstID: model.visibleClips.first?.id)
                     .searchable(text: $model.query, prompt: Text("Search your clipboard"))
+                    .searchFocused(searchFocused)
                     .onChange(of: model.query) { _, _ in
                         askTask?.cancel()
                         askTask = nil
                         isAsking = false
                         answer = nil
-                        deepLinkedClips = [:]
                         Task { await model.search() }
                     }
                     .onChange(of: model.kindFilter) { _, _ in
-                        deepLinkedClips = [:]
                         Task { await model.search() }
                     }
                     .onChange(of: model.kindGroup) { _, _ in
-                        deepLinkedClips = [:]
-                    }
-                    .onChange(of: model.selectedBoardID) { _, _ in
-                        deepLinkedClips = [:]
+                        Task { await model.search() }
                     }
                     .onChange(of: model.selectedSourceAppBundleID) { _, _ in
-                        deepLinkedClips = [:]
                         Task { await model.search() }
                     }
                     .navigationTitle("Gancho")
@@ -64,9 +66,12 @@ struct CaptureView: View {
                         model.activeScopeCount.map { Text("\($0) clips") }
                             ?? Text(verbatim: "")
                     )
+                    // iPadOS docks search in the bar, which clips a large title.
+                    .toolbarTitleDisplayMode(
+                        UIDevice.current.userInterfaceIdiom == .pad ? .inline : .automatic
+                    )
                     .navigationDestination(for: UUID.self) { id in
-                        ClipDetailDestination(
-                            id: id, fallback: deepLinkedClips[id], onDelete: onDeleteClip)
+                        ClipDetailDestination(id: id, fallback: linkedClip, draft: $draft)
                     }
                     .toolbar {
                         CaptureToolbar(layout: .compact, model: model, activeSheet: $activeSheet)
@@ -97,11 +102,6 @@ struct CaptureView: View {
                     .deletionUndoInset()
             }
             .background(GanchoTokens.Palette.listSurface.ignoresSafeArea())
-        }
-        .captureShell(activeSheet: $activeSheet, onDeleteClip: onDeleteClip) { clip in
-            activeSheet = nil
-            deepLinkedClips[clip.id] = clip
-            path = [clip.id]
         }
         .confirmationDialog(
             "Delete this board?",
@@ -281,12 +281,14 @@ struct CaptureView: View {
                 currentDeviceName: model.currentDeviceName, showsDomainBadge: true)
         }
         .buttonStyle(.plain)
+        .tracksScroll(item.id, in: scrollAnchor)
+        .clipDragSource(item, model: model)
         .listRowInsets(Self.rowInsets(vertical: 10))
         .listRowSeparatorTint(GanchoTokens.Palette.hairline)
         .alignmentGuide(.listRowSeparatorTrailing) { $0[.trailing] }
         .task(id: ClipContentVersion(item)) { await model.thumbnails.ensureLoaded(item) }
         .onAppear { Task { await model.loadMoreIfNeeded(item) } }
-        .clipRowActions(item, model: model, onDelete: onDeleteClip) { activeSheet = .move(item) }
+        .clipRowActions(item, model: model) { activeSheet = .move(item) }
     }
 
     /// Rows sit straight on the graphite at the screen's 20 pt margin; with
@@ -391,12 +393,13 @@ struct CaptureView: View {
     }
 
     private var hasActiveFilter: Bool {
-        model.kindFilter != nil || model.selectedBoardID != nil
+        model.kindFilter != nil || model.kindGroup != .all || model.selectedBoardID != nil
             || model.selectedSourceAppBundleID != nil
     }
 
     private func clearFilters() {
         model.kindFilter = nil
+        model.kindGroup = .all
         model.selectedSourceAppBundleID = nil
         model.selectBoard(nil)
     }
@@ -448,12 +451,11 @@ private struct ClipDetailDestination: View {
     @Environment(IOSAppModel.self) private var model
     let id: UUID
     let fallback: ClipItem?
-    let onDelete: (UUID) -> Void
+    @Binding var draft: ClipDraft
 
     var body: some View {
         if let item = model.captures.first(where: { $0.id == id }) ?? fallback {
-            ClipDetailView(item: item, onDelete: onDelete)
-                .id(item.id)
+            ClipDetailView(item: item, sharedDraft: $draft)
         } else {
             ContentUnavailableView("This clip is no longer available", systemImage: "tray")
         }

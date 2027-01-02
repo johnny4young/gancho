@@ -1,79 +1,91 @@
-import GanchoAppCore
 import GanchoKit
 import SwiftUI
-import UIKit
 
-/// Hosts the iOS root navigation shells and owns their shared navigation state
-/// so folding/unfolding (or resizing on iPad) preserves the open clip, active
-/// sheet, and deep-link fallback without modifying `IOSAppModel`.
+/// The root on every device: the split view where the width is regular, the
+/// stack where it is compact (iPhone, a folded phone, a narrow iPad window).
+/// Each shell goes away when the width changes, so what the user is doing lives
+/// here: the open clip and its unsaved edit, the sheet and the list's place.
 struct AdaptiveRootView: View {
+    @Environment(IOSAppModel.self) private var model
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
-    @State private var selectedID: UUID?
-    @State private var path: [UUID] = []
-    @State private var deepLinkedClips: [UUID: ClipItem] = [:]
+    @State private var openClipID: UUID?
+    /// A clip opened from a link, which the current list may not hold.
+    @State private var linkedClip: ClipItem?
+    @State private var draft = ClipDraft()
     @State private var activeSheet: CaptureSheet?
-    @State private var sidebarVisible = false
-    @State private var previousMode: IOSLayoutMode?
+    @State private var scrollAnchor = HistoryScrollAnchor()
+    /// Bound to the history search field so ⌘F can focus it from a hardware
+    /// keyboard (Magic Keyboard / Smart Keyboard Folio).
+    @FocusState private var searchFocused: Bool
 
-    private var layoutMode: IOSLayoutMode {
-        IOSLayoutMode.resolve(
-            horizontalSizeClass: mappedSizeClass,
-            isPadIdiom: UIDevice.current.userInterfaceIdiom == .pad)
-    }
-
-    private var mappedSizeClass: IOSHorizontalSizeClass {
-        switch horizontalSizeClass {
-        case .compact: .compact
-        case .regular: .regular
-        default: .unspecified
-        }
-    }
+    private var isSplit: Bool { horizontalSizeClass == .regular }
 
     var body: some View {
         Group {
-            switch layoutMode {
-            case .split:
+            if isSplit {
                 IPadSplitView(
-                    selectedID: $selectedID,
-                    deepLinkedClips: $deepLinkedClips,
-                    activeSheet: $activeSheet,
-                    sidebarVisible: $sidebarVisible,
-                    onDeleteClip: handleDeletedClip)
-            case .compact:
+                    selectedID: $openClipID, linkedClip: $linkedClip, draft: $draft,
+                    activeSheet: $activeSheet, searchFocused: $searchFocused,
+                    scrollAnchor: scrollAnchor)
+            } else {
                 CaptureView(
-                    activeSheet: $activeSheet,
-                    path: $path,
-                    deepLinkedClips: $deepLinkedClips,
-                    onDeleteClip: handleDeletedClip)
+                    openClipID: $openClipID, linkedClip: linkedClip, draft: $draft,
+                    activeSheet: $activeSheet, searchFocused: $searchFocused,
+                    scrollAnchor: scrollAnchor)
             }
         }
-        .onChange(of: layoutMode, initial: true) { _, nextMode in
-            defer { previousMode = nextMode }
-            guard let previousMode else { return }
-            let nextState = IOSLayoutMode.transition(
-                from: previousMode,
-                to: nextMode,
-                selectedID: selectedID,
-                path: path)
-            selectedID = nextState.selectedID
-            path = nextState.path
+        .onChange(of: openClipID) { _, id in
+            draft = ClipDraft()
+            if linkedClip?.id != id { linkedClip = nil }
         }
-        .onChange(of: path) { _, newPath in
-            // Mirror compact push/pop back into selectedID so unfolding after
-            // backing out does not resurrect a dismissed clip.
-            guard previousMode == .compact, layoutMode == .compact else { return }
-            selectedID = newPath.last
+        // Hardware-keyboard shortcuts: ⌘F focus search, ⌘⏎ copy the open clip,
+        // ⌘1–9 copy the Nth recent clip. ↑↓ row navigation comes free from the
+        // split view's list selection.
+        .background { keyboardCommands }
+        .captureShell(activeSheet: $activeSheet) { clip in
+            // The split view peeks at a clip its filters don't show.
+            if isSplit, !model.visibleClips.contains(where: { $0.id == clip.id }) {
+                activeSheet = .peek(clip)
+            } else {
+                activeSheet = nil
+                linkedClip = isSplit ? nil : clip
+                openClipID = clip.id
+            }
         }
     }
 
-    private func handleDeletedClip(_ id: UUID) {
-        let next = IOSLayoutMode.removingDeleted(
-            id,
-            selectedID: selectedID,
-            path: path,
-            deepLinked: deepLinkedClips)
-        selectedID = next.selectedID
-        path = next.path
-        deepLinkedClips = next.deepLinked
+    /// Invisible buttons whose only job is to carry `.keyboardShortcut`s for a
+    /// connected hardware keyboard. Kept off-screen (`background` + zero opacity)
+    /// so they never affect layout or VoiceOver.
+    @ViewBuilder private var keyboardCommands: some View {
+        Group {
+            Button(action: { searchFocused = true }, label: { Color.clear })
+                .keyboardShortcut("f", modifiers: .command)
+            Button(action: copyOpenClip, label: { Color.clear })
+                .keyboardShortcut(.return, modifiers: .command)
+            ForEach(1...9, id: \.self) { n in
+                Button(action: { copyClip(at: n - 1) }, label: { Color.clear })
+                    .keyboardShortcut(KeyEquivalent(Character("\(n)")), modifiers: .command)
+            }
+        }
+        .opacity(0)
+        .accessibilityHidden(true)
+    }
+
+    private func copyOpenClip() {
+        guard let openClipID else { return }
+        let linked = linkedClip.flatMap { $0.id == openClipID ? $0 : nil }
+        guard let item = model.visibleClips.first(where: { $0.id == openClipID }) ?? linked
+        else { return }
+        Task { await model.copyToPasteboard(item) }
+    }
+
+    /// Copy the Nth clip in the visible history (⌘1–9). Beside the detail it is
+    /// selected too, so the action is visible; the stack stays on its list.
+    private func copyClip(at index: Int) {
+        let clips = model.visibleClips
+        guard clips.indices.contains(index) else { return }
+        if isSplit { openClipID = clips[index].id }
+        Task { await model.copyToPasteboard(clips[index]) }
     }
 }

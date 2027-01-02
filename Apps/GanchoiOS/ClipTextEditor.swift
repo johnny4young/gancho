@@ -7,24 +7,18 @@ import SwiftUI
 /// only after Save succeeds; Cancel and failed writes leave history untouched.
 struct ClipTextEditor: View {
     @Binding var text: String
+    /// Non-nil while editing. The caller keeps it, so it outlives this view.
+    @Binding var draft: String?
     let kind: ClipContentKind
     let onSave: @MainActor (String) async -> Bool
 
-    @State private var draft: String
-    @State private var isEditing = false
     @State private var isSaving = false
     @State private var saveFailed = false
     @State private var showsRawMarkdown = false
 
-    init(
-        text: Binding<String>, kind: ClipContentKind, startsEditing: Bool = false,
-        onSave: @escaping @MainActor (String) async -> Bool
-    ) {
-        _text = text
-        self.kind = kind
-        self.onSave = onSave
-        _draft = State(initialValue: text.wrappedValue)
-        _isEditing = State(initialValue: startsEditing)
+    private var isEditing: Bool { draft != nil }
+    private var draftText: Binding<String> {
+        Binding(get: { draft ?? "" }, set: { if draft != nil { draft = $0 } })
     }
 
     var body: some View {
@@ -59,16 +53,15 @@ struct ClipTextEditor: View {
                 }
             }
         }
-        .onChange(of: text) { _, newText in
+        .onChange(of: text) { _, _ in
             guard !isEditing else { return }
-            draft = newText
             showsRawMarkdown = false
         }
     }
 
     private var editor: some View {
         Group {
-            TextEditor(text: $draft)
+            TextEditor(text: draftText)
                 .font(kind == .code ? .body.monospaced() : .body)
                 .frame(minHeight: 220)
                 .accessibilityIdentifier("detail-content-field")
@@ -95,7 +88,7 @@ struct ClipTextEditor: View {
     }
 
     private var isBlank: Bool {
-        draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        (draft ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     private var displayText: String {
@@ -103,16 +96,14 @@ struct ClipTextEditor: View {
     }
 
     private func beginEditing() {
-        draft = text
         saveFailed = false
-        isEditing = true
+        draft = text
     }
 
     private func save() {
-        guard !isSaving, !isBlank else { return }
+        guard !isSaving, !isBlank, let pending = draft else { return }
         isSaving = true
         saveFailed = false
-        let pending = draft
         Task {
             let saved = await onSave(pending)
             isSaving = false
@@ -121,15 +112,13 @@ struct ClipTextEditor: View {
                 return
             }
             text = pending
-            draft = pending
-            isEditing = false
+            draft = nil
             showsRawMarkdown = false
         }
     }
 
     private func cancel() {
-        draft = text
         saveFailed = false
-        isEditing = false
+        draft = nil
     }
 }

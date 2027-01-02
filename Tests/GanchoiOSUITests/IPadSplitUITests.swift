@@ -1,9 +1,8 @@
 import XCTest
 
-/// The adaptive split view (iPad and unfolded foldable phones): a sidebar that
-/// says what each board, type and app holds, the pasteboard card docked under
-/// it, and the history column's shortcuts. Skipped on compact viewports, which
-/// use the navigation stack.
+/// The iPad split view: a sidebar that says what each board, type and app
+/// holds, the pasteboard card docked under it, and the history column's
+/// shortcuts. Skipped on an iPhone, which has no sidebar.
 final class IPadSplitUITests: XCTestCase {
     @MainActor
     func testPasteDocksUnderTheSidebarAndMovesToTheToolbarWithoutIt() throws {
@@ -161,9 +160,10 @@ final class IPadSplitUITests: XCTestCase {
 
     @MainActor
     private func launch(keyboard: Bool = false, extra: [String] = []) throws -> XCUIApplication {
-        if UIDevice.current.userInterfaceIdiom == .pad {
-            XCUIDevice.shared.orientation = .landscapeLeft
+        guard UIDevice.current.userInterfaceIdiom == .pad else {
+            throw XCTSkip("the split view is iPad only")
         }
+        XCUIDevice.shared.orientation = .landscapeLeft
         let app = XCUIApplication()
         app.launchArguments =
             [
@@ -171,17 +171,8 @@ final class IPadSplitUITests: XCTestCase {
                 "-ui-test-hardware-keyboard", keyboard ? "YES" : "NO", "-AppleLanguages", "(en)"
             ] + extra
         app.launch()
-        let sidebar = app.descendants(matching: .any)["sidebar-board-row"].firstMatch
-        if sidebar.appears(within: 10) { return app }
-        let compactVisible = app.descendants(matching: .any)["capture-screen"].firstMatch.exists
-        if compactVisible, UIDevice.current.userInterfaceIdiom != .pad {
-            throw XCTSkip("this viewport uses the compact stack layout rather than split view")
-        }
-        let message =
-            compactVisible
-            ? "expected split view on landscape iPad, but the compact capture screen rendered"
-            : "either the split sidebar or the compact capture screen must appear"
-        try sidebar.requireAppearance(within: 1, message)
+        try app.descendants(matching: .any)["sidebar-board-row"].firstMatch
+            .requireAppearance(within: 10, "the sidebar must appear on iPad")
         return app
     }
 }

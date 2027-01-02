@@ -3,20 +3,20 @@ import GanchoDesign
 import GanchoKit
 import SwiftUI
 
-/// iPad layout: boards, types and apps in the sidebar with the pasteboard
-/// docked under them, history in the content column, the clip's detail on
-/// the right. The same model and shell the iPhone stack drives.
+/// The regular-width layout: boards, types and apps in the sidebar with the
+/// pasteboard docked under them, history in the content column, the clip's
+/// detail on the right. The same model and shell the compact stack drives.
 struct IPadSplitView: View {
     @Environment(IOSAppModel.self) private var model
     @Binding var selectedID: UUID?
-    @Binding var deepLinkedClips: [UUID: ClipItem]
+    /// A clip opened from a link at a compact width; shown until the list changes.
+    @Binding var linkedClip: ClipItem?
+    @Binding var draft: ClipDraft
     @Binding var activeSheet: CaptureSheet?
-    @Binding var sidebarVisible: Bool
-    let onDeleteClip: (UUID) -> Void
+    var searchFocused: FocusState<Bool>.Binding
+    let scrollAnchor: HistoryScrollAnchor
+    @State private var sidebarVisible = false
     private let keyboard = HardwareKeyboard.shared
-    /// Bound to the history search field so ⌘F can focus it from a hardware
-    /// keyboard (Magic Keyboard / Smart Keyboard Folio).
-    @FocusState private var searchFocused: Bool
 
     var body: some View {
         @Bindable var model = model
@@ -47,18 +47,16 @@ struct IPadSplitView: View {
                 }
             }
             // A search/filter replaces the list; drop a selection that's no
-            // longer in it unless a refresh is still running or the clip is
-            // held across a deep link / unfold transition.
+            // longer in it so the detail pane's empty state is intentional,
+            // not a ghost of a filtered-out clip.
             .onChange(of: model.visibleClips) { _, clips in
-                if IOSLayoutMode.shouldClearSelection(
-                    selectedID: selectedID,
-                    visibleIDs: Set(clips.map(\.id)),
-                    deepLinkedIDs: Set(deepLinkedClips.keys),
-                    isSearching: model.isSearching)
-                {
-                    selectedID = nil
-                }
+                guard let id = selectedID, linkedClip?.id != id else { return }
+                if !clips.contains(where: { $0.id == id }) { selectedID = nil }
             }
+            .onChange(of: model.undoableDeletion) { _, deletion in
+                if let id = selectedID, deletion?.clipIDs.contains(id) == true { selectedID = nil }
+            }
+            .restoresScroll(from: scrollAnchor, firstID: model.visibleClips.first?.id)
             .safeAreaInset(edge: .bottom) {
                 if keyboard.isConnected { KeyboardLegend() }
             }
@@ -67,11 +65,8 @@ struct IPadSplitView: View {
             .searchable(
                 text: $model.query, placement: .toolbar, prompt: Text("Search your clipboard")
             )
-            .searchFocused($searchFocused)
-            .onChange(of: model.query) { _, _ in
-                deepLinkedClips = [:]
-                Task { await model.search() }
-            }
+            .searchFocused(searchFocused)
+            .onChange(of: model.query) { _, _ in filterChanged() }
             .navigationTitle(Text("History"))
             .navigationSubtitle(historySubtitle)
             .toolbar {
@@ -81,12 +76,12 @@ struct IPadSplitView: View {
             }
             .refreshable { await model.forceSync() }
         } detail: {
-            if let item = selectedClip {
+            if let item = openClip {
                 // The id gives every clip fresh detail state: a revealed secret
                 // or a draft must never carry over to the next selection.
                 ClipDetailView(
                     item: item, showsCopyShortcut: keyboard.isConnected, allowsDragOut: true,
-                    onDelete: onDeleteClip
+                    sharedDraft: $draft
                 )
                 .id(item.id)
             } else {
@@ -94,35 +89,22 @@ struct IPadSplitView: View {
                     .foregroundStyle(.secondary)
             }
         }
-        .onChange(of: model.kindGroup) { _, _ in
-            deepLinkedClips = [:]
-            Task { await model.search() }
-        }
-        .onChange(of: model.kindFilter) { _, _ in
-            deepLinkedClips = [:]
-            Task { await model.search() }
-        }
-        .onChange(of: model.selectedBoardID) { _, _ in
-            deepLinkedClips = [:]
-            Task { await model.search() }
-        }
-        .onChange(of: model.selectedSourceAppBundleID) { _, _ in
-            deepLinkedClips = [:]
-            Task { await model.search() }
-        }
-        // Hardware-keyboard shortcuts for iPad: ⌘F focus search, ⌘⏎ copy the
-        // selected clip, ⌘1–9 copy the Nth recent clip. ↑↓ row navigation comes
-        // free from the List's selection binding.
-        .background { keyboardCommands }
-        .captureShell(activeSheet: $activeSheet, onDeleteClip: onDeleteClip) { clip in
-            // Select it when the current filters show it; otherwise peek.
-            if model.visibleClips.contains(where: { $0.id == clip.id }) {
-                activeSheet = nil
-                selectedID = clip.id
-            } else {
-                activeSheet = .peek(clip)
-            }
-        }
+        .onChange(of: model.kindGroup) { _, _ in filterChanged() }
+        .onChange(of: model.kindFilter) { _, _ in filterChanged() }
+        .onChange(of: model.selectedBoardID) { _, _ in filterChanged() }
+        .onChange(of: model.selectedSourceAppBundleID) { _, _ in filterChanged() }
+    }
+
+    private var openClip: ClipItem? {
+        model.visibleClips.first { $0.id == selectedID }
+            ?? linkedClip.flatMap { $0.id == selectedID ? model.liveClip($0) : nil }
+    }
+
+    /// The list decides again what stays open, a linked clip included.
+    private func filterChanged() {
+        linkedClip = nil
+        if openClip == nil { selectedID = nil }
+        Task { await model.search() }
     }
 
     /// Pinned first, then the date sections, each with what it can vouch for;
@@ -167,49 +149,10 @@ struct IPadSplitView: View {
             currentDeviceName: model.currentDeviceName, showsDomainBadge: true
         )
         .tag(item.id)
+        .tracksScroll(item.id, in: scrollAnchor)
         .clipDragSource(item, model: model)
         .task(id: ClipContentVersion(item)) { await model.thumbnails.ensureLoaded(item) }
         .onAppear { Task { await model.loadMoreIfNeeded(item) } }
-        .clipRowActions(item, model: model, onDelete: onDeleteClip) { activeSheet = .move(item) }
-    }
-
-    /// Invisible buttons whose only job is to carry `.keyboardShortcut`s for a
-    /// connected hardware keyboard. Kept off-screen (`background` + zero opacity)
-    /// so they never affect layout or VoiceOver.
-    @ViewBuilder private var keyboardCommands: some View {
-        Group {
-            Button(action: { searchFocused = true }, label: { Color.clear })
-                .keyboardShortcut("f", modifiers: .command)
-            Button(action: copySelected, label: { Color.clear })
-                .keyboardShortcut(.return, modifiers: .command)
-            ForEach(1...9, id: \.self) { n in
-                Button(action: { copyClip(at: n - 1) }, label: { Color.clear })
-                    .keyboardShortcut(KeyEquivalent(Character("\(n)")), modifiers: .command)
-            }
-        }
-        .opacity(0)
-        .accessibilityHidden(true)
-    }
-
-    /// Resolves the selected clip from the active list, falling back to a
-    /// deep-linked snapshot preserved across a fold/unfold transition.
-    private var selectedClip: ClipItem? {
-        guard let id = selectedID else { return nil }
-        return model.visibleClips.first(where: { $0.id == id }) ?? deepLinkedClips[id]
-    }
-
-    /// Copy the clip currently highlighted in the history column.
-    private func copySelected() {
-        guard let item = selectedClip else { return }
-        Task { await model.copyToPasteboard(item) }
-    }
-
-    /// Copy the Nth clip in the visible history (⌘1–9), selecting it too so the
-    /// detail pane follows and the action is visible.
-    private func copyClip(at index: Int) {
-        let clips = model.visibleClips
-        guard clips.indices.contains(index) else { return }
-        selectedID = clips[index].id
-        Task { await model.copyToPasteboard(clips[index]) }
+        .clipRowActions(item, model: model) { activeSheet = .move(item) }
     }
 }

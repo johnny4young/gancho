@@ -25,9 +25,8 @@ enum CaptureSheet: Identifiable {
     }
 }
 
-/// What the iPhone stack and the iPad split view share around their lists:
-/// the sheets, the Pro gate, foreground activation, pasteboard re-sensing and
-/// widget deep links.
+/// What surrounds the lists at every width: the sheets, the Pro gate,
+/// foreground activation, pasteboard re-sensing and widget deep links.
 struct CaptureShell: ViewModifier {
     @Environment(IOSAppModel.self) private var model
     @Environment(\.scenePhase) private var scenePhase
@@ -36,14 +35,11 @@ struct CaptureShell: ViewModifier {
     @Binding var activeSheet: CaptureSheet?
     /// Receives a deep link only once its clip resolved.
     let openClip: (ClipItem) -> Void
-    /// Notified when a clip is deleted from a peek sheet.
-    let onDeleteClip: ((UUID) -> Void)?
 
     func body(content: Content) -> some View {
         content
             .sheet(item: $activeSheet) { sheet in
-                CaptureSheetContent(
-                    sheet: sheet, close: { activeSheet = nil }, onDeleteClip: onDeleteClip)
+                CaptureSheetContent(sheet: sheet) { activeSheet = nil }
             }
             // Settings asks about a restore's older clips; reopen it if it closed.
             .onChange(
@@ -104,13 +100,9 @@ struct CaptureShell: ViewModifier {
 
 extension View {
     func captureShell(
-        activeSheet: Binding<CaptureSheet?>,
-        onDeleteClip: ((UUID) -> Void)? = nil,
-        openClip: @escaping (ClipItem) -> Void
+        activeSheet: Binding<CaptureSheet?>, openClip: @escaping (ClipItem) -> Void
     ) -> some View {
-        modifier(
-            CaptureShell(
-                activeSheet: activeSheet, openClip: openClip, onDeleteClip: onDeleteClip))
+        modifier(CaptureShell(activeSheet: activeSheet, openClip: openClip))
     }
 }
 
@@ -118,12 +110,11 @@ private struct CaptureSheetContent: View {
     @Environment(IOSAppModel.self) private var model
     let sheet: CaptureSheet
     let close: () -> Void
-    let onDeleteClip: ((UUID) -> Void)?
 
     var body: some View {
         switch sheet {
         case .settings: IOSSettingsView()
-        case .boards: BoardsHomeView(onDeleteClip: onDeleteClip)
+        case .boards: BoardsHomeView()
         case .boardAppearance(let board):
             BoardIdentityEditor(board: board) { colorHex, emoji in
                 await model.updateBoardIdentity(board, colorHex: colorHex, emoji: emoji)
@@ -133,7 +124,7 @@ private struct CaptureSheetContent: View {
             // drag-to-dismiss isn't discoverable. The row resolves live so a
             // pin or an edit shows without reopening the peek.
             NavigationStack {
-                ClipDetailView(item: model.liveClip(clip), onDone: close, onDelete: onDeleteClip)
+                ClipDetailView(item: model.liveClip(clip), onDone: close)
             }
         case .move(let clip): MoveToBoardSheet(item: clip)
         case .pro:
@@ -149,10 +140,10 @@ private struct CaptureSheetContent: View {
     }
 }
 
-/// The capture toolbar for both layouts. Compact layouts keep search and the
-/// paste control in the bottom bar, within thumb reach; split layouts dock the
-/// paste control under the sidebar and bring it here only while the sidebar is
-/// hidden.
+/// The capture toolbar for both widths. Compact keeps search and the paste
+/// control in the bottom bar, within thumb reach; the split view docks the
+/// paste control under its sidebar and brings it here only while the sidebar
+/// is hidden.
 struct CaptureToolbar: ToolbarContent {
     enum Layout { case compact, split }
 
@@ -206,14 +197,12 @@ struct ClipRowActions: ViewModifier {
     let item: ClipItem
     let model: IOSAppModel
     let onMove: () -> Void
-    let onDelete: ((UUID) -> Void)?
 
     func body(content: Content) -> some View {
         content
             .swipeActions(edge: .trailing) {
                 Button(role: .destructive) {
                     model.delete(item)
-                    onDelete?(item.id)
                 } label: {
                     Label("Delete", systemImage: "trash")
                 }
@@ -247,7 +236,6 @@ struct ClipRowActions: ViewModifier {
                 Divider()
                 Button(role: .destructive) {
                     model.delete(item)
-                    onDelete?(item.id)
                 } label: {
                     Label("Delete", systemImage: "trash")
                 }
@@ -286,12 +274,9 @@ struct ClipRowActions: ViewModifier {
 
 extension View {
     func clipRowActions(
-        _ item: ClipItem,
-        model: IOSAppModel,
-        onDelete: ((UUID) -> Void)? = nil,
-        onMove: @escaping () -> Void
+        _ item: ClipItem, model: IOSAppModel, onMove: @escaping () -> Void
     ) -> some View {
-        modifier(ClipRowActions(item: item, model: model, onMove: onMove, onDelete: onDelete))
+        modifier(ClipRowActions(item: item, model: model, onMove: onMove))
     }
 }
 

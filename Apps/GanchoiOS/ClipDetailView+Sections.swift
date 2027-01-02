@@ -55,8 +55,9 @@ extension ClipDetailView {
                         .lineLimit(2)
                     Spacer(minLength: 0)
                     // An editable link keeps its edit, behind the hero.
-                    if editableText != nil {
+                    if let editableText {
                         Button {
+                            draft.wrappedValue[content: item.id] = editableText
                             editingLink = true
                         } label: {
                             Image(systemName: "pencil")

@@ -27,6 +27,12 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **The layout follows the window's width** (iOS, iPadOS): a wide iPhone window,
+  such as an open iPhone Duo or a large iPhone in landscape, now shows the split
+  view with its sidebar. A narrow iPad window shows the iPhone layout instead of
+  a sidebar with no way to reach history. The open clip, an unsaved edit, an open
+  sheet, your search and your place in the list stay as they were when the width
+  changes.
 - **Search finds text inside a word** (macOS, iOS, `gancho` CLI, MCP): in Fuzzy,
   `state` now also finds `useState`, and `渋谷` finds an address that contains it.
   These clips come after the ones Gancho already found (the Library still sorts by

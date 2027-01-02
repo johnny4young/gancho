@@ -2,27 +2,32 @@ import GanchoDesign
 import SwiftUI
 
 /// Inline title editor shared by every iOS clip-detail presentation. Drafts
-/// stay local until Save succeeds; Cancel and failed writes preserve the last
+/// stay apart until Save succeeds; Cancel and failed writes preserve the last
 /// durable title. `prominent` shows the title as the detail's heading, with
 /// no section label, and edits it in place.
 struct ClipTitleEditor: View {
     let onSave: @MainActor (String) async -> Bool
     var prominent = false
+    /// Non-nil while editing. The caller keeps it, so it outlives this view.
+    @Binding var draft: String?
 
     @State private var presentedTitle: String
-    @State private var titleDraft: String
-    @State private var isEditing = false
     @State private var isSaving = false
     @State private var saveFailed = false
 
     init(
-        title: String, prominent: Bool = false,
+        title: String, draft: Binding<String?>, prominent: Bool = false,
         onSave: @escaping @MainActor (String) async -> Bool
     ) {
         self.onSave = onSave
         self.prominent = prominent
         _presentedTitle = State(initialValue: title)
-        _titleDraft = State(initialValue: title)
+        _draft = draft
+    }
+
+    private var isEditing: Bool { draft != nil }
+    private var draftText: Binding<String> {
+        Binding(get: { draft ?? "" }, set: { if draft != nil { draft = $0 } })
     }
 
     var body: some View {
@@ -35,7 +40,7 @@ struct ClipTitleEditor: View {
 
     @ViewBuilder private var editor: some View {
         if isEditing {
-            TextField("Title", text: $titleDraft)
+            TextField("Title", text: draftText)
                 .textInputAutocapitalization(.sentences)
                 .submitLabel(.done)
                 .onSubmit { save() }
@@ -64,9 +69,8 @@ struct ClipTitleEditor: View {
                     .accessibilityIdentifier("detail-title")
                 if !prominent { Spacer() }
                 Button {
-                    titleDraft = presentedTitle
                     saveFailed = false
-                    isEditing = true
+                    draft = presentedTitle
                 } label: {
                     if prominent {
                         Image(systemName: "pencil")
@@ -87,27 +91,23 @@ struct ClipTitleEditor: View {
     }
 
     private func save() {
-        guard !isSaving else { return }
+        guard !isSaving, let pending = draft else { return }
         isSaving = true
         saveFailed = false
-        let draft = titleDraft
         Task {
-            let saved = await onSave(draft)
+            let saved = await onSave(pending)
             isSaving = false
             guard saved else {
                 saveFailed = true
                 return
             }
-            let normalized = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-            presentedTitle = normalized
-            titleDraft = normalized
-            isEditing = false
+            presentedTitle = pending.trimmingCharacters(in: .whitespacesAndNewlines)
+            draft = nil
         }
     }
 
     private func cancel() {
-        titleDraft = presentedTitle
         saveFailed = false
-        isEditing = false
+        draft = nil
     }
 }

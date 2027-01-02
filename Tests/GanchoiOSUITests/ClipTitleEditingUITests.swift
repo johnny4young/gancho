@@ -10,8 +10,8 @@ final class ClipTitleEditingUITests: XCTestCase {
         row.tap()
         // At the medium detent a minimized software keyboard reappears on the
         // Save tap and expands the sheet mid-tap, so edit at the large detent.
-        // Split layouts show the detail in a column, without a sheet.
-        if !app.hasSplitSidebar {
+        // iPad shows the detail in a split view, without a sheet.
+        if UIDevice.current.userInterfaceIdiom == .phone {
             let grabber = app.buttons["Sheet Grabber"].firstMatch
             XCTAssertTrue(grabber.appears(within: 5))
             grabber.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))

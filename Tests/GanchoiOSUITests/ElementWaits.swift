@@ -13,15 +13,6 @@ extension XCTestCase {
     }
 }
 
-extension XCUIApplication {
-    /// True when the running viewport renders the persistent split-view sidebar
-    /// (iPad or unfolded foldable phone) instead of the compact stack.
-    @MainActor
-    var hasSplitSidebar: Bool {
-        descendants(matching: .any)["sidebar-board-row"].firstMatch.exists
-    }
-}
-
 extension XCUIElement {
     /// `waitForExistence` first looks after a second even when the element is
     /// already there; one check up front skips that second.

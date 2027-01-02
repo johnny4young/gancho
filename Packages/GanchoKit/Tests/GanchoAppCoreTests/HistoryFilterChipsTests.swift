@@ -13,4 +13,11 @@ struct HistoryFilterChipsTests {
             HistoryFilterChip.chips(kind: .url, appBundleID: "com.apple.mobilesafari")
                 == [.kind(.url), .app(bundleID: "com.apple.mobilesafari")])
     }
+
+    @Test("A type group picked in the sidebar still shows at a compact width")
+    func groupChip() {
+        #expect(
+            HistoryFilterChip.chips(kind: nil, group: .images, appBundleID: "com.apple.Safari")
+                == [.group(.images), .app(bundleID: "com.apple.Safari")])
+    }
 }
