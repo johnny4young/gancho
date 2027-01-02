@@ -382,15 +382,18 @@ public final class GRDBClipboardStore: ClipboardStore, ClipImporting {
         return try await writer.write { db in try Self.insert(row, in: db).item }
     }
 
-    static func insert(_ row: ClipRow, in db: Database) throws -> ClipRow {
-        // Keep the original contentHash + sourceDeviceName dedupe contract,
-        // including strict NULL equality and unarchiving on a genuine recopy.
-        if var existing =
-            try ClipRow
+    /// The row an insert merges into: the contentHash + sourceDeviceName dedupe
+    /// contract, including strict NULL equality.
+    static func duplicate(of row: ClipRow, in db: Database) throws -> ClipRow? {
+        try ClipRow
             .filter(Column("contentHash") == row.contentHash)
             .filter(Column("sourceDeviceName") == row.sourceDeviceName)
             .fetchOne(db)
-        {
+    }
+
+    static func insert(_ row: ClipRow, in db: Database) throws -> ClipRow {
+        // Unarchives on a genuine recopy.
+        if var existing = try duplicate(of: row, in: db) {
             let now = Date()
             existing.lastUsedAt = now
             existing.updatedAt = now
