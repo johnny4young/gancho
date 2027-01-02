@@ -170,7 +170,7 @@ struct DesignTokenGuardTests {
         let css = try NSRegularExpression(
             pattern: #"border-(left|inline-start)(-width)?\s*:|box-shadow:\s*inset\s+\d"#
                 + #"|\bborder-[ls]-\d"#)
-        for page in ["site/index.html", "site/styles.css"] {
+        for page in ["site/index.html", "site/privacy/index.html", "site/styles.css"] {
             let url = LocalizationTests.repoRoot.appendingPathComponent(page)
             let text = try String(contentsOf: url, encoding: .utf8)
             let hits = css.numberOfMatches(in: text, range: NSRange(text.startIndex..., in: text))

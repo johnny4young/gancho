@@ -11,6 +11,7 @@ fail() {
 }
 
 [ -f site/index.html ] || fail "site/index.html is missing"
+[ -f site/privacy/index.html ] || fail "site/privacy/index.html is missing"
 [ -f site/styles.css ] || fail "site/styles.css is missing"
 [ -f site/assets/gancho-mark.svg ] || fail "site/assets/gancho-mark.svg is missing"
 marketing_version="$(sed -nE 's/^[[:space:]]*MARKETING_VERSION:[[:space:]]*"?([^"[:space:]]+)"?.*/\1/p' project.yml | head -1)"
@@ -34,6 +35,7 @@ node scripts/generate-rss.mjs --include-untagged --output "$rss_tmp" >/dev/null 
 grep -q '<item>' "$rss_tmp" || fail "generated RSS feed has no items"
 grep -Fq 'type="application/rss+xml"' site/index.html || fail "site/index.html must declare the RSS alternate feed link"
 grep -Fq 'href="/rss.xml"' site/index.html || fail "site/index.html must link /rss.xml"
+grep -Fq 'href="/privacy/"' site/index.html || fail "site/index.html must link the privacy policy"
 grep -Fq 'data-turnstile-site-key="__TURNSTILE_SITE_KEY__"' site/index.html \
 	|| fail "site/index.html must include the Turnstile site-key placeholder"
 grep -Fq '<div class="updates-card" id="updates">' site/index.html \
@@ -90,9 +92,9 @@ while IFS= read -r asset; do
 	[ -f "site/${asset}" ] || fail "the site references missing ${asset}"
 done < <(
 	{
-		grep -oE '(src|href)="(assets/[^"?]+|styles\.css)"' site/index.html
+		grep -ohE '(src|href)="/?(assets/[^"?]+|styles\.css)"' site/index.html site/privacy/index.html
 		grep -oE 'url\("assets/[^"?]+"\)' site/styles.css
-	} | sed -E 's/^[^"]+"([^"]+)".*$/\1/' | sort -u
+	} | sed -E 's/^[^"]+"\/?([^"]+)".*$/\1/' | sort -u
 )
 # Spanish is the default text in the HTML; every key used by that markup must
 # have an English dictionary entry for the language toggle.
@@ -105,6 +107,17 @@ for attr in data-i18n data-i18n-placeholder data-i18n-alt data-i18n-aria data-i1
 		| sed -E "s/${attr}=\"([^\"]+)\"/\\1/" \
 		| sort -u)
 done
+# The privacy policy keeps one block per language: both must have the same
+# sections, items and links, and the page must not load anything from a third party.
+policy_tags() {
+	sed -n "/<article class=\"policy\" lang=\"$1\">/,/<\/article>/p" site/privacy/index.html \
+		| grep -oE '<[a-z][^>]*>' | grep -v '^<article'
+}
+[ -n "$(policy_tags es)" ] || fail "site/privacy/index.html is missing its Spanish text"
+[ "$(policy_tags es)" = "$(policy_tags en)" ] \
+	|| fail "site/privacy/index.html must keep Spanish and English in step"
+! grep -E '<(script|link|img|iframe)[^>]+(src|href)="(https?:)?//' site/privacy/index.html | grep -vq 'rel="canonical"' \
+	|| fail "site/privacy/index.html must not load third-party resources"
 # XML feeds declare standard XML namespace URIs using http:// (Sparkle in
 # site/appcast.xml, Atom in site/rss.xml) — namespace identifiers, not network
 # fetches. Allow those two; reject any other http:// URL outside SVG namespaces.

@@ -7,7 +7,7 @@ import vm from 'node:vm';
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
 const CSS = read('site/styles.css');
-const HTML = read('site/index.html');
+const HTML = read('site/index.html') + read('site/privacy/index.html');
 
 function block(source, pattern, name) {
   const match = source.match(pattern);
@@ -113,6 +113,8 @@ const PAIRS = [
   ['.updates-status[data-tone="err"]', '--danger', '--surface-card', false],
   ['.updates-fine', '--text-secondary', '--surface-card', false],
   ['.updates-rss', '--accent-text', '--surface-card', false],
+  ['.policy a', '--accent-text', '--surface-app', false],
+  ['.policy .updated', '--text-tertiary', '--surface-app', false],
   ['.updates-input::placeholder', '--text-tertiary', '--surface-app', false],
 ];
 
