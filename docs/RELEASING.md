@@ -601,7 +601,7 @@ are configured.
 | `GANCHO_POLAR_ORGANIZATION_ID` | Polar organization ID injected into `Info.plist` during release DMG builds (`release.yml`) |
 | `GANCHO_POLAR_BENEFIT_ID` | Polar benefit ID injected into `Info.plist` during release DMG builds (`release.yml`) |
 | `GANCHO_POLAR_CHECKOUT_URL` | Polar checkout URL injected into `Info.plist` during release DMG builds (`release.yml`) |
-| `PUBLIC_POLAR_CHECKOUT_PRO` | Polar checkout link injected into `site/index.html` by `pages.yml` |
+| `PUBLIC_POLAR_CHECKOUT_PRO` | Polar checkout link injected into `site/index.html` by `pages.yml`; the deploy fails when it is missing or not an `https://buy.polar.sh/…` link |
 | `PUBLIC_POLAR_CHECKOUT_MAC_BUNDLE` | Polar checkout link for the 3-app Mac bundle injected by `pages.yml` |
 | `PUBLIC_TURNSTILE_SITE_KEY` | Cloudflare Turnstile site key for the opt-in release-updates form (`pages.yml`) |
 
@@ -625,11 +625,12 @@ The lifecycle, all through the Polar Customer Portal License Keys API:
 3. Gancho re-confirms weekly against `/v1/customer-portal/license-keys/validate`
    only when the record's `provider` matches the build's active
    `LicenseAuthority`. A rejection from the matching provider revokes; an
-   unreachable network (including HTTP `410 Gone` shutdown responses) never
-   does, so Pro survives a 30-day offline grace window. Records from a
-   mismatched/retiring provider are never validated against a new provider's
-   endpoint, keep Pro locally until migrated, and surface a "Migrate license"
-   action in Settings → Pro;
+   unreachable network never does, nor does an answer that is not Polar's own
+   (HTTP `410 Gone`, or a `403`, which Polar's validate route never sends), so
+   Pro survives a 30-day offline grace window. Records from a mismatched/retiring
+   provider are never validated against a new provider's endpoint, keep Pro
+   locally until migrated, and surface a "Migrate license" action in Settings →
+   Pro;
 4. `/v1/customer-portal/license-keys/deactivate` releases this Mac's slot (HTTP
    204) when the stored record matches the active authority, which is how a
    license moves between machines. Settings offers only migration for a record
@@ -639,6 +640,22 @@ The lifecycle, all through the Polar Customer Portal License Keys API:
 Refunds and revocations therefore reach an install on its next due launch
 check. There is no Gancho-operated server: Polar, which already takes the
 money, is also the authority on who is entitled.
+
+Configure the Polar license-key benefit with **no expiry**: Pro is perpetual, and
+Polar refuses to activate an expired key on another Mac. If a key does carry a
+date, the app ignores it and keeps Pro, including when validation answers `404`
+with `"License key has expired."`. That match is on Polar's exact wording, because
+a refunded key gets the same `ResourceNotFound` code with a different message.
+Polar answers it before looking up the activation, so for an expired key the app
+cannot tell whether this Mac still holds its slot.
+
+Change the benefit in place and keep its ID. The app pins `GANCHO_POLAR_BENEFIT_ID`
+and reads any other benefit as a foreign license, so a release with a new ID
+revokes every existing key at its next check.
+
+A build without the Polar identifiers can neither confirm nor revoke a license,
+so it keeps the stored one and records a diagnostic. Release packaging rejects
+such a build.
 
 The accepted trade-off: with no signing key there is no cryptographic barrier
 against a user editing their own Keychain record to postpone the next check.
