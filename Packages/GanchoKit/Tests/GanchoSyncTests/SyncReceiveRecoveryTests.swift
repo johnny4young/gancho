@@ -75,9 +75,7 @@ struct SyncReceiveRecoveryTests {
     func permanentFailure() async {
         let errors: [any Error] = [
             SyncReceiveFailure.nonAdvancingPage, SyncReceiveFailure.checkpointEncoding,
-            SyncReceiveFailure.zonePurged(["ClipsZone"]),
-            CKError(.notAuthenticated), CKError(.quotaExceeded), CKError(.userDeletedZone),
-            CancellationError()
+            CKError(.notAuthenticated), CKError(.quotaExceeded), CancellationError()
         ]
         for error in errors {
             let recovered = await SyncReceiveRecovery.run(

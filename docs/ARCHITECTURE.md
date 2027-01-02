@@ -672,27 +672,13 @@ Account/zone identity resets use an additive optional `identityResetZones` field
 in the local poll checkpoint file. The reset intent is saved before identity
 writes, and cleared only after all writes succeed. A restart, or the next poll,
 resumes an incomplete reset before polling/sending. Independent polling uses the same reset
-journal for `.deleted` and `.encryptedDataReset` zone deletions (and missing zones,
-`.zoneNotFound`), without cancelling its own receive cycle; it defers those resets until
-the database-change page loop finishes and re-registers durable pending work before sending.
-A local reset failure cannot acknowledge the new database token, even without a push callback.
-
-Zone purges (`.purged`, unknown future deletion reasons failing closed, and `.userDeletedZone`
-on pulls, failed saves, or failed deletes) do not reset identities or recreate zones.
-`CKSyncEngineAdapter.start()` polls before creating `CKSyncEngine` or queuing `.saveZone`,
-and `enqueue` never queues `.saveZone`. On purge, the adapter clears pending in-memory
-changes, removes tracked staged plaintext `CKAsset` files, keeps both checkpoint files
-untouched on disk, stops with `.paused(.iCloudDataDeleted)`, and keeps all local clips and
-boards intact. Both shells persist `SyncOptIn.pausedAfterPurge` (`allowsSync == false`,
-`needsAnswer == false`). Explicit resume calls
-`CKSyncEngineAdapter.prepareResumeAfterPurge(stateStore:pollStateStore:)`, which writes
-`identityResetZones` plus a one-shot `resumingFromPurge` marker to the poll checkpoint before
-removing `sync-state.plist`, ignores a historical purge on the first nil-token fetch, and
-clears `resumingFromPurge` once the recreated zones are saved.
-
-Original checkpoint files decode with no reset or resume pending; no cloud schema or database
-migration is required. A rollback must finish or retain any pending identity-reset journal
-before using an older binary that does not understand it. Live account switching and multi-device
+journal for deleted/missing owned zones, without cancelling its own receive
+cycle; it re-registers durable pending work before sending. A local reset failure
+cannot acknowledge the new database token, even without a push callback.
+Original checkpoint files decode with
+no reset pending; no cloud schema or database migration is required. A rollback
+must finish or retain any pending identity-reset journal before using an older
+binary that does not understand it. Live account switching and multi-device
 CloudKit acceptance remain separate from deterministic local fault injection.
 
 
@@ -858,8 +844,8 @@ successful visual check.
 
 The manual `ui-tests.yml` workflow defaults to the complete macOS and iPhone suites.
 The iPad suite runs only with the `ipad-full` scope: its drag test has failed
-intermittently on a simulator, so it stays out of full and weekly runs until it
-proves stable on the hosted runner. The explicit `interaction-stress` scope runs
+intermittently on a simulator, so it stays out of full runs until it proves
+stable on the hosted runner. The explicit `interaction-stress` scope runs
 the fixed native interaction suites ten times on a clean hosted Mac. The
 `ios-interaction-stress` scope repeats the
 safe and protected context-menu tests ten times on an iPhone simulator. Each
@@ -868,12 +854,9 @@ branch can be compared. Each scope skips the other platform only for that
 supplemental run; a successful full-platform run on the same SHA is still
 required. Neither stress run retries failed tests until they pass.
 
-The scheduled full run retries a failed test once. A test that passes only on
-its retry keeps the run green, but the evidence collector lists it, emits a
-warning and exports the names, and the workflow opens or updates a
-"Weekly UI tests passed only on retry" issue. A job that never got a runner is
-re-run once, on its own, by `ui-tests-rerun.yml`; a job that failed for real
-keeps its result and gets the failure issue in the same attempt.
+The full suites (`full`, `ios-full`, `ipad-full`) retry a failed test once. A
+test that passes only on its retry keeps the run green, but the evidence
+collector names it in the run summary and emits a warning.
 
 The manual `ui-test-focus.yml` workflow runs named classes or methods on one
 platform, up to 50 times, and fails unless each one has a passing result. Use it

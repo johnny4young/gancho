@@ -358,7 +358,7 @@ struct SyncOutboundWorkTests {
             databasePage: { _ in
                 .init(
                     changedZones: missing ? [zone] : [],
-                    deletedZones: missing ? [:] : [zone: .deleted], token: Data([3]))
+                    deletedZones: missing ? [] : [zone], token: Data([3]))
             },
             zonePage: { _, _ in throw CKError(.zoneNotFound) },
             apply: { _, _ in Issue.record("a missing zone has no records to apply") },
@@ -395,9 +395,7 @@ struct SyncOutboundWorkTests {
                     """)
         }
         let driver = SyncPullDriver(
-            databasePage: { _ in
-                .init(changedZones: [], deletedZones: [zone: .deleted], token: Data([3]))
-            },
+            databasePage: { _ in .init(changedZones: [], deletedZones: [zone], token: Data([3])) },
             zonePage: { _, _ in .init(records: [], token: Data([4])) },
             apply: { _, _ in },
             resetZones: { zones in
@@ -415,7 +413,7 @@ struct SyncOutboundWorkTests {
     func unrelatedZoneDeletion() async throws {
         let driver = SyncPullDriver(
             databasePage: { _ in
-                .init(changedZones: [], deletedZones: ["unrelated": .deleted], token: Data([3]))
+                .init(changedZones: [], deletedZones: ["unrelated"], token: Data([3]))
             },
             zonePage: { _, _ in .init(records: [], token: Data([4])) },
             apply: { _, _ in },

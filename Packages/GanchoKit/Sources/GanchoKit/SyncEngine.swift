@@ -16,7 +16,6 @@ public enum SyncStatus: Sendable, Equatable {
 /// suggested action. No content.
 public enum SyncInterruption: String, Sendable, Equatable, Codable, CaseIterable {
     case iCloudFull
-    case iCloudDataDeleted
     case notSignedIn
     case offline
     case unknown

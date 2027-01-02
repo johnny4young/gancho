@@ -7,18 +7,14 @@ permissions:
   contents: read
 
 concurrency:
-  group: keyboard-shortcuts-${{ github.event.pull_request.number || github.ref }}
+  group: keyboard-shortcuts-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   native-acceptance:
     name: Shortcut ${{ matrix.scope }} gate
-    # Fork and Dependabot PRs cannot access the signing certificate.
-    if: >-
-      github.repository == 'johnny4young/gancho' &&
-      github.actor != 'dependabot[bot]' &&
-      (github.event_name != 'pull_request' ||
-       github.event.pull_request.head.repo.full_name == github.repository)
+    # Only the canonical repo holds the signing certificate.
+    if: github.repository == 'johnny4young/gancho' && github.actor != 'dependabot[bot]'
     strategy:
       fail-fast: false
       max-parallel: 1

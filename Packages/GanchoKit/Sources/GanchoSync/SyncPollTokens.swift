@@ -16,20 +16,10 @@ struct SyncPollTokens: Codable, Equatable, Sendable {
     var zones: [String: Data]
     /// Additive local journal; nil in the original token-file format.
     var identityResetZones: Set<String>?
-    /// One-shot marker set on explicit resume after an iCloud purge so a
-    /// historical `.purged` deletion on the first nil-token fetch is ignored.
-    var resumingFromPurge: Bool?
 
-    init(
-        database: Data? = nil,
-        zones: [String: Data] = [:],
-        identityResetZones: Set<String>? = nil,
-        resumingFromPurge: Bool? = nil
-    ) {
+    init(database: Data? = nil, zones: [String: Data] = [:]) {
         self.database = database
         self.zones = zones
-        self.identityResetZones = identityResetZones
-        self.resumingFromPurge = resumingFromPurge
     }
 
     /// The persisted tokens, or empty ones when the file is absent, unreadable,

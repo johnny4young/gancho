@@ -7,7 +7,7 @@ import Foundation
 struct SyncPullDriver: Sendable {
     struct DatabasePage: Sendable {
         var changedZones: Set<String>
-        var deletedZones: [String: CloudKitSyncPolicy.ZoneDeletionReason] = [:]
+        var deletedZones: Set<String> = []
         var token: Data
         var moreComing = false
     }
@@ -26,38 +26,19 @@ struct SyncPullDriver: Sendable {
     /// Count of records a page could never deliver, reported content-free.
     var skipped: @Sendable (Int) async -> Void = { _ in }
 
-    func pull(
-        from checkpoint: SyncPollTokens,
-        zones: [String],
-        ignorePurge: Bool = false
-    ) async throws -> SyncPollTokens {
+    func pull(from checkpoint: SyncPollTokens, zones: [String]) async throws -> SyncPollTokens {
         var candidate = checkpoint
         var changed: Set<String> = []
-        var zonesToReset: Set<String> = []
         var resetDatabase = false
-        let ownedZones = Set(zones)
         while true {
             try Task.checkCancellation()
             do {
                 let page = try await databasePage(candidate.database)
                 try Task.checkCancellation()
-                let relevant = page.deletedZones.filter { ownedZones.contains($0.key) }
-                let purged = Set(
-                    relevant.compactMap {
-                        CloudKitSyncPolicy.zoneDeletionAction(for: $0.value) == .pauseForPurge
-                            ? $0.key : nil
-                    })
-                if !purged.isEmpty, !ignorePurge {
-                    throw SyncReceiveFailure.zonePurged(purged)
-                }
-                let resettable = Set(
-                    relevant.compactMap {
-                        CloudKitSyncPolicy.zoneDeletionAction(for: $0.value) == .resetAndRecreate
-                            ? $0.key : nil
-                    })
-                zonesToReset.formUnion(resettable)
+                let deleted = page.deletedZones.intersection(zones)
+                if !deleted.isEmpty { try await resetZones(deleted) }
                 changed.formUnion(page.changedZones)
-                for zone in relevant.keys { candidate.zones[zone] = nil }
+                for zone in page.deletedZones { candidate.zones[zone] = nil }
                 if page.moreComing, page.token == candidate.database {
                     throw SyncReceiveFailure.nonAdvancingPage
                 }
@@ -66,37 +47,23 @@ struct SyncPullDriver: Sendable {
             } catch let error as CKError where error.code == .changeTokenExpired && !resetDatabase {
                 // Recover now, once. Returning after a reset would let the
                 // caller claim up-to-date without checking the server again.
-                candidate = SyncPollTokens(
-                    resumingFromPurge: checkpoint.database == nil
-                        ? checkpoint.resumingFromPurge : nil)
+                candidate = SyncPollTokens()
                 changed = []
-                zonesToReset = []
                 resetDatabase = true
             }
         }
-        if !zonesToReset.isEmpty { try await resetZones(zonesToReset) }
         for zone in zones where changed.contains(zone) {
             do {
                 candidate.zones[zone] = try await pullZone(zone, since: candidate.zones[zone])
             } catch {
-                try await handleZoneError(error, zone: zone, ignorePurge: ignorePurge)
+                guard CloudKitSyncPolicy.isMissingZone(error) else { throw error }
+                try Task.checkCancellation()
+                try await resetZones([zone])
                 candidate.zones[zone] = nil
             }
         }
         try Task.checkCancellation()
         return candidate
-    }
-
-    private func handleZoneError(_ error: any Error, zone: String, ignorePurge: Bool) async throws {
-        switch CloudKitSyncPolicy.missingZoneKind(for: error) {
-        case .missing:
-            try Task.checkCancellation()
-            try await resetZones([zone])
-        case .userDeleted:
-            guard ignorePurge else { throw SyncReceiveFailure.zonePurged([zone]) }
-        case .none:
-            throw error
-        }
     }
 
     private func pullZone(_ zone: String, since checkpoint: Data?) async throws -> Data {
@@ -152,5 +119,4 @@ enum SyncReceiveFailure: Error, Equatable {
     case checkpointEncoding
     case nonAdvancingPage
     case interruptedByNewFailure
-    case zonePurged(Set<String>)
 }

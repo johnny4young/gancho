@@ -5950,6 +5950,36 @@
         }
       }
     },
+    "GitLab token": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Token de GitLab"
+          }
+        }
+      }
+    },
+    "Hugging Face token": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Token de Hugging Face"
+          }
+        }
+      }
+    },
+    "Discord webhook": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Webhook de Discord"
+          }
+        }
+      }
+    },
     "Google API key": {
       "localizations": {
         "es": {
@@ -6502,42 +6532,280 @@
         }
       }
     },
-    "iCloud data deleted · local clips kept": {
+    "Clip deleted": {
       "localizations": {
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Datos de iCloud eliminados · clips locales conservados"
+            "value": "Clip eliminado"
           }
         }
       }
     },
-    "iCloud data was deleted": {
+    "%lld clips deleted": {
       "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld clip deleted"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld clips deleted"
+                }
+              }
+            }
+          }
+        },
         "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Se eliminaron los datos de iCloud"
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld clip eliminado"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld clips eliminados"
+                }
+              }
+            }
           }
         }
       }
     },
-    "Local clips stay on this device.": {
+    "Undo": {
       "localizations": {
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Los clips locales se quedan en este dispositivo."
+            "value": "Deshacer"
           }
         }
       }
     },
-    "Resume": {
+    "Delete undone": {
       "localizations": {
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Reanudar"
+            "value": "Eliminación deshecha"
+          }
+        }
+      }
+    },
+    "Detected as %@ +%lld more": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Detected as %@ +%lld more"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Detectado como %@ +%lld más"
+          }
+        }
+      }
+    },
+    "It will sync, and this value will be ignored in other clips too.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "It will sync, and this value will be ignored in other clips too."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se sincronizará y este valor también se ignorará en otros clips."
+          }
+        }
+      }
+    },
+    "Selected values will be ignored in other clips too. This clip stays protected until every finding is allowed.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Selected values will be ignored in other clips too. This clip stays protected until every finding is allowed."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Los valores seleccionados también se ignorarán en otros clips. Este clip seguirá protegido hasta que se permita cada hallazgo."
+          }
+        }
+      }
+    },
+    "Full-text-only matches require allowing all findings.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Full-text-only matches require allowing all findings."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Las coincidencias de texto completo requieren permitir todos los hallazgos."
+          }
+        }
+      }
+    },
+    "Single findings can’t be remembered right now. This clip stays protected.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Single findings can’t be remembered right now. This clip stays protected."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Por ahora no se pueden recordar hallazgos por separado. Este clip sigue protegido."
+          }
+        }
+      }
+    },
+    "Allowed — 1 finding still protects this clip.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allowed — 1 finding still protects this clip."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Permitido: 1 hallazgo sigue protegiendo este clip."
+          }
+        }
+      }
+    },
+    "Allowed — %lld findings still protect this clip.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allowed — %lld findings still protect this clip."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Permitido: %lld hallazgos siguen protegiendo este clip."
+          }
+        }
+      }
+    },
+    "Allow all": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allow all"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Permitir todos"
+          }
+        }
+      }
+    },
+    "Allow selected": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allow selected"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Permitir seleccionados"
+          }
+        }
+      }
+    },
+    "Full clip only": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Full clip only"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Solo clip completo"
+          }
+        }
+      }
+    },
+    "Line %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Line %@"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Línea %@"
+          }
+        }
+      }
+    },
+    "Lines %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lines %@"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Líneas %@"
+          }
+        }
+      }
+    },
+    "Choose findings": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose findings"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Elige los hallazgos"
           }
         }
       }

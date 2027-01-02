@@ -291,149 +291,46 @@ struct SyncControllerTests {
         #expect(received == [.upToDate(at: nil)])
     }
 
-    @Test("pausedAfterPurge keeps sync disabled with a NoopSyncEngine")
-    func pausedAfterPurgeStaysDisabled() async {
+    @Test("onWillEnable fires only when sync actually enables, before makeEngine, and on reset")
+    func onWillEnableGatesOnShouldEnableAndPrecedesEngineCreation() async {
+        var events: [String] = []
         let fake = FakeSyncEngine()
-        let controller = SyncController(
-            store: FakeSyncLocalStore(),
-            stateStoreURL: Self.tempURL(),
-            iCloudAvailable: { true },
-            hasCloudKitEntitlement: { true },
-            makeEngine: { _, _, _, _, _, _, _, _ in fake })
 
-        controller.configure(tier: .pro, optIn: .pausedAfterPurge)
-        #expect(!controller.isEnabled)
-        #expect(controller.engine is NoopSyncEngine)
-        #expect(await fake.startCount == 0)
-    }
-
-    @Test("resumeAfterPurge prepares the journal after stopping and before starting")
-    func resumeAfterPurgeOrdering() async {
-        let stateURL = Self.tempURL()
-        defer { try? FileManager.default.removeItem(at: stateURL) }
-        let events = EventLog()
-        let preparedWithExistingState = Mutex<Bool?>(nil)
-        var built = 0
-        let controller = SyncController(
-            store: FakeSyncLocalStore(),
-            stateStoreURL: stateURL,
-            iCloudAvailable: { true },
-            hasCloudKitEntitlement: { true },
-            prepareResumeAfterPurge: { state, _ in
-                preparedWithExistingState.withLock { $0 = state.load() != nil }
-                state.remove()
-            },
-            makeEngine: { _, _, _, _, _, _, _, _ in
-                built += 1
-                return OrderedFakeEngine(name: "e\(built)", stateURL: stateURL, events: events)
-            })
-
-        controller.configure(tier: .pro, optIn: .enabled)
-        await controller.settle()
-        await Self.until { await events.entries.count == 1 }
-
-        controller.resumeAfterPurge(tier: .pro, optIn: .enabled)
-        await controller.settle()
-        await Self.until { await events.entries.count == 3 }
-
-        #expect(preparedWithExistingState.withLock { $0 } == true)
-        #expect(
-            await events.entries == [
-                "e1 start (state: false)",
-                "e1 stop",
-                "e2 start (state: false)"
-            ])
-    }
-
-    @Test("resumeAfterPurge aborts start and surfaces failure when journal preparation throws")
-    func resumeAfterPurgeFailureDisarms() async {
-        struct JournalError: Error {}
-        let stopEntered = Mutex(false)
-        let stopRelease = AsyncStream<Void>.makeStream()
-        let first = SuspendedStopEngine(
-            onStop: { stopEntered.withLock { $0 = true } },
-            release: stopRelease.stream)
-        let fake = FakeSyncEngine()
-        var built = 0
-        var statuses: [SyncStatus] = []
-        let controller = SyncController(
-            store: FakeSyncLocalStore(),
-            stateStoreURL: Self.tempURL(),
-            iCloudAvailable: { true },
-            hasCloudKitEntitlement: { true },
-            onStatus: { statuses.append($0) },
-            prepareResumeAfterPurge: { _, _ in throw JournalError() },
-            makeEngine: { _, _, _, _, _, _, _, _ in
-                built += 1
-                return built == 1 ? first : fake
-            })
-
-        controller.configure(tier: .pro, optIn: .enabled)
-        await controller.settle()
-
-        var preparedResults: [Bool] = []
-        var optIn: SyncOptIn = .pausedAfterPurge
-        controller.resumeAfterPurge(tier: .pro, optIn: .enabled) { ready in
-            preparedResults.append(ready)
-            if ready { optIn = .enabled }
+        func makeController(
+            store: (any SyncLocalStore)? = FakeSyncLocalStore(),
+            iCloud: Bool = true,
+            entitled: Bool = true
+        ) -> SyncController {
+            SyncController(
+                store: store,
+                stateStoreURL: Self.tempURL(),
+                iCloudAvailable: { iCloud },
+                hasCloudKitEntitlement: { entitled },
+                onWillEnable: { events.append("willEnable") },
+                makeEngine: { _, _, _, _, _, _, _, _ in
+                    events.append("makeEngine")
+                    return fake
+                })
         }
-        await Self.until { stopEntered.withLock { $0 } }
-        let forced = Task { await controller.forceSync() }
-        await Task.yield()
-        stopRelease.continuation.finish()
-        await forced.value
-        await controller.settle()
-        await Self.until { !statuses.isEmpty && !preparedResults.isEmpty }
 
-        #expect(!controller.isEnabled)
-        #expect(controller.engine is NoopSyncEngine)
-        #expect(await fake.startCount == 0)
-        #expect(await fake.stopCount == 1)
-        #expect(preparedResults == [false])
-        #expect(optIn == .pausedAfterPurge)
-        #expect(statuses == [.failed(.unknown)])
-    }
+        // Disabled paths never invoke onWillEnable.
+        makeController().configure(tier: .free, optIn: .enabled)
+        makeController(iCloud: false).configure(tier: .pro, optIn: .enabled)
+        makeController(entitled: false).configure(tier: .pro, optIn: .enabled)
+        makeController(store: nil).configure(tier: .pro, optIn: .enabled)
+        makeController().configure(tier: .pro, optIn: .notAsked)
+        makeController().configure(tier: .pro, optIn: .disabled)
+        #expect(events.isEmpty)
 
-    @Test("resumeAfterPurge runs onPrepared(true) before forceSync or syncNow starts the engine")
-    func resumeAfterPurgeOnPreparedPrecedesForcedStart() async {
-        let stopEntered = Mutex(false)
-        let stopRelease = AsyncStream<Void>.makeStream()
-        let first = SuspendedStopEngine(
-            onStop: { stopEntered.withLock { $0 = true } },
-            release: stopRelease.stream)
-        let trace = Mutex<[String]>([])
-        let second = TracingStartEngine(onStart: { trace.withLock { $0.append("start") } })
-        var built = 0
-        let controller = SyncController(
-            store: FakeSyncLocalStore(),
-            stateStoreURL: Self.tempURL(),
-            iCloudAvailable: { true },
-            hasCloudKitEntitlement: { true },
-            prepareResumeAfterPurge: { _, _ in },
-            makeEngine: { _, _, _, _, _, _, _, _ in
-                built += 1
-                return built == 1 ? first : second
-            })
+        // Enabling fires onWillEnable synchronously before makeEngine.
+        let live = makeController()
+        live.configure(tier: .pro, optIn: .enabled)
+        #expect(events == ["willEnable", "makeEngine"])
 
-        controller.configure(tier: .pro, optIn: .enabled)
-        await controller.settle()
-
-        controller.resumeAfterPurge(tier: .pro, optIn: .enabled) { ready in
-            #expect(ready)
-            trace.withLock { $0.append("onPrepared(true)") }
-        }
-        await Self.until { stopEntered.withLock { $0 } }
-        let forced = Task { await controller.forceSync() }
-        controller.syncNow()
-        await Task.yield()
-        stopRelease.continuation.finish()
-        await forced.value
-        await controller.settle()
-        await Self.until { trace.withLock { $0.contains("start") } }
-
-        let recorded = trace.withLock { $0 }
-        #expect(recorded.first == "onPrepared(true)")
-        #expect(recorded.contains("start"))
+        // Reset also fires onWillEnable before rebuilding the engine.
+        live.reset(tier: .pro, optIn: .enabled)
+        #expect(events == ["willEnable", "makeEngine", "willEnable", "makeEngine"])
+        await live.settle()
     }
 
     /// A unique, unused temp path for the injected state store.
@@ -461,41 +358,6 @@ private actor FakeSyncEngine: SyncEngine {
 
     func start() async throws { startCount += 1 }
     func stop() async { stopCount += 1 }
-    func enqueue(_ items: [ClipItem]) async {}
-    func enqueueDeletion(ids: [UUID]) async {}
-    func enqueue(boards: [Pinboard]) async {}
-    func enqueueBoardDeletion(ids: [UUID]) async {}
-}
-
-private actor SuspendedStopEngine: SyncEngine {
-    let onStop: @Sendable () -> Void
-    let release: AsyncStream<Void>
-
-    init(onStop: @escaping @Sendable () -> Void, release: AsyncStream<Void>) {
-        self.onStop = onStop
-        self.release = release
-    }
-
-    func start() async throws {}
-    func stop() async {
-        onStop()
-        for await _ in release { break }
-    }
-    func enqueue(_ items: [ClipItem]) async {}
-    func enqueueDeletion(ids: [UUID]) async {}
-    func enqueue(boards: [Pinboard]) async {}
-    func enqueueBoardDeletion(ids: [UUID]) async {}
-}
-
-private actor TracingStartEngine: SyncEngine {
-    let onStart: @Sendable () -> Void
-
-    init(onStart: @escaping @Sendable () -> Void) {
-        self.onStart = onStart
-    }
-
-    func start() async throws { onStart() }
-    func stop() async {}
     func enqueue(_ items: [ClipItem]) async {}
     func enqueueDeletion(ids: [UUID]) async {}
     func enqueue(boards: [Pinboard]) async {}

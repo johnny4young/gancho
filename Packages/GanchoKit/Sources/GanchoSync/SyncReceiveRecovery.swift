@@ -24,14 +24,13 @@ enum SyncReceiveRecovery {
         if error is CancellationError { return false }
         if let failure = error as? SyncReceiveFailure {
             switch failure {
-            case .checkpointEncoding, .nonAdvancingPage, .zonePurged: return false
+            case .checkpointEncoding, .nonAdvancingPage: return false
             case .apply, .interruptedByNewFailure: return true
             }
         }
         if let error = error as? CKError {
             switch error.code {
-            case .notAuthenticated, .quotaExceeded, .permissionFailure, .missingEntitlement,
-                .userDeletedZone:
+            case .notAuthenticated, .quotaExceeded, .permissionFailure, .missingEntitlement:
                 return false
             default: return true
             }

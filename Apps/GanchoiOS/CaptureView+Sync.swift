@@ -17,30 +17,6 @@ struct SyncStatusSection: View {
         case .pending(let count):
             syncRow(
                 Text("\(Text("Waiting to sync")) · \(String(count))"), "arrow.up.circle")
-        case .paused(.iCloudDataDeleted):
-            Section {
-                HStack {
-                    Label {
-                        VStack(alignment: .leading, spacing: GanchoTokens.Spacing.xxs) {
-                            Text(causeText(.iCloudDataDeleted))
-                            Text("Local clips stay on this device.")
-                                .font(.caption)
-                        }
-                    } icon: {
-                        Image(systemName: "pause.circle")
-                            .foregroundStyle(ReadableInk(base: GanchoTokens.Palette.ink2))
-                    }
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    Spacer(minLength: GanchoTokens.Spacing.sm)
-                    Button("Resume") { model.setSyncOptIn(.enabled) }
-                        .font(.footnote)
-                        .ganchoTextButton()
-                        .accessibilityIdentifier("sync-resume")
-                }
-                .accessibilityElement(children: .contain)
-                .accessibilityIdentifier("sync-status")
-            }
         case .paused(let cause):
             syncRow(
                 Text(causeText(cause)), "pause.circle", tint: GanchoTokens.Palette.ink2,
@@ -82,7 +58,6 @@ struct SyncStatusSection: View {
     private func causeText(_ cause: SyncInterruption) -> LocalizedStringKey {
         switch cause {
         case .iCloudFull: "iCloud storage is full"
-        case .iCloudDataDeleted: "iCloud data was deleted"
         case .notSignedIn: "Not signed in to iCloud"
         case .offline: "No internet connection"
         case .unknown: "Sync error"

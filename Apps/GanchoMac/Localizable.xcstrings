@@ -776,6 +776,16 @@
         }
       }
     },
+    "Secret cleared from clipboard": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Secreto eliminado del portapapeles"
+          }
+        }
+      }
+    },
     "Secrets": {
       "localizations": {
         "es": {
@@ -1318,6 +1328,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Centrado"
+          }
+        }
+      }
+    },
+    "Clear copied secrets from the clipboard": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Limpiar secretos copiados del portapapeles"
           }
         }
       }
@@ -4053,6 +4073,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Quitar de la pila"
+          }
+        }
+      }
+    },
+    "Removes detected secrets after 60 s unless you copy something else.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Elimina los secretos detectados tras 60 s si no copias nada nuevo."
           }
         }
       }
@@ -10865,16 +10895,6 @@
         }
       }
     },
-    "Complete a filter": {
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Completar un filtro"
-          }
-        }
-      }
-    },
     "Delete (in actions)": {
       "localizations": {
         "es": {
@@ -14607,16 +14627,6 @@
         }
       }
     },
-    "Text · %lld transforms": {
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Texto · %lld transformaciones"
-          }
-        }
-      }
-    },
     "Nothing on the hook yet.": {
       "localizations": {
         "es": {
@@ -15165,6 +15175,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Esto también activa el acceso de agentes locales para cada cliente con una concesión vigente."
+          }
+        }
+      }
+    },
+    "This build has no Polar identifiers; Pro is kept without checking.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta compilación no tiene identificadores de Polar; Pro se conserva sin comprobarlo."
           }
         }
       }
@@ -16009,6 +16029,36 @@
           "stringUnit": {
             "state": "translated",
             "value": "Webhook de Slack"
+          }
+        }
+      }
+    },
+    "GitLab token": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Token de GitLab"
+          }
+        }
+      }
+    },
+    "Hugging Face token": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Token de Hugging Face"
+          }
+        }
+      }
+    },
+    "Discord webhook": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Webhook de Discord"
           }
         }
       }
@@ -18269,50 +18319,354 @@
         }
       }
     },
-    "iCloud data was deleted": {
+    "Filter clips (⌘F)": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "iCloud data was deleted"
+            "value": "Filter clips (⌘F)"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Se eliminaron los datos de iCloud"
+            "value": "Filtrar clips (⌘F)"
           }
         }
       }
     },
-    "Resume sync": {
+    "Matches typos and partial words": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Resume sync"
+            "value": "Matches typos and partial words"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Reanudar sincronización"
+            "value": "Coincide con errores y palabras parciales"
           }
         }
       }
     },
-    "Sync is off. Your local clips stay on this Mac. Resume sync to upload again.": {
+    "Matches exact words as typed": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sync is off. Your local clips stay on this Mac. Resume sync to upload again."
+            "value": "Matches exact words as typed"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "La sincronización está desactivada. Tus clips locales se quedan en esta Mac. Reanuda la sincronización para volver a subirlos."
+            "value": "Coincide exactamente con lo escrito"
+          }
+        }
+      }
+    },
+    "Regular expression pattern": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Regular expression pattern"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Patrón de expresión regular"
+          }
+        }
+      }
+    },
+    "Finds clips by meaning on your Mac": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Finds clips by meaning on your Mac"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Encuentra clips por significado en tu Mac"
+          }
+        }
+      }
+    },
+    "App": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "App"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "App"
+          }
+        }
+      }
+    },
+    "Open filters": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open filters"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abrir filtros"
+          }
+        }
+      }
+    },
+    "Complete a filter or focus boards": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Complete a filter or focus boards"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Completar un filtro o ir a tableros"
+          }
+        }
+      }
+    },
+    "Switch board": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Switch board"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cambiar de tablero"
+          }
+        }
+      }
+    },
+    "Detected as %@ +%lld more": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Detected as %@ +%lld more"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Detectado como %@ +%lld más"
+          }
+        }
+      }
+    },
+    "It will sync, and this value will be ignored in other clips too.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "It will sync, and this value will be ignored in other clips too."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se sincronizará y este valor también se ignorará en otros clips."
+          }
+        }
+      }
+    },
+    "Selected values will be ignored in other clips too. This clip stays protected until every finding is allowed.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Selected values will be ignored in other clips too. This clip stays protected until every finding is allowed."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Los valores seleccionados también se ignorarán en otros clips. Este clip seguirá protegido hasta que se permita cada hallazgo."
+          }
+        }
+      }
+    },
+    "Full-text-only matches require allowing all findings.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Full-text-only matches require allowing all findings."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Las coincidencias de texto completo requieren permitir todos los hallazgos."
+          }
+        }
+      }
+    },
+    "Single findings can’t be remembered right now. This clip stays protected.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Single findings can’t be remembered right now. This clip stays protected."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Por ahora no se pueden recordar hallazgos por separado. Este clip sigue protegido."
+          }
+        }
+      }
+    },
+    "Allowed — 1 finding still protects this clip.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allowed — 1 finding still protects this clip."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Permitido: 1 hallazgo sigue protegiendo este clip."
+          }
+        }
+      }
+    },
+    "Allowed — %lld findings still protect this clip.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allowed — %lld findings still protect this clip."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Permitido: %lld hallazgos siguen protegiendo este clip."
+          }
+        }
+      }
+    },
+    "Allow all": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allow all"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Permitir todos"
+          }
+        }
+      }
+    },
+    "Allow selected": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allow selected"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Permitir seleccionados"
+          }
+        }
+      }
+    },
+    "Full clip only": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Full clip only"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Solo clip completo"
+          }
+        }
+      }
+    },
+    "Line %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Line %@"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Línea %@"
+          }
+        }
+      }
+    },
+    "Lines %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lines %@"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Líneas %@"
+          }
+        }
+      }
+    },
+    "Choose findings that aren’t secrets": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose findings that aren’t secrets"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Elige los hallazgos que no son secretos"
           }
         }
       }

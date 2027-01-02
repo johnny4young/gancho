@@ -12,7 +12,6 @@ private actor PullScript {
     private(set) var databaseTokens: [Data?] = []
     private(set) var zoneTokens: [Data?] = []
     private(set) var applied = 0
-    private(set) var resets: [Set<String>] = []
 
     init(
         database: [Result<SyncPullDriver.DatabasePage, any Error>],
@@ -35,13 +34,11 @@ private actor PullScript {
         applied += 1
         if !applyErrors.isEmpty, let error = applyErrors.removeFirst() { throw error }
     }
-    func recordReset(_ zones: Set<String>) { resets.append(zones) }
     nonisolated var driver: SyncPullDriver {
         .init(
             databasePage: { try await self.database($0) },
             zonePage: { _, token in try await self.zone(token) },
-            apply: { _, _ in try await self.apply() },
-            resetZones: { await self.recordReset($0) })
+            apply: { _, _ in try await self.apply() }, resetZones: { _ in })
     }
 }
 
@@ -233,120 +230,11 @@ struct SyncPullDriverTests {
     func deletedZone() async throws {
         let script = PullScript(
             database: [
-                .success(
-                    .init(changedZones: [], deletedZones: ["clips": .deleted], token: Data([3])))
+                .success(.init(changedZones: [], deletedZones: ["clips"], token: Data([3])))
             ], zones: [])
         let result = try await script.driver.pull(from: initial, zones: ["clips"])
         #expect(result.zones.isEmpty)
         #expect(await script.zoneTokens.isEmpty)
-    }
-
-    @Test("A purged zone stops immediately before page 2 and never resets identities")
-    func purgedZoneStopsImmediately() async {
-        let script = PullScript(
-            database: [
-                .success(
-                    .init(
-                        changedZones: [],
-                        deletedZones: ["clips": .purged],
-                        token: Data([3]),
-                        moreComing: true)),
-                .failure(CKError(.networkFailure))
-            ], zones: [])
-        await #expect(throws: SyncReceiveFailure.zonePurged(["clips"])) {
-            try await script.driver.pull(from: initial, zones: ["clips"])
-        }
-        #expect(await script.databaseTokens.count == 1)
-        #expect(await script.resets.isEmpty)
-    }
-
-    @Test("An unknown deletion reason fails closed as a purge")
-    func unknownDeletionReasonFailsClosed() async {
-        let script = PullScript(
-            database: [
-                .success(
-                    .init(changedZones: [], deletedZones: ["clips": .unknown], token: Data([3])))
-            ], zones: [])
-        await #expect(throws: SyncReceiveFailure.zonePurged(["clips"])) {
-            try await script.driver.pull(from: initial, zones: ["clips"])
-        }
-        #expect(await script.resets.isEmpty)
-    }
-
-    @Test("Encrypted data reset keeps resetting zones after the page loop finishes")
-    func encryptedDataResetDefersReset() async throws {
-        let script = PullScript(
-            database: [
-                .success(
-                    .init(
-                        changedZones: [],
-                        deletedZones: ["clips": .encryptedDataReset],
-                        token: Data([3]),
-                        moreComing: true)),
-                .success(.init(changedZones: [], deletedZones: [:], token: Data([4])))
-            ], zones: [])
-        let result = try await script.driver.pull(from: initial, zones: ["clips"])
-        #expect(result.database == Data([4]))
-        #expect(result.zones.isEmpty)
-        #expect(await script.resets == [["clips"]])
-    }
-
-    @Test("ignorePurge lets a resumed nil-token fetch skip historical purges and preserves marker")
-    func ignorePurgeOnResume() async throws {
-        let resuming = SyncPollTokens(
-            database: nil, zones: [:], resumingFromPurge: true)
-        let script = PullScript(
-            database: [
-                .failure(CKError(.changeTokenExpired)),
-                .success(
-                    .init(changedZones: [], deletedZones: ["clips": .purged], token: Data([5])))
-            ], zones: [])
-        let result = try await script.driver.pull(
-            from: resuming, zones: ["clips"], ignorePurge: true)
-        #expect(result.database == Data([5]))
-        #expect(result.zones.isEmpty)
-        #expect(result.resumingFromPurge == true)
-        #expect(await script.resets.isEmpty)
-    }
-
-    @Test("changeTokenExpired clears resumingFromPurge when database token is non-nil")
-    func changeTokenExpiredClearsResumingMarkerWithDatabaseToken() async throws {
-        let resuming = SyncPollTokens(
-            database: Data([1]), zones: ["clips": Data([2])], resumingFromPurge: true)
-        let script = PullScript(
-            database: [
-                .failure(CKError(.changeTokenExpired)),
-                .success(
-                    .init(changedZones: [], deletedZones: [:], token: Data([5])))
-            ], zones: [])
-        let result = try await script.driver.pull(
-            from: resuming, zones: ["clips"], ignorePurge: false)
-        #expect(result.database == Data([5]))
-        #expect(result.zones.isEmpty)
-        #expect(result.resumingFromPurge == nil)
-    }
-
-    @Test("An unrelated purged zone is ignored")
-    func unrelatedPurgedZone() async throws {
-        let script = PullScript(
-            database: [
-                .success(
-                    .init(changedZones: [], deletedZones: ["unrelated": .purged], token: Data([3])))
-            ], zones: [])
-        let result = try await script.driver.pull(from: initial, zones: ["clips"])
-        #expect(result.database == Data([3]))
-        #expect(result.zones == initial.zones)
-    }
-
-    @Test("zonePage userDeletedZone throws zonePurged instead of resetting")
-    func zonePageUserDeleted() async {
-        let script = PullScript(
-            database: [.success(.init(changedZones: ["clips"], token: Data([3])))],
-            zones: [.failure(CKError(.userDeletedZone))])
-        await #expect(throws: SyncReceiveFailure.zonePurged(["clips"])) {
-            try await script.driver.pull(from: initial, zones: ["clips"])
-        }
-        #expect(await script.resets.isEmpty)
     }
 
     @Test("Checkpoint persistence failure is observable and leaves old durable bytes intact")

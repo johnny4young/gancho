@@ -33,13 +33,8 @@ extension PrivacyCenterView {
                     SyncStatusView(status: model.syncStatus, showsSuggestion: true)
                 }
             } action: {
-                if model.syncStatus == .paused(.iCloudDataDeleted) {
-                    Button("Resume sync") { model.setSyncOptIn(.enabled) }
-                        .accessibilityIdentifier("resume-sync")
-                } else {
-                    Button("Force sync") { model.forceSync() }
-                        .accessibilityIdentifier("force-sync")
-                }
+                Button("Force sync") { model.forceSync() }
+                    .accessibilityIdentifier("force-sync")
             }
             verifyRow(symbol: "eye", tint: Color.secondary) {
                 Text("Last content read")

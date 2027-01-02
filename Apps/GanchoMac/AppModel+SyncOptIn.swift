@@ -7,32 +7,21 @@ extension AppModel {
     /// where sync could run.
     func configureSync() {
         syncController.configure(tier: tier, optIn: syncOptIn)
-        reconcileSyncStatus()
         isSyncOptInPromptPresented = shouldAskAboutSync
     }
 
     func setSyncOptIn(_ optIn: SyncOptIn) {
-        if syncOptIn == .pausedAfterPurge, optIn == .enabled {
-            guard syncController.canSync(tier: tier) else {
-                reconcileSyncStatus()
-                return
-            }
-            syncController.resumeAfterPurge(tier: tier, optIn: .enabled) { [weak self] ready in
-                guard let self else { return }
-                if ready {
-                    self.syncOptIn = .enabled
-                    self.syncOptIn.save(to: self.defaults)
-                    self.resetSyncStatusForResume()
-                    self.isSyncOptInPromptPresented = self.shouldAskAboutSync
-                } else {
-                    self.reconcileSyncStatus()
-                }
-            }
-            return
-        }
         syncOptIn = optIn
         syncOptIn.save(to: defaults)
         configureSync()
+    }
+
+    /// Promotes an untouched fresh-install 30-day default to 1 year, in memory
+    /// and in `defaults`, before iCloud sync pulls older history.
+    func promoteAutoAssignedRetentionIfNeeded() {
+        if let promoted = RetentionPolicy.promoteAutoAssignedDefaultIfNeeded(in: defaults) {
+            retentionPolicy = promoted
+        }
     }
 
     private var shouldAskAboutSync: Bool {

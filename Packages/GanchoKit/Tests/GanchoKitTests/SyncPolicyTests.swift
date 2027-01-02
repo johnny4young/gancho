@@ -37,28 +37,13 @@ struct SyncPolicyTests {
     @Test(
         "Where sync is possible, only this device's answer starts it",
         arguments: [
-            (SyncOptIn.notAsked, false), (.disabled, false), (.pausedAfterPurge, false),
-            (.alreadySyncing, true), (.enabled, true)
+            (SyncOptIn.notAsked, false), (.disabled, false), (.alreadySyncing, true),
+            (.enabled, true)
         ])
     func enablementFollowsTheOptIn(optIn: SyncOptIn, expected: Bool) {
         #expect(
             SyncEnablement.shouldEnable(tier: .pro, optIn: optIn, iCloudAvailable: true)
                 == expected)
-    }
-
-    @Test("pausedAfterPurge disables sync without re-asking and survives relaunch")
-    func pausedAfterPurgePersistsWithoutPrompt() throws {
-        let device = try Device()
-        defer { device.remove() }
-        #expect(!SyncOptIn.pausedAfterPurge.allowsSync)
-        #expect(!SyncOptIn.pausedAfterPurge.needsAnswer)
-
-        SyncOptIn.pausedAfterPurge.save(to: device.defaults)
-        #expect(device.loadOptIn() == .pausedAfterPurge)
-
-        let encoded = try JSONEncoder().encode(SyncInterruption.iCloudDataDeleted)
-        #expect(
-            try JSONDecoder().decode(SyncInterruption.self, from: encoded) == .iCloudDataDeleted)
     }
 
     @Test("A device that never synced starts unanswered, whatever its plan")

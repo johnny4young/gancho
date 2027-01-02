@@ -39,6 +39,23 @@ struct CapturePreferencesTests {
         #expect(resumed.privateModeEndsAt == nil)
     }
 
+    @Test("A settings file from before auto-clear keeps the current choice")
+    func importWithoutAutoClearKeepsTheChoice() throws {
+        let off = CapturePreferences(autoClearExternalSecrets: false)
+        let old = Data(
+            #"{"captureImages":false,"captureFileReferences":true,"captureRichText":true,"isPrivateModePaused":false}"#
+                .utf8)
+        let adopted = try #require(off.adoptingSettings(fromJSON: old))
+        #expect(!adopted.autoClearExternalSecrets)
+        #expect(!adopted.captureImages)
+
+        let newer = try JSONEncoder().encode(off)
+        #expect(
+            CapturePreferences().adoptingSettings(fromJSON: newer)?.autoClearExternalSecrets
+                == false, "a file that has the choice still applies it")
+        #expect(off.adoptingSettings(fromJSON: Data("{}".utf8)) == nil)
+    }
+
     @Test("Auto-off defaults to one hour, and Until I turn it off has no deadline")
     func autoOffChoices() throws {
         let defaults = try #require(UserDefaults(suiteName: "auto-off-\(UUID().uuidString)"))
@@ -75,6 +92,12 @@ struct CapturePreferencesTests {
         #expect(decoded.copyActions == CopyActionSwitches())
         #expect(!decoded.notchShelf)
         #expect(!CapturePreferences().notchShelf)
+        #expect(decoded.autoClearExternalSecrets)
+        #expect(CapturePreferences().autoClearExternalSecrets)
+        let disabled = CapturePreferences(autoClearExternalSecrets: false)
+        let encoded = try JSONEncoder().encode(disabled)
+        let reloaded = try JSONDecoder().decode(CapturePreferences.self, from: encoded)
+        #expect(!reloaded.autoClearExternalSecrets)
     }
 
     @Test("Copy actions start off with every kind on, and keep a saved choice")

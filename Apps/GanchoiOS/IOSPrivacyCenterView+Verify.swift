@@ -59,13 +59,7 @@ extension IOSPrivacyCenterView {
     /// state, with no device list, since none is stored.
     @ViewBuilder private var syncDetail: some View {
         if !model.syncController.isEnabled {
-            if model.showsPurgePause {
-                Text("iCloud data deleted · local clips kept")
-            } else if model.tier == .pro {
-                Text("Off")
-            } else {
-                Text("Off · Pro")
-            }
+            if model.tier == .pro { Text("Off") } else { Text("Off · Pro") }
         } else {
             switch model.syncStatus {
             case .idle: Text("Private database")

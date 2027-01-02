@@ -11,8 +11,6 @@ public enum SyncOptIn: String, Sendable, Equatable, CaseIterable {
     case alreadySyncing
     case enabled
     case disabled
-    /// CloudKit purged Gancho's zone; stays off until resumed explicitly.
-    case pausedAfterPurge
 
     public static let storageKey = "icloud-sync-opt-in"
 
