@@ -121,40 +121,37 @@ extension ClipPeek {
         if showsActionPanel {
             let actions = dockActions
             let opening = actionPanelOpenCount
-            ZStack(alignment: .topTrailing) {
-                ActionPanelScrim(onClose: { closeActionPanel() })
-                PeekActionPanel(
-                    groups: panelGroups(actions),
-                    title: { transformTitle($0) }, groupTitle: groupTitle,
-                    groupCount: groupCount,
-                    symbol: { transformSymbol($0, dock: actions) },
-                    key: { rowKey($0, dock: actions) }, footnote: panelFootnote,
-                    isEnabled: canRun,
-                    isOpen: { showsActionPanel && actionPanelOpenCount == opening },
-                    onFilterSettled: { hasKeyboard in
-                        settledActionPanel = opening
-                        if !hasKeyboard, focus.wrappedValue != nil {
-                            closeActionPanel(restoringFocus: false)
+            PanelModalLayer(
+                backdrop: .soft, alignment: .topTrailing, onDismiss: { closeActionPanel() },
+                card: {
+                    PeekActionPanel(
+                        groups: panelGroups(actions),
+                        title: { transformTitle($0) }, groupTitle: groupTitle,
+                        groupCount: groupCount,
+                        symbol: { transformSymbol($0, dock: actions) },
+                        key: { rowKey($0, dock: actions) }, footnote: panelFootnote,
+                        isEnabled: canRun,
+                        isOpen: { showsActionPanel && actionPanelOpenCount == opening },
+                        onFilterSettled: { hasKeyboard in
+                            settledActionPanel = opening
+                            if !hasKeyboard, focus.wrappedValue != nil {
+                                closeActionPanel(restoringFocus: false)
+                            }
+                        },
+                        onSelect: { runTransformRow($0, dock: actions) },
+                        onClose: { closeActionPanel() },
+                        onClickOutside: {
+                            // Never the peek it came from: its keys paste and delete.
+                            actionPanelReturnFocus = defaultFocus
+                            closeActionPanel()
                         }
-                    },
-                    onSelect: { runTransformRow($0, dock: actions) },
-                    onClose: { closeActionPanel() },
-                    onClickOutside: {
-                        // Never the peek it came from: its keys paste and delete.
-                        actionPanelReturnFocus = defaultFocus
-                        closeActionPanel()
-                    }
-                )
-                .padding(.vertical, 10)
-                .padding(.horizontal, 14)
-                // A reopen during the closing transition would revive the old panel,
-                // whose focus task never runs again.
-                .id(actionPanelOpenCount)
-            }
-            // Unscaled: the panel holds a text field and a scroll view.
-            .transition(
-                GanchoMotion.replaceUnscaled(reduceMotion: reduceMotion)
-                    .combined(with: AnyTransition(InertWhileClosing())))
+                    )
+                    .padding(.vertical, 10)
+                    .padding(.horizontal, 14)
+                    // A reopen during the closing transition would revive the old panel,
+                    // whose focus task never runs again.
+                    .id(actionPanelOpenCount)
+                })
         }
     }
 
@@ -596,26 +593,6 @@ extension ClipPeek {
                 }
             }
         }
-    }
-}
-
-/// Subtle backdrop scrim behind the action panel so it separates cleanly from the peek.
-private struct ActionPanelScrim: View {
-    let onClose: () -> Void
-    @Environment(\.colorScheme) private var colorScheme
-
-    var body: some View {
-        Color.black.opacity(colorScheme == .dark ? 0.22 : 0.08)
-            .contentShape(.rect)
-            .onTapGesture { onClose() }
-            .accessibilityHidden(true)
-    }
-}
-
-/// A closing layer must not swallow the clicks meant for the peek under it.
-private struct InertWhileClosing: Transition {
-    func body(content: Content, phase: TransitionPhase) -> some View {
-        content.allowsHitTesting(phase != .didDisappear)
     }
 }
 
