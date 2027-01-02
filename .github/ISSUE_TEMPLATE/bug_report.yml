@@ -1,0 +1,78 @@
+name: Bug report
+description: Report a problem with Gancho
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Never paste clipboard contents, credentials, tokens or screenshots of sensitive data. Use made-up examples.
+
+        Do not report vulnerabilities in an issue. Follow the [security policy](https://github.com/johnny4young/gancho/security/policy).
+
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to reproduce
+    validations:
+      required: true
+
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options:
+        - macOS 27
+        - macOS 26
+        - macOS 15
+        - iOS or iPadOS 27
+        - iOS or iPadOS 26
+        - Other
+    validations:
+      required: true
+
+  - type: input
+    id: app_version
+    attributes:
+      label: Gancho version
+      description: "Mac: Settings > About. iPhone or iPad: the release tag or commit you built."
+    validations:
+      required: true
+
+  - type: dropdown
+    id: install_channel
+    attributes:
+      label: Install channel
+      options:
+        - Direct DMG
+        - Homebrew
+        - Built from source
+        - Other
+    validations:
+      required: true
+
+  - type: input
+    id: device
+    attributes:
+      label: OS point release and chip or device
+      placeholder: e.g. macOS 15.3, Apple M2
+
+  - type: textarea
+    id: context
+    attributes:
+      label: Diagnostics and other context
+      description: "If Privacy Center > Recent issues lists anything, Copy for support gives a report without clipboard content."
+
+  - type: checkboxes
+    id: privacy_confirm
+    attributes:
+      label: Privacy check
+      options:
+        - label: This report contains no real clipboard contents, credentials, tokens or sensitive screenshots.
+          required: true
