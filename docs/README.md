@@ -46,4 +46,5 @@ pages here go deeper, one topic each.
 | [Entitlement verification](ENTITLEMENT-VERIFICATION.md) | Checking entitlement-dependent behavior without a device |
 | [Search outcome testing](testing/search-outcomes.md) | The local search-quality fixtures |
 | [Releasing](RELEASING.md) | The release runbook |
+| [Vulnerability reports](runbooks/vulnerability-report.md) | How a private report is handled, up to disclosure |
 | [Release notes](releases/) and [announcements](release-announcements.md) | What shipped, per version |

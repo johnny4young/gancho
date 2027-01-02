@@ -721,6 +721,5 @@ not change — existing installs poll it for updates.
 
 ## Security releases
 
-For incoming vulnerability reports, triage timelines, private advisory fixes,
-and emergency patch releases, follow
-[docs/runbooks/vulnerability-report.md](runbooks/vulnerability-report.md).
+A vulnerability fix ships as a patch release. Intake, the private fix, and
+disclosure are in the [vulnerability runbook](runbooks/vulnerability-report.md).
