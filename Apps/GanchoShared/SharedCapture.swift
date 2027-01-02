@@ -28,19 +28,25 @@ enum SharedCapture {
 
     @MainActor
     static func saveCurrentClipboard() async -> Outcome {
-        let defaults = preferences
         let read = await IntentionalPasteboardSource().captureNow()
-        var intelligence = IntelligencePreferences.load(from: defaults)
-        intelligence.secretDetection.exceptionKey =
-            SecretExceptionKeyStore.platformDefault.loadOrCreateKey()
         return await IntentionalCaptureCoordinator.save(
             read,
-            configuration: .init(
-                sensitiveLifetime: RetentionPolicy.load(from: defaults).sensitiveLifetime,
-                detectSecrets: intelligence.detectSecrets,
-                tier: .free, intelligence: intelligence,
-                sourceDeviceName: PlatformDeviceProvenance.currentDeviceName()),
+            configuration: configuration(
+                exceptionKey: SecretExceptionKeyStore.platformDefault.loadOrCreateKey()),
             openStore: { try IntentStore.open() })
+    }
+
+    /// The app's own rules for secrets and expiry, from the shared preferences.
+    static func configuration(
+        exceptionKey: SecretExceptionKey?
+    ) -> ClipIngestionCoordinator.Configuration {
+        var intelligence = IntelligencePreferences.load(from: preferences)
+        intelligence.secretDetection.exceptionKey = exceptionKey
+        return .init(
+            sensitiveLifetime: RetentionPolicy.load(from: preferences).sensitiveLifetime,
+            detectSecrets: intelligence.detectSecrets,
+            tier: .free, intelligence: intelligence,
+            sourceDeviceName: PlatformDeviceProvenance.currentDeviceName())
     }
 
     /// The one confirmation wording for the keyboard and the Save Clipboard intent.

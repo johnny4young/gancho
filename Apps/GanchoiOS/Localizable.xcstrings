@@ -703,6 +703,46 @@
         }
       }
     },
+    "Removed %lld sensitive clips. Some shared items couldn’t be checked. Open Gancho to review them.": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Removed %lld sensitive clip. Some shared items couldn’t be checked. Open Gancho to review them."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Removed %lld sensitive clips. Some shared items couldn’t be checked. Open Gancho to review them."
+                }
+              }
+            }
+          }
+        },
+        "es": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Se borró %lld clip sensible. No se pudieron revisar algunos elementos compartidos. Abre Gancho para verlos."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Se borraron %lld clips sensibles. No se pudieron revisar algunos elementos compartidos. Abre Gancho para verlos."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "Puts the most recent URL from your history back on the clipboard.": {
       "localizations": {
         "es": {

@@ -31,13 +31,28 @@ extension GRDBClipboardStore: InboxClipIngesting {
         }
     }
 
+    public func discardInboxDelivery(id: String, of item: ClipItem) async throws -> Bool {
+        try await writer.write { db in
+            if try Self.hasInboxReceipt(id, in: db) { return false }
+            if let copy = try Self.duplicate(of: ClipRow(item: item), in: db), !copy.isSensitive {
+                return false
+            }
+            try db.execute(
+                sql: "INSERT INTO inbox_receipt (id, committedAt) VALUES (?, ?)",
+                arguments: [id, Date()])
+            return true
+        }
+    }
+
     public func itemForInboxDelivery(id: String) async throws -> ClipItem? {
         try await writer.read { db in
             guard
                 let clipID = try String.fetchOne(
                     db, sql: "SELECT clipID FROM inbox_receipt WHERE id = ?", arguments: [id])
             else { return nil }
-            return try ClipRow.filter(key: clipID).fetchOne(db)?.item
+            return try ClipRow.filter(key: clipID)
+                .filter(sql: Self.unexpiredPredicate, arguments: [Date.now])
+                .fetchOne(db)?.item
         }
     }
 
