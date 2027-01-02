@@ -555,20 +555,69 @@ struct PolarValidatorHardeningTests {
         #expect(box.paths == ["activate", "deactivate"])
     }
 
-    @Test("Unparseable expires_at on activation returns unreachable instead of expired")
-    func unparseableExpiryOnActivationIsUnreachable() async {
-        let badDateJSON = """
-            {"id":"inst-42","license_key_id":"lk-42",
-             "license_key":{"id":"lk-42","organization_id":"\(Self.testOrgID)",
-             "benefit_id":"\(Self.testBenefitID)","status":"granted","expires_at":"not-a-date"}}
+    @Test(
+        "An activation Gancho cannot read is unreachable and releases its slot",
+        arguments: [
+            #""license_key_id":"lk-42""#,
             """
+            "license_key":{"organization_id":"\(testOrgID)","benefit_id":"\(testBenefitID)",
+             "status":"granted","expires_at":"corrupted-date"}
+            """,
+            #""license_key":{"status":"granted","expires_at":1767000000}"#
+        ])
+    func unreadableActivationReleasesItsSlot(fields: String) async {
+        final class Box: @unchecked Sendable { var paths: [String] = [] }
+        let box = Box()
         let validator = PolarValidator(
             organizationID: Self.testOrgID,
             expectedBenefitID: Self.testBenefitID,
-            transport: Self.transport(badDateJSON))
+            transport: { request in
+                let path = request.url?.lastPathComponent ?? ""
+                box.paths.append(path)
+                let status = path == "deactivate" ? 204 : 200
+                let body = path == "deactivate" ? "" : #"{"id":"inst-42",\#(fields)}"#
+                return (
+                    Data(body.utf8),
+                    HTTPURLResponse(
+                        url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!
+                )
+            })
         guard case .unreachable = await validator.activate(licenseKey: "K", instanceName: "Mac")
         else {
-            Issue.record("unparseable expires_at must be unreachable, not misreported as expired")
+            Issue.record("an unreadable activation must be unreachable")
+            return
+        }
+        #expect(box.paths == ["activate", "deactivate"])
+    }
+
+    @Test("Non-Polar 404 on activate or deactivate is unreachable instead of definitive")
+    func nonPolar404IsUnreachableOnActivateAndDeactivate() async {
+        let generic404 = #"{"detail":"Not Found"}"#
+        let validator = PolarValidator(
+            organizationID: Self.testOrgID,
+            expectedBenefitID: Self.testBenefitID,
+            transport: Self.transport(generic404, status: 404))
+        guard case .unreachable = await validator.activate(licenseKey: "K", instanceName: "Mac")
+        else {
+            Issue.record("non-Polar 404 on activate must be unreachable, not invalid key")
+            return
+        }
+        guard
+            case .unreachable = await validator.deactivate(licenseKey: "K", instanceID: "inst-1")
+        else {
+            Issue.record("non-Polar 404 on deactivate must be unreachable, not confirmed")
+            return
+        }
+
+        let polar404 = #"{"error":"ResourceNotFound","detail":"Activation not found"}"#
+        let polarValidator = PolarValidator(
+            organizationID: Self.testOrgID,
+            expectedBenefitID: Self.testBenefitID,
+            transport: Self.transport(polar404, status: 404))
+        guard
+            case .rejected = await polarValidator.deactivate(licenseKey: "K", instanceID: "inst-1")
+        else {
+            Issue.record("Polar ResourceNotFound 404 on deactivate should stay rejected")
             return
         }
     }

@@ -14,7 +14,7 @@ final class PasteBackUITests: XCTestCase {
             "-open-panel-on-launch",
             "-force-ephemeral-store", "-seed-sample-clips",
             "-ui-test-paste-sink", answer,
-            "-telemetry-consent", "disabled", "-AppleLanguages", "(en)"
+            "-AppleLanguages", "(en)"
         ]
         app.launch()
         return app

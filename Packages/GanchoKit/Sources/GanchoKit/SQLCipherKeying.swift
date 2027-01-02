@@ -86,6 +86,15 @@ public enum SQLCipherKeying: Sendable {
     #endif
 }
 
+/// Storage hygiene for every store pool, encrypted or plaintext.
+enum SQLiteHygiene {
+    /// Overwrites freed content with zeros. SQLCipher already forces this on
+    /// keyed databases; plaintext ones need it asked for.
+    static func configure(_ db: Database) throws {
+        try db.execute(sql: "PRAGMA secure_delete = ON")
+    }
+}
+
 extension GRDBClipboardStore {
     /// True only when an open error proves the key cannot decrypt the file.
     /// Transient I/O errors, corruption, and codec-major mismatches return

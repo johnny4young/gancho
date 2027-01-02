@@ -54,9 +54,9 @@
             }
         }
 
-        /// A secret never syncs, so it always reads as living on this device.
+        /// Protected clips never sync, so they always read as living on this device.
         public init(_ status: SyncStatus, for item: ClipItem) {
-            self = item.isSensitive ? .local : ClipSyncBadge(status)
+            self = ClipSafePresentation.requiresMasking(item) ? .local : ClipSyncBadge(status)
         }
 
         public var symbolName: String {

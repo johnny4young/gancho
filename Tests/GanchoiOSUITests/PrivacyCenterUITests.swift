@@ -148,16 +148,6 @@ final class PrivacyCenterUITests: XCTestCase {
         XCTAssertTrue(
             privacyCenter.appears(within: 10),
             "the -open-privacy-center-on-launch hook must show the Privacy Center")
-        let successfulReuse = app.descendants(matching: .any)[
-            "ios-successful-reuse-count"
-        ].firstMatch
-        for _ in 0..<6 {
-            if successfulReuse.appears(within: 1) { break }
-            privacyCenter.swipeUp()
-        }
-        XCTAssertTrue(
-            successfulReuse.appears(within: 5),
-            "the Privacy Center must expose the in-memory successful-reuse count")
 
         // The ephemeral-store launch logged an issue, so the "Recent issues"
         // section must surface it with the Copy-for-support button — the
@@ -173,27 +163,11 @@ final class PrivacyCenterUITests: XCTestCase {
     }
 
     @MainActor
-    func testTelemetryConsentStartsDisabledAndCanBeDeclined() {
-        let app = XCUIApplication()
-        app.launchArguments = [
-            "-skip-welcome-on-launch", "-force-ephemeral-store",
-            "-show-telemetry-consent", "-telemetry-consent", "notAsked",
-            "-AppleLanguages", "(en)"
-        ]
-        app.launch()
-        defer { app.terminate() }
-
-        let alert = app.alerts["Help improve Gancho?"].firstMatch
-        XCTAssertTrue(alert.appears(within: 10))
-        alert.buttons["Keep disabled"].tap()
-        XCTAssertFalse(alert.appears(within: 1))
-    }
-    @MainActor
     func testSyncIsAskedForAndCanBeDeclined() {
         let app = XCUIApplication()
         app.launchArguments = [
             "-skip-welcome-on-launch", "-force-ephemeral-store", "-force-free-tier",
-            "-show-sync-opt-in", "-telemetry-consent", "disabled",
+            "-show-sync-opt-in",
             // The argument domain hides any answer an earlier run left behind.
             "-icloud-sync-opt-in", "notAsked", "-AppleLanguages", "(en)"
         ]

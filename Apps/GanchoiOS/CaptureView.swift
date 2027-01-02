@@ -3,7 +3,6 @@ import GanchoAI
 import GanchoAppCore
 import GanchoDesign
 import GanchoKit
-import GanchoTelemetry
 import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
@@ -84,6 +83,7 @@ struct CaptureView: View {
                     }
                     .accessibilityIdentifier("capture-screen")
                     .reuseSuggestionInset()
+                    .deletionUndoInset()
             }
             .background(GanchoTokens.Palette.listSurface.ignoresSafeArea())
         }

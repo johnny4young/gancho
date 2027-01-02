@@ -21,6 +21,55 @@ private struct BrokenIndex: SpotlightIndexing {
     func removeAll() async throws { throw Failure() }
 }
 
+/// A system index that does not answer until released.
+private actor HangingIndex: SpotlightIndexing {
+    private var waiting: [CheckedContinuation<Void, Never>] = []
+    private(set) var entered = false
+
+    func replaceAll(with entries: [SpotlightEntry]) async throws { await hang() }
+    func removeAll() async throws { await hang() }
+    private func hang() async {
+        entered = true
+        await withCheckedContinuation { waiting.append($0) }
+    }
+    func release() {
+        for continuation in waiting { continuation.resume() }
+        waiting = []
+    }
+}
+
+/// Shows what it was last given. One write can fail or wait.
+private actor ScriptedIndex: SpotlightIndexing {
+    struct Failure: Error {}
+    private(set) var titles: Set<String> = []
+    private(set) var writes = 0
+    private var failsNext = false
+    private var holdNext: SearchGate?
+
+    func failNext() { failsNext = true }
+    func holdNext(_ gate: SearchGate) { holdNext = gate }
+
+    func replaceAll(with entries: [SpotlightEntry]) async throws {
+        writes += 1
+        titles = []
+        if failsNext {
+            failsNext = false
+            throw Failure()
+        }
+        await holdIfAsked()
+        titles.formUnion(entries.map(\.title))
+    }
+    func removeAll() async throws {
+        await holdIfAsked()
+        titles = []
+    }
+    private func holdIfAsked() async {
+        guard let gate = holdNext else { return }
+        holdNext = nil
+        await gate.hold()
+    }
+}
+
 /// Minimal curated-store fake: `snippets()` plus a scripted browse order.
 private actor FakeCuratedStore: ClipReading, SnippetStoring {
     struct ReadFailure: Error {}
@@ -38,6 +87,8 @@ private actor FakeCuratedStore: ClipReading, SnippetStoring {
         self.failsSnippets = failsSnippets
         self.failsBrowse = failsBrowse
     }
+
+    func setSnippets(_ items: [ClipItem]) { snippetItems = items }
 
     func snippets() async throws -> [ClipItem] {
         if failsSnippets { throw ReadFailure() }
@@ -71,6 +122,30 @@ private actor FakeCuratedStore: ClipReading, SnippetStoring {
 
 @Suite("Library Spotlight — curated-only donation")
 struct LibrarySpotlightServiceTests {
+    @Test("A background run that expires stops waiting for an index that hangs")
+    @MainActor
+    func cancelledWaitLeavesAHangingIndex() async {
+        let index = HangingIndex()
+        let store = FakeCuratedStore(snippets: [], browse: [])
+        let update = Task<Void, Never> {
+            await LibrarySpotlightService(index: index).reconcile(store: store, enabled: false)
+        }
+        var returned = false
+        let background = Task {
+            await update.valueUnlessCancelled()
+            returned = true
+        }
+        while await !index.entered { await Task.yield() }
+        #expect(!returned)
+
+        background.cancel()
+        for _ in 0..<2_000 where !returned { try? await Task.sleep(for: .milliseconds(1)) }
+
+        #expect(returned, "the run must still reach its cleanup")
+        await index.release()
+        await update.valueUnlessCancelled()
+    }
+
     private func clip(
         _ preview: String, title: String = "", pinned: Bool = false,
         sensitive: Bool = false, kind: ClipContentKind = .text, expires: Date? = nil
@@ -153,6 +228,102 @@ struct LibrarySpotlightServiceTests {
         #expect(!reconciled)
         #expect(await index.replaced.isEmpty, "an unreadable library is not an empty one")
         #expect(await index.removeAllCalls == 0)
+    }
+
+    @Test("Saving and uploading an ordinary clip never rewrites the index")
+    func unchangedSetIsNotWrittenAgain() async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("spotlight-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = try GRDBClipboardStore(directory: directory)
+        let pinned = try await store.insert(
+            clip("pinned", title: "Pinned"), content: .text("pinned"))
+        try await store.setPinned(id: pinned.id, true)
+        let index = ScriptedIndex()
+        let service = LibrarySpotlightService(index: index)
+        #expect(await service.reconcile(store: store, enabled: true))
+        #expect(await index.writes == 1)
+
+        let plain = try await store.insert(clip("plain", title: "Plain"), content: .text("plain"))
+        // Sync reports a fetch and a send, each of which asks for a pass.
+        for _ in 0..<2 { #expect(await service.reconcile(store: store, enabled: true)) }
+        #expect(await index.writes == 1)
+
+        try await store.setPinned(id: plain.id, true)
+        #expect(await service.reconcile(store: store, enabled: true))
+        #expect(await index.titles == ["Pinned", "Plain"], "a real change still writes")
+    }
+
+    enum Loss: CaseIterable { case failedWrite, turnedOff }
+
+    @Test("The same set is written again once the index may have lost it", arguments: Loss.allCases)
+    func lostSetIsWrittenAgain(_ loss: Loss) async {
+        let kept = clip("kept", title: "Kept")
+        let store = FakeCuratedStore(snippets: [kept], browse: [])
+        let index = ScriptedIndex()
+        let service = LibrarySpotlightService(index: index)
+        await service.reconcile(store: store, enabled: true)
+
+        switch loss {
+        case .failedWrite:
+            await store.setSnippets([])
+            await index.failNext()
+            #expect(await !service.reconcile(store: store, enabled: true))
+            await store.setSnippets([kept])
+        case .turnedOff:
+            await service.reconcile(store: store, enabled: false)
+        }
+        await service.reconcile(store: store, enabled: true)
+
+        #expect(await index.titles == ["Kept"])
+    }
+
+    @Test(
+        "A write that overlapped an abandoned one does not count as landed",
+        arguments: [true, false])
+    func overlappingWritesAreNotTrusted(abandonedLandsFirst: Bool) async {
+        let store = FakeCuratedStore(
+            snippets: [clip("kept", title: "Kept"), clip("gone", title: "Gone")], browse: [])
+        let index = ScriptedIndex()
+        let service = LibrarySpotlightService(index: index)
+        let (oldGate, newGate) = (SearchGate(), SearchGate())
+        await index.holdNext(oldGate)
+        let old = Task { await service.reconcile(store: store, enabled: true) }
+        #expect(await oldGate.waitUntilEntered())
+        await store.setSnippets([clip("kept", title: "Kept")])
+        await index.holdNext(newGate)
+        let new = Task { await service.reconcile(store: store, enabled: true) }
+        #expect(await newGate.waitUntilEntered())
+
+        for (gate, pass) in abandonedLandsFirst
+            ? [(oldGate, old), (newGate, new)] : [(newGate, new), (oldGate, old)]
+        {
+            await gate.release()
+            _ = await pass.value
+        }
+        #expect(await index.titles == ["Kept", "Gone"], "the late write put the title back")
+        await service.reconcile(store: store, enabled: true)
+
+        #expect(await index.titles == ["Kept"])
+    }
+
+    @Test("A wipe that lands after Spotlight is back on is repaired")
+    func lateWipeIsRepaired() async {
+        let store = FakeCuratedStore(snippets: [clip("kept", title: "Kept")], browse: [])
+        let index = ScriptedIndex()
+        let service = LibrarySpotlightService(index: index)
+        let gate = SearchGate()
+        await index.holdNext(gate)
+        let wipe = Task { await service.reconcile(store: store, enabled: false) }
+        #expect(await gate.waitUntilEntered())
+        await service.reconcile(store: store, enabled: true)
+        await gate.release()
+        _ = await wipe.value
+        #expect(await index.titles.isEmpty)
+
+        await service.reconcile(store: store, enabled: true)
+
+        #expect(await index.titles == ["Kept"])
     }
 
     @Test("A sensitive pinned clip is dropped at the mapping layer")

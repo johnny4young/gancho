@@ -46,6 +46,11 @@ private actor ReuseStoreSpy: ClipboardStore, ReuseUsageStoring {
 
     func count() async throws -> Int { storage.count }
 
+    func delete(id: UUID, unlessSavedAfter _: Date) async throws -> Bool {
+        try await delete(id: id)
+        return true
+    }
+
     func delete(id: UUID) async throws {
         deleteCount += 1
         storage.removeAll { $0.id == id }
@@ -482,6 +487,7 @@ struct ReuseControllerTests {
 
         #expect(controller.recentItems.map(\.id) == [items[2].id])
         #expect(items.prefix(2).allSatisfy { controller.isDeletionPending($0.id) })
+        #expect(Set(controller.deletionCutoffs.keys) == Set(items.prefix(2).map(\.id)))
 
         controller.undoDeletion(transaction)
         await waitUntil { controller.recentItems.count == items.count }

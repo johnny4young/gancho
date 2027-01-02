@@ -16,43 +16,47 @@
 ![Platforms](https://img.shields.io/badge/platforms-macOS%20·%20iOS%20·%20iPadOS-blue)
 ![Swift 6.2](https://img.shields.io/badge/Swift-6.2-orange)
 
-**Status: public v0.15.0; in active development toward 1.0.**
-**Source version: v0.15.0.** The published direct download (build 27) supports
+**Status: public v0.16.0; in active development toward 1.0.**
+**Source version: v0.16.0.** The published direct download (build 28) supports
 Apple Silicon Macs on macOS 15.0 (Sequoia) and later (including macOS 15.0–15.3,
 which had no installable release prior to v0.14.0), with model-backed AI and
 Liquid Glass gated on macOS 26+. Intel Macs stay on v0.10.2. Local history and
 manual OCR are Free; Pro activation through Polar is included.
 
-![The Gancho panel in graphite showing a link row with its offline domain monogram, the link preview, and the Information block](site/assets/v0.15.0-release.png)
+![The Gancho panel in graphite showing the explicit iCloud sync opt-in prompt over synthetic clipboard history](site/assets/v0.16.0-release.png)
 
-*v0.15.0 with synthetic fixtures.*
+*v0.16.0 with synthetic fixtures.*
 
-[Download v0.15.0](https://github.com/johnny4young/gancho/releases/tag/v0.15.0)
-for the cursor-anchored Quick Paste mini-list, Open in browser (`⇧⌘O`) and
+[Download v0.16.0](https://github.com/johnny4young/gancho/releases/tag/v0.16.0)
+for zero analytics (TelemetryDeck removed completely), opt-in iCloud sync with a
+dedicated Privacy switch, board-preserving v2 backups with expiry protection,
+in-place archived-history merge and restore undo in the Privacy Center, broader
+credential URL detection across YAML/JSON/commands, a macOS launch-deadlock fix,
+unified dialog buttons, hardened Polar 404 handling, and Sparkle `2.11.1` — on
+top of the cursor-anchored Quick Paste mini-list, Open in browser (`⇧⌘O`) and
 Reveal in Finder (`⇧⌘R`), offline local domain monograms for URL rows, Move
 pasted item to top, configurable panel fonts and `⌘+`/`⌘-`/`⌘0` zoom, lossless
 JSON formatting with **Sort JSON keys**, **Literal text** mode and brace
-escapes for code snippets, fuller Maccy history imports, Sparkle `2.11.0`, and
-hardened Universal Clipboard / iPhone Mirroring secret privacy — on top of
-macOS 15.0 (Sequoia) support on Apple Silicon, compact high-density list mode
-(`⌘D`), detachable floating peek windows (`⌘O`), chained developer actions in
-`⌘K`, GitHub-flavored Markdown table previews on Mac and iOS, refined secret
-detection with local keyed-hash "Not a secret" / "Mark as secret" overrides,
-direct-download Pro via Polar (perpetual license + 1 year of included updates),
-archived history recovery and cleanup, signature-verified local CLI and
-one-step MCP client setup, encrypted iCloud sync metadata, encrypted history,
-text recipes, meaning suggestions, selected context for AI tools, translation
-with installed languages, free OCR from images or screen regions, saved filters,
-and combined text copying. The signed, notarized DMG, checksum, and signed
-Sparkle feed are published; Homebrew distributes the same artifact and bundled
-CLI. iOS/iPadOS targets require iOS 26, but App Store and TestFlight
+escapes for code snippets, fuller Maccy history imports, hardened Universal
+Clipboard / iPhone Mirroring secret privacy, macOS 15.0 (Sequoia) support on
+Apple Silicon, compact high-density list mode (`⌘D`), detachable floating peek
+windows (`⌘O`), chained developer actions in `⌘K`, GitHub-flavored Markdown
+table previews on Mac and iOS, refined secret detection with local keyed-hash
+"Not a secret" / "Mark as secret" overrides, direct-download Pro via Polar
+(perpetual license + 1 year of included updates), signature-verified local CLI
+and one-step MCP client setup, encrypted iCloud sync metadata, encrypted
+history, text recipes, meaning suggestions, selected context for AI tools,
+translation with installed languages, free OCR from images or screen regions,
+saved filters, and combined text copying. The signed, notarized DMG, checksum,
+and signed Sparkle feed are published; Homebrew distributes the same artifact
+and bundled CLI. iOS/iPadOS targets require iOS 26, but App Store and TestFlight
 distribution remain in preparation.
 
 **Validation boundary:** the signed two-Mac matrix, macOS 15 physical/VM
 acceptance, VoiceOver, screen-capture permission/display acceptance, and real
 pastes into iPhone Mirroring remain pending after publication. Use disposable
 data and backups for those checks; green CI and artifact QA do not certify them.
-See the [release notes](docs/releases/v0.15.0.md), [changelog](CHANGELOG.md),
+See the [release notes](docs/releases/v0.16.0.md), [changelog](CHANGELOG.md),
 and [release requirements](docs/RELEASING.md).
 
 ## The redesigned panel
@@ -106,8 +110,8 @@ between devices:
 - **Sync without servers by default.** Apple-platform sync uses the user's
   iCloud account through a `SyncEngine` boundary; future transports plug into
   the same boundary.
-- **Earn trust visibly.** No clipboard content in logs, telemetry, diagnostics,
-  or error reports — ever.
+- **Earn trust visibly.** No analytics, and no clipboard content in logs,
+  diagnostics, or error reports — ever.
 
 ## Platform plan
 
@@ -240,11 +244,10 @@ stay in reusable modules.
 
 - StoreKit 2 purchase / restore / entitlement plumbing with a contextual paywall
   and free-tier limits (the App Store products are owner-gated).
-- Optional anonymous diagnostics, disabled until explicit consent and limited
-  by type to metadata buckets; crash and support bundles remain content-free.
-- Content-free activation milestones remain local before consent, and the
-  independent private activity receipt exposes bounded per-app totals without
-  syncing, exporting, or retaining clipboard content.
+- No analytics SDK and no usage events; crash and support bundles remain
+  content-free.
+- The private activity receipt exposes bounded per-app totals without syncing,
+  exporting, or retaining clipboard content.
 
 **Engineering**
 
@@ -355,13 +358,12 @@ CHANGELOG.md            Release notes that must match MARKETING_VERSION
 docs/releases/          Curated GitHub Release notes, one file per version
 docs/RELEASING.md       Release/versioning, signing, QA, and Pages runbook
 docs/PRODUCT-TRUTH.md   Tested matrix tying public claims to source evidence
-Packages/GanchoKit      One SwiftPM package — eight library products + a CLI:
+Packages/GanchoKit      One SwiftPM package — seven library products + a CLI:
   GanchoKit               models, GRDB store, retention, snippets, sync boundary
   ClipboardCore           pasteboard adapters, capture + intelligence policy
   GanchoAI                on-device classifiers, annotation, embeddings, QA
   GanchoDesign            shared design tokens and components
   GanchoSync              CKSyncEngine adapter (the only module importing CloudKit)
-  GanchoTelemetry         metadata-only analytics transport (network-isolated)
   GanchoAppCore           shared platform-neutral application coordinators
   GanchoMCP               local MCP tools over the store boundary
   gancho                  CLI + stdio MCP server
@@ -376,8 +378,8 @@ project.yml             XcodeGen source of truth for Gancho.xcodeproj
 
 - Never store content tagged with `org.nspasteboard.ConcealedType`,
   `org.nspasteboard.TransientType`, or `org.nspasteboard.AutoGeneratedType`.
-- Never put clipboard content in logs, telemetry, crash reports, analytics,
-  issue templates, or support bundles.
+- Never add an analytics SDK, and never put clipboard content in logs, crash
+  reports, issue templates, or support bundles.
 - The Privacy Center's activity receipt stores only per-day integer totals and
   validated, bounded app identifiers on that device, retains 13 rolling months,
   never syncs or exports, and can be cleared without deleting history.
@@ -415,9 +417,8 @@ Gancho is built on excellent open-source work, including
 [GRDB.swift](https://github.com/groue/GRDB.swift) and
 [SQLCipher](https://www.zetetic.net/sqlcipher/) for encrypted local storage,
 [KeyboardShortcuts](https://github.com/sindresorhus/KeyboardShortcuts) for the
-global hotkey, [Sauce](https://github.com/Clipy/Sauce) for keyboard-layout
-handling, and [TelemetryDeck](https://telemetrydeck.com) for optional,
-explicitly enabled, content-free metrics.
+global hotkey, and [Sauce](https://github.com/Clipy/Sauce) for
+keyboard-layout handling.
 
 ## License
 
