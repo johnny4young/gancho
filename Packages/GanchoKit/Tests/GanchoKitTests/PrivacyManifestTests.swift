@@ -27,6 +27,40 @@ struct PrivacyManifestTests {
         #expect((plist["NSPrivacyCollectedDataTypes"] as? [Any])?.isEmpty == true, "\(path)")
     }
 
+    /// Each entitlements file sits next to the manifest it ships with.
+    @Test(
+        "Manifests declare the required reasons their entitlements imply",
+        arguments: [
+            "GanchoMac/Gancho", "GanchoMac/Gancho-DirectDownload", "GanchoiOS/Gancho",
+            "GanchoShare/GanchoShare", "GanchoWidgets/GanchoWidgets",
+            "GanchoKeyboard/GanchoKeyboard"
+        ])
+    func requiredReasons(entitlements: String) throws {
+        func plist(_ path: String) throws -> NSDictionary {
+            let url = Self.repoRoot.appendingPathComponent("Apps/\(path)")
+            return try NSDictionary(contentsOf: url, error: ())
+        }
+        let manifest = (entitlements as NSString).deletingLastPathComponent
+        let types = try #require(
+            plist("\(manifest)/PrivacyInfo.xcprivacy")["NSPrivacyAccessedAPITypes"]
+                as? [[String: Any]])
+        let declared = Dictionary(
+            types.map {
+                (
+                    $0["NSPrivacyAccessedAPIType"] as? String ?? "",
+                    $0["NSPrivacyAccessedAPITypeReasons"] as? [String] ?? []
+                )
+            }, uniquingKeysWith: +)
+        let groups = try plist("\(entitlements).entitlements")[
+            "com.apple.security.application-groups"]
+        #expect(
+            declared == [
+                "NSPrivacyAccessedAPICategoryUserDefaults":
+                    groups == nil ? ["CA92.1"] : ["CA92.1", "1C8F.1"],
+                "NSPrivacyAccessedAPICategoryFileTimestamp": ["C617.1"]
+            ])
+    }
+
     @Test(
         "No analytics SDK or module is declared or resolved",
         arguments: [

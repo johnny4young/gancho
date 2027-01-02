@@ -7,8 +7,44 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Buy Gancho Pro inside the app** (iOS): the Pro screen now buys and restores
+  through the App Store instead of linking to the website.
+- **MCP 2026-07-28** (`gancho mcp`): clients can use the stateless protocol and
+  `server/discover`. Clients that start with `initialize` keep working; a
+  revision the server does not speak is now answered with 2025-11-25, and
+  2025-03-26, which requires batches, with 2024-11-05.
+- **Auto-clear externally copied secrets from the clipboard** (macOS): on by
+  default in **Settings > Privacy**, Gancho clears detected secrets, card
+  numbers, and bare JWTs from the system clipboard after 60 seconds unless you
+  copy something else first or turn the setting off. Marking a detected secret as
+  not a secret also keeps it; a bare JWT has no such action. Quitting Gancho never
+  clears another app's copy.
+- **Undo a delete, and feel what happened** (iOS): deleting a clip now offers
+  **Undo** for six seconds. The clip is removed, on the device and in iCloud, when
+  that time ends, when you save another clip or when you leave the app. Pinning,
+  deleting, saving with Paste and reaching a Free limit each answer with their own
+  haptic, and icons that change state swap in place.
+
 ### Changed
 
+- **Search finds text inside a word** (macOS, iOS, `gancho` CLI, MCP): in Fuzzy,
+  `state` now also finds `useState`, and `渋谷` finds an address that contains it.
+  These clips come after the ones Gancho already found (the Library still sorts by
+  date), and only from the newest 10,000 in your history. Sensitive and masked
+  clips never match this way, and the iOS keyboard and Ask your clipboard search
+  as before.
+- **Lighter panel typography, warm search highlights, and redesigned popovers**
+  (macOS): lowers overly heavy Geist font weights across rows, peek titles,
+  metadata, and actions; highlights search matches with a soft warm wash
+  instead of bold underline; replaces the native filter menu with a
+  keyboard-navigable Gancho popover (`⌘F`); harmonizes the `⌘K` actions panel
+  surface with distinct per-transform icons and a separated Delete action; adds
+  `Tab` to jump to the board/filter rail and then out of it, `⌘[` / `⌘]` to
+  cycle boards, live board switching on `←` / `→`, and keyboard access to the
+  `+` New Board button.
+  The lighter clip titles also apply to history rows on iOS.
 - **Update Gancho on every device before you keep using sync** (macOS, iOS): JWTs,
   card numbers and secrets no longer sync, and updating one device removes the
   copies already in iCloud. A device still on 0.16.0 or older then deletes its
@@ -22,9 +58,83 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
   even if the token is older than your history limit, so it can outlast that limit
   by up to 30 minutes. Tokens already in your history that you have not kept
   expire 30 minutes after the update.
+- **New Mac installs keep history for 30 days** (macOS) instead of 1 year. An
+  existing install keeps its current limit. A new install that still has the
+  default goes to 1 year when you turn on iCloud sync, restore a backup or import
+  clips from another app, so older clips are not deleted. If you want 30 days
+  after that, choose it again in **Settings > Retention**. iPhone and iPad keep
+  the 1-year default.
+- **One typeface family across the Mac app** (macOS): onboarding, the Pro window,
+  the import sheet, toasts and the copy HUD now set their titles in Instrument
+  Serif and their text in Geist, like the panel and Library.
+- **Motion across the Mac app** (macOS): Settings sections, the welcome steps and
+  the import sheet cross-fade when their content changes; toasts and the copy
+  notice fade in and out, and the paste-stack strip fades in; Library cards settle
+  when one is deleted or the layout changes; and the highlight in the action panel
+  and the board picker follows the pointer. With Reduce Motion on, each change is
+  instant or a short fade.
 
 ### Fixed
 
+- **Actions stays open when you click it in the peek** (macOS): right after you
+  cancelled an edit or closed the board picker, the list could flash and close
+  because the search field took the keyboard back.
+- **Actions closes on any click outside it, and Escape always closes it first**
+  (macOS): right after opening, a click in the footer could leave it stuck, and
+  Escape could do nothing or hide the whole panel.
+- **Every part of a "Not a secret" finding row is clickable** (macOS), not only
+  its checkbox and text.
+- **The MCP server reports its release version** (`gancho mcp`) instead of
+  0.1.0.
+- **MCP requests containing Unicode line separators get their answer**
+  (`gancho mcp`): a search for text with U+2028 or U+0085 no longer stalls.
+- **The direct pasting permission is named as System Settings shows it**
+  (macOS): Accessibility on macOS 15–26, Device Control and Data Access on 27.0–27.2,
+  System & App Protection Override from 27.3. Onboarding no longer calls it the
+  only permission Gancho asks for.
+- **Pro stays yours after its update year** (macOS, direct download): an expiry
+  date on a license key no longer removes Pro. A refund or a revoked key still does.
+- **Large copies no longer stall while they are classified** (macOS, iOS): a
+  pasted log or document of several megabytes could keep Gancho busy for many
+  seconds looking for a link, date or phone number that spans the whole text.
+- **Spotlight keeps up with your library** (macOS, iOS): an older update still
+  running no longer puts back titles you removed by deleting a snippet or turning
+  Spotlight off, and one that hangs no longer blocks the next. On iOS, snippets
+  and pins deleted on another device now leave Spotlight when sync finishes, and
+  restored ones appear after a restore.
+- **Deleted clips stay deleted during Undo** (macOS): a clip you just deleted no
+  longer goes into a backup, answers an Ask question or holds a Free pin or
+  snippet place while it can still be undone. Quitting finishes the delete, and
+  after a crash the next launch does. Restoring a backup in those seconds no
+  longer loses the restored copy.
+- **A clip you save again while its delete can be undone stays** (macOS): copying
+  the same content within the Undo time no longer loses it when that time ends.
+- **Typing after naming a board** (macOS): pressing Return in the panel's board
+  name prompt, to create or rename a board, returns the keyboard to search.
+- **Panel keyboard focus** (macOS): clearing the search with the keyboard puts
+  the cursor back in the field, and Shift-Tab no longer leaves the board or
+  filter ring behind.
+- **Shared items show up before you open Gancho** (iOS): links and text you save
+  from the share sheet are now in the keyboard, the widgets and Shortcuts right
+  away. The board, title and pin you chose are added when the app opens. Secrets,
+  cards, JWTs and larger items, such as most photos, still wait for it.
+- **Clear Sensitive Clips reaches shared secrets** (iOS): it also deletes a secret
+  you shared before opening Gancho, and says when it could not check an item.
+- **Shortcuts that read or pin clips ask you to unlock first** (iOS): Search Clips,
+  Ask Your Clipboard and Pin Clip no longer run on a locked iPhone. Clear
+  Sensitive Clips still does.
+- **More secrets hidden from on-device AI and Spotlight** (macOS, iOS): inside an
+  ordinary clip, Gancho now redacts Stripe, GitHub, GitLab, Hugging Face, Google,
+  npm and Azure keys, temporary AWS keys, Slack and Discord webhooks, PGP private
+  keys, `Authorization` headers, logins inside URLs, and passwords, tokens and API
+  keys written as one quoted word. Automatic titles and Spotlight previews no
+  longer show the start of a key that they cut short.
+- **Ask and board suggestions skip protected clips** (macOS, iOS): a JWT or card
+  number is never a source for an answer or a suggestion, and protected clips that
+  match a question no longer crowd out the one that answers it.
+- **Selections sent from VS Code stay out of the process list**: the extension
+  pipes the text to `gancho save` instead of passing it as an argument, which also
+  lifts the size limit.
 - Align post-release documentation, the bilingual website (including the
   zero-analytics public copy), the Sparkle feed mirror, and Homebrew cask
   metadata with the published v0.16.0 DMG. Physical-device and macOS 15 VM

@@ -154,6 +154,27 @@ struct ContrastTokenTests {
         }
     }
 
+    @Test("Ink reads on the search match highlight across row surfaces", arguments: appearances)
+    func inkOnMatchHighlight(scheme: ColorScheme) {
+        for highContrast in [false, true] {
+            let panel = GanchoTokens.ColorPair.panel.resolved(scheme, highContrast: highContrast)
+            let card = GanchoTokens.ColorPair.cardOnPanel.resolved(
+                scheme, highContrast: highContrast)
+            let selected = Contrast.composited(
+                GanchoTokens.ColorPair.selection.resolved(scheme, highContrast: highContrast),
+                over: panel)
+            let highlight = GanchoTokens.ColorPair.matchHighlight.resolved(
+                scheme, highContrast: highContrast)
+            let ink = GanchoTokens.ColorPair.ink.resolved(scheme, highContrast: highContrast)
+            for base in [panel, card, selected] {
+                let backdrop = Contrast.composited(highlight, over: base)
+                #expect(
+                    Contrast.ratio(ink, backdrop) >= Contrast.text,
+                    "matchHighlight \(scheme) hc=\(highContrast)")
+            }
+        }
+    }
+
     @Test("The neutral inks still read on the system surfaces", arguments: appearances)
     func neutralInksOnSystemSurfaces(scheme: ColorScheme) {
         let environment = environment(scheme)

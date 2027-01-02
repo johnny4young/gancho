@@ -69,6 +69,12 @@ struct CIJobTriggerTests {
             #expect(
                 !content.contains("xcode-spm-${{ runner.os }}-${{ runner.environment }}-"),
                 "\(file) fragments Xcode package cache keys by runner.environment")
+            // SwiftPM records absolute artifact paths, and runner kinds check out elsewhere.
+            for line in content.split(separator: "\n") where line.contains("xcode-spm-${{") {
+                #expect(
+                    line.contains("xcode-spm-${{ runner.os }}-${{ github.workspace }}-"),
+                    "\(file) shares a package cache across workspace paths")
+            }
         }
     }
 
@@ -99,6 +105,26 @@ struct CIJobTriggerTests {
                 ".github/workflows/ui-tests.yml"),
             encoding: .utf8)
         #expect(uiTestsWorkflow.contains(dispatchOnlyExpr))
+    }
+
+    @Test("No workflow runs a job or step on an event it never receives")
+    func eventConditionsMatchTriggers() throws {
+        let directory = LocalizationTests.repoRoot.appendingPathComponent(".github/workflows")
+        let files = try FileManager.default.contentsOfDirectory(
+            at: directory, includingPropertiesForKeys: nil
+        ).filter { $0.pathExtension == "yml" }
+        try #require(!files.isEmpty)
+        for file in files {
+            let source = try String(contentsOf: file, encoding: .utf8)
+            let afterOn = try #require(source.components(separatedBy: "\non:\n").dropFirst().first)
+            let triggers = afterOn.split(separator: "\n", omittingEmptySubsequences: false)
+                .prefix { $0.hasPrefix(" ") || $0.hasPrefix("#") || $0.isEmpty }
+            for match in source.matches(of: /event_name == '(\w+)'/) {
+                #expect(
+                    triggers.contains { $0.hasPrefix("  \(match.1):") },
+                    "\(file.lastPathComponent) waits for \(match.1), which never triggers it")
+            }
+        }
     }
 
     private func jobBlock(_ job: String) throws -> String {

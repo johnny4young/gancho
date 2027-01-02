@@ -499,4 +499,35 @@ extension ArchivedStoreMergeSafetyTests {
         #expect(summary.skippedSensitive == 0)
         #expect(try await fixture.live.item(id: secretID) != nil)
     }
+
+    enum BadLiveBlob: CaseIterable {
+        case truncated, lostKey, otherContent, plaintext
+    }
+
+    @Test("A merge replaces a live blob file it can’t keep", arguments: BadLiveBlob.allCases)
+    func replacesBadLiveBlob(_ bad: BadLiveBlob) async throws {
+        let fixture = try await makeFixture()
+        defer { try? FileManager.default.removeItem(at: fixture.directory) }
+        _ = try await fixture.live.insert(
+            ClipItem(createdAt: now, kind: .image, preview: "image", contentHash: "image"),
+            content: picture)
+        let file = fixture.live.blobsForMaintenance.directory
+            .appendingPathComponent(GanchoArchive.sha256(image))
+        let sealed = { (data: Data, key: String) in
+            try SealedEnvelope.seal(data, key: BlobStore.encryptionKeyData(for: key))
+        }
+        let contents =
+            switch bad {
+            case .truncated: try sealed(image, liveKey).dropLast(4)
+            case .lostKey: try sealed(image, String(repeating: "c3", count: 32))
+            case .otherContent: try sealed(Data("other".utf8), liveKey)
+            case .plaintext: image
+            }
+        try contents.write(to: file)
+
+        #expect(try await merge(fixture).damagedBlobs == 0)
+        #expect(SealedEnvelope.isSealed(try Data(contentsOf: file)))
+        #expect(try await imageContents(in: fixture.live) == [picture])
+        #expect(!isOffered(fixture))
+    }
 }

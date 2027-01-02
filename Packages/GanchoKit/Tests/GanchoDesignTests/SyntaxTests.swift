@@ -43,15 +43,16 @@ struct SyntaxTests {
 
     // On the main actor: the tints are AppKit dynamic colours.
     @MainActor
-    @Test("A tonal preview keeps the text and marks keywords by weight, not hue")
+    @Test("A tonal preview keeps keywords in ink without bold weight")
     func tonalPreview() {
         let source = "let name = \"gancho\" // 1"
         let tonal = GanchoTokens.Syntax.tonal(source)
         #expect(String(tonal.characters) == source)
         let strong = tonal.runs.filter { $0.inlinePresentationIntent == .stronglyEmphasized }
-        #expect(strong.map { String(tonal[$0.range].characters) } == ["let"])
+        #expect(strong.isEmpty)
         let ink = GanchoTokens.Palette.ink
         let plain = tonal.runs.filter { $0.foregroundColor == ink }
+        #expect(plain.map { String(tonal[$0.range].characters) }.joined().contains("let"))
         #expect(plain.map { String(tonal[$0.range].characters) }.joined().contains("name"))
         #expect(!plain.contains { String(tonal[$0.range].characters).contains("gancho") })
     }
