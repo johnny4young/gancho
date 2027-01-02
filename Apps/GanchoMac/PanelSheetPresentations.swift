@@ -26,6 +26,7 @@ struct PanelSheetPresentations: ViewModifier {
         case combinedText(CombinedTextSelection)
         case aiContext(CombinedTextSelection)
         case savedFilter(SmartCollectionRule)
+        case notSecret(AppModel.PendingNotSecret)
         case importHistory
 
         var id: String {
@@ -35,6 +36,7 @@ struct PanelSheetPresentations: ViewModifier {
             case .combinedText(let selection): "combined-\(selection.id.uuidString)"
             case .aiContext(let selection): "ai-context-\(selection.id.uuidString)"
             case .savedFilter(let rule): "saved-filter-\(rule.id.uuidString)"
+            case .notSecret(let pending): "not-secret-\(pending.id.uuidString)"
             case .importHistory: "import-history"
             }
         }
@@ -46,6 +48,8 @@ struct PanelSheetPresentations: ViewModifier {
     @Binding var boardNameField: String
     @Binding var boardPendingDeletion: Pinboard?
     @Binding var presentedSheet: Sheet?
+    /// Runs once a sheet is gone, when the next one or a dialog can present.
+    let sheetDismissed: () -> Void
     let commitBoardSheet: () -> Void
     /// Also clears a board filter still pointing at the deleted board, which is
     /// why the caller supplies this rather than the modifier calling the model.
@@ -75,7 +79,7 @@ struct PanelSheetPresentations: ViewModifier {
             } message: { _ in
                 Text("Your clips stay in history — only the board is removed.")
             }
-            .sheet(item: $presentedSheet) { sheet in
+            .sheet(item: $presentedSheet, onDismiss: sheetDismissed) { sheet in
                 switch sheet {
                 case .snippet(let request):
                     SnippetFillSheet(request: request) { values, dates in
@@ -88,7 +92,7 @@ struct PanelSheetPresentations: ViewModifier {
                     BoardIdentityEditor(board: board) { colorHex, emoji in
                         await updateBoardIdentity(board, colorHex, emoji)
                     }
-                case .combinedText, .aiContext, .savedFilter, .importHistory:
+                case .combinedText, .aiContext, .savedFilter, .notSecret, .importHistory:
                     reviewSheet(sheet)
                 }
             }

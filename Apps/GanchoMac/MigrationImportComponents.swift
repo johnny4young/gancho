@@ -17,9 +17,9 @@ struct MigrationImportHeader: View {
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text("Import clipboard history")
-                    .font(.headline)
+                    .panelFont(.headline)
                 Text("Preview first. Nothing changes until you approve the import.")
-                    .font(.caption)
+                    .panelFont(.caption)
                     .foregroundStyle(.secondary)
             }
             Spacer(minLength: 0)
@@ -35,7 +35,7 @@ struct MigrationImportSourceChoice: View {
     var body: some View {
         VStack(alignment: .leading, spacing: GanchoTokens.Spacing.md) {
             Text("Choose a source")
-                .font(.title3.bold())
+                .panelFont(size: 22, design: .serif)
                 .accessibilityAddTraits(.isHeader)
             HStack(spacing: GanchoTokens.Spacing.sm) {
                 sourceButton(
@@ -55,7 +55,7 @@ struct MigrationImportSourceChoice: View {
                 "Nothing is uploaded. Gancho reads the selected source only after you approve it.",
                 systemImage: "lock.shield.fill"
             )
-            .font(.callout)
+            .panelFont(.callout)
             .foregroundStyle(.secondary)
             .padding(GanchoTokens.Spacing.sm)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -88,14 +88,14 @@ struct MigrationImportSourceChoice: View {
                     .foregroundStyle(GanchoTokens.Palette.ink2)
                     .accessibilityHidden(true)
                 Text(title)
-                    .font(.headline)
+                    .panelFont(.headline)
                 Text(detail)
-                    .font(.caption)
+                    .panelFont(.caption)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.leading)
                 Spacer(minLength: 0)
                 Label("Choose…", systemImage: "arrow.right.circle.fill")
-                    .font(.callout.weight(.semibold))
+                    .panelFont(.callout, .semibold)
             }
             .padding(GanchoTokens.Spacing.md)
             .frame(maxWidth: .infinity, minHeight: 150, alignment: .leading)
@@ -116,9 +116,9 @@ struct MigrationImportProgress: View {
             ProgressView()
                 .controlSize(.large)
             Text(title)
-                .font(.title3.bold())
+                .panelFont(size: 22, design: .serif)
             Text(detail)
-                .font(.callout)
+                .panelFont(.callout)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: 340)
@@ -136,16 +136,16 @@ struct MigrationImportReview: View {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Review before importing")
-                        .font(.title3.bold())
+                        .panelFont(size: 22, design: .serif)
                         .accessibilityAddTraits(.isHeader)
                     Text(preview.sourceName)
-                        .font(.caption)
+                        .panelFont(.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
                 Spacer()
                 Text("Dry run complete")
-                    .font(.caption.weight(.semibold))
+                    .panelFont(.caption, .semibold)
                     .foregroundStyle(GanchoTokens.Palette.ink2)
                     .padding(.horizontal, GanchoTokens.Spacing.sm)
                     .padding(.vertical, GanchoTokens.Spacing.xxs)
@@ -185,11 +185,11 @@ struct MigrationImportReview: View {
                 "Protected source metadata is discarded; sensitive content keeps Gancho’s masking and expiry rules.",
                 systemImage: "hand.raised.fill"
             )
-            .font(.callout)
+            .panelFont(.callout)
             .foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
             Text("No history has changed. Duplicates will stay exactly as they are.")
-                .font(.caption)
+                .panelFont(.caption)
                 .foregroundStyle(.secondary)
         }
     }
@@ -200,10 +200,10 @@ struct MigrationImportReview: View {
                 .foregroundStyle(GanchoTokens.Palette.ink2)
                 .accessibilityHidden(true)
             Text("Pinned clips")
-                .font(.callout.weight(.medium))
+                .panelFont(.callout, .medium)
             Spacer(minLength: 0)
             Text(verbatim: "\(count)")
-                .font(.headline.bold().monospacedDigit())
+                .panelFont(.headline, .bold, digits: true)
                 .accessibilityIdentifier("migration-pinned-count")
         }
         .padding(.horizontal, GanchoTokens.Spacing.sm)
@@ -216,7 +216,7 @@ struct MigrationImportReview: View {
             "All imported pins will be kept. Free includes up to \(PinLimits.freeMaxPins) pins — adding new ones requires Pro.",
             systemImage: "pin.circle.fill"
         )
-        .font(.caption)
+        .panelFont(.caption)
         .foregroundStyle(GanchoTokens.Palette.ink2)
         .fixedSize(horizontal: false, vertical: true)
         .padding(.horizontal, GanchoTokens.Spacing.sm)
@@ -248,10 +248,10 @@ struct MigrationImportReview: View {
                 .foregroundStyle(ReadableInk(base: tint))
                 .accessibilityHidden(true)
             Text(verbatim: "\(value)")
-                .font(.title2.bold().monospacedDigit())
+                .panelFont(.title2, .bold, digits: true)
                 .accessibilityIdentifier(identifier)
             Text(label)
-                .font(.caption2)
+                .panelFont(.caption2)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
         }
@@ -271,7 +271,7 @@ struct MigrationImportCompletion: View {
                 .foregroundStyle(GanchoTokens.Palette.ink2)
                 .accessibilityHidden(true)
             Text("Memory ready")
-                .font(.title2.bold())
+                .panelFont(size: 27, design: .serif)
                 .accessibilityIdentifier("migration-complete-title")
             HStack(spacing: GanchoTokens.Spacing.lg) {
                 resultValue(
@@ -285,11 +285,11 @@ struct MigrationImportCompletion: View {
                     identifier: "migration-imported-protected-count")
             }
             Text("Your source was read-only and remains unchanged.")
-                .font(.callout)
+                .panelFont(.callout)
                 .foregroundStyle(.secondary)
             if summary.unsupportedCount > 0 {
                 Text("Unsupported representations were left in the source.")
-                    .font(.caption)
+                    .panelFont(.caption)
                     .foregroundStyle(.secondary)
             }
         }
@@ -303,10 +303,11 @@ struct MigrationImportCompletion: View {
     ) -> some View {
         VStack(spacing: 2) {
             Text(verbatim: "\(value)")
-                .font(.title.bold().monospacedDigit())
+                .panelFont(size: 22, .bold)
+                .monospacedDigit()
                 .accessibilityIdentifier(identifier)
             Text(label)
-                .font(.caption)
+                .panelFont(.caption)
                 .foregroundStyle(.secondary)
         }
     }
@@ -322,10 +323,10 @@ struct MigrationImportFailure: View {
                 .foregroundStyle(GanchoTokens.Palette.warningInk)
                 .accessibilityHidden(true)
             Text("Couldn’t read this source")
-                .font(.title3.bold())
+                .panelFont(size: 22, design: .serif)
                 .accessibilityIdentifier("migration-error")
             Text(message)
-                .font(.callout)
+                .panelFont(.callout)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: 360)

@@ -22,6 +22,16 @@ private actor RemovalStoreSpy: ClipboardStore, ClipMutating, StoreMaintaining {
     func unrecoverableSyncedClipIDs() async throws -> [UUID] { syncedScan }
     func deleteLocalOnly(id: UUID) async throws { localOnlyDeletes.append(id) }
     func delete(id: UUID) async throws { plainDeletes.append(id) }
+    func delete(id: UUID, unlessSavedAfter _: Date) async throws -> Bool {
+        try await delete(id: id)
+        return true
+    }
+
+    func deleteForSync(id: UUID, now: Date, unlessSavedAfter _: Date) async throws -> Bool {
+        try await deleteForSync(id: id, now: now)
+        return true
+    }
+
     func deleteForSync(id: UUID, now _: Date) async throws { syncDeletes.append(id) }
 
     // Unused requirements.
