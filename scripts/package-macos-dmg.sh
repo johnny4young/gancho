@@ -29,6 +29,8 @@ RESULT_BUNDLE="${RESULT_BUNDLE:-build/release-macos-direct.xcresult}"
 REQUIRE_PRODUCTION_RELEASE="${REQUIRE_PRODUCTION_RELEASE:-0}"
 PROVISIONING_PROFILE="${MACOS_PROVISIONING_PROFILE:-}"
 PROFILE_UUID=""
+work_tmp="$(mktemp -d "${TMPDIR:-/tmp}/gancho-dmg-work.XXXXXX")"
+trap 'rm -rf "$work_tmp"' EXIT
 
 if [ -z "$VERSION" ]; then
 	echo "error: VERSION is empty and MARKETING_VERSION could not be read" >&2
@@ -105,10 +107,9 @@ if [ -n "$PROVISIONING_PROFILE" ]; then
 		|| { echo "error: provisioning profile not found: $PROVISIONING_PROFILE" >&2; exit 1; }
 	printf '==> Validating Developer ID provisioning profile\n'
 	./scripts/validate-macos-release-profile.sh "$PROVISIONING_PROFILE"
-	profile_plist="$(mktemp -t gancho-profile-build.XXXXXX).plist"
+	profile_plist="$work_tmp/profile.plist"
 	security cms -D -i "$PROVISIONING_PROFILE" > "$profile_plist" 2>/dev/null
 	PROFILE_UUID="$(plutil -extract UUID raw -o - "$profile_plist")"
-	rm -f "$profile_plist"
 	profile_dir="$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"
 	mkdir -p "$profile_dir"
 	installed_profile="$profile_dir/$PROFILE_UUID.provisionprofile"
@@ -167,14 +168,13 @@ if [ ! -d "$APP_PATH" ]; then
 fi
 
 RESOLVED_ENTITLEMENTS="$ENTITLEMENTS"
-GENERATED_ENTITLEMENTS=""
 if [ -n "${CODE_SIGN_IDENTITY:-}" ] && [ -n "$PROVISIONING_PROFILE" ]; then
 	# Capture the entitlements Xcode actually signed (production CloudKit/Push
 	# plus the base-injected identifier/team keys) while the bundle seal is
 	# still intact, then embed the profile. Copying embedded.provisionprofile
 	# into the bundle first would break the seal before we read it. Fail closed
 	# if extraction yields anything but a valid entitlements plist.
-	GENERATED_ENTITLEMENTS="$(mktemp -t gancho-signed-entitlements.XXXXXX).plist"
+	GENERATED_ENTITLEMENTS="$work_tmp/entitlements.plist"
 	codesign --display --entitlements :- "$APP_PATH" > "$GENERATED_ENTITLEMENTS" 2>/dev/null \
 		|| { echo "error: could not read signed app entitlements" >&2; exit 1; }
 	plutil -lint "$GENERATED_ENTITLEMENTS" >/dev/null \
@@ -226,8 +226,7 @@ notarize() {
 		return 0
 	fi
 	printf '==> Notarizing %s\n' "$staple"
-	local plist
-	plist="$(mktemp -t gancho-notary.XXXXXX).plist"
+	local plist="$work_tmp/notary.plist"
 	if [ -n "$notary_profile" ]; then
 		xcrun notarytool submit "$submit" --keychain-profile "$notary_profile" --wait --output-format plist > "$plist"
 	else
@@ -249,7 +248,6 @@ notarize() {
 		exit 1
 	fi
 	xcrun stapler staple "$staple"
-	rm -f "$plist"
 	printf '✓ Notarized and stapled %s\n' "$staple"
 }
 
@@ -263,23 +261,20 @@ if [ -n "${CODE_SIGN_IDENTITY:-}" ]; then
 	# the first match and SIGPIPE codesign, which `set -o pipefail` then reports
 	# as a failed pipeline even though the runtime flag is present.
 	sig_info="$(codesign --display --verbose=2 "$APP_PATH" 2>&1)"
-	if printf '%s\n' "$sig_info" | grep -q 'flags=.*runtime'; then
+	if grep -q 'flags=.*runtime' <<<"$sig_info"; then
 		printf '✓ Hardened runtime is enabled\n'
 	else
 		echo "error: signed app is missing the hardened runtime" >&2
 		exit 1
 	fi
-	app_zip="$(mktemp -t gancho-app.XXXXXX).zip"
+	app_zip="$work_tmp/app.zip"
 	ditto -c -k --keepParent "$APP_PATH" "$app_zip"
 	notarize "$app_zip" "$APP_PATH"
-	rm -f "$app_zip"
-fi
-if [ -n "$GENERATED_ENTITLEMENTS" ]; then
-	rm -f "$GENERATED_ENTITLEMENTS"
 fi
 
 printf '==> Creating %s\n' "$DMG_PATH"
-staging="$(mktemp -d -t gancho-dmg)"
+staging="$work_tmp/staging"
+mkdir "$staging"
 cp -R "$APP_PATH" "$staging/"
 ln -s /Applications "$staging/Applications"
 if diskutil image create from --help >/dev/null 2>&1; then
@@ -287,7 +282,6 @@ if diskutil image create from --help >/dev/null 2>&1; then
 else
 	hdiutil create -volname "Gancho" -srcfolder "$staging" -ov -format UDZO "$DMG_PATH" >/dev/null
 fi
-rm -rf "$staging"
 
 if [ -n "${CODE_SIGN_IDENTITY:-}" ]; then
 	printf '==> Signing the DMG\n'

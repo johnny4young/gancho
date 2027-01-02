@@ -80,9 +80,9 @@ if [ -n "${CODE_SIGN_IDENTITY:-}" ]; then
 	python3 scripts/check-cli-signature.py "$APP_PATH"
 	printf '==> Verifying code signature\n'
 	codesign --verify --deep --strict --verbose=2 "$APP_PATH"
-	# Capture first and feed via here-string to avoid SIGPIPE under pipefail.
+	# A pipe into `grep -q` can SIGPIPE codesign, which pipefail reports as a failure.
 	sig_info="$(codesign --display --verbose=2 "$APP_PATH" 2>&1)"
-	if grep -qE '^CodeDirectory .*flags=.*\(.*runtime.*\)' <<<"$sig_info"; then
+	if grep -q 'flags=.*runtime' <<<"$sig_info"; then
 		printf '✓ Hardened runtime is enabled\n'
 	else
 		echo "error: signed app is missing the hardened runtime" >&2
@@ -91,9 +91,11 @@ if [ -n "${CODE_SIGN_IDENTITY:-}" ]; then
 
 	if [ "${#notary_args[@]}" -gt 0 ] || [ -n "$notary_profile" ]; then
 		printf '==> Submitting app for notarization\n'
-		pre_notary_zip="$(mktemp -t gancho-notary.XXXXXX).zip"
+		notary_tmp="$(mktemp -d "${TMPDIR:-/tmp}/gancho-notary.XXXXXX")"
+		trap 'rm -rf "$notary_tmp"' EXIT
+		pre_notary_zip="$notary_tmp/app.zip"
 		ditto -c -k --keepParent "$APP_PATH" "$pre_notary_zip"
-		notary_plist="$(mktemp -t gancho-notary-result.XXXXXX).plist"
+		notary_plist="$notary_tmp/result.plist"
 		if [ -n "$notary_profile" ]; then
 			xcrun notarytool submit "$pre_notary_zip" --keychain-profile "$notary_profile" --wait --output-format plist > "$notary_plist"
 		else
@@ -113,7 +115,6 @@ if [ -n "${CODE_SIGN_IDENTITY:-}" ]; then
 			exit 1
 		fi
 		xcrun stapler staple "$APP_PATH"
-		rm -f "$pre_notary_zip" "$notary_plist"
 		printf '✓ Notarization accepted and stapled\n'
 	else
 		printf 'warning: notarization credentials are not configured; signed ZIP is not stapled\n' >&2

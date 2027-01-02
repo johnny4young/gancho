@@ -215,6 +215,7 @@ lint: dependency-check ## Verify formatting, SwiftLint rules, and dependency loc
 	python3 scripts/prepare-hosted-handoff-permissions.py --self-test
 	python3 scripts/restore-xcode-catalog-noise.py --self-test
 	python3 scripts/check-cli-signature.py --self-test
+	./scripts/test-finalize-app-signing.sh
 	./scripts/test-hook-git-environment.sh
 	swift format lint --strict --recursive Apps $(PACKAGE)/Sources $(PACKAGE)/Tests Tests \
 		scripts/check-dependency-resolution.swift
@@ -230,7 +231,6 @@ release-check: warnings-check ## Verify release metadata/version sync before tag
 	./scripts/check-version-sync.sh
 	./scripts/check-product-truth.sh
 	./scripts/test-release-polar-guards.sh
-	./scripts/test-finalize-app-signing.sh
 
 package-macos: release-check project ## Build and package the macOS Release app as dist/Gancho-<version>.zip
 	./scripts/package-macos-zip.sh
