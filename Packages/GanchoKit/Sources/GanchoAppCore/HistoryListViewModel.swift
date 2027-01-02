@@ -24,6 +24,15 @@ public typealias HistoryListSource = ClipListSource
     }
     /// Date-grouped sections (Pinned + Today/Yesterday/…) for the recent view.
     public var sections: [ClipSectionGroup] = []
+    /// Clips held out of the list while their delete can still be undone.
+    /// `captures` keeps them, so the pagination offset doesn't move.
+    public var hiddenIDs: Set<UUID> = [] {
+        didSet { if hiddenIDs != oldValue { rebuildSections() } }
+    }
+    /// Deleted while the current search was running: its answers may predate them.
+    @ObservationIgnored private var removedIDs: Set<UUID> = []
+    /// How many rows of the loaded answer deletes took out of `captures`.
+    @ObservationIgnored private var removedRowCount = 0
     public var query = "" {
         didSet { if query != oldValue { requestChanged() } }
     }
@@ -67,7 +76,7 @@ public typealias HistoryListSource = ClipListSource
     public var related: [ClipItem] {
         switch meaning.status {
         case .unavailable, .queryTooLong: []
-        default: relatedResults
+        default: relatedResults.filter { !hiddenIDs.contains($0.id) }
         }
     }
     /// The shell's on-device retrieval; nil leaves related results off.
@@ -111,8 +120,10 @@ public typealias HistoryListSource = ClipListSource
     private var loadMoreTriggerIDs: Set<UUID> = []
 
     private func rebuildVisible() {
-        visibleClips =
+        var shown =
             activeKinds.map { kinds in captures.filter { kinds.contains($0.kind) } } ?? captures
+        if !hiddenIDs.isEmpty { shown.removeAll { hiddenIDs.contains($0.id) } }
+        visibleClips = shown
         loadMoreTriggerIDs = Set(visibleClips.suffix(Self.loadMoreThreshold).map(\.id))
     }
 
@@ -156,6 +167,18 @@ public typealias HistoryListSource = ClipListSource
         searchGeneration += 1
         pageRequest = nil
         isLoadingMore = false
+        removedIDs = []
+    }
+
+    /// Takes deleted clips out of the loaded rows, so the list keeps its pages
+    /// and its scroll position instead of reloading.
+    public func remove(_ ids: Set<UUID>) {
+        removedIDs.formUnion(ids)
+        relatedResults.removeAll { ids.contains($0.id) }
+        let loaded = captures.count
+        captures.removeAll { ids.contains($0.id) }
+        removedRowCount += loaded - captures.count
+        rebuildSections()
     }
 
     public func search() async {
@@ -177,11 +200,13 @@ public typealias HistoryListSource = ClipListSource
             clearRelated()
             searchFailure = failure
             captures = []
+            removedRowCount = 0
             reachedEnd = true
             rebuildSections()
             return
         }
-        captures = page.items
+        captures = page.items.filter { !removedIDs.contains($0.id) }
+        removedRowCount = page.items.count - captures.count
         reachedEnd = page.reachedEnd
         rebuildSections()
         startMeaning(generation: generation)
@@ -196,7 +221,9 @@ public typealias HistoryListSource = ClipListSource
             guard let self, generation == searchGeneration else { return [] }
             relatedResults =
                 HybridSearchResult(
-                    conventional: captures, related: items, semanticState: .ready
+                    conventional: captures,
+                    related: items.filter { !self.removedIDs.contains($0.id) },
+                    semanticState: .ready
                 ).related
             return relatedResults
         }
@@ -228,7 +255,7 @@ public typealias HistoryListSource = ClipListSource
         guard generation == searchGeneration, pageRequest == request, !Task.isCancelled,
             isPaginatedView, selectedBoardID == board, captures.count == offset
         else { return }
-        captures.append(contentsOf: page.items)
+        captures.append(contentsOf: page.items.filter { !removedIDs.contains($0.id) })
         if page.reachedEnd { reachedEnd = true }
         rebuildSections()
     }
@@ -259,7 +286,8 @@ public typealias HistoryListSource = ClipListSource
         } else {
             return false
         }
-        return captures.count >= ceiling
+        // A clip deleted since still filled a place in the search's answer.
+        return captures.count + removedRowCount >= ceiling
     }
 
     /// Rebuild the cached date sections — after a load, or when the kind filter

@@ -93,15 +93,12 @@
             #expect(try pixels(details, .geist) == pixels(details, .monospace))
         }
 
-        @Test("Masked previews never expose content in the rendered tree")
+        @Test("A masked card renders")
         func maskedCard() {
             let secret = ClipItem(
                 kind: .secret, preview: "●●●● 6789", contentHash: "h2", isSensitive: true)
             let image = render(ClipCard(item: secret), dark: false)
             #expect((image?.width ?? 0) > 0)
-            // The view consumes the STORED preview — masking is guaranteed
-            // upstream (SensitiveMasking); this asserts the contract input.
-            #expect(secret.preview.hasPrefix("●●●●"))
         }
 
         @Test("Single-line rows stay compact at 40 pt and two-line rows stay under 50 pt")

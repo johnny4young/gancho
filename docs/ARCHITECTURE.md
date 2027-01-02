@@ -844,8 +844,8 @@ successful visual check.
 
 The manual `ui-tests.yml` workflow defaults to the complete macOS and iPhone suites.
 The iPad suite runs only with the `ipad-full` scope: its drag test has failed
-intermittently on a simulator, so it stays out of full and weekly runs until it
-proves stable on the hosted runner. The explicit `interaction-stress` scope runs
+intermittently on a simulator, so it stays out of full runs until it proves
+stable on the hosted runner. The explicit `interaction-stress` scope runs
 the fixed native interaction suites ten times on a clean hosted Mac. The
 `ios-interaction-stress` scope repeats the
 safe and protected context-menu tests ten times on an iPhone simulator. Each
@@ -854,12 +854,9 @@ branch can be compared. Each scope skips the other platform only for that
 supplemental run; a successful full-platform run on the same SHA is still
 required. Neither stress run retries failed tests until they pass.
 
-The scheduled full run retries a failed test once. A test that passes only on
-its retry keeps the run green, but the evidence collector lists it, emits a
-warning and exports the names, and the workflow opens or updates a
-"Weekly UI tests passed only on retry" issue. A job that never got a runner is
-re-run once, on its own, by `ui-tests-rerun.yml`; a job that failed for real
-keeps its result and gets the failure issue in the same attempt.
+The full suites (`full`, `ios-full`, `ipad-full`) retry a failed test once. A
+test that passes only on its retry keeps the run green, but the evidence
+collector names it in the run summary and emits a warning.
 
 The manual `ui-test-focus.yml` workflow runs named classes or methods on one
 platform, up to 50 times, and fails unless each one has a passing result. Use it

@@ -31,6 +31,23 @@ struct ClipSecretDemotionTests {
         return try GRDBClipboardStore(directory: dir)
     }
 
+    private func allowEveryFinding(
+        of item: ClipItem, policy: SecretDetectionPolicy, store: GRDBClipboardStore,
+        sync: RecordingSyncEngine
+    ) async throws -> ClipSecretDemotionController.Outcome {
+        let controller = ClipSecretDemotionController()
+        var loaded: (ids: [String], hash: String)?
+        if case .loaded(let summaries, let hash) = await controller.findingSummaries(
+            for: item, policy: policy, store: store)
+        {
+            loaded = (summaries.map(\.id), hash)
+        }
+        let (ids, hash) = try #require(loaded)
+        return await controller.markNotSecret(
+            item, selectedGroupIDs: Set(ids), expectedContentHash: hash,
+            policy: policy, store: store, syncEngine: sync)
+    }
+
     @Test("Demoting a false-positive secret unmasks it, queues sync, and prevents re-flagging")
     func demotesSecretAndRemembersException() async throws {
         let store = try makeStore()
@@ -55,12 +72,12 @@ struct ClipSecretDemotionTests {
         #expect(ingested.item.expiresAt != nil)
         #expect(try await store.pendingUploads().isEmpty)
 
-        let detected = await controller.detectedCategory(
+        let detected = await controller.detectedSummary(
             for: ingested.item, policy: .default, store: store)
-        #expect(detected == .probablePassword)
+        #expect(detected?.primaryCategory == .probablePassword)
 
-        let outcome = await controller.markNotSecret(
-            ingested.item, policy: keyed, store: store, syncEngine: sync)
+        let outcome = try await allowEveryFinding(
+            of: ingested.item, policy: keyed, store: store, sync: sync)
         guard case .demoted(let updated, _, let exception) = outcome else {
             Issue.record("Expected .demoted, got \(outcome)")
             return
@@ -68,29 +85,20 @@ struct ClipSecretDemotionTests {
         var updatedPolicy = keyed
         updatedPolicy.allow(try #require(exception))
 
-        #expect(!updated.isSensitive)
-        #expect(updated.expiresAt == nil)
-        #expect(updated.kind == .code)
+        #expect(!updated.isSensitive && updated.expiresAt == nil && updated.kind == .code)
         #expect(updated.preview.hasPrefix("#!/usr/bin/env bash"))
-
-        // Sync now sees the clip as a pending upload and received the enqueue call.
-        let pending = try await store.pendingUploads()
-        #expect(pending.map(\.item.id) == [updated.id])
+        #expect(try await store.pendingUploads().map(\.item.id) == [updated.id])
         let enqueued = await sync.enqueued
-        #expect(enqueued.last?.id == updated.id)
-        #expect(enqueued.last?.isSensitive == false)
+        #expect(enqueued.last?.id == updated.id && enqueued.last?.isSensitive == false)
 
-        // Future copies (same or edited script carrying the same fragment) stay non-secret.
         var nextIntelligence = IntelligencePreferences()
         nextIntelligence.secretDetection = updatedPolicy
         let editedCapture = PasteboardCapture(
             payload: .text(script + "\necho 'second run'\n"), sourceAppBundleID: "com.test")
-        let nextConfig = ClipIngestionCoordinator.Configuration(
-            tier: .pro, intelligence: nextIntelligence)
         let second = try await coordinator.ingest(
-            editedCapture, configuration: nextConfig, store: store, syncEngine: sync)
-        #expect(!second.item.isSensitive)
-        #expect(second.item.kind == .code)
+            editedCapture, configuration: .init(tier: .pro, intelligence: nextIntelligence),
+            store: store, syncEngine: sync)
+        #expect(!second.item.isSensitive && second.item.kind == .code)
     }
 
     @Test("Demoting a false-positive card flips kind to text and keeps future copies unmasked")
@@ -98,7 +106,6 @@ struct ClipSecretDemotionTests {
         let store = try makeStore()
         let sync = RecordingSyncEngine()
         let coordinator = ClipIngestionCoordinator()
-        let controller = ClipSecretDemotionController()
 
         let text = "4111 1111 1111 1111"
         let capture = PasteboardCapture(payload: .text(text), sourceAppBundleID: "com.test")
@@ -109,8 +116,8 @@ struct ClipSecretDemotionTests {
         #expect(ingested.item.isSensitive)
         #expect(ingested.item.kind == .creditCard)
 
-        let outcome = await controller.markNotSecret(
-            ingested.item, policy: keyed, store: store, syncEngine: sync)
+        let outcome = try await allowEveryFinding(
+            of: ingested.item, policy: keyed, store: store, sync: sync)
         guard case .demoted(let updated, _, let exception) = outcome else {
             Issue.record("Expected .demoted, got \(outcome)")
             return
@@ -154,7 +161,6 @@ struct ClipSecretDemotionTests {
         let store = try makeStore()
         let sync = RecordingSyncEngine()
         let coordinator = ClipIngestionCoordinator()
-        let controller = ClipSecretDemotionController()
         let header = "-----BEGIN PRIV" + "ATE KEY-----\n"
         let footer = "\n-----END PRIV" + "ATE KEY-----"
         let config = ClipIngestionCoordinator.Configuration(
@@ -165,8 +171,8 @@ struct ClipSecretDemotionTests {
                 sourceAppBundleID: "com.test"),
             configuration: config, store: store, syncEngine: sync)
 
-        let outcome = await controller.markNotSecret(
-            ingested.item, policy: keyed, store: store, syncEngine: sync)
+        let outcome = try await allowEveryFinding(
+            of: ingested.item, policy: keyed, store: store, sync: sync)
         guard case .demoted(_, _, let exception) = outcome else {
             Issue.record("Expected .demoted, got \(outcome)")
             return
@@ -182,8 +188,8 @@ struct ClipSecretDemotionTests {
             PasteboardCapture(payload: .text("DB_PASSWORD=Sup3r$ecret!"), sourceAppBundleID: nil),
             configuration: .init(tier: .pro, intelligence: IntelligencePreferences()),
             store: store, syncEngine: sync)
-        let outcome = await ClipSecretDemotionController().markNotSecret(
-            ingested.item, policy: .default, store: store, syncEngine: sync)
+        let outcome = try await allowEveryFinding(
+            of: ingested.item, policy: .default, store: store, sync: sync)
         guard case .demoted(let updated, _, let exception) = outcome else {
             Issue.record("Expected .demoted, got \(outcome)")
             return
@@ -204,8 +210,8 @@ struct ClipSecretDemotionTests {
             capture, configuration: .init(tier: .pro, intelligence: IntelligencePreferences()),
             store: store, syncEngine: sync)
         guard
-            case .demoted(let demoted, _, let exception) = await controller.markNotSecret(
-                ingested.item, policy: keyed, store: store, syncEngine: sync)
+            case .demoted(let demoted, _, let exception) = try await allowEveryFinding(
+                of: ingested.item, policy: keyed, store: store, sync: sync)
         else {
             Issue.record("Expected .demoted")
             return
@@ -277,7 +283,12 @@ struct ClipSecretDemotionTests {
         let item = ClipItem(kind: .text, preview: "hello", contentHash: "h")
         let stored = try await store.insert(item, content: .text("hello"))
         let outcome = await controller.markNotSecret(
-            stored, policy: .default, store: store, syncEngine: sync)
+            stored,
+            selectedGroupIDs: [],
+            expectedContentHash: "h",
+            policy: .default,
+            store: store,
+            syncEngine: sync)
         #expect(outcome == .alreadyNotSensitive)
         #expect(await sync.enqueued.isEmpty)
     }
@@ -287,7 +298,6 @@ struct ClipSecretDemotionTests {
         let store = try makeStore()
         let sync = RecordingSyncEngine()
         let coordinator = ClipIngestionCoordinator()
-        let controller = ClipSecretDemotionController()
         let raw =
             "  https://admin:Sup3r$ecret123@example.com/hook?utm_source=docs&keep=1  "
         let expected = "https://admin:Sup3r$ecret123@example.com/hook?keep=1"
@@ -298,8 +308,8 @@ struct ClipSecretDemotionTests {
             store: store, syncEngine: sync)
         #expect(ingested.item.isSensitive)
 
-        let outcome = await controller.markNotSecret(
-            ingested.item, policy: keyed, store: store, syncEngine: sync)
+        let outcome = try await allowEveryFinding(
+            of: ingested.item, policy: keyed, store: store, sync: sync)
         guard case .demoted(let updated, let content, _) = outcome else {
             Issue.record("Expected .demoted, got \(outcome)")
             return
@@ -315,7 +325,6 @@ struct ClipSecretDemotionTests {
         let store = try makeStore()
         let sync = RecordingSyncEngine()
         let coordinator = ClipIngestionCoordinator()
-        let controller = ClipSecretDemotionController()
         let text = "DB_PASSWORD=Sup3r$ecret!"
 
         let ingested = try await coordinator.ingest(
@@ -326,8 +335,8 @@ struct ClipSecretDemotionTests {
 
         var disabledPolicy = keyed
         disabledPolicy.disabledGroups.insert(.passwords)
-        let outcome = await controller.markNotSecret(
-            ingested.item, policy: disabledPolicy, store: store, syncEngine: sync)
+        let outcome = try await allowEveryFinding(
+            of: ingested.item, policy: disabledPolicy, store: store, sync: sync)
         guard case .demoted(_, _, let exception?) = outcome else {
             Issue.record("Expected .demoted with exception")
             return
