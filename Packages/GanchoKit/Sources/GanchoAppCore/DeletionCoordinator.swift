@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import Synchronization
 
 /// One reversible delete operation. A transaction can carry one clip (the
 /// historical path) or a visible-order batch, but it always owns one grace
@@ -134,8 +135,8 @@ public final class DeletionCoordinator {
 
     /// Begins a deferred, reversible delete: marks `id` pending, cancels any
     /// prior timer for it (a repeated delete restarts the window), and schedules
-    /// the commit after the grace. If the app quits mid-window the commit never
-    /// runs, so the clip is kept (safe) — exactly as the shell's inlined task.
+    /// the commit after the grace. If the app stops mid-window, the journal lets
+    /// the next launch finish the delete; without one the clip is kept.
     ///
     /// CRITICAL ORDER, preserved from the original `commitDeletion`: a late Undo
     /// may reclaim the clip at the window boundary, so re-check `pending` first;
@@ -232,6 +233,27 @@ public final class DeletionCoordinator {
         if runningCommits > 0 {
             await withCheckedContinuation { commitWaiters.append($0) }
         }
+    }
+
+    /// `commitPending` for a process about to exit, which can't suspend: blocks
+    /// the main thread for at most `limit`, so `performDelete` must never need the
+    /// main actor. It returns the ids it could not delete; those, and any that
+    /// don't finish in time, stay in the journal for the next launch.
+    public func commitPendingBeforeExit(
+        upTo limit: DispatchTimeInterval = .seconds(2),
+        performDelete: @escaping @Sendable ([UUID], [UUID: Date]) async -> Set<UUID>
+    ) {
+        guard hasPending else { return }
+        let (ids, cutoffs) = (Array(pending), cutoffs)
+        let failed = Mutex<Set<UUID>>([])
+        let done = DispatchSemaphore(value: 0)
+        Task.detached(priority: .userInitiated) {
+            let result = await performDelete(ids, cutoffs)
+            failed.withLock { $0 = result }
+            done.signal()
+        }
+        guard done.wait(timeout: .now() + limit) == .success else { return }
+        release(Set(ids).subtracting(failed.withLock { $0 }))
     }
 
     private func commit(_ id: UUID) async {

@@ -29,6 +29,15 @@ public struct ClipDeletionWorkflow: Sendable {
         case partial(failed: [UUID])
         /// No id could be removed. Nothing was enqueued.
         case failed
+
+        /// Which of the requested `ids` are still stored because of a failure.
+        public func failedIDs(of ids: [UUID]) -> Set<UUID> {
+            switch self {
+            case .deleted: []
+            case .partial(let failed): Set(failed)
+            case .failed: Set(ids)
+            }
+        }
     }
 
     public init() {}

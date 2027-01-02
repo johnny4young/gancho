@@ -295,9 +295,6 @@ public final class ReuseController {
         deletionCoordinator.pendingIDs
     }
 
-    /// See `DeletionCoordinator.cutoffs`.
-    public var deletionCutoffs: [UUID: Date] { deletionCoordinator.cutoffs }
-
     private func rememberActiveSearch(now: Date) async {
         let query = activeSearchQuery
         activeSearchQuery = ""
