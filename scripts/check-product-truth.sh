@@ -165,7 +165,7 @@ forbid_regex Apps/GanchoiOS/Localizable.xcstrings 'gancho\.app/#pricing|availabl
 # Internal planning labels are private and become stale quickly. Scan every
 # tracked file; git grep skips binary payloads and the regex itself contains no
 # concrete identifier.
-private_id_pattern='(MKT|DB|UX|TRU|DOC|QLT|BUG|PERF|REL|ARC|SYNC|DEP|SEC|A11Y|IOS|MAC|DATA|AI|SYS|HAB|TEST)-[[:digit:]]{2}'
+private_id_pattern='(^|[^[:alnum:]_-])(MKT|DB|UX|TRU|DOC|QLT|BUG|PERF|REL|ARC|SYNC|DEP|SEC|A11Y|IOS|MAC|DATA|AI|SYS|HAB|TEST|H)-[[:digit:]]{2}'
 private_id_report="$(mktemp -t gancho-private-ids.XXXXXX)"
 trap 'rm -f "$private_id_report"' EXIT
 if git grep -nEI "$private_id_pattern" >"$private_id_report"; then
