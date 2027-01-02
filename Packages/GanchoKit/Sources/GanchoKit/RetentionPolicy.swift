@@ -106,7 +106,43 @@ public struct RetentionPolicy: Sendable, Equatable, Codable {
             sensitiveLifetime: sensitiveLifetime)
     }
 
+    /// Default global retention window for a brand-new Mac installation.
+    static let freshInstallGlobalWindow: Window = .month
+
     private static let defaultsKey = "retention-policy"
+    static let autoAssignedDefaultKey = "retention-policy-auto-assigned-default"
+    /// True while the policy is the one a restore set; any other save clears it.
+    private static let setByRestoreKey = "retention-policy-set-by-restore"
+
+    private static func hasSavedPolicy(in defaults: UserDefaults) -> Bool {
+        defaults.data(forKey: defaultsKey) != nil
+    }
+
+    private static func hasExistingStore(in directory: URL, fileManager: FileManager) -> Bool {
+        let markers = [
+            GRDBClipboardStore.databaseFilename,
+            ArchivedStoreRecovery.pendingRestoreJournalName,
+            ArchivedStoreRecovery.claimedRestoreJournalName,
+            ArchivedStoreRecovery.inProgressJournalName,
+            StoreGenerationRecovery.journalName
+        ]
+        if markers.contains(where: {
+            fileManager.fileExists(atPath: directory.appendingPathComponent($0).path)
+        }) {
+            return true
+        }
+        let entries = (try? fileManager.contentsOfDirectory(atPath: directory.path)) ?? []
+        return entries.contains {
+            $0.hasPrefix(ArchivedStoreRecovery.unreadablePrefix)
+                || $0.hasPrefix(ArchivedStoreRecovery.replacedPrefix)
+        }
+    }
+
+    /// True when the stored policy was assigned automatically on a fresh
+    /// install and has not yet been customized or promoted for sync/restore.
+    public static func isAutoAssignedDefault(in defaults: UserDefaults) -> Bool {
+        defaults.bool(forKey: autoAssignedDefaultKey)
+    }
 
     public static func load(from defaults: UserDefaults) -> RetentionPolicy {
         guard let data = defaults.data(forKey: defaultsKey),
@@ -116,8 +152,129 @@ public struct RetentionPolicy: Sendable, Equatable, Codable {
     }
 
     public func save(to defaults: UserDefaults) {
+        save(to: defaults, autoAssigned: false)
+    }
+
+    /// Persists a policy update while keeping the auto-assigned fresh-install
+    /// marker when `global` stayed at the untouched `.month` default (for
+    /// example when only `sensitiveLifetime` or `perKind` changed).
+    public func save(
+        to defaults: UserDefaults,
+        preservingAutoAssignedGlobalFrom previous: RetentionPolicy
+    ) {
+        let keepAutoAssigned =
+            Self.isAutoAssignedDefault(in: defaults)
+            && previous.global == Self.freshInstallGlobalWindow
+            && global == Self.freshInstallGlobalWindow
+        save(to: defaults, autoAssigned: keepAutoAssigned)
+    }
+
+    func save(to defaults: UserDefaults, autoAssigned: Bool) {
         guard let data = try? JSONEncoder().encode(self) else { return }
         defaults.set(data, forKey: Self.defaultsKey)
+        defaults.set(autoAssigned, forKey: Self.autoAssignedDefaultKey)
+        defaults.removeObject(forKey: Self.setByRestoreKey)
+    }
+
+    /// Runs at launch BEFORE the store database file is created. macOS only: iOS
+    /// has no history-limit setting, so it keeps the 1-year fallback of `load`.
+    /// - Keeps any already-saved policy, promoting an untouched fresh-install
+    ///   default when a scheduled restore is about to run. Waiting for the store
+    ///   to open would lose the promotion if that open failed.
+    /// - Pins `.year` for existing installs (`gancho.sqlite` already on disk).
+    /// - Assigns `.month` for brand-new local installs, flagged as auto-assigned
+    ///   so enabling iCloud sync or restoring a backup promotes it to `.year`
+    ///   before older history can be purged or tombstoned.
+    @discardableResult
+    public static func bootstrapIfNeeded(
+        in defaults: UserDefaults,
+        storeDirectory: URL?,
+        fileManager: FileManager = .default
+    ) -> RetentionPolicy {
+        if hasSavedPolicy(in: defaults) {
+            if let storeDirectory, ArchivedStoreRecovery.hasPendingRestore(in: storeDirectory) {
+                promoteAutoAssignedDefaultIfNeeded(in: defaults)
+            }
+            return load(from: defaults)
+        }
+        let existingStorePresent =
+            storeDirectory.map {
+                Self.hasExistingStore(in: $0, fileManager: fileManager)
+            } ?? false
+        if existingStorePresent {
+            let existing = RetentionPolicy(global: .year)
+            existing.save(to: defaults)
+            return existing
+        }
+        let fresh = RetentionPolicy(global: freshInstallGlobalWindow)
+        fresh.save(to: defaults, autoAssigned: true)
+        return fresh
+    }
+
+    /// Promotes an untouched fresh-install default (`.month`) to `.year` before
+    /// the first iCloud fetch or backup restore so older history is not pruned.
+    /// Returns the promoted policy when changed, or `nil` when unchanged.
+    @discardableResult
+    public static func promoteAutoAssignedDefaultIfNeeded(
+        in defaults: UserDefaults
+    ) -> RetentionPolicy? {
+        guard isAutoAssignedDefault(in: defaults) else { return nil }
+        var policy = load(from: defaults)
+        guard policy.global == freshInstallGlobalWindow else {
+            defaults.set(false, forKey: autoAssignedDefaultKey)
+            return nil
+        }
+        policy.global = .year
+        policy.save(to: defaults)
+        return policy
+    }
+
+    /// The policy that will govern a backup restore or archive merge once it
+    /// starts, promoting an untouched fresh-install default in memory without
+    /// mutating `defaults`.
+    public static func effectivePolicyForRestore(in defaults: UserDefaults) -> RetentionPolicy {
+        var policy = load(from: defaults)
+        if isAutoAssignedDefault(in: defaults), policy.global == freshInstallGlobalWindow {
+            policy.global = .year
+        }
+        return policy
+    }
+
+    /// Runs a restore or an import under the policy it needs: an untouched
+    /// fresh-install default promoted to 1 year, or no limit with
+    /// `keepingForever`. `didChange` mirrors each change for a shell that holds
+    /// the policy in memory.
+    ///
+    /// A failure brings the previous policy back unless it was saved meanwhile.
+    /// Callers run one restore at a time. The promotion stays when `syncIsOn`: the 30-day
+    /// default would delete the older history sync brought in, on every device.
+    public static func withRestorePolicy<T>(
+        in defaults: UserDefaults,
+        keepingForever: Bool = false,
+        isolation: isolated (any Actor)? = #isolation,
+        syncIsOn: () -> Bool,
+        didChange: (RetentionPolicy) -> Void = { _ in },
+        _ work: (RetentionPolicy) async throws -> T
+    ) async rethrows -> T {
+        let previous = load(from: defaults)
+        let promoted = effectivePolicyForRestore(in: defaults)
+        let policy = keepingForever ? promoted.keepingHistoryForever() : promoted
+        if policy != previous {
+            didChange(policy)
+            policy.save(to: defaults)
+            defaults.set(true, forKey: setByRestoreKey)
+        }
+        do {
+            return try await work(policy)
+        } catch {
+            if policy != previous, defaults.bool(forKey: setByRestoreKey) {
+                let rollback = syncIsOn() ? promoted : previous
+                didChange(rollback)
+                // After `didChange`, whose own save clears the marker.
+                rollback.save(to: defaults, autoAssigned: rollback != promoted)
+            }
+            throw error
+        }
     }
 }
 

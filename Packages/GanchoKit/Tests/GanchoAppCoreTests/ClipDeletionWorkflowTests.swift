@@ -21,6 +21,16 @@ private actor DeletionStoreSpy: ClipboardStore, ClipMutating {
         if failing.contains(id) { throw FakeDeletionError.failure }
     }
 
+    func delete(id: UUID, unlessSavedAfter _: Date) async throws -> Bool {
+        try await delete(id: id)
+        return true
+    }
+
+    func deleteForSync(id: UUID, now: Date, unlessSavedAfter _: Date) async throws -> Bool {
+        try await deleteForSync(id: id, now: now)
+        return true
+    }
+
     func deleteForSync(id: UUID, now _: Date) async throws {
         syncDeletes.append(id)
         if failing.contains(id) { throw FakeDeletionError.failure }

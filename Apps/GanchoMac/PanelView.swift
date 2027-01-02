@@ -16,7 +16,7 @@ import SwiftUI
 /// (cases + `matches`/`tintKind`) lives in `GanchoAppCore` so `PanelSearchModel`
 /// can narrow results without importing SwiftUI.
 extension ClipKindFilter {
-    var title: LocalizedStringKey {
+    var title: LocalizedStringResource {
         switch self {
         case .all: "All"
         case .links: "Links"
@@ -93,6 +93,8 @@ struct PanelView: View {
     /// The board a destructive "Delete board" is awaiting confirmation on.
     @State private var boardPendingDeletion: Pinboard?
     @State private var presentedSheet: PanelSheetPresentations.Sheet?
+    /// Stays true while a dismissed sheet is still animating out.
+    @State private var sheetIsOnScreen = false
     /// "Ask your clipboard": the grounded answer + its source clips, and whether
     /// the on-device model is currently answering.
     @State private var answer: AppModel.ClipboardAnswer?
@@ -107,6 +109,10 @@ struct PanelView: View {
     @State private var showBoardPicker = false
     /// Where focus returns when the board picker closes (the list or the peek).
     @State private var boardPickerReturnFocus: PanelFocus = .search
+    /// The custom ⌘F filter popover overlay.
+    @State private var showFilterPopover = false
+    /// Where focus returns when the filter popover closes.
+    @State private var filterPopoverReturnFocus: PanelFocus = .search
     /// An inline editor in the peek owns the keyboard.
     @State private var peekIsEditingInline = false
     @State private var peekActionPanelIsOpen = false
@@ -233,12 +239,19 @@ struct PanelView: View {
             // ⌘D toggles compact single-line rows (exiting gallery into compact list).
             Button("") { toggleListDensity() }
                 .keyboardShortcut("d", modifiers: .command)
-            // ⇧⌘F cycles the type filter; ⇧⌘M cycles the search mode.
+            // ⌘F toggles the custom filter popover; ⇧⌘F cycles the type filter.
+            Button("") { toggleFilterPopover() }
+                .keyboardShortcut("f", modifiers: .command)
             Button("") {
                 search.kindFilter = search.kindFilter.next
                 search.selectedIndex = 0
             }
             .keyboardShortcut("f", modifiers: [.command, .shift])
+            // ⌘[ and ⌘] switch to the previous/next board directly.
+            Button("") { cycleBoard(.previousBoard) }
+                .keyboardShortcut("[", modifiers: .command)
+            Button("") { cycleBoard(.nextBoard) }
+                .keyboardShortcut("]", modifiers: .command)
             Button("") {
                 search.searchMode = search.searchMode.next(includingMeaning: meaningAvailable)
             }
@@ -263,7 +276,7 @@ struct PanelView: View {
         }
         // A field being edited owns ⌘V and friends; these would act on the list behind it.
         .disabled(
-            peekIsEditingInline || showBoardPicker || showShortcuts
+            peekIsEditingInline || showBoardPicker || showFilterPopover || showShortcuts
                 || model.isSyncOptInPromptPresented
                 || presentedSheet != nil || boardSheet != nil || boardPendingDeletion != nil
         )
@@ -273,11 +286,13 @@ struct PanelView: View {
             Button("") { handleEscape() }
                 .keyboardShortcut(.cancelAction)
                 .disabled(
-                    focus == .peek || peekIsEditingInline || showBoardPicker
+                    focus == .peek || peekIsEditingInline || showBoardPicker || showFilterPopover
                         || presentedSheet != nil || boardSheet != nil
                         || boardPendingDeletion != nil
                 )
         }
+        // Only their shortcuts matter: Tab must not stop on buttons nobody can see.
+        .focusable(false)
         .opacity(0)
         .frame(width: 0, height: 0)
         .accessibilityHidden(true)
@@ -290,15 +305,29 @@ struct PanelView: View {
             // A capture must not swap the peek, an inline edit or the board picker's
             // target out from under the user once they leave the search field.
             .onChange(of: peekIsEditingInline) { _, editing in
-                if editing { search.endNewestFollow() }
+                if editing {
+                    search.endNewestFollow()
+                    showFilterPopover = false
+                }
             }
             .onChange(of: focus) { _, newFocus in
-                if newFocus != .search { search.endNewestFollow() }
+                guard newFocus != .search else { return }
+                search.endNewestFollow()
+                // The rail's ring answers only to the field's keys; ⇧Tab would strand it.
+                railFocus = nil
+            }
+            // The list reloads and replaces the peek, so focus can't stay in it.
+            .onChange(of: PanelListScope(search)) {
+                filterPopoverReturnFocus = .search
+                if focus == .peek { focus = .search }
             }
             .onChange(of: model.isSyncOptInPromptPresented) { _, presented in
                 if presented {
                     focus = nil
-                } else if model.panel.isVisible, !showBoardPicker, !peekIsEditingInline {
+                    showFilterPopover = false
+                } else if model.panel.isVisible, !showBoardPicker, !showFilterPopover,
+                    !peekIsEditingInline
+                {
                     focus = .search
                 }
             }
@@ -320,12 +349,27 @@ struct PanelView: View {
                 NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)
             ) { notification in
                 guard let window = notification.object as? NSWindow,
-                    model.panel.isPanelWindow(window), !showBoardPicker, !peekIsEditingInline,
-                    !model.isSyncOptInPromptPresented
+                    model.panel.isPanelWindow(window), !showBoardPicker, !showFilterPopover,
+                    !peekIsEditingInline, !model.isSyncOptInPromptPresented
                 else { return }
                 // A completion window returning key status must not redirect the
                 // remainder of an inline edit into the search field.
                 focus = .search
+            }
+            .onReceive(
+                NotificationCenter.default.publisher(for: NSWindow.didEndSheetNotification)
+            ) { notification in
+                guard let window = notification.object as? NSWindow,
+                    model.panel.isPanelWindow(window)
+                else { return }
+                // Return in a prompt's field takes the shared field editor back after
+                // the panel is already key, so focus the search again a turn later.
+                DispatchQueue.main.async {
+                    guard window.isKeyWindow, !showBoardPicker, !showFilterPopover,
+                        !peekIsEditingInline, !model.isSyncOptInPromptPresented
+                    else { return }
+                    focus = .search
+                }
             }
             .onReceive(
                 NSWorkspace.shared.notificationCenter.publisher(
@@ -407,6 +451,7 @@ struct PanelView: View {
                 model.clipboardPastes.panelClosed()
                 showShortcuts = false
                 showBoardPicker = false
+                showFilterPopover = false
             }
     }
 
@@ -418,7 +463,8 @@ struct PanelView: View {
                 notification in
                 guard let window = notification.object as? NSWindow,
                     model.panel.isPanelWindow(window), model.panel.isVisible,
-                    !peekIsEditingInline, !showBoardPicker, !model.isSyncOptInPromptPresented,
+                    !peekIsEditingInline, !showBoardPicker, !showFilterPopover,
+                    !model.isSyncOptInPromptPresented,
                     presentedSheet == nil, boardSheet == nil, boardPendingDeletion == nil
                 else { return }
                 toggleKeyboardShortcuts()
@@ -429,7 +475,7 @@ struct PanelView: View {
                 notification in
                 guard let window = notification.object as? NSWindow,
                     model.panel.isPanelWindow(window), model.panel.isVisible,
-                    !peekIsEditingInline, !showBoardPicker, !showShortcuts,
+                    !peekIsEditingInline, !showBoardPicker, !showFilterPopover, !showShortcuts,
                     !model.isSyncOptInPromptPresented,
                     presentedSheet == nil, boardSheet == nil, boardPendingDeletion == nil,
                     let request = notification.userInfo?[KeyPanel.zoomRequestKey]
@@ -488,6 +534,7 @@ struct PanelView: View {
         // — and reveal an outline the panel never shows otherwise.
         .overlay { PanelShortcutsOverlay(isPresented: $showShortcuts) }
         .overlay { boardPickerOverlay }
+        .overlay { filterPopoverOverlay }
         .overlay { SyncOptInPrompt(openGeneration: panelOpenCount) }
         .overlay(alignment: .top) { uiTestMultiFileDropTarget }
         .clipShape(RoundedRectangle(cornerRadius: GanchoTokens.Radius.lg, style: .continuous))
@@ -636,6 +683,10 @@ struct PanelView: View {
             boardNameField: $boardNameField,
             boardPendingDeletion: $boardPendingDeletion,
             presentedSheet: $presentedSheet,
+            sheetDismissed: {
+                sheetIsOnScreen = presentedSheet != nil
+                presentNotSecretSheet()
+            },
             commitBoardSheet: commitBoardSheet,
             deleteBoard: { board in
                 Task {
@@ -664,24 +715,65 @@ struct PanelView: View {
         panelSearchContent.modifier(sheetPresentations)
     }
 
+    private var notSecretDialogPending: AppModel.PendingNotSecret? {
+        guard !sheetIsOnScreen, let pending = model.pendingNotSecret,
+            pending.summaries.count <= 1
+        else { return nil }
+        return pending
+    }
+
+    /// A detached peek can start the flow while the panel shows another sheet, which
+    /// may hold typed text: the checklist waits for that sheet to close.
+    private func presentNotSecretSheet() {
+        let showsChecklist = if case .notSecret = presentedSheet { true } else { false }
+        if let pending = model.pendingNotSecret, pending.summaries.count >= 2 {
+            guard showsChecklist || !sheetIsOnScreen else { return }
+            presentedSheet = .notSecret(pending)
+        } else if showsChecklist {
+            presentedSheet = nil
+        }
+    }
+
     private var notSecretPresented: Binding<Bool> {
         Binding(
-            get: { model.clipPendingNotSecret != nil },
-            set: { if !$0 { model.clipPendingNotSecret = nil } })
+            get: { notSecretDialogPending != nil },
+            set: { if !$0, notSecretDialogPending != nil { model.cancelPendingNotSecret() } })
     }
 
     private var panelDialogContent: some View {
         panelSheetContent
+            .onChange(of: model.pendingNotSecret) { presentNotSecretSheet() }
+            .onChange(of: presentedSheet?.id) { oldID, newID in
+                if newID != nil { sheetIsOnScreen = true }
+                guard let pending = model.pendingNotSecret,
+                    oldID == PanelSheetPresentations.Sheet.notSecret(pending).id,
+                    newID != oldID
+                else { return }
+                model.cancelPendingNotSecret()
+            }
             .confirmationDialog(
                 "Treat this clip as not a secret?",
                 isPresented: notSecretPresented,
-                presenting: model.clipPendingNotSecret
-            ) { item in
-                Button("Not a secret") { model.markNotSecret(item) }
-                    .accessibilityIdentifier("not-secret-confirm")
-                Button("Cancel", role: .cancel) {}
-            } message: { _ in
-                Text("It will sync, and copies of the same text won’t be masked.")
+                presenting: notSecretDialogPending
+            ) { pending in
+                Button("Not a secret") {
+                    Task {
+                        await model.markNotSecret(
+                            pending.item,
+                            selectedGroupIDs: Set(pending.summaries.map(\.id)),
+                            expectedContentHash: pending.contentHash)
+                    }
+                }
+                .accessibilityIdentifier("not-secret-confirm")
+                Button("Cancel", role: .cancel) { model.cancelPendingNotSecret() }
+            } message: { pending in
+                if pending.summaries.first?.allowsFragmentException == true {
+                    Text(
+                        "It will sync, and this value will be ignored in other clips too."
+                    )
+                } else {
+                    Text("It will sync, and copies of the same text won’t be masked.")
+                }
             }
     }
 
@@ -715,7 +807,9 @@ struct PanelView: View {
     private var isNarrowed: Bool { !ClipListShape.isBlank(search.query) || search.hasActiveFilter }
 
     /// A card over the list owns the keyboard.
-    private var blocksListKeys: Bool { showShortcuts || model.isSyncOptInPromptPresented }
+    private var blocksListKeys: Bool {
+        showShortcuts || showFilterPopover || model.isSyncOptInPromptPresented
+    }
 
     /// The colour the ambient wash takes: an image's average, otherwise the
     /// kind's tint; nil when the wash is off, legibility settings veto it, or
@@ -816,19 +910,20 @@ struct PanelView: View {
         return VStack(spacing: 0) {
             SearchField(
                 "Search your clipboard", text: $search.query, style: .bare, glyph: .mark,
-                hidesPreviews: model.previewsHidden
+                hidesPreviews: model.previewsHidden, focus: $focus, equals: .search
             ) {
                 SearchTokenChips(search: search)
             } trailing: {
                 SearchModeChip(search: search)
             }
             .background { WindowDragArea() }
-            .focused($focus, equals: .search)
             .onKeyPress(.tab, phases: .down) { press in
                 // ⇧Tab keeps moving focus backwards.
                 guard press.modifiers.isDisjoint(with: [.shift, .command, .option, .control])
                 else { return .ignored }
-                return search.complete(with: tokenParser) ? .handled : .ignored
+                if search.complete(with: tokenParser) { return .handled }
+                guard !blocksListKeys else { return .ignored }
+                return handleNav(.focusRail)
             }
             .onKeyPress(.downArrow, phases: [.down, .repeat]) { press in
                 if railFocus == nil, press.modifiers.contains(.shift),
@@ -1072,12 +1167,12 @@ struct PanelView: View {
                 .padding(.horizontal, 6)
             PanelFilterMenu(
                 search: search,
-                scopeCounts: scopeCounts,
-                showsMeaning: meaningAvailable,
-                canSaveFilter: model.fullStore != nil,
+                isOpen: showFilterPopover,
+                isFocused: railFocus == .filters,
                 railScale: railScale,
-                onSaveFilter: { presentedSheet = .savedFilter(search.savedRule(named: "")) }
+                onToggle: toggleFilterPopover
             )
+            .disabled(filterPopoverIsBlocked)
         }
         .padding(.horizontal, GanchoTokens.Spacing.sm)
         .frame(height: 38 * railScale)
@@ -1159,13 +1254,18 @@ struct PanelView: View {
         _ title: Text, isActive: Bool, identifier: String, action: @escaping () -> Void,
         @ViewBuilder label: () -> Label
     ) -> some View {
-        Button(action: action, label: label)
-            .buttonStyle(.plain)
-            .help(title)
-            .accessibilityLabel(title)
-            .accessibilityIdentifier(identifier)
-            .accessibilityValue(isActive ? Text("Selected") : Text("Not selected"))
-            .accessibilityAddTraits(isActive ? .isSelected : [])
+        Button {
+            railFocus = nil
+            action()
+        } label: {
+            label()
+        }
+        .buttonStyle(.plain)
+        .help(title)
+        .accessibilityLabel(title)
+        .accessibilityIdentifier(identifier)
+        .accessibilityValue(isActive ? Text("Selected") : Text("Not selected"))
+        .accessibilityAddTraits(isActive ? .isSelected : [])
     }
 
     private var railShape: RoundedRectangle {
@@ -1179,7 +1279,7 @@ struct PanelView: View {
         @ViewBuilder content: () -> Content
     ) -> some View {
         content()
-            .panelFont(.subheadline, isActive ? .semibold : .regular)
+            .panelFont(.subheadline, isActive ? .medium : .regular)
             .lineLimit(1)
             .padding(.horizontal, padded ? 9 : 0)
             .frame(minWidth: 26 * railScale)
@@ -1223,15 +1323,19 @@ struct PanelView: View {
                         boardChip(board, index: index)
                     }
                     Button {
+                        railFocus = nil
                         boardNameField = ""
                         boardSheet = .new
                     } label: {
-                        railTab(isActive: false, isFocused: false) { Image(systemName: "plus") }
+                        railTab(isActive: false, isFocused: railFocus == .newBoard) {
+                            Image(systemName: "plus")
+                        }
                     }
                     .buttonStyle(.plain)
                     .help("New board…")
                     .accessibilityLabel(Text("New board…"))
                     .accessibilityIdentifier("board-new")
+                    .id(Self.newBoardRailID)
                 }
                 // Room for the focus ring outside the tabs.
                 .padding(GanchoTokens.Stroke.focus * 2)
@@ -1253,17 +1357,41 @@ struct PanelView: View {
                 scopeCounts = counts
             }
             .onChange(of: railFocus) { _, focused in
-                guard case .boards(let index) = focused else { return }
-                if index == 0 {
-                    proxy.scrollTo(Self.allClipsRailID)
-                } else if model.boards.indices.contains(index - 1) {
-                    proxy.scrollTo(model.boards[index - 1].id)
-                }
+                if focused == .newBoard { proxy.scrollTo(Self.newBoardRailID) }
+                if case .boards = focused { scrollToActiveBoard(proxy) }
+                announceRail(focused)
             }
+            // ⌘[ and ⌘] switch boards with no rail control focused.
+            .onChange(of: search.selectedBoardID) { scrollToActiveBoard(proxy) }
         }
     }
 
+    private func scrollToActiveBoard(_ proxy: ScrollViewProxy) {
+        if let board = search.selectedBoardID {
+            proxy.scrollTo(board)
+        } else {
+            proxy.scrollTo(Self.allClipsRailID)
+        }
+    }
+
+    /// The rail's ring never moves VoiceOver's cursor, so it is spoken.
+    private func announceRail(_ focused: RailFocus?) {
+        let locale = AppLanguage.current.resolvedLocale
+        let spoken: String
+        switch focused {
+        case .boards(0): spoken = LocalizedStringResource("All clips").string(in: locale)
+        case .boards(let slot):
+            guard model.boards.indices.contains(slot - 1) else { return }
+            spoken = model.boards[slot - 1].displayName
+        case .newBoard: spoken = LocalizedStringResource("New board…").string(in: locale)
+        case .filters: spoken = LocalizedStringResource("Filter clips").string(in: locale)
+        case nil: return
+        }
+        AccessibilityNotification.Announcement(spoken).post()
+    }
+
     private static let allClipsRailID = "board-all"
+    private static let newBoardRailID = "board-new"
 
     /// A scope's name with its clip total (`All clips · 128`); the bare name
     /// until the count loads.
@@ -1506,6 +1634,17 @@ struct PanelView: View {
                 SavedFilterEditor(rule: rule, boards: model.boards) {
                     await model.savedFilters.save($0)
                 })
+        case .notSecret(let pending):
+            AnyView(
+                NotSecretSelectionSheet(
+                    pending: pending,
+                    onConfirm: { selectedIDs in
+                        await model.markNotSecret(
+                            pending.item,
+                            selectedGroupIDs: selectedIDs,
+                            expectedContentHash: pending.contentHash)
+                    },
+                    onCancel: { model.cancelPendingNotSecret() }))
         case .importHistory:
             AnyView(MigrationImportView().environment(model))
         case .snippet, .boardAppearance:
@@ -1529,6 +1668,71 @@ struct PanelView: View {
             PanelBoardPicker(items: search.selectedItems) {
                 showBoardPicker = false
                 focus = boardPickerReturnFocus
+            }
+            .transition(.opacity)
+        }
+    }
+
+    // MARK: - Filter popover
+
+    private func toggleFilterPopover() {
+        if showFilterPopover {
+            closeFilterPopover()
+        } else {
+            openFilterPopover()
+        }
+    }
+
+    /// Another surface owns the keyboard: the popover neither opens over it nor
+    /// takes focus back from it.
+    private var filterPopoverIsBlocked: Bool {
+        peekIsEditingInline || peekActionPanelIsOpen || showBoardPicker
+            || model.isSyncOptInPromptPresented
+            || presentedSheet != nil || boardSheet != nil || boardPendingDeletion != nil
+    }
+
+    private func openFilterPopover() {
+        guard !showFilterPopover, !search.isShowingContext, !filterPopoverIsBlocked
+        else { return }
+        search.endNewestFollow()
+        railFocus = nil
+        filterPopoverReturnFocus = focus ?? .search
+        focus = nil
+        showShortcuts = false
+        showFilterPopover = true
+    }
+
+    private func closeFilterPopover() {
+        guard showFilterPopover else { return }
+        showFilterPopover = false
+        Task { @MainActor in
+            await Task.yield()
+            guard focus == nil, model.panel.isVisible, !showFilterPopover, !showShortcuts,
+                !filterPopoverIsBlocked
+            else { return }
+            focus = filterPopoverReturnFocus
+        }
+    }
+
+    @ViewBuilder private var filterPopoverOverlay: some View {
+        if showFilterPopover {
+            ZStack(alignment: .topTrailing) {
+                Color.black.opacity(colorScheme == .dark ? 0.18 : 0.06)
+                    .contentShape(.rect)
+                    .onTapGesture { closeFilterPopover() }
+                    .accessibilityHidden(true)
+                PanelFilterPopover(
+                    search: search,
+                    scopeCounts: scopeCounts,
+                    showsMeaning: meaningAvailable,
+                    canSaveFilter: model.fullStore != nil,
+                    onSaveFilter: {
+                        presentedSheet = .savedFilter(search.savedRule(named: ""))
+                    },
+                    onClose: { closeFilterPopover() }
+                )
+                .padding(.top, 92 * railScale)
+                .padding(.trailing, GanchoTokens.Spacing.sm)
             }
             .transition(.opacity)
         }
@@ -1797,7 +2001,7 @@ struct PanelView: View {
             Button("Remove from board") { model.removeFromAllBoards(item) }
         }
         if item.isSensitive, item.kind != .image, model.secretRevealAllowed {
-            Button("Not a secret") { model.clipPendingNotSecret = item }
+            Button("Not a secret") { model.beginNotSecretFlow(item) }
         } else if model.canMarkSecret(item) {
             Button("Mark as secret") { model.markSecret(item) }
         }
@@ -1867,27 +2071,44 @@ struct PanelView: View {
             model.panel.hide()
             return
         }
-        switch search.nextEscapeAction(showShortcuts: showShortcuts, stackIsShown: stackIsShown) {
+        if showFilterPopover {
+            closeFilterPopover()
+            return
+        }
+        let action = search.nextEscapeAction(
+            showShortcuts: showShortcuts, stackIsShown: stackIsShown)
+        switch action {
         case .dismissShortcuts:
             showShortcuts = false
         case .closeStack:
             closeStack()
         case .exitContext:
             exitContext()
-        case .clearInlineModeOrTokens:
+        case .clearInlineModeOrTokens, .clearQuery, .clearFilters, .hidePanel:
+            applySearchEscape(action)
+        }
+    }
+
+    private func applySearchEscape(_ action: PanelEscapeAction) {
+        if railFocus != nil {
             railFocus = nil
+            DispatchQueue.main.async { focus = .search }
+            return
+        }
+        switch action {
+        case .clearInlineModeOrTokens:
             search.clearInlineModeOrTokens()
             DispatchQueue.main.async { focus = .search }
         case .clearQuery:
-            railFocus = nil
             search.query = ""
             DispatchQueue.main.async { focus = .search }
         case .clearFilters:
-            railFocus = nil
             search.clearFilters()
             DispatchQueue.main.async { focus = .search }
         case .hidePanel:
             model.panel.hide()
+        case .dismissShortcuts, .closeStack, .exitContext:
+            break
         }
     }
 
@@ -1920,11 +2141,14 @@ struct PanelView: View {
 
     private func showContext() {
         cancelPendingPaste()
+        railFocus = nil
+        showFilterPopover = false
         Task { await search.enterContext() }
     }
 
     private func exitContext() {
         cancelPendingPaste()
+        railFocus = nil
         search.exitContext()
         Task { await search.refresh() }
     }
@@ -2060,13 +2284,13 @@ struct PanelView: View {
     /// moving SwiftUI focus into the peek, and pulling the next page. Returns
     /// `.ignored` only when the reducer did not consume the key.
     private func handleNav(_ key: PanelNavigationKey) -> KeyPress.Result {
-        // The shortcuts sheet is modal over the list.
-        if showShortcuts { return .handled }
+        if blocksListKeys { return .handled }
         let context = PanelNavigationContext(
             rowCount: search.filtered.count,
             boardIDs: model.boards.map(\.id),
             hasSelection: search.selectedItem != nil,
-            columns: layout == .gallery ? galleryColumns : 1)
+            columns: layout == .gallery ? galleryColumns : 1,
+            hasRail: !search.isShowingContext)
         let state = PanelNavigationState(
             railFocus: railFocus,
             selectedIndex: search.selectedIndex,
@@ -2088,9 +2312,25 @@ struct PanelView: View {
         if search.selectedBoardID != result.state.selectedBoardID {
             search.selectedBoardID = result.state.selectedBoardID
         }
+        if result.openNewBoard {
+            railFocus = nil
+            boardNameField = ""
+            boardSheet = .new
+        } else if result.openFilters {
+            openFilterPopover()
+        }
         if result.focusPeek, !stackIsShown { focus = .peek }
         if let index = result.loadMoreAt { Task { await search.loadMoreIfNeeded(index) } }
         return result.handled ? .handled : .ignored
+    }
+
+    /// ⌘[ and ⌘]. From the list the ring stays put, so nothing else speaks the board.
+    private func cycleBoard(_ key: PanelNavigationKey) {
+        let (board, rail) = (search.selectedBoardID, railFocus)
+        _ = handleNav(key)
+        guard search.selectedBoardID != board, railFocus == rail else { return }
+        let index = model.boards.firstIndex { $0.id == search.selectedBoardID }
+        announceRail(.boards(index.map { $0 + 1 } ?? 0))
     }
 
     /// The keyword-match banner above the list: ⏎ inserts the snippet (a
