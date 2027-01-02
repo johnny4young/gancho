@@ -11,7 +11,9 @@ extension AppModel {
     func withRestorePolicy<T>(
         keepingForever: Bool = false, _ work: (RetentionPolicy) async throws -> T
     ) async rethrows -> T {
-        try await restoreQueue.run {
+        // A restored clip matching a hidden one would be deleted with it.
+        await deletions.commitPending()
+        return try await restoreQueue.run {
             try await RetentionPolicy.withRestorePolicy(
                 in: defaults, keepingForever: keepingForever,
                 syncIsOn: { syncOptIn.allowsSync },
@@ -22,7 +24,8 @@ extension AppModel {
     /// Checks a restore or an import against the policy it would run under, once
     /// no other one is holding a temporary policy.
     func planningRestore<T>(_ plan: (RetentionPolicy) async throws -> T) async rethrows -> T {
-        try await restoreQueue.run {
+        await deletions.commitPending()
+        return try await restoreQueue.run {
             try await plan(RetentionPolicy.effectivePolicyForRestore(in: defaults))
         }
     }

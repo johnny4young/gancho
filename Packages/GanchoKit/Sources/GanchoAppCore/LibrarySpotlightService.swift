@@ -25,6 +25,8 @@ public struct SpotlightEntry: Sendable, Hashable {
 public protocol SpotlightIndexing: Sendable {
     /// Replace the entire Gancho domain with `entries` (wipe + index).
     func replaceAll(with entries: [SpotlightEntry]) async throws
+    /// Remove these clips, leaving the rest of the domain.
+    func remove(_ ids: [UUID]) async throws
     /// Remove every Gancho donation from the system index.
     func removeAll() async throws
 }
@@ -172,6 +174,14 @@ public struct LibrarySpotlightService: Sendable {
             await landed.finish(write, landed: nil)
             return false
         }
+    }
+
+    /// Takes deleted clips out of the index without a full pass, for a process
+    /// about to exit. The next pass writes the whole set again.
+    public func remove(_ ids: [UUID]) async {
+        let write = await landed.beginWrite()
+        try? await index.remove(ids)
+        await landed.finish(write, landed: nil)
     }
 
     /// The pinned prefix of the browse order, page by page: pins float first,

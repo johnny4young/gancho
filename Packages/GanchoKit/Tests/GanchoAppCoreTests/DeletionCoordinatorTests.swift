@@ -303,22 +303,21 @@ struct DeletionCoordinatorTests {
         let relaunched = DeletionCoordinator(grace: .seconds(60), journal: journal)
         var performed: [UUID] = []
         var cutoff: Date?
-        await relaunched.commitInterrupted { ids in
-            performed += ids
-            cutoff = relaunched.cutoffs[deleted]
-            return []
-        }
-        await relaunched.commitInterrupted { ids in
-            performed += ids
-            return []
+        #expect(relaunched.pendingIDs == [deleted], "hidden from the first list on")
+        for _ in 0..<2 {
+            await relaunched.commitInterrupted(
+                performDelete: { ids in
+                    performed += ids
+                    cutoff = relaunched.cutoffs[deleted]
+                }, didFinish: { _ in })
         }
 
         #expect(performed == [deleted], "only the open delete runs, and only once")
         #expect(cutoff == began, "a save made since the delete began still keeps the clip")
     }
 
-    @Test("An interrupted delete stays in the journal until it is really deleted")
-    func unsettledInterruptedDeletionsStayInTheJournal() async throws {
+    @Test("An interrupted delete waits for its store, and is tried there only once")
+    func interruptedDeletionsAreTriedOnce() async throws {
         let suite = "pending-deletions-\(UUID())"
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -331,13 +330,37 @@ struct DeletionCoordinatorTests {
         let fallback = DeletionCoordinator(grace: .seconds(60), journal: journal)
         fallback.beginDeletion([UUID()], performDelete: { _ in }, didFinish: { _ in })
         await fallback.commitPending()
+        fallback.beginDeletion([UUID()], performDelete: { _ in }, didFinish: { _ in })
+        fallback.commitPendingBeforeExit(upTo: .seconds(30)) { _, _ in [] }
         #expect(Set(journal.load().keys) == [old], "a new delete must not drop the old one")
 
         // The next one reaches it, and its store fails.
         let failing = DeletionCoordinator(grace: .seconds(60), journal: journal)
-        await failing.commitInterrupted { Set($0) }
-        #expect(Set(journal.load().keys) == [old], "a failed delete is tried again")
+        var hiddenDuringDelete = false
+        var shownAfter = false
+        await failing.commitInterrupted(
+            performDelete: { _ in hiddenDuringDelete = failing.isPending(old) },
+            didFinish: { _ in shownAfter = !failing.isPending(old) })
+        #expect(hiddenDuringDelete)
+        #expect(shownAfter, "the clip is back, so the user can keep it")
+        #expect(journal.load().isEmpty, "a later launch must not delete it")
         #expect(failing.cutoffs.isEmpty)
+    }
+
+    @Test("Cancelling whoever asked for the commit does not cancel the deletes")
+    func cancelledCallerStillCommits() async {
+        let coordinator = DeletionCoordinator(grace: .seconds(600))
+        var wasCancelled: [Bool] = []
+        for _ in 0..<2 {
+            coordinator.beginDeletion(
+                [UUID()], performDelete: { _ in wasCancelled.append(Task.isCancelled) },
+                didFinish: { _ in wasCancelled.append(Task.isCancelled) })
+        }
+        let importer = Task { await coordinator.commitPending() }
+        importer.cancel()
+        await importer.value
+
+        #expect(wasCancelled == [false, false, false, false])
     }
 
     @Test("Undo arriving while the delete is in flight is refused, not half-applied")
