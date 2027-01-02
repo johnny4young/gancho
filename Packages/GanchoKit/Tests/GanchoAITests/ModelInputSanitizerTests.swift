@@ -299,20 +299,26 @@ struct ModelInputSanitizerTests {
     @Test(
         "Quoted values are redacted up to their closing quote",
         arguments: [
-            (
-                #"API_KEY="correct-horse battery-staple" # rotate"#,
-                #"API_KEY="[redacted]" # rotate"#
-            ),
+            (#"API_KEY="correct-horse" # rotate"#, #"API_KEY="[redacted]" # rotate"#),
             (#"{"api_key": "correct-horse", "id": 7}"#, #"{"api_key": "[redacted]", "id": 7}"#),
             (#"{"password":"correct\"horse-staple"}"#, #"{"password":"[redacted]"}"#),
-            (#"{\"token\": \"correct\\\"horse\", \"id\": 7}"#, #"{\"token\": \"[redacted]"#),
-            (#"\\\"token\\\": \\\"correct-horse\\\""#, #"\\\"token\\\": \\\"[redacted]"#),
-            ("token: 'it''s-correct-horse' # note", "token: '[redacted]' # note"),
-            (#"token = """correct-horse""""#, #"token = "[redacted]""#),
-            ("token: 'correct-horse-staple'", "token: '[redacted]'"),
+            (
+                #"{\"token\": \"correct\\\"horse\", \"id\": 7}"#,
+                #"{\"token\": \"[redacted]\", \"id\": 7}"#
+            ),
+            (#"\\\"token\\\": \\\"correct-horse\\\""#, #"\\\"token\\\": \\\"[redacted]\\\""#),
+            (
+                #"let token = "fake-token-1".lowercased() // keep"#,
+                #"let token = "[redacted]".lowercased() // keep"#
+            ),
+            (
+                #"<li data-token="fake-token-1">Total de marzo</li>"#,
+                #"<li data-token="[redacted]">Total de marzo</li>"#
+            ),
+            ("dbPassword='fake-pass' + tail", "dbPassword='[redacted]' + tail"),
             (#"{"passphrase": "correct-horse"}"#, #"{"passphrase": "[redacted]"}"#),
             (#"aws_secret_access_key = "fakefakefake""#, #"aws_secret_access_key = "[redacted]""#),
-            (#"API_KEY="correct-horse-sta"#, #"API_KEY="[redacted]"#)
+            (#"API_KEY="correct-horse and the rest"#, #"API_KEY="[redacted] and the rest"#)
         ])
     func quotedAssignments(text: String, expected: String) {
         #expect(ModelInputSanitizer.sanitized(text) == expected)
@@ -345,6 +351,15 @@ struct ModelInputSanitizerTests {
             "git@example.com:fake/repo.git",
             #"{"key": "Open the settings window", "name": "Settings"}"#,
             #"{"token": "short", "keyword": "analytics dashboard"}"#,
+            #"{"forgot_password": "¿Olvidaste tu contraseña?"}"#,
+            #"forgot_password: "¿Olvidaste tu contraseña?""#,
+            #"{"primary_key": "customer_id", "sort_key": "created_at"}"#,
+            #"{"total_tokens":12345678}"#,
+            #"<a translation-key="home" data-key="settings-row-1">Total</a>"#,
+            "`Contraseña: incorrecta.` Prueba otra vez",
+            "Passphrase: required, ask the admin",
+            "Contraseña:\nver-pagina-2",
+            #"<input data-password="abc">Total de marzo</input>"#,
             "Release_Notes-V2.1-Final",
             "he said \"the secret is out\" and left"
         ])
@@ -363,12 +378,26 @@ struct ModelInputSanitizerTests {
         #expect(ModelInputSanitizer.sanitizedPrefix(of: "short 👨‍👩‍👧‍👦", length: 7) == "short 👨‍👩‍👧‍👦")
     }
 
-    @Test("A very long unterminated block or quote is still redacted")
-    func longUnterminatedSecrets() {
-        let body = String(repeating: #"fake\n"#, count: 40_000)
+    @Test("A long unterminated block is still redacted")
+    func longUnterminatedBlock() {
+        let body = String(repeating: "fake\n", count: 40_000)
         #expect(
             ModelInputSanitizer.sanitized("-----BEGIN " + "PRIVATE KEY-----\n" + body)
                 == ModelInputSanitizer.placeholder)
-        #expect(!ModelInputSanitizer.sanitized("token: \"" + body).contains("fake"))
+    }
+
+    @Test(
+        "Reading a quoted value costs the same however long its line is",
+        arguments: [#""fake-token-1","#, #""fake-token-1 "#, "'fake-token-1 and "])
+    func quotedScanIsBounded(value: String) {
+        let units = Array((value + String(repeating: "{n:1}, ", count: 2_000)).utf16)
+        var reads = 0
+        _ = ModelInputSanitizer.quotedValue(
+            after: NSRange(location: 0, length: 1), length: units.count
+        ) { index in
+            reads += 1
+            return units[index]
+        }
+        #expect(reads <= value.utf16.count + ModelInputSanitizer.closingQuoteReach + 2)
     }
 }

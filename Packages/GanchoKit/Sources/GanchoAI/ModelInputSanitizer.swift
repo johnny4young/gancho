@@ -51,10 +51,10 @@ public enum ModelInputSanitizer {
             found += SensitiveDataDetector.credentialURLs(in: reading).map(\.range)
             let named =
                 detector.authorizationSecretMatches(in: reading)
-                + detector.contextPasswordMatches(in: reading.text)
+                + detector.contextPasswordMatches(in: reading.text).filter(looksLikeCredential)
             found += named.map { valueRange(of: $0, in: reading.text) }
             found += spanPatterns.flatMap { reading.matches(of: $0).map(\.range) }
-            found += assignedValueRanges(in: reading.text)
+            found += assignedValues(in: reading.text)
             // Luhn-valid card numbers only: order numbers and phone-like runs survive.
             found += reading.cards(longest: true).map(\.range)
             return found.map(reading.rawRange)
@@ -75,43 +75,68 @@ public enum ModelInputSanitizer {
         return value.length > 0 ? value : span.range
     }
 
-    private static func assignedValueRanges(in text: String) -> [NSRange] {
+    /// `Contraseña: incorrecta.` is prose: a credential is one unquoted word on the same
+    /// line, with a digit or a symbol in it. `quotedValue` reads the quoted ones.
+    private static func looksLikeCredential(_ span: MatchedSpan) -> Bool {
+        !span.fragment.contains(where: \.isNewline)
+            && !span.value.contains { $0.isWhitespace || $0 == "\"" || $0 == "'" }
+            && !span.value.trimmingCharacters(in: proseEdges).allSatisfy(\.isLetter)
+    }
+
+    private static let proseEdges = CharacterSet.punctuationCharacters.union(["`"])
+
+    private static func assignedValues(in text: String) -> [NSRange] {
         let source = text as NSString
         let full = NSRange(location: 0, length: source.length)
-        return assignmentPattern.matches(in: text, range: full).compactMap { match in
-            let opening = match.range(at: 1)
-            guard opening.location != NSNotFound else { return match.range(at: 2) }
-            let value = quotedValue(after: opening, in: source)
-            return value.length >= 8 ? value : nil
-        }
-    }
-
-    /// Up to a closing quote with a separator after it, else the rest of the line: quotes
-    /// nest and double in too many ways to parse, and hiding too much is safe. Scanned by
-    /// hand, as a regex that skips escapes runs out of stack on a long value.
-    private static func quotedValue(after opening: NSRange, in source: NSString) -> NSRange {
-        let start = NSMaxRange(opening)
-        let quote = source.character(at: start - 1)
-        let line = source.rangeOfCharacter(
-            from: .newlines, range: NSRange(start..<source.length))
-        let lineEnd = line.location == NSNotFound ? source.length : line.location
-        let rest = NSRange(start..<lineEnd)
-        guard opening.length == 1 else { return rest }
-        var index = start
-        while index < lineEnd {
-            let character = source.character(at: index)
-            let isLast = index + 1 == lineEnd
-            if character == quote,
-                isLast || separators.contains(source.character(at: index + 1))
-            {
-                return NSRange(start..<index)
+        return assignmentPattern.matches(in: text, range: full).map { $0.range(at: 1) }
+            + quotedAssignmentPattern.matches(in: text, range: full).compactMap {
+                let value = quotedValue(
+                    after: $0.range(at: 1), length: source.length, unit: source.character(at:))
+                return value.map(\.length) ?? 0 >= 8 ? value : nil
             }
-            index += character == 0x5C ? 2 : 1
-        }
-        return rest
     }
 
-    private static let separators = Set(" \t,;:)}]".utf16)
+    /// The value up to its closing quote, or nil when it holds spaces: that is a sentence.
+    /// Without a closing quote it ends at the first space. Every scan stops at the next
+    /// quote or space, or after `closingQuoteReach`, so a long line stays cheap.
+    static func quotedValue(
+        after opening: NSRange, length: Int, unit: (Int) -> unichar
+    ) -> NSRange? {
+        let start = NSMaxRange(opening)
+        let quote = unit(start - 1)
+        let depth = opening.length - 1
+        var index = start
+        var backslashes = 0
+        while index < length {
+            let character = unit(index)
+            if character == 0x5C {
+                backslashes += 1
+            } else {
+                // `\"` closes what `\"` opened; a longer run is a quote nested in the value.
+                if character == quote,
+                    depth == 0 ? backslashes.isMultiple(of: 2) : backslashes <= depth
+                {
+                    return NSRange(start..<(depth == 0 ? index : index - backslashes))
+                }
+                if isSpace(character) { break }
+                backslashes = 0
+            }
+            index += 1
+        }
+        let value = NSRange(start..<index)
+        for next in index..<min(index + closingQuoteReach, length) {
+            let character = unit(next)
+            if character == quote { return nil }
+            if character == 0x0A { break }
+        }
+        return value
+    }
+
+    static let closingQuoteReach = 1_024
+
+    private static func isSpace(_ character: unichar) -> Bool {
+        Unicode.Scalar(character)?.properties.isWhitespace == true
+    }
 
     // MARK: - Patterns
 
@@ -133,22 +158,27 @@ public enum ModelInputSanitizer {
         "\\b(?i:bearer)\\s+[A-Za-z0-9._~+/=-]{16,}"
     ].map { TokenPattern($0) }
 
-    /// `API_KEY=…`, `password: …`, `{"api_key": "…"}`: up to the opening quote (group 1), or
-    /// with the unquoted value (group 2). Only the VALUE is redacted, so the sentence still
-    /// reads. Compound names follow `SecretNamePattern`, so `keyword:`, `monkey:`, and
-    /// `NOPASSWD:` never match.
+    /// `API_KEY=…` / `password: …` assignments — the VALUE is redacted, the
+    /// name survives so the sentence still reads. Compound names follow
+    /// `SecretNamePattern`, so `keyword:`, `monkey:`, and `NOPASSWD:` never match.
     private static let assignmentPattern: NSRegularExpression = {
-        let quote = #"\\*["']"#
-        // The detector reads the last three names, except where a quote closes them. A bare
-        // `key` before a quoted value is an ordinary field, not a secret.
         let name =
-            SecretNamePattern.compoundPrefix + "(?:api[_-]?key|secret|token|password|passwd"
-            + "|(?:pwd|passphrase|contrase[ñn]a)(?=\(quote)))"
-            + #"|[A-Za-z0-9_-]+[_-]key|key(?!s?(?:\#(quote))?\s*[=:]\s*\#(quote))"#
-        let value = #"(?:(\#(quote))|([^\s"']{8,}))"#
+            SecretNamePattern.compoundPrefix + "(?:api[_-]?key|secret|token|password|passwd)"
+            + "|[A-Za-z0-9_-]+[_-]key|key"
         // swiftlint:disable:next force_try
         return try! NSRegularExpression(
-            pattern: #"(?i)\b(?:\#(name))s?\b(?:\#(quote))?\s*[=:]\s*\#(value)"#)
+            pattern: "(?i)\\b(?:\(name))s?\\b\\s*[=:]\\s*([^\\s\"']{8,})")
+    }()
+
+    /// `{"api_key": "` / `TOKEN='`, up to the opening quote. Only names that mean a secret:
+    /// quoted text is often a label, so `sort_key` and `key` stay out.
+    private static let quotedAssignmentPattern: NSRegularExpression = {
+        let name =
+            SecretNamePattern.compoundPrefix + "(?:(?:api|access|private|secret)[_-]?key"
+            + "|secret|token|password|passwd|pwd|passphrase|contrase[ñn]a)"
+        // swiftlint:disable:next force_try
+        return try! NSRegularExpression(
+            pattern: #"(?i)\b\#(name)\b(?:\\*["'])?[ \t]*[=:][ \t]*(\\*["'])"#)
     }()
 }
 

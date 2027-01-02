@@ -21,9 +21,9 @@ public struct HeuristicAnnotator: ClipAnnotating {
     /// Secrets go before the clamp, since half of one matches no pattern.
     static func title(for text: String, kind: ClipContentKind) -> String {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        return title(
-            for: trimmed, kind: kind,
-            lead: ModelInputSanitizer.sanitizedPrefix(of: trimmed, length: leadLength))
+        let lead = ModelInputSanitizer.sanitizedPrefix(of: trimmed, length: leadLength)
+        // Again at the end: a link's title comes from the link, not from `lead`.
+        return ModelInputSanitizer.sanitized(title(for: trimmed, kind: kind, lead: lead))
     }
 
     /// `title` without secrets. One that was clamped from `text` before titles were

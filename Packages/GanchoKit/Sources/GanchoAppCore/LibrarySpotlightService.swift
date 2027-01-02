@@ -1,4 +1,5 @@
 import ClipboardCore
+import CryptoKit
 import Foundation
 import GanchoAI
 import GanchoKit
@@ -142,11 +143,18 @@ public struct LibrarySpotlightService: Sendable {
             var seen = Set<UUID>()
             for item in try await store.snippets() + pinnedItems(store: store)
             where seen.insert(item.id).inserted && Self.isDonatable(item) {
-                let text =
-                    Self.needsText(item)
-                    ? (try? await store.content(for: item.id))?.plainText.map {
-                        ContentNormalizer.canonicalText($0, kind: item.kind)
-                    } : nil
+                var text: String?
+                if Self.needsText(item) {
+                    do {
+                        text = try await store.content(for: item.id)?.plainText.map {
+                            ContentNormalizer.canonicalText($0, kind: item.kind)
+                        }
+                    } catch is CryptoKitError {
+                        // Sealed under a lost key, so it never reads again. Giving up here
+                        // would keep every later removal out of the index.
+                        continue
+                    }
+                }
                 if let entry = Self.entry(for: item, text: text) { entries.append(entry) }
             }
         } catch {

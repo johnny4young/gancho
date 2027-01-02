@@ -1,4 +1,5 @@
 import ClipboardCore
+import CryptoKit
 import Foundation
 import GanchoKit
 import Testing
@@ -76,14 +77,17 @@ private actor FakeCuratedStore: ClipReading, SnippetStoring {
     var snippetItems: [ClipItem] = []
     var browse: [ClipItem] = []
     private let texts: [UUID: String]
+    private let contentFailure: (any Error)?
     private let failsSnippets: Bool
     private let failsBrowse: Bool
 
     init(
         snippets: [ClipItem], browse: [ClipItem], texts: [UUID: String] = [:],
+        contentFailure: (any Error)? = nil,
         failsSnippets: Bool = false, failsBrowse: Bool = false
     ) {
         self.texts = texts
+        self.contentFailure = contentFailure
         snippetItems = snippets
         self.browse = browse
         self.failsSnippets = failsSnippets
@@ -105,7 +109,10 @@ private actor FakeCuratedStore: ClipReading, SnippetStoring {
     func items(offset: Int, limit: Int) async throws -> [ClipItem] { [] }
     func items(ids: [UUID]) async throws -> [ClipItem] { [] }
     func item(id: UUID) async throws -> ClipItem? { nil }
-    func content(for id: UUID) async throws -> ClipContent? { texts[id].map(ClipContent.text) }
+    func content(for id: UUID) async throws -> ClipContent? {
+        if let contentFailure { throw contentFailure }
+        return texts[id].map(ClipContent.text)
+    }
     func count() async throws -> Int { 0 }
     func thumbnailData(for id: UUID) async throws -> Data? { nil }
 
@@ -207,6 +214,21 @@ struct LibrarySpotlightServiceTests {
         #expect(await LibrarySpotlightService(index: index).reconcile(store: store, enabled: true))
         let entries = try #require(await index.replaced.first)
         #expect(entries.map(\.summary) == [lead + "[redacted]", "[redacted]"])
+    }
+
+    @Test("A failed text read leaves the index alone; a clip sealed under a lost key is skipped")
+    func contentReadFailures() async throws {
+        let long = clip(String(repeating: "a ", count: 60), title: "Long", pinned: true)
+        let short = clip("short", title: "Short", pinned: true)
+        func titles(failure: any Error) async -> [[String]] {
+            let index = FakeIndex()
+            let store = FakeCuratedStore(
+                snippets: [], browse: [long, short], contentFailure: failure)
+            await LibrarySpotlightService(index: index).reconcile(store: store, enabled: true)
+            return await index.replaced.map { $0.map(\.title) }
+        }
+        #expect(await titles(failure: FakeCuratedStore.ReadFailure()).isEmpty)
+        #expect(await titles(failure: CryptoKitError.authenticationFailure) == [["Short"]])
     }
 
     @Test("A cut preview that differs from the text never falls back to the cut")

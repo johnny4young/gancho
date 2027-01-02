@@ -33,6 +33,16 @@ struct HeuristicAnnotatorTests {
         #expect(!jwt.title.contains("eyJ"))
     }
 
+    @Test("A link's title hides a token in its path, new or stored")
+    func linkTitles() {
+        let token = "ghp" + "_" + String(repeating: "fake", count: 9)
+        let link = "https://example.com/" + token + "/raw"
+        #expect(HeuristicAnnotator.title(for: link, kind: .url) == "example.com/[redacted]")
+        #expect(
+            HeuristicAnnotator.sanitizedTitle("example.com/" + token, of: link, kind: .url)
+                == "example.com/[redacted]")
+    }
+
     @Test(
         "A title never holds half of a secret the clamp cut",
         arguments: [
