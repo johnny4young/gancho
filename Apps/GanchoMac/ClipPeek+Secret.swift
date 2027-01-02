@@ -17,7 +17,8 @@ extension ClipPeek {
                 countdown: Countdown(
                     item: item, lifetime: model.retentionPolicy.sensitiveLifetime),
                 revealedText: secretText, reveal: secretReveal,
-                loadCategory: { await model.detectedSecretCategory(for: item) },
+                policyRevision: model.secretPolicyRevision,
+                loadSummary: { await model.detectedSecretSummary(for: item) },
                 actions: {
                     FlowLayout(spacing: 6) {
                         ForEach(Array(secretActions.enumerated()), id: \.element.id) {
@@ -50,7 +51,7 @@ extension ClipPeek {
             id: "peek-not-secret", title: "Not a secret", symbol: "lock.open"
         ) {
             endSecretReveal()
-            model.clipPendingNotSecret = item
+            model.beginNotSecretFlow(item)
         }
         let delete = PeekAction(
             id: "peek-delete-now", title: "Delete now", symbol: "trash", isDestructive: true

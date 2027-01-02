@@ -312,9 +312,11 @@ struct LibraryCardHover<Content: View>: View {
     @ViewBuilder let content: (Bool) -> Content
     @State private var hovering = false
     @Environment(\.listIsScrolling) private var listIsScrolling
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         content(hovering)
+            .animation(GanchoMotion.quick(reduceMotion: reduceMotion), value: hovering)
             .onHover {
                 hovering = ClipCard.hoverState(pointerInside: $0, listIsScrolling: listIsScrolling)
             }

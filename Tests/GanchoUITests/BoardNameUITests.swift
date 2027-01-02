@@ -23,6 +23,25 @@ final class BoardNameUITests: XCTestCase {
     @MainActor func testCreateFromClipEnglish() throws { try createFromClip(language: "en") }
     @MainActor func testCreateFromClipSpanish() throws { try createFromClip(language: "es") }
 
+    /// Return submits from inside the name field, which used to leave the panel
+    /// with nothing focused once the prompt closed.
+    @MainActor func testReturnInTheNamePromptGivesTheKeyboardBackToSearch() throws {
+        let (app, panel) = try launch(language: "en", library: false)
+        defer { app.terminate() }
+        let search = app.textFields["search-field"].firstMatch
+        panel.buttons["board-new"].firstMatch.click()
+        try typeTextReliably("Review queue", into: prompt(app), in: app)
+        app.typeKey(.return, modifierFlags: [])
+        XCTAssertTrue(app.sheets.firstMatch.waitForNonexistence(timeout: 5))
+        XCTAssertTrue(
+            board(named: "Review queue", in: panel, library: false).appears(within: 5))
+
+        try SynthesizedInput.requireForeground(app)
+        XCTAssertTrue(SynthesizedInput.waitForKeyboardFocus(search, timeout: 3))
+        app.typeKey("e", modifierFlags: [])
+        XCTAssertEqual(search.value as? String, "e", "typing must reach search without a click")
+    }
+
     @MainActor
     private func launch(language: String, library: Bool) throws -> (XCUIApplication, XCUIElement) {
         let app = GanchoUITestApplication()
