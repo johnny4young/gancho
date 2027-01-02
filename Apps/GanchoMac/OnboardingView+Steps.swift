@@ -55,14 +55,13 @@ extension OnboardingView {
         .accessibilityElement(children: .combine)
     }
 
-    /// Step 2: Accessibility as a with/without choice, with the live status.
+    /// Step 2: the paste-back permission as a with/without choice, with the live status.
     var permissionStep: some View {
         VStack(alignment: .leading, spacing: GanchoTokens.Spacing.xs) {
             OnboardingStepHeader(
                 title: "One permission for instant pasting",
                 message: Text(
-                    // swiftlint:disable:next line_length
-                    "Gancho presses ⌘V for you in the app you came from. That needs Accessibility — the only permission it asks for, and never used to read your screen."
+                    "Gancho presses ⌘V for you in the app you came from. That needs \(PastePermissionPane().settingsName) under Privacy & Security, never used to read your screen."
                 )
             ) {
                 Image(systemName: accessibilityGranted ? "checkmark.circle.fill" : "hand.raised")
@@ -200,5 +199,18 @@ extension OnboardingView {
         .panelFont(size: 11.5, .semibold)
         .lineLimit(1)
         .accessibilityIdentifier("onboarding-capture-status")
+    }
+}
+
+extension PastePermissionPane {
+    /// The entry's name as System Settings shows it, in the app's language.
+    var settingsName: String {
+        switch self {
+        case .accessibility: AppLanguage.localizedString("Accessibility")
+        case .deviceControlAndDataAccess:
+            AppLanguage.localizedString("Device Control and Data Access")
+        case .systemAndAppProtectionOverride:
+            AppLanguage.localizedString("System & App Protection Override")
+        }
     }
 }

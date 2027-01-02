@@ -75,6 +75,10 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
   because the search field took the keyboard back.
 - **Every part of a "Not a secret" finding row is clickable** (macOS), not only
   its checkbox and text.
+- **The direct pasting permission is named as System Settings shows it**
+  (macOS): Accessibility on macOS 15–26, Device Control and Data Access on 27.0–27.2,
+  System & App Protection Override from 27.3. Onboarding no longer calls it the
+  only permission Gancho asks for.
 - **Pro stays yours after its update year** (macOS, direct download): an expiry
   date on a license key no longer removes Pro. A refund or a revoked key still does.
 - **Large copies no longer stall while they are classified** (macOS, iOS): a
