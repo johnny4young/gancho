@@ -233,6 +233,9 @@ final class PeekDockUITests: XCTestCase {
         app.typeKey("k", modifierFlags: .command)
         let shortcuts = app.buttons["action-row-shortcuts"].firstMatch
         XCTAssertTrue(shortcuts.appears(within: 5), "Actions lists Keyboard shortcuts")
+        // The row starts below the fold of a compact panel, where a click would miss it.
+        app.typeText("Keyboard")
+        XCTAssertTrue(app.buttons["action-row-paste"].waitForNonexistence(timeout: 3))
         shortcuts.click()
         XCTAssertTrue(
             app.descendants(matching: .any)["panel-shortcuts"].firstMatch.appears(within: 3),

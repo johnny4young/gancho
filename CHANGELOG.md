@@ -69,6 +69,9 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A double-click that closes an overlay no longer pastes** (macOS): double-clicking
+  outside the board picker, the shortcuts card or the filter popover closes it and
+  leaves the clip underneath alone.
 - **Spotlight keeps up with your library** (macOS, iOS): an older update still
   running no longer puts back titles you removed by deleting a snippet or turning
   Spotlight off, and one that hangs no longer blocks the next. On iOS, snippets
