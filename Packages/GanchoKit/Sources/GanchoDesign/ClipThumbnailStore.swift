@@ -37,9 +37,8 @@ public struct ThumbnailAccent: Sendable, Equatable {
 }
 
 /// One decode's output, crossing from the detached task to the main actor.
-/// `CGImage` is immutable and Sendable, avoiding a PNG encode/decode round-trip.
 struct DecodedThumbnail: Sendable {
-    let image: CGImage
+    let png: Data
     let accent: ThumbnailAccent?
     let palette: [ColorValue]
 }
@@ -165,13 +164,10 @@ public final class ClipThumbnailStore {
         loading[item.id] = nil
         guard let decodedThumbnail else { return }
         #if canImport(AppKit)
-            let cgImage = decodedThumbnail.image
-            let decoded = NSImage(
-                cgImage: cgImage,
-                size: NSSize(width: cgImage.width, height: cgImage.height))
+            guard let decoded = NSImage(data: decodedThumbnail.png) else { return }
             let image = Image(nsImage: decoded)
         #else
-            let decoded = UIImage(cgImage: decodedThumbnail.image)
+            guard let decoded = UIImage(data: decodedThumbnail.png) else { return }
             let image = Image(uiImage: decoded)
         #endif
         cache[item.id] = image
@@ -236,14 +232,16 @@ public final class ClipThumbnailStore {
     var pendingLoadCount: Int { loading.count }
     func pendingConsumerCount(for id: UUID) -> Int { loading[id]?.consumers.count ?? 0 }
 
-    /// The downscaled `CGImage` with its average and dominant colours, all
-    /// Sendable, from one ImageIO decode.
+    /// The thumbnail PNG with its average and dominant colours, all Sendable,
+    /// from one ImageIO decode.
     nonisolated static func decodeThumbnail(
         from data: Data, maxPixel: CGFloat
     ) -> DecodedThumbnail? {
-        guard let cgImage = thumbnailImage(from: data, maxPixel: maxPixel) else { return nil }
+        guard let cgImage = thumbnailImage(from: data, maxPixel: maxPixel),
+            let png = pngData(from: cgImage)
+        else { return nil }
         return DecodedThumbnail(
-            image: cgImage, accent: averageColor(of: cgImage),
+            png: png, accent: averageColor(of: cgImage),
             palette: ImageColors.dominant(in: cgImage))
     }
 
