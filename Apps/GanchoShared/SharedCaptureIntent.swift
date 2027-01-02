@@ -3,6 +3,7 @@ import ClipboardCore
 import Foundation
 import GanchoAppCore
 import GanchoKit
+import Synchronization
 
 #if canImport(WidgetKit)
     import WidgetKit
@@ -13,16 +14,15 @@ import GanchoKit
 /// must have target membership in BOTH). Opens the App Group store and runs
 /// the same classification pipeline the UI uses, so there is one capture path.
 enum IntentStore {
-    nonisolated private static let isExtension = Bundle.main.bundleURL.pathExtension == "appex"
-
-    /// Landing text takes about ten times its file size in memory and a widget gets
-    /// 30 MB, so extensions leave larger files to the app.
-    nonisolated private static let maxFileBytesInExtension = 1024 * 1024
+    /// A home screen can hold several widgets, each loading at once in one process;
+    /// landing one at a time keeps them under its memory limit.
+    nonisolated private static let landings = EnrichmentScheduler(limit: 1)
 
     nonisolated static func open() throws -> GRDBClipboardStore {
         // Extensions fail closed as `.auxiliary` so a locked Keychain never lets
         // them mint a fresh key or archive the host app's unreadable store.
-        let role: KeyAccessRole = isExtension ? .auxiliary : .owner
+        let role: KeyAccessRole =
+            Bundle.main.bundleURL.pathExtension == "appex" ? .auxiliary : .owner
         // The encrypted store's key lives in the shared keychain access group so
         // these extensions can read what the app wrote (see docs/ARCHITECTURE.md).
         return try GRDBClipboardStore.encrypted(
@@ -39,24 +39,47 @@ enum IntentStore {
         return store
     }
 
-    /// Stores what waits in the share inbox and returns how many items landed.
-    /// Any failure keeps the files for the app.
+    /// Stores what waits in the share inbox. Any failure keeps the files for the app.
     @concurrent
     @discardableResult
     nonisolated static func landSharedItems(
-        in store: any InboxClipIngesting & PrivateActivityReceiptStoring
-    ) async -> Int {
+        in store: any InboxClipIngesting
+    ) async -> ClipIngestionCoordinator.Landing {
+        let result = Mutex(ClipIngestionCoordinator.Landing())
+        await landings.run(copiedAt: .now) {
+            guard let inbox = try? sharedInbox(), (try? inbox.hasPendingFiles()) == true
+            else { return }
+            let landing = await ClipIngestionCoordinator().landPending(
+                from: inbox, configuration: await landingConfiguration(), store: store)
+            result.withLock { $0 = landing }
+        }
+        return result.withLock { $0 }
+    }
+
+    /// Deletes the sensitive items that still wait in the share inbox.
+    @concurrent
+    nonisolated static func clearSensitiveSharedItems(
+        in store: GRDBClipboardStore
+    ) async throws -> ClipIngestionCoordinator.SensitiveClear {
+        guard let inbox = try sharedInbox() else { return .init() }
+        return try await ClipIngestionCoordinator().clearSensitive(
+            in: inbox, configuration: landingConfiguration(), store: store)
+    }
+
+    nonisolated private static func sharedInbox() throws -> SharedInbox? {
         guard
-            let key = try? StoreContentKey.loadExisting(
-                keychainAccessGroup: KeychainPassphraseStore.iosSharedAccessGroup),
-            let inbox = SharedInbox.inAppGroup(key: key), (try? inbox.hasPendingFiles()) == true
-        else { return 0 }
-        let configuration = await SharedCapture.configuration(
+            let key = try StoreContentKey.loadExisting(
+                keychainAccessGroup: KeychainPassphraseStore.iosSharedAccessGroup)
+        else { throw KeychainPassphraseStore.Failure.keyUnreachable }
+        return SharedInbox.inAppGroup(key: key)
+    }
+
+    @concurrent
+    nonisolated private static func landingConfiguration() async
+        -> ClipIngestionCoordinator.Configuration
+    {
+        await SharedCapture.configuration(
             exceptionKey: SecretExceptionKeyStore.platformDefault.existingKey())
-        return
-            (try? await ClipIngestionCoordinator().landPending(
-                from: inbox, maxFileBytes: isExtension ? maxFileBytesInExtension : .max,
-                configuration: configuration, store: store)) ?? 0
     }
 }
 

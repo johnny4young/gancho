@@ -96,11 +96,12 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Panel keyboard focus** (macOS): clearing the search with the keyboard puts
   the cursor back in the field, and Shift-Tab no longer leaves the board or
   filter ring behind.
-- **Shared items show up before you open Gancho** (iOS): what you save from the
-  share sheet is now in the keyboard, the widgets and Shortcuts right away, and
-  Clear Sensitive Clips also deletes a secret you shared but never opened. The
-  board, title and pin you chose are added when the app opens; in the keyboard
-  and widgets, anything over 1 MB, such as most photos, still waits for it.
+- **Shared items show up before you open Gancho** (iOS): links and text you save
+  from the share sheet are now in the keyboard, the widgets and Shortcuts right
+  away. The board, title and pin you chose are added when the app opens. Secrets,
+  cards, JWTs and larger items, such as most photos, still wait for it.
+- **Clear Sensitive Clips reaches shared secrets** (iOS): it also deletes a secret
+  you shared before opening Gancho, and says when it could not check an item.
 - **Shortcuts that read or pin clips ask you to unlock first** (iOS): Search Clips,
   Ask Your Clipboard and Pin Clip no longer run on a locked iPhone. Clear
   Sensitive Clips still does.

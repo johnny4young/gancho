@@ -14,7 +14,7 @@ public protocol InboxClipIngesting: Sendable {
     ) async throws -> InboxInsertResult
 
     /// The original row, if it still exists, without recency or dedupe writes.
-    /// A deleted clip stays deleted on replay.
+    /// A deleted clip stays deleted on replay, and an expired one counts as gone.
     func itemForInboxDelivery(id: String) async throws -> ClipItem?
 
     /// Whether this delivery was committed, even if its clip was later deleted.

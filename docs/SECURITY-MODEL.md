@@ -68,9 +68,9 @@ The inbox is the short-lived handoff from the share extension to the app. That
 extension uses the inbox rather than opening the store; it seals captures with the
 same content key (`StoreContentKey` → `SealedEnvelope`) and the app unseals it
 on the next drain. Without that key the extension refuses to deposit rather
-than writing plaintext. The keyboard, the widgets, the intents that read history
-and the background refresh store waiting captures before the app opens, as
-described under Durable share handoff. Everything else —
+than writing plaintext. The keyboard, the widgets and the intents that
+read history store most waiting captures before the app opens, as described under
+Durable share handoff. Everything else —
 ignore events, purge logs, and private activity totals — is counters and
 timestamps by construction (the types carry no content field).
 
@@ -219,18 +219,25 @@ and authenticated malformed JSON are discarded as poison. Receipts older than
 90 days are pruned only when no delivery file remains in the inbox; an unreadable
 directory blocks pruning. An in-memory fallback cannot acknowledge durable shares.
 
-The keyboard (with Full Access), the widgets, the intents that read history and
-the background refresh land waiting captures: they commit the same clip and
-receipt, under the same secret, expiry and size rules, and leave the file in the
-inbox. The app's drain finds the receipt, never inserts again, applies the share
-sheet's title, boards and pin, and then removes the file. The receipt is the only
-coordination between processes: whichever commits first wins, and a process killed
-midway leaves either the whole clip or nothing. A landed clip that has since been
-deleted or has expired has nothing left to apply, so the next landing removes its
-file; Clear Sensitive Clips lands first and then removes the files of what it
-deleted. Landing never creates a key or a store. Three cases still wait for the
-app: in the keyboard and widgets, a file over 1 MB, which includes most photos;
-everywhere, a bare JWT with a board chosen, which its 30-minute lifetime could
-otherwise remove before the app files it; and any file that cannot be read.
+The keyboard (with Full Access), the widgets and the intents that read history
+land waiting captures first: they commit the same clip and receipt and leave the
+file in the inbox. The app's drain finds the receipt, never inserts again, applies
+the share sheet's title, boards and pin, and then removes the file. The receipt is
+the only coordination between processes: whichever commits first wins, and a
+process killed midway leaves either the whole clip or nothing. Landing never
+creates a key or a store.
+
+Landing never stores an item that the app would mark sensitive or mask. It stays
+sealed in the inbox until the app opens, which is when its short lifetime starts,
+so it cannot expire before the person sees it. Files over 256 KB, which includes
+most photos, and unreadable files also wait for the app. One process lands one
+file at a time and stops after two seconds.
+
+Clear Sensitive Clips is the exception: after deleting the stored clips it checks
+every waiting file, stores and deletes the sensitive ones, and removes their
+files. The receipt stops an app drain that had already read such a file from
+bringing it back. If some files could not be checked, it says so. A receipt whose
+clip was deleted or has expired counts as gone: the app removes the file and shows
+nothing.
 The receipt migration is additive; a behavior rollback must retain the registered
 migration and receipts rather than erase delivery history.

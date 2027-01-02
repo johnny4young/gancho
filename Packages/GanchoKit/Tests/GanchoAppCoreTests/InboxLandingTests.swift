@@ -1,4 +1,5 @@
 import Foundation
+import GanchoAI
 import GanchoKit
 import Synchronization
 import Testing
@@ -35,11 +36,19 @@ struct InboxLandingTests {
 
     @discardableResult
     private func land(
-        _ inbox: SharedInbox, in store: GRDBClipboardStore, maxFileBytes: Int = .max
-    ) async throws -> Int {
-        try await ClipIngestionCoordinator().landPending(
-            from: inbox, maxFileBytes: maxFileBytes, configuration: Self.configuration,
-            store: store)
+        _ inbox: SharedInbox, in store: any InboxClipIngesting, maxFileBytes: Int = .max,
+        timeBudget: Duration = .seconds(60)
+    ) async -> ClipIngestionCoordinator.Landing {
+        await ClipIngestionCoordinator().landPending(
+            from: inbox, maxFileBytes: maxFileBytes, timeBudget: timeBudget,
+            configuration: Self.configuration, store: store)
+    }
+
+    private func clearSensitive(
+        _ inbox: SharedInbox, in store: any InboxClipIngesting & ClipMutating
+    ) async throws -> ClipIngestionCoordinator.SensitiveClear {
+        try await ClipIngestionCoordinator().clearSensitive(
+            in: inbox, configuration: Self.configuration, store: store)
     }
 
     /// The app's own drain: commit, then remove the file.
@@ -63,14 +72,20 @@ struct InboxLandingTests {
             .init(capture: PasteboardCapture(text: "https://example.com/shared"), kind: .url))
         let store = try fixture.store()
 
-        #expect(try await land(fixture.inbox, in: store) == 1)
+        #expect(await land(fixture.inbox, in: store) == .init(landed: 1))
 
         #expect(try await store.search(KeyboardClips.query(), limit: 60).count == 1)
         #expect(try await store.items(offset: 0, limit: 3).count == 1)
         let urls = try await store.search(
             ClipSearchQuery(text: "", kinds: [.url], excludesSensitive: true), limit: 1)
         #expect(urls.count == 1)
-        #expect(try await land(fixture.inbox, in: store) == 0)
+        // Another process sees it was stored, so a list it read before is stale.
+        #expect(await land(fixture.inbox, in: try fixture.store()) == .init(alreadyStored: 1))
+        // The receipt answers without opening the file: here the key cannot.
+        let sealed = SharedInbox(
+            directory: fixture.root.appendingPathComponent("inbox"),
+            key: Data(repeating: 1, count: 32))
+        #expect(await land(sealed, in: store) == .init(alreadyStored: 1))
         #expect(try await store.count() == 1)
     }
 
@@ -80,7 +95,7 @@ struct InboxLandingTests {
         let choices = SharedInbox.ShareChoices(title: "Synthetic title", isPinned: true)
         try fixture.inbox.deposit(
             .init(capture: PasteboardCapture(text: "synthetic"), kind: .text, choices: choices))
-        try await land(fixture.inbox, in: fixture.store())
+        await land(fixture.inbox, in: try fixture.store())
         #expect(try fixture.inbox.readPending().deliveries.map(\.prepared.choices) == [choices])
 
         // The landing process is gone; the app opens the same store later.
@@ -109,7 +124,7 @@ struct InboxLandingTests {
         async let drained = appDrain(inbox, in: app)
         async let first = land(inbox, in: keyboard)
         async let second = land(inbox, in: widget)
-        let racing = try await drained.inserted + first + second
+        let racing = try await drained.inserted + first.landed + second.landed
         let rest = try await appDrain(inbox, in: app).inserted
 
         #expect(racing + rest == 40)
@@ -117,7 +132,28 @@ struct InboxLandingTests {
         #expect(try inbox.hasPendingFiles() == false)
     }
 
-    @Test("A landing cut short keeps every file and resumes")
+    /// Cancels its task as soon as the first item is stored, as a dismissed
+    /// keyboard does.
+    private struct CancellingStore: InboxClipIngesting {
+        let base: GRDBClipboardStore
+
+        func insertInboxDelivery(
+            id: String, item: ClipItem, content: ClipContent?
+        ) async throws -> InboxInsertResult {
+            let result = try await base.insertInboxDelivery(id: id, item: item, content: content)
+            withUnsafeCurrentTask { $0?.cancel() }
+            return result
+        }
+        func itemForInboxDelivery(id: String) async throws -> ClipItem? {
+            try await base.itemForInboxDelivery(id: id)
+        }
+        func hasInboxDelivery(id: String) async throws -> Bool {
+            try await base.hasInboxDelivery(id: id)
+        }
+        func pruneInboxReceipts(committedBefore date: Date) async throws -> Int { 0 }
+    }
+
+    @Test("A landing cut short reports what it stored, keeps every file and resumes")
     func cancelledLandingResumes() async throws {
         let fixture = Fixture()
         for index in 0..<3 {
@@ -125,61 +161,91 @@ struct InboxLandingTests {
                 .init(capture: PasteboardCapture(text: "synthetic \(index)"), kind: .text))
         }
         let (inbox, store) = (fixture.inbox, try fixture.store())
-        let visits = Mutex(0)
-        let cutShort = Task {
-            try await inbox.visitPending { delivery in
-                visits.withLock { $0 += 1 }
-                guard !Task.isCancelled else { return }
-                _ = try await ClipIngestionCoordinator().ingestInbox(
-                    delivery, configuration: Self.configuration, store: store,
-                    syncEngine: NoopSyncEngine())
-                withUnsafeCurrentTask { $0?.cancel() }
-            }
-        }
-        await #expect(throws: CancellationError.self) { try await cutShort.value }
-        #expect(visits.withLock { $0 } == 1)
+        let cutShort = Task { await land(inbox, in: CancellingStore(base: store)) }
+        #expect(await cutShort.value == .init(landed: 1))
         #expect(try await store.count() == 1)
         #expect(try inbox.readPending().deliveries.count == 3)
 
-        #expect(try await land(inbox, in: fixture.store()) == 2)
+        #expect(
+            await land(inbox, in: try fixture.store()) == .init(landed: 2, alreadyStored: 1))
         #expect(try await store.count() == 3)
+    }
+
+    @Test("A landing out of time leaves the rest for later")
+    func timeBudget() async throws {
+        let fixture = Fixture()
+        try fixture.inbox.deposit(.init(capture: PasteboardCapture(text: "synthetic"), kind: .text))
+        #expect(await land(fixture.inbox, in: try fixture.store(), timeBudget: .zero) == .init())
+        #expect(try fixture.inbox.hasPendingFiles())
+    }
+
+    @Test(
+        "A protected item stays sealed until the app opens, so it cannot expire unseen",
+        arguments: [syntheticSecret, syntheticJWT, "4111 1111 1111 1111"])
+    func protectedItemsWait(text: String) async throws {
+        let fixture = Fixture()
+        try fixture.inbox.deposit(
+            .init(
+                capture: PasteboardCapture(text: text), kind: RuleClassifier().classify(text),
+                choices: .init(boardIDs: [UUID()])))
+        let store = try fixture.store()
+
+        #expect(await land(fixture.inbox, in: store) == .init())
+        #expect(try await store.count() == 0)
+        #expect(try await appDrain(fixture.inbox, in: store).inserted == 1)
     }
 
     @Test("Clearing sensitive clips reaches a secret still in the inbox, and its file")
     func clearSensitiveReachesInbox() async throws {
         let fixture = Fixture()
         try fixture.inbox.deposit(.init(capture: PasteboardCapture(text: Self.syntheticSecret)))
+        // What an app drain already holds in memory when the wipe starts.
+        let inFlight = try #require(fixture.inbox.readPending().deliveries.first)
+        try fixture.inbox.deposit(.init(capture: PasteboardCapture(text: "synthetic")))
         let store = try fixture.store()
 
-        try await land(fixture.inbox, in: store)
-        let secret = try #require(try await store.items(offset: 0, limit: 1).first)
-        #expect(secret.isSensitive)
-        #expect(secret.expiresAt != nil)
-        #expect(!secret.preview.contains(Self.syntheticSecret))
-        #expect(try await store.search(KeyboardClips.query(), limit: 60).isEmpty)
-        #expect(try await store.deleteAllSensitive() == 1)
-        try await land(fixture.inbox, in: store)
-
-        #expect(try fixture.inbox.hasPendingFiles() == false)
-        #expect(try await appDrain(fixture.inbox, in: store).inserted == 0)
+        let cleared = try await clearSensitive(fixture.inbox, in: store)
+        #expect(cleared.removed == 1)
+        #expect(cleared.unchecked == 0)
+        #expect(try await store.sensitiveCount() == 0)
+        #expect(
+            try fixture.inbox.readPending().deliveries.map(\.prepared.capture.textRepresentation)
+                == ["synthetic"])
+        let late = try await ClipIngestionCoordinator().ingestInbox(
+            inFlight, configuration: Self.configuration, store: store, syncEngine: NoopSyncEngine())
+        guard case .replayed(nil) = late else {
+            Issue.record("a cleared secret must not come back")
+            return
+        }
         #expect(try await store.count() == 0)
     }
 
-    @Test("A bare token with a board chosen waits for the app; without one it lands")
-    func boardedTokenWaits() async throws {
+    @Test("Clearing sensitive clips counts the files it could not check")
+    func clearSensitiveCountsUnchecked() async throws {
         let fixture = Fixture()
-        let store = try fixture.store()
-        let capture = PasteboardCapture(text: Self.syntheticJWT)
-        for choices in [
-            SharedInbox.ShareChoices(boardIDs: [UUID()]),
-            SharedInbox.ShareChoices(newBoardName: "Synthetic")
-        ] {
-            try fixture.inbox.deposit(.init(capture: capture, kind: .jwt, choices: choices))
-        }
-        #expect(try await land(fixture.inbox, in: store) == 0)
+        let directory = fixture.root.appendingPathComponent("inbox")
+        try SharedInbox(directory: directory, key: Data(repeating: 1, count: 32))
+            .deposit(PasteboardCapture(text: "synthetic other key"))
+        try fixture.inbox.deposit(
+            PasteboardCapture(
+                text: String(repeating: "a", count: CaptureSizeLimits.defaultMaxTextBytes + 1)))
+        #expect(try await clearSensitive(fixture.inbox, in: fixture.store()).unchecked == 2)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: directory.path).count == 2)
+    }
 
-        try fixture.inbox.deposit(.init(capture: capture, kind: .jwt, choices: .init()))
-        #expect(try await land(fixture.inbox, in: store) == 1)
+    @Test("An item that expired before the app finished it counts as gone")
+    func expiredReplayIsGone() async throws {
+        let fixture = Fixture()
+        try fixture.inbox.deposit(.init(capture: PasteboardCapture(text: Self.syntheticSecret)))
+        let delivery = try #require(fixture.inbox.readPending().deliveries.first)
+        let store = try fixture.store()
+        var expired = Self.configuration
+        expired.sensitiveLifetime = -1
+        for isReplay in [false, true] {
+            let result = try await ClipIngestionCoordinator().ingestInbox(
+                delivery, configuration: expired, store: store, syncEngine: NoopSyncEngine())
+            if case .replayed(nil) = result { #expect(isReplay) } else { #expect(!isReplay) }
+        }
     }
 
     @Test("Large, unreadable and malformed files stay for the app to report")
@@ -193,18 +259,8 @@ struct InboxLandingTests {
             .deposit(PasteboardCapture(text: "synthetic other key"))
         try Data("not a capture".utf8).write(to: directory.appendingPathComponent("bad.json"))
 
-        #expect(try await land(fixture.inbox, in: store, maxFileBytes: 1024) == 0)
+        #expect(await land(fixture.inbox, in: store, maxFileBytes: 1024) == .init())
         #expect(try FileManager.default.contentsOfDirectory(atPath: directory.path).count == 3)
-        #expect(try await land(fixture.inbox, in: store) == 1)
-    }
-
-    @Test("A landed item counts once in the private activity totals")
-    func countsOnce() async throws {
-        let fixture = Fixture()
-        try fixture.inbox.deposit(.init(capture: PasteboardCapture(text: "synthetic"), kind: .text))
-        let store = try fixture.store()
-        try await land(fixture.inbox, in: store)
-        try await land(fixture.inbox, in: store)
-        #expect(try await store.privateActivityReceipt(now: .now).captures == 1)
+        #expect(await land(fixture.inbox, in: store) == .init(landed: 1))
     }
 }

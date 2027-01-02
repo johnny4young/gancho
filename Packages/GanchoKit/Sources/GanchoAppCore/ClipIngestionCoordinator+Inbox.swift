@@ -1,4 +1,5 @@
 import ClipboardCore
+import Foundation
 import GanchoKit
 
 extension ClipIngestionCoordinator {
@@ -15,67 +16,133 @@ extension ClipIngestionCoordinator {
     /// A receipt replay never reinserts or bumps recency. It does retry sync
     /// scheduling and eligible enrichment before the caller acknowledges the
     /// file, closing the crash window immediately after the SQLite commit.
+    /// A new item that `accepting` turns down throws `InboxRefusal` and is not stored.
     public func ingestInbox(
         _ delivery: SharedInbox.Delivery,
         configuration: Configuration,
         store: any InboxClipIngesting,
-        syncEngine: any SyncEngine
+        syncEngine: any SyncEngine,
+        accepting: @escaping @Sendable (ClipItem) -> Bool = { _ in true }
     ) async throws -> InboxResult {
+        // Before the capture is classified, and before the size cap: a delivery
+        // committed before the cap existed is a replay, not a size skip.
+        if try await store.hasInboxDelivery(id: delivery.id) {
+            return try await replay(
+                delivery, configuration: configuration, store: store, syncEngine: syncEngine)
+        }
         do {
             let outcome = try await ingest(
                 delivery.prepared.capture, configuration: configuration,
-                store: ReceiptStore(store: store, deliveryID: delivery.id), syncEngine: syncEngine)
+                store: ReceiptStore(store: store, deliveryID: delivery.id, accepting: accepting),
+                syncEngine: syncEngine)
             return .inserted(outcome)
         } catch let oversized as OversizedCapture {
-            // A delivery committed before the cap existed replays; it is not a size skip.
-            guard try await store.hasInboxDelivery(id: delivery.id) else {
-                return .skippedOversized(oversized)
-            }
-            return try await replay(
-                delivery, configuration: configuration, store: store, syncEngine: syncEngine)
+            return .skippedOversized(oversized)
         } catch ReceiptStore.Replay.alreadyCommitted {
             return try await replay(
                 delivery, configuration: configuration, store: store, syncEngine: syncEngine)
         }
     }
 
-    /// Stores the waiting captures so the keyboard, a widget or an intent can show
-    /// them before the app opens; returns how many were new to the store. Each
-    /// file stays for the app's drain, which finds the receipt and only then
-    /// applies the share sheet's choices, enriches, syncs and removes it. A clip
-    /// that is already gone needs none of that, so its file goes now.
+    public struct Landing: Sendable, Equatable {
+        public var landed = 0
+        /// Stored earlier, perhaps by another process; the app has yet to finish them.
+        public var alreadyStored = 0
+
+        public init(landed: Int = 0, alreadyStored: Int = 0) {
+            self.landed = landed
+            self.alreadyStored = alreadyStored
+        }
+    }
+
+    /// Stores waiting captures so the keyboard, a widget or an intent can show them
+    /// before the app opens. Files stay for the app's drain, which finds the
+    /// receipt, applies the share sheet's choices, enriches, syncs and removes them.
+    ///
+    /// Sensitive and masked items stay sealed: stored here, they could expire
+    /// before the person ever opens the app. Landing text takes about ten times its
+    /// file size in memory and a widget gets 30 MB, hence the small file limit.
+    /// Cancelling or running out of time keeps what already landed.
     @discardableResult
     public func landPending(
-        from inbox: SharedInbox, maxFileBytes: Int = .max, configuration: Configuration,
-        store: any InboxClipIngesting & PrivateActivityReceiptStoring
-    ) async throws -> Int {
-        var landed = 0
-        try await inbox.visitPending(maxFileBytes: maxFileBytes) { delivery in
-            let prepared = delivery.prepared
-            // A board keeps a bare token past its short life, and only the app files it.
-            if prepared.kind == .jwt, let choices = prepared.choices,
-                !choices.boardIDs.isEmpty || choices.newBoardName != nil
-            {
-                return
+        from inbox: SharedInbox, maxFileBytes: Int = 256 * 1024,
+        timeBudget: Duration = .seconds(2), configuration: Configuration,
+        store: any InboxClipIngesting
+    ) async -> Landing {
+        var result = Landing()
+        let deadline = ContinuousClock.now + timeBudget
+        for url in (try? inbox.pendingFiles(maxFileBytes: maxFileBytes)) ?? [] {
+            guard !Task.isCancelled, ContinuousClock.now < deadline else { break }
+            guard let file = inbox.load(url),
+                let isStored = try? await store.hasInboxDelivery(id: file.id)
+            else { continue }
+            guard !isStored else {
+                result.alreadyStored += 1
+                continue
             }
-            var configuration = configuration
-            configuration.precomputedKind = prepared.kind
-            // One failure leaves its own file for the app and never stops the rest.
+            guard let delivery = inbox.open(file) else { continue }
+            // A failure leaves its own file for the app and never stops the rest.
             switch try? await ingestInbox(
-                delivery, configuration: configuration, store: store, syncEngine: NoopSyncEngine())
+                delivery, configuration: configuration.classified(as: delivery.prepared.kind),
+                store: store, syncEngine: NoopSyncEngine(),
+                accepting: { !ClipSafePresentation.requiresMasking($0) })
             {
-            case .inserted:
-                landed += 1
-                try? await store.recordPrivateCapture(
-                    sourceAppBundleID: prepared.capture.sourceAppBundleID, count: 1,
-                    at: prepared.capture.capturedAt)
-            case .replayed(nil):
-                try? inbox.acknowledge(delivery)
-            case .replayed, .skippedOversized, nil:
-                break
+            case .inserted: result.landed += 1
+            case .replayed: result.alreadyStored += 1
+            case .skippedOversized, nil: break
             }
         }
-        return landed
+        return result
+    }
+
+    public struct SensitiveClear: Sendable, Equatable {
+        public var removed = 0
+        /// Files that could hold a secret but could not be read or stored.
+        public var unchecked = 0
+
+        public init() {}
+    }
+
+    /// Deletes every sensitive clip, those still waiting in the inbox included.
+    /// Each is stored before it is deleted, so its receipt stops an app drain that
+    /// already read the file from bringing it back.
+    public func clearSensitive(
+        in inbox: SharedInbox, configuration: Configuration,
+        store: any InboxClipIngesting & ClipMutating
+    ) async throws -> SensitiveClear {
+        var result = SensitiveClear()
+        var stored: [(url: URL, id: String)] = []
+        for url in try inbox.pendingFiles() {
+            try Task.checkCancellation()
+            guard let file = inbox.load(url) else {
+                // Gone means the app just finished it.
+                if FileManager.default.fileExists(atPath: url.path) { result.unchecked += 1 }
+                continue
+            }
+            do {
+                if try await !store.hasInboxDelivery(id: file.id) {
+                    guard let delivery = inbox.open(file),
+                        case .inserted = try await ingestInbox(
+                            delivery,
+                            configuration: configuration.classified(as: delivery.prepared.kind),
+                            store: store, syncEngine: NoopSyncEngine(), accepting: \.isSensitive)
+                    else {
+                        result.unchecked += 1
+                        continue
+                    }
+                }
+                stored.append((url, file.id))
+            } catch is InboxRefusal {
+                continue
+            } catch {
+                result.unchecked += 1
+            }
+        }
+        result.removed = try await store.deleteAllSensitive()
+        for file in stored where try await store.itemForInboxDelivery(id: file.id) == nil {
+            try? inbox.remove(file.url, id: file.id)
+        }
+        return result
     }
 
     private func replay(
@@ -92,12 +159,24 @@ extension ClipIngestionCoordinator {
     }
 }
 
+extension ClipIngestionCoordinator.Configuration {
+    fileprivate func classified(as kind: ClipContentKind?) -> Self {
+        var copy = self
+        copy.precomputedKind = kind
+        return copy
+    }
+}
+
+struct InboxRefusal: Error {}
+
 private struct ReceiptStore: ClipIngesting {
     enum Replay: Error { case alreadyCommitted }
     let store: any InboxClipIngesting
     let deliveryID: String
+    let accepting: @Sendable (ClipItem) -> Bool
 
     func insert(_ item: ClipItem, content: ClipContent?) async throws -> ClipItem {
+        guard accepting(item) else { throw InboxRefusal() }
         switch try await store.insertInboxDelivery(id: deliveryID, item: item, content: content) {
         case .inserted(let stored): return stored
         case .alreadyCommitted: throw Replay.alreadyCommitted

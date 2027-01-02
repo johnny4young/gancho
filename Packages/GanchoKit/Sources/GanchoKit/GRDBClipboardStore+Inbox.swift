@@ -37,7 +37,9 @@ extension GRDBClipboardStore: InboxClipIngesting {
                 let clipID = try String.fetchOne(
                     db, sql: "SELECT clipID FROM inbox_receipt WHERE id = ?", arguments: [id])
             else { return nil }
-            return try ClipRow.filter(key: clipID).fetchOne(db)?.item
+            return try ClipRow.filter(key: clipID)
+                .filter(sql: Self.unexpiredPredicate, arguments: [Date.now])
+                .fetchOne(db)?.item
         }
     }
 

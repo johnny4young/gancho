@@ -1612,21 +1612,12 @@ final class IOSAppModel {
             syncEngine: syncController.engine)
         switch result {
         case .inserted(let outcome):
-            await presentIngestion(
-                outcome, capture: delivery.prepared.capture, scheduleEnrichment: false)
-            if let choices = delivery.prepared.choices {
-                await applyShareChoices(choices, to: outcome.item, isNew: outcome.isNew)
-            }
-            noteInboxDrain(outcome.isNew ? .insertedNew : .insertedExisting, flags: flags)
-            await enrichInbox(outcome)
+            await finishInbox(
+                outcome, delivery.prepared, flags: flags,
+                event: outcome.isNew ? .insertedNew : .insertedExisting)
         case .replayed(let outcome?):
             // A widget, an intent or the keyboard stored it first; it is still news here.
-            await surface(outcome.item)
-            if let choices = delivery.prepared.choices {
-                await applyShareChoices(choices, to: outcome.item, isNew: outcome.isNew)
-            }
-            noteInboxDrain(.insertedNew, flags: flags)
-            await enrichInbox(outcome)
+            await finishInbox(outcome, delivery.prepared, flags: flags, event: .insertedNew)
         case .replayed(nil):
             break
         case .skippedOversized:
@@ -1637,6 +1628,18 @@ final class IOSAppModel {
                 String(localized: "Skipped a shared item larger than the capture limit."))
             noteInboxDrain(.skippedOversized, flags: flags)
         }
+    }
+
+    private func finishInbox(
+        _ outcome: ClipIngestionCoordinator.Outcome, _ prepared: SharedInbox.PreparedCapture,
+        flags: InboxDrainFlags, event: InboxDrainEvent
+    ) async {
+        await presentIngestion(outcome, capture: prepared.capture, scheduleEnrichment: false)
+        if let choices = prepared.choices {
+            await applyShareChoices(choices, to: outcome.item, isNew: outcome.isNew)
+        }
+        noteInboxDrain(event, flags: flags)
+        await enrichInbox(outcome)
     }
 
     /// The share sheet's title, boards and pin, through the same paths as the
@@ -1817,17 +1820,13 @@ final class IOSAppModel {
             sourceAppBundleID: capture.sourceAppBundleID,
             count: 1,
             at: capture.capturedAt)
-        await surface(outcome.item)
-        if scheduleEnrichment { enrich(outcome) }
-    }
-
-    private func surface(_ item: ClipItem) async {
         // Bounded like every other load — search() pulls the first page only.
         await search()
         reloadWidgets()
         // Surface the just-captured clip as "ready to paste" (masked if
         // sensitive) on the Dynamic Island / lock screen.
-        clipActivity.show(item, sync: ClipSyncBadge(syncStatus, for: item))
+        clipActivity.show(outcome.item, sync: ClipSyncBadge(syncStatus, for: outcome.item))
+        if scheduleEnrichment { enrich(outcome) }
     }
 
     /// On-device enrichment of a clip captured ON this iPhone — Apple

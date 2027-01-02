@@ -55,7 +55,7 @@ final class KeyboardModel: ObservableObject {
     private let store:
         (
             any ClipReading & ClipSearching & BoardStoring & ClipMutating & PasteEventLogging
-                & InboxClipIngesting & PrivateActivityReceiptStoring
+                & InboxClipIngesting
         )?
     private var noteTask: Task<Void, Never>?
     /// The one in-flight list reload; each keystroke or board switch replaces it.
@@ -190,9 +190,10 @@ final class KeyboardModel: ObservableObject {
         landTask?.cancel()
         landTask = Task { [reloadTask] in
             await reloadTask?.value
-            guard await IntentStore.landSharedItems(in: store) > 0 else { return }
-            scheduleReload()
-            WidgetCenter.shared.reloadAllTimelines()
+            let landing = await IntentStore.landSharedItems(in: store)
+            // A widget can store an item after this list was read.
+            if landing.landed + landing.alreadyStored > 0 { scheduleReload() }
+            if landing.landed > 0 { WidgetCenter.shared.reloadAllTimelines() }
         }
     }
 
