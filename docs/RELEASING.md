@@ -61,6 +61,9 @@ bottom; the sections below hold the detail behind each step.
    - The hosted UI suite on the candidate:
      `gh workflow run ui-tests.yml --ref <branch> -f scope=full`. Inspect the
      executed tests, skips and failures, and list known failures in the PR.
+   - The first launch on macOS 15, on the same branch:
+     `gh workflow run macos-15-canary.yml --ref <branch>`. `release.yml` repeats
+     it only after the tag is public, when a code fix means moving the tag.
 4. **Check the prerequisites.** `release.yml` reads these repository secrets
    (names only; values live in GitHub and the author's Keychain):
    `MACOS_CERTIFICATE_P12`, `MACOS_CERTIFICATE_PASSWORD`,
@@ -92,10 +95,11 @@ bottom; the sections below hold the detail behind each step.
    ```
 
    `release.yml` verifies (sync guard, tag equals `MARKETING_VERSION`, curated
-   note, lint, tests, both builds), then builds and notarizes the DMG, runs
-   `qa-release.sh`, signs the appcast, publishes the GitHub release with the
-   DMG, its `.sha256`, `gancho-cask-update.txt` and `appcast.xml`, bumps the
-   cask in `johnny4young/homebrew-tap`, and deploys the appcast to GitHub Pages.
+   note, lint, tests, both builds, a first launch on macOS 15), then builds and
+   notarizes the DMG, runs `qa-release.sh`, signs the appcast, publishes the
+   GitHub release with the DMG, its `.sha256`, `gancho-cask-update.txt` and
+   `appcast.xml`, bumps the cask in `johnny4young/homebrew-tap`, and deploys the
+   appcast to GitHub Pages.
    Watch it with `gh run watch <run-id>`; it takes about 20 minutes.
 8. **Recover a partial publish** without rebuilding:
    - Pages step failed (it did for v0.12.0):
@@ -114,6 +118,9 @@ bottom; the sections below hold the detail behind each step.
      not apply), and
      `REQUIRE_SYNC_ENTITLEMENTS=1 ./scripts/qa-release.sh <scratch>/Gancho-X.Y.Z.dmg`
      must pass.
+   - The signed DMG opens on macOS 15:
+     `gh workflow run macos-15-canary.yml -f release_tag=vX.Y.Z`. The gate in
+     `release.yml` launches an unsigned build.
    - The feed: `curl -fsSL https://johnny4young.github.io/gancho/appcast.xml`
      has an item with `sparkle:shortVersionString` `X.Y.Z`.
    - The cask:
