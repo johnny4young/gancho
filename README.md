@@ -174,8 +174,8 @@ stay in reusable modules.
 **Storage & search**
 
 - SQLCipher-encrypted GRDB/SQLite store with sealed content-addressed disk
-  blobs, lazy thumbnails, paged metadata-only lists, versioned migrations, device-aware dedup, and
-  always-available JSON/CSV export.
+  blobs, lazy thumbnails, paged metadata-only lists, versioned migrations,
+  device-aware dedup, and always-available JSON/CSV export.
 - FTS5 full-text search (exact / fuzzy / regex; filters by kind, source app,
   date) with dedicated short-prefix indexes so fuzzy recall stays responsive
   while typing. The 100k-item performance harness measures cold startup and
@@ -260,9 +260,8 @@ stay in reusable modules.
   permission, a metadata-only access log, and visible live read auditing
   (menu-bar dot for 2 minutes and a HUD with client, count, scope, and
   **Revoke**, both quiet in Private Mode and during screen sharing and
-  switchable in **Settings › Integrations**, plus an **Exposed to agents** badge
-  on exposed Library boards), plus a VS Code
-  "Save Selection" command — see
+  switchable in **Settings › Integrations**, with an **Exposed to agents** badge
+  on exposed Library boards), plus a VS Code "Save Selection" command — see
   [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md).
 
 **Monetization & operations**
