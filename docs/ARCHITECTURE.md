@@ -712,7 +712,8 @@ fetch, save or delete), stops sync on this device and keeps every local clip.
   when the engine itself lists a purge. Until a poll finds no purge, no zone
   save is queued, and records wait for the first finished poll of the account
   and for a zone that is still to be created. A zone stays in `zonesToCreate` until the engine
-  reports it saved, because a sign-in clears the engine's pending changes.
+  reports it saved, because a sign-in clears the engine's pending changes, or
+  until a poll shows that it exists, so a later purge can't be undone by it.
 - It stops without touching either checkpoint and reports
   `.paused(.iCloudDataDeleted)`. A crash before the shell records the answer
   finds the same purge on the next launch.

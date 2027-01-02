@@ -23,13 +23,18 @@ struct SyncPurgeRecoveryTests {
         let poll = Mutex<Data?>(nil)
         let statuses = Mutex<[SyncStatus]>([])
         let cleanups = Mutex(0)
+        let pollWrites = Mutex(0)
+        let diagnostics = DiagnosticLog()
         let store = RecordingStore()
         let clip = ClipItem(preview: "synthetic", contentHash: "h")
 
         var pollStore: SyncStateStore {
             SyncStateStore(
                 load: { self.poll.withLock { $0 } },
-                save: { data in self.poll.withLock { $0 = data } })
+                save: { data in
+                    self.pollWrites.withLock { $0 += 1 }
+                    self.poll.withLock { $0 = data }
+                })
         }
         var tokens: SyncPollTokens { SyncPollTokens.load(from: pollStore) }
         var wasStopped: Bool {
@@ -44,9 +49,10 @@ struct SyncPurgeRecoveryTests {
                 store: store, containerIdentifier: "iCloud.test.gancho",
                 stateStore: SyncStateStore(load: { nil }, save: { _ in }),
                 onStatus: { status in self.statuses.withLock { $0.append(status) } },
-                pollStateStore: pollStore,
+                diagnostics: diagnostics, pollStateStore: pollStore,
                 removeStagedAssets: { self.cleanups.withLock { $0 += 1 } })
             await adapter.replaceDatabasePage(with: page)
+            await adapter.replaceZonePage { _, _ in .init(records: [], token: Data([5])) }
             return (adapter, FakeUploadQueue())
         }
     }
@@ -143,7 +149,7 @@ struct SyncPurgeRecoveryTests {
         #expect(queue.records == [device.clip.id.uuidString])
 
         let zone = CKRecordZone.ID(zoneName: Self.clips)
-        await adapter.recreateZone(of: CKRecord.ID(recordName: "r", zoneID: zone))
+        await adapter.recreateZones(of: [CKRecord.ID(recordName: "r", zoneID: zone)])
         #expect(queue.zones == [Self.clips])
     }
 
@@ -162,11 +168,12 @@ struct SyncPurgeRecoveryTests {
     @Test("A missing zone is created again only after a clean poll")
     func missingZoneIsCreatedAfterAPoll() async throws {
         let device = Device()
-        try SyncPollTokens(database: Data([1])).save(to: device.pollStore)
+        try SyncPollTokens(database: Data([1]), zones: [Self.clips: Data([5])])
+            .save(to: device.pollStore)
         let (adapter, queue) = await device.launch { _ in Self.quiet }
         await adapter.attach(queue)
-        await adapter.recreateZone(
-            of: CKRecord.ID(recordName: "r", zoneID: .init(zoneName: Self.clips)))
+        await adapter.recreateZones(
+            of: [CKRecord.ID(recordName: "r", zoneID: .init(zoneName: Self.clips))])
         #expect(queue.zones.isEmpty)
         try await adapter.pollRemoteChanges()
         #expect(queue.zones == [Self.clips])
@@ -253,8 +260,8 @@ struct SyncPurgeRecoveryTests {
         case .deletedZone: try await adapter.beginIdentityReset(zones: [Self.clips])
         case .missingZone, .missingZoneThenExpired:
             await adapter.attach(FakeUploadQueue())
-            await adapter.recreateZone(
-                of: CKRecord.ID(recordName: "r", zoneID: .init(zoneName: Self.clips)))
+            await adapter.recreateZones(
+                of: [CKRecord.ID(recordName: "r", zoneID: .init(zoneName: Self.clips))])
         case .newAccount:
             try await adapter.beginIdentityReset(zones: Self.zones, accountChanged: true)
         case .yesThenNewAccount:
@@ -313,6 +320,40 @@ struct SyncPurgeRecoveryTests {
     }
 
     @Test(
+        "A zone the poll shows is never saved again, so a later purge can't be undone",
+        arguments: Past.allCases, Entry.allCases)
+    func existingZoneIsNeverSaved(past: Past, entry: Entry) async throws {
+        let device = Device()
+        let (adapter, queue) = try await live(past, on: device)
+        await adapter.replaceDatabasePage { token in
+            if token == Data([1]), past.tokenExpired { throw CKError(.changeTokenExpired) }
+            return .init(changedZones: Self.zones, token: Data([2]))
+        }
+        await enter(entry, adapter)
+
+        #expect(!device.wasStopped)
+        #expect(queue.zones.isEmpty)
+        #expect(await adapter.mayUploadRecords)
+    }
+
+    @Test("A batch that finds its zone missing writes and reports it once")
+    func missingZoneIsHandledOncePerBatch() async throws {
+        let device = Device()
+        try SyncPollTokens(database: Data([1])).save(to: device.pollStore)
+        let (adapter, queue) = await device.launch { _ in Self.quiet }
+        await adapter.attach(queue)
+        device.pollWrites.withLock { $0 = 0 }
+        let ids = (0..<250).map {
+            CKRecord.ID(recordName: "r\($0)", zoneID: .init(zoneName: Self.clips))
+        }
+        await adapter.recreateZones(of: ids)
+        await adapter.recreateZones(of: ids)
+        #expect(device.pollWrites.withLock { $0 } == 1)
+        #expect(device.diagnostics.entries.count == 1)
+        #expect(queue.records.count == ids.count)
+    }
+
+    @Test(
         "A poll that fails creates no zone, and frees records only for a known account",
         arguments: Past.allCases, Entry.allCases)
     func failedPollHolds(past: Past, entry: Entry) async throws {
@@ -331,26 +372,29 @@ struct SyncPurgeRecoveryTests {
     @Test("A poll that started earlier does not answer for a later change")
     func earlierPollIsNotReused() async throws {
         let device = Device()
-        try SyncPollTokens(database: Data([1])).save(to: device.pollStore)
-        let (started, startedContinuation) = AsyncStream.makeStream(of: Void.self)
-        let (release, releaseContinuation) = AsyncStream.makeStream(of: Void.self)
+        let first = PollGate()
+        let second = PollGate()
         let reads = Mutex(0)
         let (adapter, queue) = await device.launch { _ in
-            let first = reads.withLock { count in
+            let isFirst = reads.withLock { count in
                 count += 1
                 return count == 1
             }
-            guard first else { return Self.purged }
-            startedContinuation.finish()
-            for await _ in release {}
-            return Self.quiet
+            await (isFirst ? first : second).pause()
+            return isFirst ? Self.quiet : Self.purged
         }
+        await adapter.approveUpload()
         await adapter.attach(queue)
         let earlier = Task { try await adapter.pollRemoteChanges() }
-        for await _ in started {}
+        await first.reached()
         let later = Task { await adapter.pollThenUpload() }
-        releaseContinuation.finish()
+        // The later call must be waiting for the earlier poll before it ends.
+        while queue.zoneUpdates.withLock({ $0 }) < 2 { await Task.yield() }
+        first.open()
         try await earlier.value
+        await second.reached()
+        #expect(queue.zones.isEmpty, "only the poll that decides may queue a zone save")
+        second.open()
         await later.value
         #expect(reads.withLock { $0 } == 2)
         #expect(device.wasStopped)
@@ -373,16 +417,30 @@ struct SyncPurgeRecoveryTests {
         // A late answer must not bring back a file that the shell removed.
         device.poll.withLock { $0 = nil }
         await adapter.zonesWereSaved([Self.clips])
-        await adapter.recreateZone(
-            of: CKRecord.ID(recordName: "r", zoneID: .init(zoneName: Self.clips)))
+        await adapter.recreateZones(
+            of: [CKRecord.ID(recordName: "r", zoneID: .init(zoneName: Self.clips))])
         #expect(device.poll.withLock { $0 } == nil)
     }
+}
+
+/// Suspends a page until the test lets it through.
+private final class PollGate: Sendable {
+    private let arrival = AsyncStream.makeStream(of: Void.self)
+    private let exit = AsyncStream.makeStream(of: Void.self)
+
+    func pause() async {
+        arrival.continuation.finish()
+        for await _ in exit.stream {}
+    }
+    func reached() async { for await _ in arrival.stream {} }
+    func open() { exit.continuation.finish() }
 }
 
 /// Holds pending changes the way `CKSyncEngine.State` does.
 private final class FakeUploadQueue: SyncUploadQueue {
     private let database = Mutex<[CKSyncEngine.PendingDatabaseChange]>([])
     private let record = Mutex<[CKSyncEngine.PendingRecordZoneChange]>([])
+    let zoneUpdates = Mutex(0)
 
     var pendingDatabaseChanges: [CKSyncEngine.PendingDatabaseChange] { database.withLock { $0 } }
     var pendingRecordZoneChanges: [CKSyncEngine.PendingRecordZoneChange] {
@@ -409,6 +467,7 @@ private final class FakeUploadQueue: SyncUploadQueue {
         database.withLock { $0 += changes }
     }
     func remove(pendingDatabaseChanges changes: [CKSyncEngine.PendingDatabaseChange]) {
+        zoneUpdates.withLock { $0 += 1 }
         database.withLock { $0.removeAll(where: changes.contains) }
     }
     func add(pendingRecordZoneChanges changes: [CKSyncEngine.PendingRecordZoneChange]) {

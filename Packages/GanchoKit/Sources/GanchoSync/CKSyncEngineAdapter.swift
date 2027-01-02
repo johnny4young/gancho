@@ -55,8 +55,9 @@ public actor CKSyncEngineAdapter: SyncEngine {
     /// A yes covers the one poll that follows it. Never saved: a purge made
     /// after the yes would look the same to a later poll.
     private var nextPollFollowsYes = false
-    /// Test seam for the poll; nil asks iCloud.
+    /// Test seams for the poll; nil asks iCloud.
     private var databasePage: (@Sendable (Data?) async throws -> SyncPullDriver.DatabasePage)?
+    private var zonePage: (@Sendable (String, Data?) async throws -> SyncPullDriver.ZonePage)?
     private let removeStagedAssets: @Sendable () -> Void
 
     private enum OutboundOperation: Hashable {
@@ -255,7 +256,7 @@ public actor CKSyncEngineAdapter: SyncEngine {
             databasePage: databasePage ?? { token in
                 try await Self.databasePage(since: token, container: containerIdentifier)
             },
-            zonePage: { zone, token in
+            zonePage: zonePage ?? { zone, token in
                 let database = CKContainer(identifier: containerIdentifier).privateCloudDatabase
                 let id = CKRecordZone.ID(zoneName: zone, ownerName: CKCurrentUserDefaultName)
                 let page = try await database.recordZoneChanges(
@@ -284,7 +285,10 @@ public actor CKSyncEngineAdapter: SyncEngine {
             var candidate = try await driver.pull(
                 from: loadPollTokens(), zones: zoneNames, followsYes: followsYes)
             guard generation == receiveGeneration else { throw CancellationError() }
-            candidate.zonesToCreate = loadPollTokens().zonesToCreate
+            // A zone with a token exists. Saving it again could bring it back
+            // after a purge that this device has not seen yet.
+            candidate.zonesToCreate = loadPollTokens().zonesToCreate?
+                .subtracting(candidate.zones.keys)
             try savePollTokens(candidate)
             setPurgeRuledOut(true)
             applyFailureStreak = 0
@@ -541,6 +545,12 @@ extension CKSyncEngineAdapter {
         databasePage = page
     }
 
+    func replaceZonePage(
+        with page: @escaping @Sendable (String, Data?) async throws -> SyncPullDriver.ZonePage
+    ) {
+        zonePage = page
+    }
+
     private var zoneNames: [String] { [zoneID.zoneName, boardZoneID.zoneName] }
 
     public func approveUpload() async {
@@ -593,6 +603,8 @@ extension CKSyncEngineAdapter {
         if let earlier = pollTask {
             _ = await earlier.result
             if pollTask == earlier { pollTask = nil }
+            // Its success does not count either.
+            setPurgeRuledOut(false)
         }
         do { try await pollRemoteChanges() } catch {
             scheduleReceiveRecovery(after: error)
@@ -615,15 +627,21 @@ extension CKSyncEngineAdapter {
         do { try await reenqueuePendingWork() } catch { failOutbound(.pending) }
     }
 
-    func recreateZone(of recordID: CKRecord.ID) {
-        guard let uploads else { return }
+    /// Takes a whole batch, because a missing zone fails every record in it.
+    func recreateZones(of recordIDs: [CKRecord.ID]) {
+        guard let uploads, !recordIDs.isEmpty else { return }
         var tokens = loadPollTokens()
-        tokens.zonesToCreate = (tokens.zonesToCreate ?? []).union([recordID.zoneID.zoneName])
-        pollTokens = tokens
-        // A lost write is found again by the next save into the missing zone.
-        try? tokens.save(to: pollStateStore)
+        let missing = Set(recordIDs.map(\.zoneID.zoneName))
+        if !missing.isSubset(of: tokens.zonesToCreate ?? []) {
+            diagnostics?.record("Sync", "Sync zone was missing; recreating and retrying.")
+            tokens.zonesToCreate = (tokens.zonesToCreate ?? []).union(missing)
+            for zone in missing { tokens.zones[zone] = nil }
+            pollTokens = tokens
+            // A lost write is found again by the next save into the missing zone.
+            try? tokens.save(to: pollStateStore)
+        }
         setPurgeRuledOut(purgeIsRuledOut)
-        addRetries([.saveRecord(recordID)], to: uploads)
+        addRetries(recordIDs.map { .saveRecord($0) }, to: uploads)
     }
 
     private static func databasePage(
@@ -1141,6 +1159,10 @@ extension CKSyncEngineAdapter: CKSyncEngineDelegate {
                 failOutbound(.pending)
             }
         }
+        recreateZones(
+            of: event.failedRecordSaves.filter {
+                CloudKitSyncPolicy.failedSaveRecovery(for: $0.error.code) == .recreateZone
+            }.map(\.record.recordID))
         for failure in event.failedRecordSaves {
             await handleFailedSave(failure, syncEngine: syncEngine)
         }
@@ -1175,12 +1197,7 @@ extension CKSyncEngineAdapter: CKSyncEngineDelegate {
                 // unbounded cloud-write loop or a fabricated local-wins result.
             }
         case .recreateZone:
-            // Recreate the failed record's own zone, then retry it.
-            diagnostics?.record(
-                "Sync",
-                "Sync zone was missing (CKError \(failure.error.code.rawValue)); recreating and retrying."
-            )
-            recreateZone(of: recordID)
+            break  // Handled once for the whole batch.
         case .pauseForQuota:
             diagnostics?.record("Sync", "iCloud storage is full — uploads paused.")
             isPaused = true
