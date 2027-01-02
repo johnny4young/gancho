@@ -78,7 +78,7 @@ Sensitive clips are excluded under every policy. Database queries apply context
 filters before results leave the store, and out-of-context IDs look identical
 to missing IDs. Every call is recorded to a **content-free** access ledger
 (grant/client, tool, policy, result count, denial reason, timestamp — never
-clip content), shown in **Privacy Center → Local MCP access**. Each row
+clip content), shown in **Privacy Center → Agent access**. Each row
 also keeps the grant's board, curated-selection size and time window as they
 were when the call ran, so editing a grant never rewrites older rows.
 
