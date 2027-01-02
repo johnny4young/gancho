@@ -70,7 +70,7 @@ struct ClipContextMenu<Primary: View>: View {
             switch secrecy {
             case .unmark:
                 Button("Not a secret", systemImage: "lock.open") {
-                    model.clipPendingNotSecret = clip
+                    model.beginNotSecretFlow(clip)
                 }
             case .mark:
                 Button("Mark as secret", systemImage: "lock") { model.markSecret(clip) }

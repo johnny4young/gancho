@@ -7,8 +7,8 @@
 	<key>NSPrivacyTrackingDomains</key>
 	<array/>
 	<key>NSPrivacyCollectedDataTypes</key>
-	<!-- The share extension writes only to the local App Group inbox. It does
-	     not link GanchoTelemetry or collect analytics. -->
+	<!-- The share extension writes only to the local App Group inbox. It
+	     collects no analytics. -->
 	<array/>
 	<key>NSPrivacyAccessedAPITypes</key>
 	<array>

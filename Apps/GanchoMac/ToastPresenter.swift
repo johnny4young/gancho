@@ -65,7 +65,7 @@ struct ToastAction {
 
 private struct ToastView: View {
     let toast: GanchoToast
-    let onDismiss: @MainActor () -> Void
+    let onAction: @MainActor () -> Void
 
     var body: some View {
         HStack(spacing: GanchoTokens.Spacing.sm) {
@@ -83,10 +83,7 @@ private struct ToastView: View {
             }
             .fixedSize(horizontal: false, vertical: true)
             if let action = toast.action {
-                Button {
-                    action.handler()
-                    onDismiss()
-                } label: {
+                Button(action: onAction) {
                     HStack(spacing: GanchoTokens.Spacing.xxs) {
                         Text(action.title)
                         if action.isUndo {
@@ -137,8 +134,10 @@ struct ToastUndoShortcut: View {
 @MainActor
 @Observable
 final class ToastPresenter {
-    /// The Undo of the toast on screen, which ⌘Z runs; nil once it goes away.
-    private(set) var visibleUndo: ToastAction?
+    /// The button of the toast on screen; nil once it goes away.
+    private(set) var visibleAction: ToastAction?
+    /// The Undo of the toast on screen, which ⌘Z runs.
+    var visibleUndo: ToastAction? { visibleAction?.isUndo == true ? visibleAction : nil }
     @ObservationIgnored private var panel: NSPanel?
     @ObservationIgnored private var dismissTask: Task<Void, Never>?
     @ObservationIgnored private let defaults: UserDefaults
@@ -167,7 +166,7 @@ final class ToastPresenter {
             }
         #endif
         let host = NSHostingView(
-            rootView: ToastView(toast: toast, onDismiss: { [weak self] in self?.dismiss() })
+            rootView: ToastView(toast: toast, onAction: { [weak self] in self?.performAction() })
                 .frame(width: 360)
                 // Keep width available for wrapping, but collapse the hosting
                 // view's otherwise flexible height to the toast's ideal height.
@@ -179,7 +178,7 @@ final class ToastPresenter {
         host.layout()
         let size = host.fittingSize
 
-        visibleUndo = toast.action?.isUndo == true ? toast.action : nil
+        visibleAction = toast.action
         let panel = ensurePanel()
         panel.setContentSize(size)
         panel.contentView = host
@@ -223,15 +222,21 @@ final class ToastPresenter {
 
     func dismiss() {
         dismissTask?.cancel()
-        visibleUndo = nil
+        visibleAction = nil
         shownFrame = nil
         if let panel { NoticePanelMotion.dismiss(panel) }
     }
 
     /// Runs the visible toast's Undo, if there is one.
     func performUndo() {
-        guard let undo = visibleUndo else { return }
-        undo.handler()
+        if visibleUndo != nil { performAction() }
+    }
+
+    /// Runs the button once: the toast still takes clicks while it fades out.
+    func performAction() {
+        guard let action = visibleAction else { return }
+        visibleAction = nil
+        action.handler()
         dismiss()
     }
 

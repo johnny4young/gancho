@@ -13,11 +13,11 @@ extension StoreSnapshotMerge {
         archiveVersion: Int,
         into store: GRDBClipboardStore,
         policy: RetentionPolicy,
-        now: Date
+        now: Date,
+        carryingAllCuration: Bool = false
     ) async throws -> InspectionResult {
-        // swiftlint:enable function_parameter_count
         try await store.writer.read { db in
-            var simulation = Simulation()
+            var simulation = Simulation(carryingAllCuration: carryingAllCuration)
             for row in clips {
                 try Task.checkCancellation()
                 try simulation.add(row, in: db)
@@ -43,6 +43,34 @@ extension StoreSnapshotMerge {
         }
     }
 
+    /// Merge options that keep, as `protection` asks, the clips a purge would delete.
+    static func options(
+        for protection: GanchoArchive.RestoreProtection,
+        clips: [ClipRow],
+        boards: [BoardArchiveRow],
+        memberships: [BoardMembershipRow],
+        into store: GRDBClipboardStore,
+        policy: RetentionPolicy,
+        now: Date,
+        carryingAllCuration: Bool = false
+    ) async throws -> Options {
+        // swiftlint:enable function_parameter_count
+        if protection == .none { return Options(carriesAllCuration: carryingAllCuration) }
+        let atRisk = try await inspect(
+            clips: clips, boards: boards, memberships: memberships,
+            archiveVersion: GanchoArchive.currentVersion, into: store, policy: policy, now: now,
+            carryingAllCuration: carryingAllCuration
+        ).protectableAtRiskClipIDs
+        if case .putAtRiskInBoard(let name) = protection {
+            return Options(
+                protectionBoardName: name, atRiskClipIDs: atRisk,
+                carriesAllCuration: carryingAllCuration)
+        }
+        return Options(
+            pinAtRiskClipIDs: atRisk, atRiskClipIDs: atRisk,
+            carriesAllCuration: carryingAllCuration)
+    }
+
     private struct CopyKey: Hashable {
         let contentHash: String
         let sourceDeviceName: String?
@@ -55,7 +83,7 @@ extension StoreSnapshotMerge {
 
     /// A clip as the store would hold it after the merge.
     private struct SimulatedClip {
-        let row: ClipRow
+        var row: ClipRow
         let isNew: Bool
         var isPinned: Bool
         var isInBoard = false
@@ -63,6 +91,7 @@ extension StoreSnapshotMerge {
     }
 
     private struct Simulation {
+        private let carryingAllCuration: Bool
         private(set) var clips: [SimulatedClip] = []
         private(set) var duplicateCount = 0
         private var newByID: [String: Int] = [:]
@@ -74,25 +103,34 @@ extension StoreSnapshotMerge {
         private var curated: [String: Int] = [:]
         private var kept: [String: Int] = [:]
 
+        init(carryingAllCuration: Bool) {
+            self.carryingAllCuration = carryingAllCuration
+        }
+
         mutating func add(_ row: ClipRow, in db: Database) throws {
             let id = canonicalID(row.id)
             let index: Int
             var appliesCuration = true
+            var isSameText = true
             if let matched = newDuplicate(of: row, id: id) {
                 duplicateCount += 1
                 index = matched
             } else if let local = try findExistingDuplicate(for: row, in: db) {
                 duplicateCount += 1
                 index = try existing[local.id] ?? addExisting(local, in: db)
-                appliesCuration = isNewer(row, than: local)
+                appliesCuration = takesCuration(
+                    of: row, local: local, carryingAll: carryingAllCuration)
+                isSameText = !carryingAllCuration || hasText(of: row, in: local)
             } else {
                 index = addNew(row, id: id)
             }
+            clips[index].row = addingEdits(
+                of: row, to: clips[index].row, isInserted: clips[index].isNew)
             clips[index].archivedIDs += [row.id, id]
             if appliesCuration {
                 if row.isPinned { clips[index].isPinned = true }
                 curated[id] = index
-            } else {
+            } else if isSameText {
                 kept[id] = index
             }
         }
@@ -166,6 +204,10 @@ extension StoreSnapshotMerge {
                 isSensitive: clip.row.isSensitive,
                 isInBoard: clip.isInBoard,
                 now: now)
+            if clip.row.isSensitive, reason != nil {
+                risk.bySensitive += 1
+                continue
+            }
             switch reason {
             case .window:
                 risk.byWindow += 1
@@ -199,9 +241,14 @@ extension StoreSnapshotMerge {
                     SELECT COUNT(*) FROM clip
                     WHERE isArchived = 0 AND isPinned = 0 AND isSnippet = 0 AND isSensitive = 0
                       AND id NOT IN (SELECT clipID FROM clip_board)
-                    """) ?? 0
+                      AND \(BareJWTLifetime.isNotRunningSQL)
+                    """,
+                arguments: [now]) ?? 0
         let added = clips.count {
             $0.isNew && !$0.isPinned && !$0.isInBoard && !$0.row.isSnippet && !$0.row.isSensitive
+                && !BareJWTLifetime.isRunning(
+                    kind: ClipContentKind(rawValue: $0.row.kind), isSensitive: $0.row.isSensitive,
+                    expiresAt: $0.row.expiresAt, now: now)
         }
         return local + added <= FreeTierLimits.historyItems
     }

@@ -25,7 +25,7 @@ extension DesignV4SnapshotUITests {
             "-KeyboardShortcuts_paste-from-stack", "none",
             "-KeyboardShortcuts_toggle-private-mode", "none",
             "-ui-test-defaults-suite", "com.johnny4young.gancho.uitests.\(UUID().uuidString)",
-            "-telemetry-consent", "notAsked", "-AppleLanguages", "(en)",
+            "-AppleLanguages", "(en)",
             "-appearance", appearance, "-ui-test-snapshot-dir", renders.path
         ]
         app.launch()

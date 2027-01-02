@@ -21,7 +21,7 @@ flowchart LR
     E --> I[Export\nuser-initiated file]
     E -->|curated, opt-in| S[Local Spotlight index]
     E -->|explicit scoped grant| M[Local MCP client]
-    E -.->|CONTENT NEVER| T[Optional telemetry / crash logs /\nsupport bundles]
+    E -.->|CONTENT NEVER| T[Crash logs /\nsupport bundles]
 ```
 
 Primary storage and delivery locations are the pasteboard, the encrypted local
@@ -38,8 +38,21 @@ menu-bar dot and a HUD with Revoke, which stops the client's next call.
 
 Protected outbound surfaces use the same intrinsic-kind rule as passive
 presentation: flagged clips and JWT, credit-card and secret kinds remain
-protected even when their `isSensitive` flag is false. Drag-out, the keyboard,
-and iOS sharing do not provide a reveal step, so they exclude that content.
+protected even when their `isSensitive` flag is false. iCloud sync, drag-out,
+the keyboard, and iOS sharing all exclude that content; previously uploaded
+masked-kind records are retracted via tombstone on migration or inbound apply.
+Freshly captured bare JWTs receive a 30-minute default local expiry while
+keeping `isSensitive = false` so local Decode JWT stays usable until expiry.
+Copying one again renews it. A pin, a board or a snippet keeps it past that date,
+and the 30 minutes restart when the last of those is removed. Until they pass, no
+history limit removes or hides the token, so one let go after its history limit
+stays up to 30 minutes longer than that limit allows. The upgrade gives the same
+lifetime to bare JWTs already in history that nothing keeps.
+Protected clips have no iCloud record, so deleting one is per device: a copy that
+synced to another device before this rule stays there until it is deleted or
+expires on that device.
+The kind is set at capture or import: a token typed into an existing text clip,
+or saved directly as a snippet, is not reclassified and syncs like other text.
 Lazy payload reads recheck metadata, revision, expiry and cancellation before
 delivery; the keyboard also filters before its result limit. iOS sharing loads
 the full permitted content, not a cached text preview. Private Mode hides the
@@ -56,12 +69,10 @@ extension uses the inbox rather than opening the store; it seals captures with t
 same content key (`StoreContentKey` → `SealedEnvelope`) and the app unseals it
 on the next drain. Without that key the extension refuses to deposit rather
 than writing plaintext. Everything else —
-ignore events, purge logs, private activity totals, activation metrics, and explicitly enabled telemetry
-— is counters and timestamps by construction (the types carry no content
-field). Telemetry is disabled until the user consents and stops immediately
-when consent is withdrawn.
+ignore events, purge logs, and private activity totals — is counters and
+timestamps by construction (the types carry no content field).
 
-The private activity receipt is independent of optional diagnostics. Its
+The private activity receipt's
 `clip_app_stats` rows contain a validated, bounded bundle identifier, a UTC day,
 and integer capture/reuse/skip/protection/expiry counters only. Rows remain on
 that device, are pruned beyond a rolling 13 months, never sync or export, and
@@ -83,6 +94,16 @@ Center on iOS. Turning it off stops the engine and keeps both the local history
 and what is already in iCloud. A device that was syncing before the question
 existed keeps syncing and is asked whether to continue. The answer is stored per
 device: it does not sync and is not part of a settings export.
+
+On macOS, fresh installs default to a 30-day global retention window (existing
+installs keep their 1-year window or saved choice). iOS keeps the 1-year default
+because it has no history-limit setting. If a fresh Mac still has that untouched
+30-day default when iCloud sync is enabled, a backup or archived history is
+restored, or clips are imported from another clipboard manager, the app promotes
+its retention window to 1 year first so the first purge pass does not prune or
+tombstone older history. Importing a settings file that carries the untouched
+default keeps this device's own window. A window the user selected is not
+promoted.
 
 ## Sync record: encrypted vs plain, field by field
 
@@ -108,38 +129,31 @@ would mean introducing a NEW field and migrating writers, never converting.
 | `createdAt` / `updatedAt` / `lastUsedAt` / `expiresAt` | plain | Ordering and last-writer-wins conflict resolution. |
 | `sourceAppBundleID` | plain | Provenance: which app the copy came from. A bounded identifier, not content. |
 | `isPinned` | plain | Structural flag. |
-| `isSensitive` | plain | Structural flag gating masking/expiry on the receiving device. Reveals *that* something sensitive was copied at a timestamp, never what — accepted so receivers can enforce masking before decryption. |
+| `isSensitive` | plain | Structural flag gating masking/expiry on the receiving device. Neither flagged sensitive clips nor masked-preview kinds (`.secret`, `.creditCard`, `.jwt`) upload; any legacy record arriving from an older client is rejected and retracted via tombstone. |
 | `tags` | plain | Today carries only `lang:<id>` snippet-language tokens — a bounded vocabulary, not content. Free-form user tags WOULD be content; placement must be revisited before any user-facing tagging ships. |
 | `boardIDs` | plain | Structural membership (UUIDs). Board *names* and emoji sync encrypted on the `Board` record. |
 | `contentTypeIdentifier` | plain | UTI from a bounded vocabulary; needed to decode the asset. |
 
-## Optional diagnostics lifecycle and deletion
+## No analytics
 
-- Before consent, Gancho keeps only a local activation receipt: the first date
-  for each closed milestone and the start date used to derive a coarse
-  time-to-value bucket. It contains no clip, query, title, source application,
-  path, identifier, or hash. The telemetry SDK is not constructed and no event
-  is queued or sent.
-- Opting in sends one aggregate activation snapshot, not a replay of individual
-  pre-consent actions. Later events are closed enum values and coarse buckets.
-  The transport uses only its app-scoped anonymous identifier; Gancho adds no
-  account, email, advertising identifier, or cross-app identity.
-- Optional diagnostics' per-event counters live in memory and reset on quit.
-  Turning diagnostics off clears them, deletes the local activation receipt,
-  detaches the sender, and terminates the SDK synchronously. Re-enabling starts
-  a new local activation window; disabled-period actions are not backfilled.
-- Events already delivered to the diagnostics provider cannot be recalled by
-  the client. Server-side retention and deletion are administered in Gancho's
-  provider workspace and published privacy policy; this source repository does
-  not claim a duration it cannot enforce. Removing Gancho or its preferences
-  deletes the remaining local consent and activation data.
+Gancho links no analytics SDK and records no usage events. Versions up to
+v0.15.0 included the TelemetryDeck SDK for content-free diagnostics: on by
+default through v0.5.0, off until explicit consent from v0.6.0.
+
+At launch, `LegacyAnalyticsCleanup` deletes what those versions left on the
+device: the saved choice, the first-use dates, the paywall, purchase and developer-action
+counters, the SDK's own defaults suite, and any unsent Gancho signals in its cache
+file. Outside a sandbox other apps share that file, so it is cleaned once and left
+alone when it changes meanwhile. Events
+already delivered to the provider cannot be recalled by the app.
 
 ## Threat table
 
 | Threat | Mitigation | Verified by |
 | --- | --- | --- |
 | Password-manager copies entering history | `org.nspasteboard` veto BEFORE any read + preloaded bundle denylist | unit tests (manager type shapes), opt-in real-pasteboard test |
-| Secrets copied by accident | on-device detector → masked stored preview + 10-min expiry | 28-pattern suite |
+| Secrets copied by accident | on-device detector → masked stored preview + 10-min expiry (never syncs); on macOS, externally copied unflagged masked items (detected secrets, card numbers, and bare JWTs) are also cleared from `NSPasteboard.general` after 60 s if the pasteboard `changeCount` has not advanced (on by default, configurable in Settings › Privacy; turning off the setting cancels the pending clear, and so does marking a detected secret as not a secret, an action that bare JWTs, and card numbers while secret detection is off, do not offer; quitting Gancho does not wipe another app's copy) | 28-pattern suite, `SyncLocalSecretsTests`, `ExternalSecretAutoClearTests`, `ExternalSecretAutoClearPolicyTests` |
+| Bare JWTs copied for inspection | classifier masks preview + 30-min default expiry while keeping Decode JWT usable; a clip classified as a JWT never syncs to iCloud, and exports leave it out by default; on macOS, the same 60 s pasteboard auto-clear applies while the setting is enabled | `ClipItemFactoryTests`, `SyncLocalSecretsTests`, `RecopyPolicyTests`, `OutboundPrivacyTests`, `ExternalSecretAutoClearPolicyTests` |
 | Screen sharing exposing the panel | private mode + share auto-pause (no `NSWindow.sharingType` — breaks DisplayPort, Maccy #1136) | unit tests on the pause path |
 | The copy-time action HUD showing a copy on screen | off by default; never in Private Mode, while the screen is shared, or for a sensitive or masked clip; a one-time code is always shown masked; it shows only a color's value or a link's host | `CopyActionPolicyTests`, `CopyActionsUITests` |
 | The notch shelf reading a drag the user didn't drop | hover decides from the drag's type list only; content is read once, at the drop, and re-checked against the capture veto; no global event monitor; refused in Private Mode, while the screen is shared or with a denylisted app in front, re-checked before every save or copy; secrets never filed on a board, recognized secrets never copied | `NotchShelfTests`, `NotchShelfUITests` |
@@ -148,10 +162,9 @@ would mean introducing a NEW field and migrating writers, never converting.
 | Sync conflicts duplicating or resurrecting clips | hash+device dedupe key, last-writer-wins, tombstones | store tests; on-device verification checklist for the live path |
 | External AI seeing clips | tier 0/1 are fully on-device; tier 2 (PCC/external) is per-action opt-in, off by default | architecture boundary (`ClipAnnotating`) |
 | Exports grabbed by other software | exports are explicit user actions to user-chosen paths; no auto-export | settings/export code path |
-| Lost/stolen device | content sits in the OS user account protected by FileVault/iOS data protection; sensitive items expire on their own. macOS purges every five minutes on a timer. iOS purges on leaving the app and again through an opportunistic background refresh, so a phone that is never opened again narrows to those windows rather than expiring on a schedule iOS does not offer — the background refresh is granted at the OS's discretion, not on request. Between purges, list, search, count, content and MCP reads already hide rows retention would purge | retention engine and expired-visibility tests |
+| Lost/stolen device | content sits in the OS user account protected by FileVault/iOS data protection and SQLCipher 4 + sealed blobs; store directories enforce `0700` and database (`gancho.sqlite`, `-wal`, `-shm`), blob, thumbnail, and sync-state files enforce `0600` (tightened on open for prior installs). Writable SQLite connections enable `PRAGMA secure_delete = ON`, so the bytes of a deleted clip are overwritten instead of lingering in freelist pages. Its words leave the FTS5 search index later: deleting or editing a clip only marks them, and the app then merges the index in short transactions. That takes a second or two for most histories and longer as the index grows (about 20 s for a 138 MB index on a busy Mac). Until it finishes, the words of the deleted text can still be read from the index with the database key, although search no longer returns the clip. The pending work is recorded with the change itself: if the app closes midway, or an extension or the CLI made the change, the words stay until the app next runs, which continues the merge where it stopped. On iOS the merge runs only while the app is active or in a background purge, which waits up to 20 s for it. The first launch after an upgrade also clears what earlier versions left in the index. In both cases the main file keeps the old bytes until a checkpoint copies the scrubbed pages into it. The app runs that checkpoint when the merge ends, and the work stays recorded as pending until it has copied everything: if a reader holds it back, or iOS suspends the store before or during it, the words stay in the main file until the app next runs the scrub or another checkpoint gets there first. Older `-wal` frames can still hold them until the WAL is truncated or its frames are reused; no automatic `VACUUM` runs at launch, so freelist pages of plaintext stores from earlier versions are reclaimed over time. Sensitive items expire on their own. macOS purges every five minutes on a timer. iOS purges on leaving the app and again through an opportunistic background refresh, so a phone that is never opened again narrows to those windows rather than expiring on a schedule iOS does not offer — the background refresh is granted at the OS's discretion, not on request. Between purges, list, search, count, content and MCP reads already hide rows retention would purge | retention engine, expired-visibility, `StorageHygieneTests`, and `ClipIndexScrubTests` |
 | Support bundles leaking content | support/diagnostics may include settings snapshot + counters ONLY (snapshot is content-free by schema); the in-app error log (`DiagnosticLog`, the Privacy Center "Recent issues" + "Copy for support") stores a category, a fixed operational message, and a timestamp only — never clip text, capped in memory, never persisted or uploaded | `SettingsSnapshotTests.contentFree`, `DiagnosticLogTests` |
 | Private activity receipt grows or becomes a shadow history | `clip_app_stats` accepts bounded bundle IDs plus UTC days and integer counters only; atomic upserts prune beyond 13 months; Privacy Center exposes an independent clear action; the table never syncs or exports | `PrivateActivityReceiptTests` schema, retention, concurrency, and clear coverage |
-| Consent withdrawal leaves analytics running | sender detaches under lock, SDK termination runs synchronously, session counters and local activation receipts are erased; a concurrently constructed sender is terminated instead of attached | `TelemetryTests.forwards`, disabled-state and activation-receipt tests |
 | Direct-download license activation leaking the user's real Mac name | `/activate` sends only the license key and a random anonymous label (`"Gancho Mac · XXXX"` using 4 unambiguous characters) stored alongside the Keychain record; `/validate` and `/deactivate` send only the license key and `instance_id`; `Host.current().localizedName` is never sent for new activations (pre-existing instances keep their earlier portal label until deactivated and reactivated) | `LicensePurchaseHandlerTests`, host-name source sweep |
 
 ## Release checklist (blocks the release if any item fails)
@@ -160,8 +173,8 @@ would mean introducing a NEW field and migrating writers, never converting.
    gate, and masking suites.
 2. Grep release diff for new `print(`/`Logger`/`os_log` in engine modules —
    the sweep enforces this automatically.
-3. Any NEW telemetry event ships counters/buckets only, remains behind explicit
-   consent, and has its schema reviewed against this document.
+3. No analytics SDK, module, or usage event was added. `PrivacyManifestTests`
+   checks only the dependency files and privacy manifests.
 4. PrivacyInfo.xcprivacy matches reality before App Store submission.
 5. Complete the manual VoiceOver + 1Password smoke in
    `docs/ACCESSIBILITY.md` and attach the evidence to the release record.

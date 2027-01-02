@@ -14,7 +14,12 @@ final class PasteStackRunStripController {
 
     /// Shows the strip during a run with the panel closed; hides it otherwise.
     func update(model: AppModel) {
-        guard model.pasteStack.isRunActive, !model.panel.isVisible else {
+        guard model.pasteStack.isRunActive else {
+            // The strip draws the live stack: fading would show it emptied.
+            panel?.orderOut(nil)
+            return
+        }
+        guard !model.panel.isVisible else {
             if let panel { NoticePanelMotion.dismiss(panel) }
             return
         }

@@ -39,7 +39,6 @@ struct PanelBoardPicker: View {
 
     var body: some View {
         PanelModalLayer(backdrop: .dim, onDismiss: onClose) { card }
-            .onAppear { pointer = PointerRest(at: NSEvent.mouseLocation) }
             .task(id: items.map(\.id)) { await refreshMembership(resetting: true) }
     }
 
@@ -78,7 +77,10 @@ struct PanelBoardPicker: View {
                     }
                     return .handled
                 }
-                .onChange(of: filter) { _, _ in selection = 0 }
+                .onChange(of: filter, initial: true) { _, _ in
+                    pointer = PointerRest(at: NSEvent.mouseLocation)
+                    selection = 0
+                }
                 .onChange(of: rowCount) { _, count in
                     selection = count == 0 ? 0 : min(selection, count - 1)
                 }
@@ -185,6 +187,7 @@ struct PanelBoardPicker: View {
 
     private func move(_ delta: Int) -> KeyPress.Result {
         guard rowCount > 0 else { return .handled }
+        pointer = PointerRest(at: NSEvent.mouseLocation)
         selection = max(0, min(rowCount - 1, selection + delta))
         return .handled
     }

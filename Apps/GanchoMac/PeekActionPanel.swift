@@ -10,6 +10,7 @@ struct PeekActionPanel: View {
     let groups: [TransformGroup]
     let title: (TransformRow) -> String
     let groupTitle: (TransformGroup) -> Text
+    var groupCount: (TransformGroup) -> Int? = { _ in nil }
     let symbol: (TransformRow) -> String
     /// The key that runs the row outside this panel, when it has one.
     let key: (TransformRow) -> String?
@@ -39,13 +40,13 @@ struct PeekActionPanel: View {
             Divider()
             footer
         }
-        .frame(maxWidth: 336, maxHeight: .infinity)
+        .frame(maxWidth: 344, maxHeight: .infinity)
         .ganchoOverlayCard()
         // Return runs the highlight, so it starts on a row that can run.
         .onChange(of: query, initial: true) { _, _ in
+            pointer = PointerRest(at: NSEvent.mouseLocation)
             highlighted = rows.firstIndex(where: isEnabled) ?? 0
         }
-        .onAppear { pointer = PointerRest(at: NSEvent.mouseLocation) }
         // A field inserted this frame drops an immediate focus request.
         .task {
             await Task.yield()
@@ -60,6 +61,7 @@ struct PeekActionPanel: View {
     private func filter(_ rows: [TransformRow]) -> some View {
         HStack(spacing: GanchoTokens.Spacing.xs) {
             Image(systemName: "magnifyingglass")
+                .panelFont(size: 13, .regular)
                 .foregroundStyle(GanchoTokens.Palette.ink3)
                 .accessibilityHidden(true)
             TextField("Filter actions", text: $query)
@@ -67,8 +69,8 @@ struct PeekActionPanel: View {
                 .ganchoCaret()
                 .focused($filterFocused)
                 .accessibilityIdentifier("transform-filter")
-                .onKeyPress(.downArrow) { move(1, in: rows) }
-                .onKeyPress(.upArrow) { move(-1, in: rows) }
+                .onKeyPress(.downArrow, phases: [.down, .repeat]) { _ in move(1, in: rows) }
+                .onKeyPress(.upArrow, phases: [.down, .repeat]) { _ in move(-1, in: rows) }
                 .onKeyPress(.return) {
                     guard rows.indices.contains(highlighted), isEnabled(rows[highlighted])
                     else { return .handled }
@@ -83,11 +85,19 @@ struct PeekActionPanel: View {
                     }
                     return .handled
                 }
-            KeyCap("esc").accessibilityHidden(true)
+            if !query.isEmpty {
+                IconActionButton(
+                    "Clear search", systemImage: "xmark.circle.fill",
+                    identifier: "transform-filter-clear"
+                ) {
+                    query = ""
+                }
+                .foregroundStyle(.secondary)
+            }
         }
-        .panelFont(.callout)
+        .panelFont(.callout, .regular)
         .padding(.horizontal, GanchoTokens.Spacing.sm)
-        .padding(.vertical, 7)
+        .padding(.vertical, 9)
     }
 
     private var footer: some View {
@@ -96,10 +106,11 @@ struct PeekActionPanel: View {
             Spacer(minLength: 0)
             Text(verbatim: footnote).lineLimit(1)
         }
-        .panelFont(size: 11)
+        .panelFont(size: 11, .regular)
         .foregroundStyle(GanchoTokens.Palette.ink3)
         .padding(.horizontal, GanchoTokens.Spacing.sm)
-        .padding(.vertical, 5)
+        .padding(.vertical, 7)
+        .background(GanchoTokens.Palette.controlFill.opacity(0.55))
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("action-panel-footer")
     }
@@ -109,14 +120,37 @@ struct PeekActionPanel: View {
         return ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    ForEach(filtered) { group in
-                        groupTitle(groups.first { $0.kind == group.kind } ?? group)
-                            .peekCaps()
-                            .accessibilityAddTraits(.isHeader)
-                            .padding(.horizontal, GanchoTokens.Spacing.xs)
-                            .padding(.top, 5)
-                            .padding(.bottom, 2)
+                    ForEach(Array(filtered.enumerated()), id: \.element.id) { groupIndex, group in
+                        if groupIndex > 0 {
+                            Divider()
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 5)
+                                .tracksPointerRest($pointer)
+                        }
+                        let fullGroup = groups.first { $0.kind == group.kind } ?? group
+                        HStack(spacing: 6) {
+                            groupTitle(fullGroup)
+                                .peekCaps()
+                                .accessibilityAddTraits(.isHeader)
+                            Spacer(minLength: 0)
+                            if let count = groupCount(fullGroup) {
+                                Text(verbatim: "\(count)")
+                                    .panelFont(size: 11, design: .monospaced)
+                                    .foregroundStyle(GanchoTokens.Palette.ink3)
+                            }
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.top, groupIndex == 0 ? 6 : 2)
+                        .padding(.bottom, 4)
+                        .tracksPointerRest($pointer)
+
                         ForEach(group.rows) { row in
+                            if group.kind == .clip, row == .verb(.delete), group.rows.count > 1 {
+                                Divider()
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 4)
+                                    .tracksPointerRest($pointer)
+                            }
                             rowButton(row, isHighlighted: row == current)
                                 .id(row.id)
                                 .pointerHighlights($pointer) {
@@ -128,13 +162,13 @@ struct PeekActionPanel: View {
                     }
                     if rows.isEmpty {
                         Text("No matching actions")
-                            .panelFont(.callout)
+                            .panelFont(.callout, .regular)
                             .foregroundStyle(.secondary)
                             .padding(GanchoTokens.Spacing.sm)
                     }
                 }
-                .padding(.horizontal, GanchoTokens.Spacing.xxs)
-                .padding(.vertical, 2)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 4)
             }
             .onChange(of: highlighted) { _, index in
                 guard rows.indices.contains(index) else { return }
@@ -151,12 +185,13 @@ struct PeekActionPanel: View {
         return Button {
             onSelect(row)
         } label: {
-            HStack(spacing: GanchoTokens.Spacing.xs) {
+            HStack(spacing: 10) {
                 Image(systemName: symbol(row))
+                    .panelFont(size: 13, .regular)
                     .frame(width: 16)
                     .foregroundStyle(isDelete ? ink : GanchoTokens.Palette.ink2)
                 Text(verbatim: title(row))
-                    .fontWeight(.medium)
+                    .panelFont(.callout, .regular)
                     .foregroundStyle(ink)
                     .lineLimit(1)
                 Spacer(minLength: 0)
@@ -166,9 +201,8 @@ struct PeekActionPanel: View {
                 }
                 if showsReturn { ReturnKeyCap() }
             }
-            .panelFont(.callout)
-            .padding(.horizontal, GanchoTokens.Spacing.xs)
-            .padding(.vertical, GanchoTokens.Spacing.xxs)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
             .background(
                 isHighlighted
                     ? AnyShapeStyle(GanchoTokens.Palette.selectionWash) : AnyShapeStyle(.clear),
@@ -185,6 +219,7 @@ struct PeekActionPanel: View {
     }
 
     private func move(_ delta: Int, in rows: [TransformRow]) -> KeyPress.Result {
+        pointer = PointerRest(at: NSEvent.mouseLocation)
         highlighted = TransformCatalog.movedHighlight(
             highlighted, by: delta, count: rows.count
         ) { isEnabled(rows[$0]) }

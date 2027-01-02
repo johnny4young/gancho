@@ -90,10 +90,10 @@ import Testing
             let stale = writer.write(.text("first"), asPlainText: false, concealed: true)
             let current = writer.write(.text("second"), asPlainText: false)
 
-            writer.clear(ifUnchangedSince: stale)
+            #expect(!writer.clear(ifUnchangedSince: stale))
             #expect(pasteboard.string(forType: .string) == "second")
 
-            writer.clear(ifUnchangedSince: current)
+            #expect(writer.clear(ifUnchangedSince: current))
             #expect(prepared.all.last == .currentHostOnly)
             #expect(
                 types == [SensitivePasteboardTypes.selfWrite, SensitivePasteboardTypes.transient])

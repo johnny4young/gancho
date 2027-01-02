@@ -8,7 +8,7 @@
 	<array/>
 	<!-- The keyboard collects nothing and sends nothing. With Full Access it
 	     only reads the shared local store to list clips and writes the
-	     pasteboard back on an explicit save. No telemetry SDK is linked. -->
+	     pasteboard back on an explicit save. No analytics SDK is linked. -->
 	<key>NSPrivacyCollectedDataTypes</key>
 	<array/>
 	<key>NSPrivacyAccessedAPITypes</key>

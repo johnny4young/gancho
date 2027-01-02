@@ -2,7 +2,7 @@ import SwiftUI
 
 /// Search field with the panel's type-to-search contract: focused state is
 /// owned by the caller; every keystroke updates the binding immediately.
-public struct SearchField<Leading: View, Trailing: View>: View {
+public struct SearchField<Leading: View, Trailing: View, Focus: Hashable>: View {
     /// `.card` sits on its own glass surface (a standalone control); `.bare`
     /// is the panel header — larger type, no surface of its own, because a
     /// glass control inside a glass panel reads as nested material.
@@ -25,10 +25,15 @@ public struct SearchField<Leading: View, Trailing: View>: View {
     let leading: Leading
     /// Sits after the clear button: a mode control.
     let trailing: Trailing
+    /// Bound to the text, not the whole field: with Keyboard navigation on, the
+    /// field's first focusable control is a filter chip.
+    let focus: FocusState<Focus>.Binding
+    let focusValue: Focus
 
     public init(
         _ promptKey: LocalizedStringKey, text: Binding<String>, style: Style = .card,
         glyph: Glyph = .magnifier, hidesPreviews: Bool = false,
+        focus: FocusState<Focus>.Binding, equals focusValue: Focus,
         @ViewBuilder leading: () -> Leading, @ViewBuilder trailing: () -> Trailing
     ) {
         self.promptKey = promptKey
@@ -36,6 +41,8 @@ public struct SearchField<Leading: View, Trailing: View>: View {
         self.hidesPreviews = hidesPreviews
         self._text = text
         self.style = style
+        self.focus = focus
+        self.focusValue = focusValue
         self.leading = leading()
         self.trailing = trailing()
     }
@@ -66,6 +73,7 @@ public struct SearchField<Leading: View, Trailing: View>: View {
             leading
             TextField(promptKey, text: $text)
                 .textFieldStyle(.plain)
+                .focused(focus, equals: focusValue)
                 .ganchoCaret()
                 .autocorrectionDisabled()
                 #if os(macOS)
@@ -82,12 +90,18 @@ public struct SearchField<Leading: View, Trailing: View>: View {
                 IconActionButton(
                     "Clear search", systemImage: "xmark.circle.fill", identifier: "search-clear"
                 ) {
-                    text = ""
+                    clear()
                 }
                 .foregroundStyle(.secondary)
             }
             trailing
         }
+    }
+
+    /// The button leaves with the text, so focus goes back where typing works.
+    private func clear() {
+        text = ""
+        focus.wrappedValue = focusValue
     }
 }
 
@@ -118,13 +132,14 @@ extension View {
     }
 }
 
-extension SearchField where Leading == EmptyView, Trailing == EmptyView {
+extension SearchField where Leading == EmptyView, Trailing == EmptyView, Focus == Bool {
     public init(
         _ promptKey: LocalizedStringKey, text: Binding<String>, style: Style = .card,
         glyph: Glyph = .magnifier, hidesPreviews: Bool = false
     ) {
         self.init(
             promptKey, text: text, style: style, glyph: glyph, hidesPreviews: hidesPreviews,
-            leading: { EmptyView() }, trailing: { EmptyView() })
+            focus: FocusState<Bool>().projectedValue, equals: true, leading: { EmptyView() },
+            trailing: { EmptyView() })
     }
 }

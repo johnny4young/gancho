@@ -1,8 +1,8 @@
 import CoreGraphics
 
-/// Tells a pointer that moved from a row that scrolled under it. A list driven
-/// by the keyboard scrolls rows under a resting pointer, and only a real move
-/// may take the highlight from the keyboard.
+/// Tells a pointer that moved from a row that scrolled under it. Scrolling
+/// reports a hover for every row that passes under a resting pointer, and only
+/// a real move may take the highlight from the keyboard.
 public struct PointerRest: Sendable, Equatable {
     private var location: CGPoint
 

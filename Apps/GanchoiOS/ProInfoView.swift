@@ -2,7 +2,6 @@ import ClipboardCore
 import GanchoAI
 import GanchoDesign
 import GanchoKit
-import GanchoTelemetry
 import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
@@ -26,6 +25,7 @@ struct ProInfoView: View {
                     Image(
                         systemName: model.tier == .pro ? "checkmark.seal.fill" : "seal"
                     )
+                    .contentTransition(.symbolEffect(.replace))
                     .foregroundStyle(
                         model.tier == .pro
                             ? AnyShapeStyle(GanchoTokens.Palette.ink2)

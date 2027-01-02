@@ -88,6 +88,17 @@ final class MarketingScreensUITests: XCTestCase {
     }
 
     @MainActor
+    func testReleaseHeroV016Dark() throws {
+        try Self.skipUnlessEnabled()
+        let app = launchShowcase(["-appearance", "dark", "-show-sync-opt-in"])
+        defer { app.terminate() }
+        XCTAssertTrue(
+            app.descendants(matching: .any)["sync-opt-in-prompt"].firstMatch.appears(within: 5))
+        RunLoop.current.run(until: Date().addingTimeInterval(1.0))
+        try keepRender(of: "history-panel", in: app, named: "v0.16.0-release")
+    }
+
+    @MainActor
     func testPanelLinkPeekLight() throws {
         try Self.skipUnlessEnabled()
         let app = launchShowcase(["-appearance", "light"])

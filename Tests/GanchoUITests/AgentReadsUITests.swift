@@ -17,7 +17,7 @@ final class AgentReadsUITests: XCTestCase {
                 "-force-free-tier", "-isolate-ui-test-system-clipboard",
                 "-suppress-storage-notice-for-ui-test", "-ui-test-paste-sink", "copy-only",
                 "-place-panel-for-ui-test", "-opaque-panel-for-ui-test", "-AppleLanguages", "(en)",
-                "-telemetry-consent", "disabled", "-ui-test-defaults-suite",
+                "-ui-test-defaults-suite",
                 "com.johnny4young.gancho.uitests.agent-reads.\(UUID().uuidString)"
             ]
         app.launch()

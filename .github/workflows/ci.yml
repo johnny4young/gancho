@@ -36,6 +36,9 @@ jobs:
       run_macos: ${{ steps.diff.outputs.run_macos }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          sparse-checkout: scripts/classify-ci-changes.py
+          sparse-checkout-cone-mode: false
 
       - id: diff
         env:
@@ -175,7 +178,7 @@ jobs:
     if: needs.changes.outputs.run_macos == 'true'
     # Builds for a macOS 15.0 / iOS 26 deployment target with the pinned Xcode 26
     # toolchain on macOS 26.
-    runs-on: macos-26
+    runs-on: ${{ vars.USE_LOCAL_MACOS_RUNNER == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'tart-macos-26' || 'macos-26' }}
     # Bounded so a hung xcodebuild or a stalled toolchain cannot hold one of
     # the account's five shared macOS runners for the 6-hour default.
     timeout-minutes: 40
@@ -196,6 +199,7 @@ jobs:
           } | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Cache SwiftPM
+        if: runner.environment == 'github-hosted'
         uses: actions/cache@v6
         with:
           path: |
@@ -210,6 +214,10 @@ jobs:
         run: python3 scripts/check-cli-signature.py --self-test
 
       - name: Unit tests (Swift Testing, coverage on)
+        # Unbounded by default: every test starts at once and its time limit runs
+        # while it waits for a core.
+        env:
+          SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH: "6"
         run: |
           mkdir -p build
           set -o pipefail
@@ -308,7 +316,7 @@ jobs:
     # Heavy app builds and UI regressions run locally and via manual dispatch.
     if: github.event_name == 'workflow_dispatch' && needs.test.result == 'success'
     # SDK-26 APIs need the Xcode 26 runner image. Pin it explicitly.
-    runs-on: macos-26
+    runs-on: ${{ vars.USE_LOCAL_MACOS_RUNNER == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'tart-macos-26' || 'macos-26' }}
     timeout-minutes: 60
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
@@ -439,12 +447,12 @@ jobs:
           retention-days: 14
 
   # About 14 minutes of simulator boot, a cold build and a warm-up for one
-  # check, while the iOS app is not distributed yet: it runs weekly and by hand,
-  # not on every merge. The Wednesday UI suite runs the whole iOS target too.
+  # check, while the iOS app is not distributed yet: it runs by hand, not on
+  # every merge. The manual UI suite runs the whole iOS target too.
   ios-ui:
     name: iOS suggestion accessibility and toolbar
     if: github.event_name == 'workflow_dispatch'
-    runs-on: macos-26
+    runs-on: ${{ vars.USE_LOCAL_MACOS_RUNNER == 'true' && 'tart-macos-26' || 'macos-26' }}
     timeout-minutes: 30
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
@@ -553,7 +561,7 @@ jobs:
           retention-days: 14
 
   # Forward-compat canary: build against the NEXT Xcode/SDK when the runner
-  # image carries a beta. Never blocking, never on PRs (weekly + manual only)
+  # image carries a beta. Never blocking, never on PRs (manual only)
   # — betas live exclusively on cloud runners, by repo policy.
   sdk-next-canary:
     name: Xcode beta canary (non-blocking)
@@ -582,13 +590,13 @@ jobs:
         run: |
           ./scripts/fetch-sparkle.sh
           xcodegen generate
-          swift test --disable-automatic-resolution --package-path Packages/GanchoKit
+          swift test --disable-automatic-resolution --disable-index-store --package-path Packages/GanchoKit
           xcodebuild -disableAutomaticPackageResolution \
             -project Gancho.xcodeproj -scheme Gancho -configuration Debug \
-            CODE_SIGNING_ALLOWED=NO build
+            COMPILER_INDEX_STORE_ENABLE=NO CODE_SIGNING_ALLOWED=NO build
           # iOS too: "everything" excluded half the product, so an iOS-only
           # SDK regression was invisible to the canary whose whole job is
           # seeing one early.
           xcodebuild -disableAutomaticPackageResolution \
             -project Gancho.xcodeproj -scheme GanchoiOS -configuration Debug \
-            -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO build
+            -destination 'generic/platform=iOS' COMPILER_INDEX_STORE_ENABLE=NO CODE_SIGNING_ALLOWED=NO build

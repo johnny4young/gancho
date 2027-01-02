@@ -2,7 +2,6 @@ import ClipboardCore
 import GanchoAI
 import GanchoDesign
 import GanchoKit
-import GanchoTelemetry
 import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
@@ -15,7 +14,7 @@ struct IOSSettingsView: View {
     @State private var backupTask: Task<Void, Never>?
     @State private var showExporter = false
     @State private var showImporter = false
-    @State private var transferNote: String?
+    @State private var transferNote: LocalizedStringResource?
     @State var snippetCount = 0
     @State var maskedCount = 0
     @State var guide: IOSOnboardingGuide?
@@ -82,7 +81,7 @@ struct IOSSettingsView: View {
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                     if let note = transferNote ?? restoreNote {
-                        Text(verbatim: note)
+                        Text(note)
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                             .accessibilityIdentifier("restore-note")
@@ -130,7 +129,7 @@ struct IOSSettingsView: View {
                 defaultFilename: "gancho-backup.ganchoarchive",
                 onCompletion: { result in
                     if case .failure = result {
-                        transferNote = String(localized: "Couldn’t save the backup.")
+                        transferNote = "Couldn’t save the backup."
                     }
                     discardStagedBackup()
                 },
@@ -158,19 +157,13 @@ struct IOSSettingsView: View {
         .accessibilityIdentifier("restore-history")
     }
 
-    private var restoreNote: String? {
+    private var restoreNote: LocalizedStringResource? {
         switch model.backupRestore.outcome {
         case .restored(let summary) where summary.boardsCreated > 0:
-            String(
-                localized:
-                    "Restored \(summary.inserted) clips and \(summary.boardsCreated) boards (\(summary.skippedDuplicates) already here)."
-            )
+            "Restored \(summary.inserted) clips and \(summary.boardsCreated) boards (\(summary.skippedDuplicates) already here)."
         case .restored(let summary):
-            String(
-                localized:
-                    "Restored \(summary.inserted) clips (\(summary.skippedDuplicates) already here)."
-            )
-        case .failed: String(localized: "That backup couldn’t be restored.")
+            "Restored \(summary.inserted) clips (\(summary.skippedDuplicates) already here)."
+        case .failed: "That backup couldn’t be restored."
         case nil: nil
         }
     }
@@ -191,7 +184,7 @@ struct IOSSettingsView: View {
             defer { backupTask = nil }
             guard let url = await model.makeBackupArchive() else {
                 guard !Task.isCancelled else { return }
-                transferNote = String(localized: "Couldn’t prepare the backup.")
+                transferNote = "Couldn’t prepare the backup."
                 return
             }
             guard !Task.isCancelled else {
@@ -200,7 +193,7 @@ struct IOSSettingsView: View {
             }
             guard let document = try? GanchoArchiveDocument(directory: url) else {
                 GanchoArchiveDocument.removeStagedDirectory(for: url)
-                transferNote = String(localized: "Couldn’t prepare the backup.")
+                transferNote = "Couldn’t prepare the backup."
                 return
             }
             exportDocument = document
@@ -284,7 +277,8 @@ private struct RestoreProtectionDialog: ViewModifier {
                 Button("Put them in a “Restored” board") {
                     model.confirmBackupRestore(
                         from: pending.url,
-                        protection: .putAtRiskInBoard(name: String(localized: "Restored")))
+                        protection: .putAtRiskInBoard(name: AppLanguage.localizedString("Restored"))
+                    )
                 }
                 Button("Pin them") {
                     model.confirmBackupRestore(from: pending.url, protection: .pinAtRisk)
