@@ -77,44 +77,32 @@ public protocol PrivacyEventRecording: Sendable {
 
 /// Thread-safe in-memory recorder (also the test double).
 public final class InMemoryPrivacyEventRecorder: PrivacyEventRecording {
-    public static let defaultMaxEvents = 10_000
-    public static let defaultMaxSyncEvents = 512
+    /// Far above what one run ignores, so the Privacy Center counts stay exact.
+    static let maxEvents = 10_000
+    /// The sync log only reads the newest few.
+    static let maxSyncEvents = 512
 
     private struct State: Sendable {
         var events: [IgnoredCaptureEvent] = []
         var syncEvents: [SyncActivityEvent] = []
     }
 
-    private let maxEvents: Int
-    private let maxSyncEvents: Int
     private let state = Mutex(State())
 
-    public init(
-        maxEvents: Int = defaultMaxEvents,
-        maxSyncEvents: Int = defaultMaxSyncEvents
-    ) {
-        self.maxEvents = max(1, maxEvents)
-        self.maxSyncEvents = max(1, maxSyncEvents)
-    }
+    public init() {}
 
     public func record(_ event: IgnoredCaptureEvent) {
-        let cap = maxEvents
-        state.withLock {
-            $0.events.append(event)
-            if $0.events.count > cap {
-                $0.events.removeFirst($0.events.count - cap)
-            }
-        }
+        state.withLock { Self.append(event, to: &$0.events, keeping: Self.maxEvents) }
     }
 
     public func record(sync event: SyncActivityEvent) {
-        let cap = maxSyncEvents
-        state.withLock {
-            $0.syncEvents.append(event)
-            if $0.syncEvents.count > cap {
-                $0.syncEvents.removeFirst($0.syncEvents.count - cap)
-            }
-        }
+        state.withLock { Self.append(event, to: &$0.syncEvents, keeping: Self.maxSyncEvents) }
+    }
+
+    private static func append<Event>(_ event: Event, to events: inout [Event], keeping limit: Int)
+    {
+        events.append(event)
+        if events.count > limit { events.removeFirst(events.count - limit) }
     }
 
     public func recentSyncEvents(limit: Int) -> [SyncActivityEvent] {

@@ -131,22 +131,19 @@ public struct RuleClassifier: Sendable {
         return false
     }
 
-    /// Ceiling above which a string cannot plausibly be one whole URL, email,
-    /// phone number, postal address, or date — avoids running NSDataDetector
-    /// across multi-megabyte pastes.
-    private static let maxDataDetectorUTF8Bytes = 4_096
-
     /// URL / email / phone / address / date via NSDataDetector — only when
     /// the match covers the whole string (a link inside a sentence is text).
     private func dataDetectorKind(_ text: String) -> ClipContentKind? {
-        guard text.utf8.count <= Self.maxDataDetectorUTF8Bytes else { return nil }
         let types: NSTextCheckingResult.CheckingType = [
             .link, .phoneNumber, .address, .date
         ]
         guard let detector = try? NSDataDetector(types: types.rawValue) else { return nil }
         let fullRange = NSRange(text.startIndex..., in: text)
-        let matches = detector.matches(in: text, range: fullRange)
-        guard let match = matches.first, match.range == fullRange else { return nil }
+        // Anchored: only a match at the start can cover the whole string, and
+        // scanning a multi-megabyte paste past it takes seconds.
+        guard let match = detector.firstMatch(in: text, options: .anchored, range: fullRange),
+            match.range == fullRange
+        else { return nil }
         switch match.resultType {
         case .link:
             return match.url?.scheme == "mailto" ? .email : .url

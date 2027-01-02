@@ -28,57 +28,33 @@ public enum SourceApp {
     private static let genericSegments: Set<String> = ["desktop", "mac", "macos", "app", "ios"]
 
     #if canImport(AppKit)
-        // Bounded caches prevent unbounded growth across weeks of menu-bar uptime
-        // when synced or imported clips reference many bundle identifiers.
-        private static let maxCachedApps = 128
-        @MainActor private static var urlCache: [String: URL?] = [:]
-        @MainActor private static var urlOrder: [String] = []
+        // The NSWorkspace lookups below are synchronous and not free; the peek
+        // resolves them on every selection change, so cache per bundle id to
+        // keep keyboard/hover navigation smooth. Main-actor isolated: the only
+        // callers are SwiftUI views.
         @MainActor private static var nameCache: [String: String] = [:]
-        @MainActor private static var nameOrder: [String] = []
         @MainActor private static var iconCache: [String: NSImage?] = [:]
-        @MainActor private static var iconOrder: [String] = []
-
-        @MainActor private static func appURL(forBundleID bundleID: String) -> URL? {
-            if let cached = urlCache[bundleID] { return cached }
-            let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID)
-            store(url, forKey: bundleID, in: &urlCache, order: &urlOrder)
-            return url
-        }
-
-        @MainActor private static func store<Value>(
-            _ value: Value, forKey key: String,
-            in cache: inout [String: Value], order: inout [String]
-        ) {
-            if cache[key] == nil {
-                order.append(key)
-                if order.count > maxCachedApps {
-                    let evicted = order.removeFirst()
-                    cache.removeValue(forKey: evicted)
-                }
-            }
-            cache[key] = value
-        }
 
         /// The installed app's Finder display name (cached), falling back to
         /// `fallbackName` when the bundle id can't be resolved to an app.
         @MainActor public static func displayName(forBundleID bundleID: String) -> String {
             if let cached = nameCache[bundleID] { return cached }
             var resolved = fallbackName(forBundleID: bundleID)
-            if let url = appURL(forBundleID: bundleID) {
+            if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) {
                 var name = FileManager.default.displayName(atPath: url.path)
                 if name.hasSuffix(".app") { name = String(name.dropLast(4)) }
                 if !name.isEmpty { resolved = name }
             }
-            store(resolved, forKey: bundleID, in: &nameCache, order: &nameOrder)
+            nameCache[bundleID] = resolved
             return resolved
         }
 
         /// The installed app's icon (cached), or nil when unresolvable.
         @MainActor public static func icon(forBundleID bundleID: String) -> NSImage? {
             if let cached = iconCache[bundleID] { return cached }
-            let icon = appURL(forBundleID: bundleID)
+            let icon = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID)
                 .map { NSWorkspace.shared.icon(forFile: $0.path) }
-            store(icon, forKey: bundleID, in: &iconCache, order: &iconOrder)
+            iconCache[bundleID] = icon
             return icon
         }
     #endif

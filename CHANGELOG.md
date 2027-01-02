@@ -64,6 +64,9 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Large copies no longer stall while they are classified** (macOS, iOS): a
+  pasted log or document of several megabytes could keep Gancho busy for many
+  seconds looking for a link, date or phone number that spans the whole text.
 - **Spotlight keeps up with your library** (macOS, iOS): an older update still
   running no longer puts back titles you removed by deleting a snippet or turning
   Spotlight off, and one that hangs no longer blocks the next. On iOS, snippets
