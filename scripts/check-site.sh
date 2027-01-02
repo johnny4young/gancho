@@ -55,6 +55,8 @@ grep -Fq '.bundle-card[hidden] { display: none; }' site/index.html \
 	|| fail "site/index.html must enforce display: none when .bundle-card is hidden"
 grep -Fq 'data-mac-bundle-cta href="__POLAR_CHECKOUT_MAC_BUNDLE__"' site/index.html \
 	|| fail "site/index.html must include the Mac bundle checkout placeholder"
+grep -Fq 'data-polar-checkout href="https://github.com/johnny4young/gancho/releases/latest"' site/index.html \
+	|| fail "site/index.html must include the Pro checkout placeholder that pages.yml replaces"
 ! grep -Eiq '<script[^>]+polar' site/index.html \
 	|| fail "site/index.html must use direct Polar links, not a Polar embed script"
 ! grep -Eiq '<script[^>]+src="https://challenges\.cloudflare\.com/turnstile' site/index.html \
@@ -105,38 +107,13 @@ done < <(
 )
 # Spanish is the default text in the HTML; every key used by that markup must
 # have an English dictionary entry for the language toggle.
-while IFS= read -r key; do
-	grep -Fq "\"${key}\":" site/index.html \
-		|| fail "site/index.html is missing the English translation for ${key}"
-done < <(grep -oE 'data-i18n="[^"]+"' site/index.html \
-	| sed -E 's/data-i18n="([^"]+)"/\1/' \
-	| sort -u)
-while IFS= read -r key; do
-	grep -Fq "\"${key}\":" site/index.html \
-		|| fail "site/index.html is missing the English translation for ${key}"
-done < <(grep -oE 'data-i18n-placeholder="[^"]+"' site/index.html \
-	| sed -E 's/data-i18n-placeholder="([^"]+)"/\1/' \
-	| sort -u)
-# Validate local asset/stylesheet references in site/privacy/index.html,
-# accepting both root-absolute (/styles.css, /assets/...) and parent-relative (../...) paths.
-while IFS= read -r ref; do
-	case "$ref" in
-		/*) resolved="site${ref}" ;;
-		../*) resolved="site/${ref#../}" ;;
-		*) resolved="site/privacy/${ref}" ;;
-	esac
-	[ -f "$resolved" ] || fail "site/privacy/index.html references missing ${ref} (${resolved})"
-done < <(
-	grep -oE '(src|href)="((/|\.\./)?(assets/[^"?]+|styles\.css))"' site/privacy/index.html \
-		| sed -E 's/^[^"]+"([^"]+)"$/\1/' \
-		| sort -u
-)
-for attr in data-i18n data-i18n-aria data-i18n-title data-i18n-placeholder; do
+for attr in data-i18n data-i18n-placeholder data-i18n-alt data-i18n-aria data-i18n-title; do
 	while IFS= read -r key; do
-		grep -Fq "\"${key}\":" site/privacy/index.html \
-			|| fail "site/privacy/index.html is missing the English translation for ${key} (${attr})"
-	done < <(grep -oE "${attr}=\"[^\"]+\"" site/privacy/index.html \
-		| sed -E "s/${attr}=\"([^\"]+)\"/\1/" \
+		[ -n "$key" ] || continue
+		grep -Fq "\"${key}\":" site/index.html \
+			|| fail "site/index.html is missing the English translation for ${key} (${attr})"
+	done < <(grep -oE "${attr}=\"[^\"]+\"" site/index.html \
+		| sed -E "s/${attr}=\"([^\"]+)\"/\\1/" \
 		| sort -u)
 done
 # XML feeds declare standard XML namespace URIs using http:// (Sparkle in

@@ -74,11 +74,12 @@ public struct ClipIntelligenceFacade: Sendable {
     /// answer the shells already gave for that case and the same one the model
     /// gives when it cannot run.
     public func ask(
-        _ question: String, store: (any ClipReading & ClipSearching)?, useSemantic: Bool
+        _ question: String, store: (any ClipReading & ClipSearching)?, useSemantic: Bool,
+        excluding excluded: Set<UUID> = []
     ) async -> ClipboardQA.Outcome {
         guard let store else { return .unavailable }
         return await ClipboardQA().answer(
-            question: question, store: store, useSemantic: useSemantic)
+            question: question, store: store, useSemantic: useSemantic, excluding: excluded)
     }
 
     /// Suggests the board this clip probably belongs to, by a semantic k-NN vote

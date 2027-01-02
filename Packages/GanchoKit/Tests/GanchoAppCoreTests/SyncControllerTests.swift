@@ -291,6 +291,48 @@ struct SyncControllerTests {
         #expect(received == [.upToDate(at: nil)])
     }
 
+    @Test("onWillEnable fires only when sync actually enables, before makeEngine, and on reset")
+    func onWillEnableGatesOnShouldEnableAndPrecedesEngineCreation() async {
+        var events: [String] = []
+        let fake = FakeSyncEngine()
+
+        func makeController(
+            store: (any SyncLocalStore)? = FakeSyncLocalStore(),
+            iCloud: Bool = true,
+            entitled: Bool = true
+        ) -> SyncController {
+            SyncController(
+                store: store,
+                stateStoreURL: Self.tempURL(),
+                iCloudAvailable: { iCloud },
+                hasCloudKitEntitlement: { entitled },
+                onWillEnable: { events.append("willEnable") },
+                makeEngine: { _, _, _, _, _, _, _, _ in
+                    events.append("makeEngine")
+                    return fake
+                })
+        }
+
+        // Disabled paths never invoke onWillEnable.
+        makeController().configure(tier: .free, optIn: .enabled)
+        makeController(iCloud: false).configure(tier: .pro, optIn: .enabled)
+        makeController(entitled: false).configure(tier: .pro, optIn: .enabled)
+        makeController(store: nil).configure(tier: .pro, optIn: .enabled)
+        makeController().configure(tier: .pro, optIn: .notAsked)
+        makeController().configure(tier: .pro, optIn: .disabled)
+        #expect(events.isEmpty)
+
+        // Enabling fires onWillEnable synchronously before makeEngine.
+        let live = makeController()
+        live.configure(tier: .pro, optIn: .enabled)
+        #expect(events == ["willEnable", "makeEngine"])
+
+        // Reset also fires onWillEnable before rebuilding the engine.
+        live.reset(tier: .pro, optIn: .enabled)
+        #expect(events == ["willEnable", "makeEngine", "willEnable", "makeEngine"])
+        await live.settle()
+    }
+
     /// A unique, unused temp path for the injected state store.
     private static func tempURL() -> URL {
         FileManager.default.temporaryDirectory

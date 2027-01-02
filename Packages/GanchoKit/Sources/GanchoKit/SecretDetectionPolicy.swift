@@ -52,6 +52,11 @@ public struct SecretDetectionException: Sendable, Equatable, Hashable, Codable {
     public var fragmentHashes: [String]
     public var clipIDs: Set<UUID>
 
+    /// False when only some findings of the clip were allowed, so the clip stays masked.
+    public var allowsFullText: Bool {
+        !textHash.hasPrefix(SecretDetectionPolicy.partialPrefix)
+    }
+
     public init(textHash: String, fragmentHashes: [String] = [], clipIDs: Set<UUID> = []) {
         self.textHash = textHash
         self.fragmentHashes = fragmentHashes
@@ -71,6 +76,13 @@ public struct SecretDetectionException: Sendable, Equatable, Hashable, Codable {
 public struct SecretDetectionPolicy: Sendable, Equatable, Codable {
     public static let `default` = SecretDetectionPolicy()
     public static let maxExceptions = 500
+    /// Prefixed onto partial exception hashes so older builds cannot treat them as full-text allows.
+    static let partialPrefix = "partial:"
+
+    private static func baseHash(of textHash: String) -> String {
+        textHash.hasPrefix(partialPrefix)
+            ? String(textHash.dropFirst(partialPrefix.count)) : textHash
+    }
 
     public var disabledGroups: Set<SecretDetectionGroup>
     public var exceptions: [SecretDetectionException]
@@ -141,7 +153,7 @@ public struct SecretDetectionPolicy: Sendable, Equatable, Codable {
         let normalized = value.trimmingCharacters(in: .whitespacesAndNewlines)
         let code = HMAC<SHA256>.authenticationCode(
             for: Data(normalized.utf8), using: SymmetricKey(data: exceptionKey.bytes))
-        return code.map { String(format: "%02x", $0) }.joined()
+        return code.lowercasedHex
     }
 
     /// Records the clip's full text hash plus the hashes of every triggering
@@ -157,35 +169,40 @@ public struct SecretDetectionPolicy: Sendable, Equatable, Codable {
         allow(exception)
     }
 
-    /// Nil without a key: nothing is remembered rather than a weaker hash.
+    /// Nil without a key, or for partial exceptions with no fragment hashes.
     public func makeException(
-        fullText: String, matchedFragments: [String] = [], clipID: UUID? = nil
+        fullText: String,
+        matchedFragments: [String] = [],
+        clipID: UUID? = nil,
+        allowsFullText: Bool = true
     ) -> SecretDetectionException? {
-        guard let textHash = exceptionHash(of: fullText) else { return nil }
+        guard let baseHash = exceptionHash(of: fullText) else { return nil }
         var seen: Set<String> = []
         let fragmentHashes = matchedFragments.compactMap { fragment -> String? in
             let trimmed = fragment.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !trimmed.isEmpty, let hash = exceptionHash(of: trimmed) else { return nil }
             return seen.insert(hash).inserted ? hash : nil
         }
+        if !allowsFullText, fragmentHashes.isEmpty { return nil }
         return SecretDetectionException(
-            textHash: textHash, fragmentHashes: fragmentHashes.sorted(),
-            clipIDs: clipID.map { [$0] } ?? [])
+            textHash: allowsFullText ? baseHash : Self.partialPrefix + baseHash,
+            fragmentHashes: fragmentHashes.sorted(), clipIDs: clipID.map { [$0] } ?? [])
     }
 
     /// Merges a precomputed exception entry into the live policy without
     /// clobbering concurrent changes to `disabledGroups` or other exceptions.
     public mutating func allow(_ exception: SecretDetectionException) {
-        if let existingIndex = exceptions.firstIndex(where: { $0.textHash == exception.textHash }) {
-            var existing = exceptions.remove(at: existingIndex)
-            existing.fragmentHashes = Array(
-                Set(existing.fragmentHashes).union(exception.fragmentHashes)
-            ).sorted()
-            existing.clipIDs.formUnion(exception.clipIDs)
-            exceptions.append(existing)
-        } else {
-            exceptions.append(exception)
+        let baseHash = Self.baseHash(of: exception.textHash)
+        let existing = exceptions.filter { Self.baseHash(of: $0.textHash) == baseHash }
+        exceptions.removeAll { Self.baseHash(of: $0.textHash) == baseHash }
+
+        var merged = exception
+        for entry in existing {
+            if entry.allowsFullText { merged.textHash = baseHash }
+            merged.fragmentHashes = Set(merged.fragmentHashes).union(entry.fragmentHashes).sorted()
+            merged.clipIDs.formUnion(entry.clipIDs)
         }
+        exceptions.append(merged)
 
         if exceptions.count > Self.maxExceptions {
             exceptions.removeFirst(exceptions.count - Self.maxExceptions)
@@ -194,13 +211,16 @@ public struct SecretDetectionPolicy: Sendable, Equatable, Codable {
 
     /// True when this clip was demoted with "Not a secret" on this device.
     public func wasDemoted(clipID: UUID) -> Bool {
-        exceptions.contains { $0.clipIDs.contains(clipID) }
+        exceptions.contains { $0.allowsFullText && $0.clipIDs.contains(clipID) }
     }
 
     /// Forgets the exception a demoted clip created ("Mark as secret").
     public mutating func revoke(clipID: UUID, fullText: String?) {
         let textHash = fullText.flatMap { exceptionHash(of: $0) }
-        exceptions.removeAll { $0.clipIDs.contains(clipID) || $0.textHash == textHash }
+        exceptions.removeAll { entry in
+            entry.clipIDs.contains(clipID)
+                || (textHash != nil && Self.baseHash(of: entry.textHash) == textHash)
+        }
     }
 
     public func isAllowed(fullText: String) -> Bool {
