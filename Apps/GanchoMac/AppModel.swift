@@ -785,12 +785,12 @@ final class AppModel {
         // launch repair and the bus-driven refresh. Reads the store and toggle
         // at reconcile time via `[weak self]`, so it always donates the current
         // set (and stays correct across a store re-key).
+        let spotlight = LibrarySpotlightService(index: CoreSpotlightIndexer())
         let coordinator = SpotlightCoordinator(
             coalescer: SpotlightCoordinator.defaultCoalescer,
             reconcile: { [weak self] in
                 guard let self, let store = fullStore else { return nil }
-                return await LibrarySpotlightService(index: CoreSpotlightIndexer())
-                    .reconcile(store: store, enabled: spotlightIndexing)
+                return await spotlight.reconcile(store: store, enabled: spotlightIndexing)
             },
             onFailure: { [weak self] in
                 self?.diagnostics.record(

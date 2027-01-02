@@ -771,4 +771,38 @@ extension HistoryListViewModelTests {
 
         #expect(model.listCount == HeaderCount(value: ceiling - 1, isAtLeast: true))
     }
+
+    @Test("Deleting a clip the search never returned leaves its count exact")
+    func removingAClipOutsideTheSearchKeepsTheCountExact() async {
+        let source = FakeSource()
+        let ceiling = ClipListConfiguration.iOSHistory.searchLimitWithQuery
+        source.searchResults = items(ceiling - 1)
+        let model = HistoryListViewModel(source: source)
+        model.query = "invoice"
+        await model.search()
+
+        model.remove([UUID()])
+
+        #expect(model.listCount == HeaderCount(value: ceiling - 1, isAtLeast: false))
+    }
+
+    @Test("A delete during a reload counts its row once")
+    func removingDuringAReloadCountsTheRowOnce() async {
+        let source = FakeSource()
+        let ceiling = ClipListConfiguration.iOSHistory.searchLimitWithQuery
+        source.searchResults = items(ceiling - 1)
+        let model = HistoryListViewModel(source: source)
+        model.query = "invoice"
+        await model.search()
+        let gate = SearchGate()
+        source.holdNextSearch = gate
+        let reload = Task { await model.search() }
+        #expect(await gate.waitUntilEntered())
+
+        model.remove([model.captures[0].id])
+        await gate.release()
+        await reload.value
+
+        #expect(model.listCount == HeaderCount(value: ceiling - 2, isAtLeast: false))
+    }
 }

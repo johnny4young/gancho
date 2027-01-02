@@ -5,7 +5,7 @@ import GanchoKit
 
 /// One donated Spotlight row: content-SAFE fields only. There is no field for
 /// full clip text on purpose — the type is the boundary.
-public struct SpotlightEntry: Sendable, Equatable {
+public struct SpotlightEntry: Sendable, Hashable {
     public let id: UUID
     /// The clip's title, or its first preview line when untitled — with
     /// secret-shaped spans structurally redacted (see `entry(for:)`).
@@ -28,6 +28,34 @@ public protocol SpotlightIndexing: Sendable {
     func removeAll() async throws
 }
 
+/// What the index last took, as a hash so no clip text is kept. Unknown while a
+/// write runs, and after one that failed or overlapped another.
+private actor LandedEntries {
+    private var digest: Int?
+    private var writes = 0
+
+    /// Returns the new write's number, or nil when the index already has `entries`.
+    func beginWrite(_ entries: Set<SpotlightEntry>) -> Int? {
+        digest == entries.hashValue ? nil : beginWrite()
+    }
+
+    func beginWrite() -> Int {
+        digest = nil
+        writes += 1
+        return writes
+    }
+
+    /// `entries` is nil when the write failed.
+    func finish(_ write: Int, landed entries: Set<SpotlightEntry>?) {
+        // Overlapping writes can mix, so the one still running must not count either.
+        guard write == writes else {
+            _ = beginWrite()
+            return
+        }
+        digest = entries?.hashValue
+    }
+}
+
 /// Donates the curated Library — snippets and pinned clips ONLY — to
 /// Spotlight, and nothing else, ever. Raw history, sensitive/expiring clips,
 /// and masked credential kinds are excluded at the mapping layer, so a bug in
@@ -35,7 +63,9 @@ public protocol SpotlightIndexing: Sendable {
 /// recompute the full curated set and replace the domain — after any curation
 /// change (promote, demote, pin, unpin, delete) a reconcile IS the immediate
 /// removal the demoted/deleted item needs, with no per-mutation bookkeeping.
-/// The curated set is small by construction, so a full replace stays cheap.
+/// The curated set is small by construction, so a full replace stays cheap. A
+/// set the index already has is not written again: a replace wipes first, and
+/// sync asks for a pass after every upload. Keep one instance to get that.
 public struct LibrarySpotlightService: Sendable {
     /// Pinned clips sit at the head of `recentForBrowse`; they are collected
     /// page by page so one over-pinned library cannot trigger an unbounded
@@ -44,6 +74,7 @@ public struct LibrarySpotlightService: Sendable {
     static let maxPinned = 500
 
     private let index: any SpotlightIndexing
+    private let landed = LandedEntries()
 
     public init(index: any SpotlightIndexing) {
         self.index = index
@@ -81,10 +112,13 @@ public struct LibrarySpotlightService: Sendable {
         store: any ClipReading & SnippetStoring, enabled: Bool
     ) async -> Bool {
         guard enabled else {
+            let write = await landed.beginWrite()
             do {
                 try await index.removeAll()
+                await landed.finish(write, landed: [])
                 return true
             } catch {
+                await landed.finish(write, landed: nil)
                 return false
             }
         }
@@ -101,10 +135,14 @@ public struct LibrarySpotlightService: Sendable {
             guard seen.insert(item.id).inserted else { return nil }
             return Self.entry(for: item)
         }
+        let set = Set(entries)
+        guard let write = await landed.beginWrite(set) else { return true }
         do {
             try await index.replaceAll(with: entries)
+            await landed.finish(write, landed: set)
             return true
         } catch {
+            await landed.finish(write, landed: nil)
             return false
         }
     }
