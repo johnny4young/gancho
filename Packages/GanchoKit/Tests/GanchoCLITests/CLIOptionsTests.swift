@@ -17,7 +17,8 @@ struct CLIOptionsTests {
     @Test(
         "A switch never swallows the argument after it",
         arguments: [
-            "allow-secret", "csv", "include-sensitive", "json", "local-only", "reveal", "write"
+            "allow-secret", "csv", "include-sensitive", "json", "local-only", "print", "reveal",
+            "write"
         ])
     func switchKeepsPositional(name: String) {
         let options = CLIOptions(["--\(name)", "target"])
