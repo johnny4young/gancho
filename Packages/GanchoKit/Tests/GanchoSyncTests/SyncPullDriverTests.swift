@@ -254,6 +254,44 @@ struct SyncPullDriverTests {
         }
     }
 
+    @Test("In a full scan a purge counts while its zone is gone, unless the scan follows a yes")
+    func purgeInAFullScan() async throws {
+        func scan(
+            from checkpoint: SyncPollTokens, zoneCameBack: Bool = false,
+            followsYes: Bool = false
+        ) async throws -> SyncPollTokens {
+            let driver = SyncPullDriver(
+                databasePage: { token in
+                    switch token {
+                    case Data([1]): throw CKError(.changeTokenExpired)
+                    case nil:
+                        .init(
+                            changedZones: [], purgedZones: ["clips"], token: Data([3]),
+                            moreComing: true)
+                    default:
+                        .init(changedZones: zoneCameBack ? ["clips"] : [], token: Data([4]))
+                    }
+                },
+                zonePage: { _, _ in .init(records: [], token: Data([5])) },
+                apply: { _, _ in },
+                resetZones: { _ in Issue.record("a reset queues local history for upload") })
+            return try await driver.pull(
+                from: checkpoint, zones: ["clips"], followsYes: followsYes)
+        }
+        for checkpoint in [initial, SyncPollTokens()] {
+            await #expect { _ = try await scan(from: checkpoint) } throws: {
+                CloudKitSyncPolicy.isPurge($0)
+            }
+            #expect(try await scan(from: checkpoint, zoneCameBack: true).database == Data([4]))
+            var pending = checkpoint
+            pending.zonesToCreate = ["clips"]
+            await #expect { _ = try await scan(from: pending) } throws: {
+                CloudKitSyncPolicy.isPurge($0)
+            }
+            #expect(try await scan(from: checkpoint, followsYes: true).database == Data([4]))
+        }
+    }
+
     @Test("A zone deleted in iCloud settings mid-pull is a purge, not a missing zone")
     func purgedZonePull() async {
         let driver = SyncPullDriver(

@@ -42,7 +42,7 @@ public enum SyncOptIn: String, Sendable, Equatable, CaseIterable {
         return .alreadySyncing
     }
 
-    /// A purge is stored as `disabled` plus its reason: an older version would
+    /// A purge is stored as `disabled` plus its reason: version 0.16.0 would
     /// read an unknown value as a device that is still syncing.
     public func save(to defaults: UserDefaults) {
         let purged = self == .pausedAfterPurge

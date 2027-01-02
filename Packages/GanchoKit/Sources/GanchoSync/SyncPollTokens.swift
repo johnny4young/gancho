@@ -8,7 +8,8 @@ import GanchoKit
 /// ``CKSyncEngineAdapter`` owns the in-memory cache and polling lifecycle.
 struct SyncPollTokens: Codable, Equatable, Sendable {
     /// Database-level change token, archived. Nil until the first poll that
-    /// completes far enough to be handed one.
+    /// completes far enough to be handed one, so a token also means that this
+    /// device finished a first fetch of this account.
     var database: Data?
     /// Per-zone change tokens, archived, keyed by zone NAME rather than
     /// `CKRecordZone.ID` — the id is not `Codable`, and the name is what
@@ -16,6 +17,10 @@ struct SyncPollTokens: Codable, Equatable, Sendable {
     var zones: [String: Data]
     /// Additive local journal; nil in the original token-file format.
     var identityResetZones: Set<String>?
+    /// Zones to create that iCloud has not confirmed yet. Only these are ever
+    /// created, so a zone the person deleted in iCloud settings never comes back
+    /// by itself. It says nothing about purges.
+    var zonesToCreate: Set<String>?
 
     init(database: Data? = nil, zones: [String: Data] = [:]) {
         self.database = database

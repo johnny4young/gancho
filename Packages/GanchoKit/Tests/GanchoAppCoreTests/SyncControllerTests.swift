@@ -374,6 +374,26 @@ struct SyncControllerTests {
         #expect(forgotten.withLock { $0 } == 2)
     }
 
+    @Test("Only a yes given now approves uploads; a launch and a reset do not")
+    func onlyAnAnswerApproves() async {
+        let fake = FakeSyncEngine()
+        let controller = SyncController(
+            store: FakeSyncLocalStore(), stateStoreURL: Self.tempURL(),
+            iCloudAvailable: { true }, hasCloudKitEntitlement: { true },
+            makeEngine: { _, _, _, _, _, _, _, _ in fake })
+        controller.configure(tier: .pro, optIn: .enabled)
+        await Self.until { await fake.startCount == 1 }
+        controller.reset(tier: .pro, optIn: .enabled)
+        await Self.until { await fake.startCount == 2 }
+        controller.answer(tier: .pro, optIn: .disabled)
+        await controller.settle()
+        #expect(await fake.startsWhenApproved.isEmpty)
+
+        controller.answer(tier: .pro, optIn: .enabled)
+        await Self.until { await fake.startCount == 3 }
+        #expect(await fake.startsWhenApproved == [2], "the yes reaches the engine before it starts")
+    }
+
     @Test("A cleanup cut short after a purge keeps the checkpoint and runs again next launch")
     func purgeCleanupIsRetried() async throws {
         struct Failure: Error {}
@@ -431,6 +451,9 @@ private actor FakeSyncEngine: SyncEngine {
     private(set) var startCount = 0
     private(set) var stopCount = 0
 
+    private(set) var startsWhenApproved: [Int] = []
+
+    func approveUpload() async { startsWhenApproved.append(startCount) }
     func start() async throws { startCount += 1 }
     func stop() async { stopCount += 1 }
     func enqueue(_ items: [ClipItem]) async {}

@@ -689,16 +689,36 @@ purge, which is the person deleting Gancho's data in iCloud settings (reason
 `.purged`, a reason this version does not know, or `.userDeletedZone` on any
 fetch, save or delete), stops sync on this device and keeps every local clip.
 
-- The adapter polls before it creates an engine and queues a zone save only
-  after a poll that found no purge, so nothing recreates the zone first.
+- The poll file holds two facts, and neither is inferred from which files exist,
+  because the engine saves its state before its first fetch. A database token
+  means that a first fetch of this account finished. `zonesToCreate` names the
+  zones that iCloud has not confirmed yet.
+- After a token, any purge is news. A scan from the beginning (a first sync, an
+  account change, a reset, an expired token) also lists old purges without a
+  date, so there a purge counts while its zone is still gone. Only the first
+  poll after a yes ignores it. That waiver is never saved: if the poll fails or
+  the app quits first, a listed purge asks again, because it could be newer than
+  the yes. Asking twice is cheaper than a wrong upload.
+- Without a yes, the device creates no zone ahead. iCloud decides per zone: a
+  save gets `.zoneNotFound` and the zone is created, or `.userDeletedZone` and
+  sync stops.
+- The adapter polls before it creates an engine, and again after a sign-in or
+  when the engine itself lists a purge. Until a poll finds no purge, no zone
+  save is queued, and records wait for the first finished poll of the account
+  and for a zone that is still to be created. A zone stays in `zonesToCreate` until the engine
+  reports it saved, because a sign-in clears the engine's pending changes.
 - It stops without touching either checkpoint and reports
   `.paused(.iCloudDataDeleted)`. A crash before the shell records the answer
   finds the same purge on the next launch.
 - The shell stores `SyncOptIn.pausedAfterPurge`, and `SyncController` then
   forgets the CloudKit identities and removes the checkpoints, in that order.
-  A version that does not know this answer reads it as `disabled`.
-- The app asks the sync question again. A yes starts like a first sync, where a
-  purge older than the first checkpoint is history and is ignored. A no leaves sync off until the switch is turned on.
+  Version 0.16.0 reads this answer as `disabled`. Versions up to 0.15.0 have no
+  sync question, so a downgrade to one of them uploads the history again.
+- Whenever sync stops, for a purge or by hand, the staged plaintext assets are
+  deleted.
+- The app asks the sync question again. A yes starts like a first sync, which
+  ignores the purge it answers. A no leaves sync off until the switch is turned
+  on.
 
 Each device decides for itself. A device on an older version still recreates the
 zone and uploads its own history, which does not turn sync on anywhere else.

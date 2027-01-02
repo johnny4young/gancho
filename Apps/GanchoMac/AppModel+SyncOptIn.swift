@@ -13,7 +13,8 @@ extension AppModel {
     func setSyncOptIn(_ optIn: SyncOptIn) {
         syncOptIn = optIn
         syncOptIn.save(to: defaults)
-        configureSync()
+        syncController.answer(tier: tier, optIn: optIn)
+        isSyncOptInPromptPresented = shouldAskAboutSync
     }
 
     /// Promotes an untouched fresh-install 30-day default to 1 year, in memory

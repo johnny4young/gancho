@@ -32,7 +32,9 @@ struct CKSyncEngineAdapterTests {
             stateStore: stateStore,
             onStatus: onStatus,
             diagnostics: diagnostics,
-            pollStateStore: pollStateStore)
+            pollStateStore: pollStateStore,
+            // The real folder is shared with the tests that stage files.
+            removeStagedAssets: {})
     }
 
     @Test("Undecodable saved engine state starts fresh and leaves a content-free trace")
@@ -127,6 +129,7 @@ struct CKSyncEngineAdapterTests {
             .init(changedZones: [], purgedZones: [ClipRecordMapper.zoneName], token: Data([2]))
         }
 
+        await adapter.approveUpload()
         try await adapter.pollRemoteChanges()
         #expect(SyncPollTokens.load(from: store).database == Data([2]))
         // With a checkpoint, the same report is news.
@@ -348,7 +351,7 @@ struct CKSyncEngineAdapterTests {
 
 /// Records what the adapter asks of the local store; scriptable success/skip/
 /// throw for the upsert. An actor so the assertions read race-free.
-private actor RecordingStore: SyncLocalStore {
+actor RecordingStore: SyncLocalStore {
     enum Failure: Error { case boom }
 
     private(set) var upserts: [ClipItem] = []
@@ -390,7 +393,7 @@ private actor RecordingStore: SyncLocalStore {
     func pendingUploadCount() async throws -> Int { 0 }
     func pendingUploadIDs() async throws -> [UUID] {
         if let pendingIDsError { throw pendingIDsError }
-        return []
+        return pendingUploadItem.map { [$0.id] } ?? []
     }
     func pendingUpload(id: UUID) async throws -> (item: ClipItem, content: ClipContent?)? {
         if let pendingUploadError { throw pendingUploadError }

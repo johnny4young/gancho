@@ -28,12 +28,15 @@ struct SyncPullDriver: Sendable {
     /// Count of records a page could never deliver, reported content-free.
     var skipped: @Sendable (Int) async -> Void = { _ in }
 
-    /// Throws `.userDeletedZone` for a purge. `honorsPurge` is false on a device
-    /// with no checkpoint: that purge is older than its decision to sync.
+    /// Throws `.userDeletedZone` for a purge. A scan from the beginning can't
+    /// date one, so there it counts while the zone is still gone, unless the
+    /// person just said yes.
     func pull(
-        from checkpoint: SyncPollTokens, zones: [String], honorsPurge: Bool = true
+        from checkpoint: SyncPollTokens, zones: [String], followsYes: Bool = false
     ) async throws -> SyncPollTokens {
         var candidate = checkpoint
+        var isFullScan = checkpoint.database == nil
+        var goneSincePurge: Set<String> = []
         var changed: Set<String> = []
         // Reset only after the last page, which may still report a purge.
         var deleted: Set<String> = []
@@ -43,9 +46,11 @@ struct SyncPullDriver: Sendable {
             do {
                 let page = try await databasePage(candidate.database)
                 try Task.checkCancellation()
-                if honorsPurge, !page.purgedZones.isDisjoint(with: zones) {
+                if !isFullScan, !page.purgedZones.isDisjoint(with: zones) {
                     throw CKError(.userDeletedZone)
                 }
+                goneSincePurge.formUnion(page.purgedZones.intersection(zones))
+                goneSincePurge.subtract(page.changedZones)
                 deleted.formUnion(page.deletedZones.intersection(zones))
                 changed.formUnion(page.changedZones)
                 for zone in page.deletedZones { candidate.zones[zone] = nil }
@@ -58,9 +63,14 @@ struct SyncPullDriver: Sendable {
                 // Recover now, once. Returning after a reset would let the
                 // caller claim up-to-date without checking the server again.
                 candidate = SyncPollTokens()
+                isFullScan = true
+                goneSincePurge = []
                 changed = []
                 resetDatabase = true
             }
+        }
+        guard goneSincePurge.isEmpty || followsYes else {
+            throw CKError(.userDeletedZone)
         }
         if !deleted.isEmpty { try await resetZones(deleted) }
         for zone in zones where changed.contains(zone) {

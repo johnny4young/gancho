@@ -8,7 +8,7 @@ extension IOSAppModel {
         syncOptIn = optIn
         syncOptIn.save(to: .standard)
         isSyncOptInPromptPresented = false
-        syncController.configure(tier: tier, optIn: syncOptIn)
+        syncController.answer(tier: tier, optIn: optIn)
     }
 
     /// Called at launch only: after a purchase is restored, the Pro screen on

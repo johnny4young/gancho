@@ -126,6 +126,13 @@ public final class SyncController {
         reconfigure(tier: tier, optIn: optIn, removingState: false)
     }
 
+    /// Like `configure`, for an answer the person gives now. Only a yes given
+    /// here lets the engine upload past a purge that it can't date.
+    public func answer(tier: UserTier, optIn: SyncOptIn) {
+        reconfigure(
+            tier: tier, optIn: optIn, removingState: false, isNewYes: optIn == .enabled)
+    }
+
     /// Serializes engine handoffs: the previous engine stops and persisted state
     /// is removed (when asked) before the new engine starts.
     private var lifecycle: Task<Void, Never>?
@@ -138,7 +145,9 @@ public final class SyncController {
         await lifecycle?.value
     }
 
-    private func reconfigure(tier: UserTier, optIn: SyncOptIn, removingState: Bool) {
+    private func reconfigure(
+        tier: UserTier, optIn: SyncOptIn, removingState: Bool, isNewYes: Bool = false
+    ) {
         guard let store else {
             if removingState { Self.removeStateFiles(at: stateStoreURL) }
             return
@@ -185,9 +194,8 @@ public final class SyncController {
             engine = NoopSyncEngine()
         }
         let next = engine
-        let prior = lifecycle
-        let handoff = Task { [stateStoreURL] in
-            await prior?.value
+        let handoff = Task { [stateStoreURL, lifecycle] in
+            await lifecycle?.value
             await previous.stop()
             if forgetsRecords || removingState {
                 await Self.startOver(
@@ -199,6 +207,7 @@ public final class SyncController {
             Task {
                 await handoff.value
                 guard self.generation == currentGeneration else { return }
+                if isNewYes { await next.approveUpload() }
                 try? await next.start()
             }
         } else {
