@@ -18,8 +18,13 @@ struct PeekActionPanel: View {
     let footnote: String
     /// False for a row that has to wait, such as a new transform while one runs.
     let isEnabled: (TransformRow) -> Bool
+    /// False once this panel is closing or another opening replaced it.
+    let isOpen: () -> Bool
+    /// Whether the filter got the keyboard; a later focus change is the person leaving.
+    let onFilterSettled: (Bool) -> Void
     let onSelect: (TransformRow) -> Void
     let onClose: () -> Void
+    let onClickOutside: () -> Void
 
     @State private var query = ""
     @State private var highlighted = 0
@@ -57,10 +62,19 @@ struct PeekActionPanel: View {
             pointer = PointerRest(at: NSEvent.mouseLocation)
             highlighted = rows.firstIndex(where: isEnabled) ?? 0
         }
-        // A field inserted this frame drops an immediate focus request.
+        .background { ClickOutsideMonitor { if isOpen() { onClickOutside() } } }
+        // A field still being inserted drops a focus request, so ask until it takes:
+        // about two seconds, longer while the main thread is busy.
         .task {
-            await Task.yield()
-            filterFocused = true
+            for _ in 0..<120 {
+                guard isOpen(), !Task.isCancelled, !filterFocused else { return }
+                filterFocused = true
+                try? await Task.sleep(for: .milliseconds(16))
+            }
+            if isOpen(), !filterFocused { onFilterSettled(false) }
+        }
+        .onChange(of: filterFocused) { _, focused in
+            if focused, isOpen() { onFilterSettled(true) }
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(Text("Actions"))
@@ -87,8 +101,9 @@ struct PeekActionPanel: View {
                     onSelect(rows[highlighted])
                     return .handled
                 }
-                .onKeyPress(.escape) {
-                    // Closed next turn, so this esc never reaches the panel behind and hides it.
+                // Tab and ⇧Tab too: they can land where no focus change says to close.
+                .onKeyPress(keys: [.escape, .tab, "\u{19}"]) { _ in
+                    // Closed next turn, so esc never reaches the panel behind and hides it.
                     Task { @MainActor in
                         await Task.yield()
                         onClose()
@@ -234,5 +249,34 @@ struct PeekActionPanel: View {
             highlighted, by: delta, count: rows.count
         ) { isEnabled(rows[$0]) }
         return .handled
+    }
+}
+
+/// Reports a click beside this view in its own window, even one that moves no focus.
+private struct ClickOutsideMonitor: NSViewRepresentable {
+    let action: () -> Void
+
+    func makeNSView(context: Context) -> MonitorView { MonitorView() }
+    func updateNSView(_ view: MonitorView, context: Context) { view.action = action }
+
+    final class MonitorView: NSView {
+        var action: () -> Void = {}
+        private var monitor: Any?
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            monitor.map(NSEvent.removeMonitor)
+            monitor = nil
+            guard window != nil else { return }
+            monitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) {
+                [weak self] event in
+                guard let self, event.window === window,
+                    !bounds.contains(convert(event.locationInWindow, from: nil))
+                else { return event }
+                // Next turn, so the scrim still keeps this click from the peek under it.
+                Task { @MainActor in self.action() }
+                return event
+            }
+        }
     }
 }

@@ -460,10 +460,11 @@ struct ReleaseMetadataTests {
         #expect(process.terminationStatus == 0, Comment(rawValue: message))
     }
 
-    @Test func storeKitProductCopyDoesNotShipSyncEarly() throws {
+    @Test func storeKitProductMatchesCurrentPriceAndShippedSync() throws {
         let storeKit = try Self.text("Apps", "GanchoMac", "Gancho.storekit")
 
-        #expect(storeKit.contains("iCloud sync is coming soon"))
-        #expect(!storeKit.contains("sync and AI"))
+        #expect(storeKit.contains(#""displayPrice": "19.99""#))
+        #expect(!storeKit.localizedCaseInsensitiveContains("coming soon"))
+        #expect(storeKit.contains("encrypted iCloud sync"))
     }
 }

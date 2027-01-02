@@ -24,6 +24,7 @@ pages here go deeper, one topic each.
 | [Multimodal retrieval evaluation](MULTIMODAL-EVALUATION.md) | How image search quality is measured |
 | [On-device translation](TRANSLATION.md) | Which engine translates, and when none can |
 | [Copy text from the screen](SCREEN-OCR.md) | The on-demand screen OCR flow |
+| [Keyboard shortcuts and gestures](SHORTCUTS.md) | Every shipped macOS and iPadOS shortcut, plus shelf gestures |
 | [Snippet draft recovery](SNIPPETS.md) | What happens to an unsaved snippet edit |
 
 ## Storage and sync internals

@@ -41,11 +41,28 @@ swift build -c release --package-path Packages/GanchoKit --product gancho
 | `gancho grant --client <name> --board <id> ...` | Create an expiring client grant with explicit board/time context. |
 | `gancho connect --client <id> --board <id> ...` | Create the grant and set up the client with it. |
 | `gancho revoke <grant-id>` | Revoke a client; its next call fails closed without a restart. |
+| `gancho completions <zsh\|bash\|fish>` | Print a [completion script](#shell-completions) for the shell. |
 
 The store directory defaults to the app's; override it with the
 `GANCHO_STORE_DIR` environment variable (useful for tests or alternate
 profiles). `search`/`copy`/`save`/`export` are your own actions and are **not**
 logged; only the MCP server logs (it serves automated agents).
+
+### Shell completions
+
+From the first release after 0.16.0, the Homebrew cask installs completions for
+`zsh`, `bash` and `fish`, where
+[your shell loads Homebrew's](https://docs.brew.sh/Shell-Completion). For any
+other install, add the line for your shell to its startup file:
+
+```bash
+source <(gancho completions zsh)      # zsh, after compinit
+eval "$(gancho completions bash)"     # bash, including the 3.2 that macOS ships
+gancho completions fish | source      # fish
+```
+
+The scripts complete commands, flags and fixed values. They never run `gancho`,
+so they never read your history.
 
 ---
 

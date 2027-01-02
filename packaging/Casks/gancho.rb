@@ -33,6 +33,9 @@ cask "gancho" do
   # gancho-cli there so it does not collide with the `Gancho` app executable on
   # case-insensitive APFS; surface it on PATH under its real name.
   binary "#{appdir}/Gancho.app/Contents/MacOS/gancho-cli", target: "gancho"
+  generate_completions_from_executable "#{appdir}/Gancho.app/Contents/MacOS/gancho-cli",
+                                       "completions",
+                                       base_name: "gancho"
 
   zap trash: [
     "~/Library/Application Support/Gancho",

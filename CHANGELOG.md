@@ -9,6 +9,8 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Buy Gancho Pro inside the app** (iOS): the Pro screen now buys and restores
+  through the App Store instead of linking to the website.
 - **MCP 2026-07-28** (`gancho mcp`): clients can use the stateless protocol and
   `server/discover`. Clients that start with `initialize` keep working; a
   revision the server does not speak is now answered with 2025-11-25, and
@@ -19,11 +21,19 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
   copy something else first or turn the setting off. Marking a detected secret as
   not a secret also keeps it; a bare JWT has no such action. Quitting Gancho never
   clears another app's copy.
+- **A complete list of keyboard shortcuts** (macOS): the `⌘/` card groups every
+  panel key by task and starts with the global shortcuts that have keys
+  assigned. The menu-bar menu opens it too, the arrows, Page Up, Page Down, Home
+  and End scroll it, VoiceOver reads each key by name, and
+  [docs/SHORTCUTS.md](docs/SHORTCUTS.md) also covers the other windows and iPad.
 - **Undo a delete, and feel what happened** (iOS): deleting a clip now offers
   **Undo** for six seconds. The clip is removed, on the device and in iCloud, when
   that time ends, when you save another clip or when you leave the app. Pinning,
   deleting, saving with Paste and reaching a Free limit each answer with their own
   haptic, and icons that change state swap in place.
+- **Shell completions** (`gancho` CLI): `gancho completions <zsh|bash|fish>` prints
+  a script that completes commands, flags and fixed values. The Homebrew cask
+  installs it for you.
 
 ### Changed
 
@@ -80,6 +90,17 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Keys behind the shortcuts card** (macOS): with `⌘/` opened from the peek,
+  Return pasted the clip behind the card and Delete removed it. The card now has
+  the keyboard until it closes, and then search gets it.
+- **Actions stays open when you click it in the peek** (macOS): right after you
+  cancelled an edit or closed the board picker, the list could flash and close
+  because the search field took the keyboard back.
+- **Actions closes on any click outside it, and Escape always closes it first**
+  (macOS): right after opening, a click in the footer could leave it stuck, and
+  Escape could do nothing or hide the whole panel.
+- **Every part of a "Not a secret" finding row is clickable** (macOS), not only
+  its checkbox and text.
 - **The MCP server reports its release version** (`gancho mcp`) instead of
   0.1.0.
 - **MCP requests containing Unicode line separators get their answer**

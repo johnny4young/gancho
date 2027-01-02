@@ -181,6 +181,9 @@ final class PeekDockUITests: XCTestCase {
         XCTAssertTrue(transform.appears(within: 5))
         transform.click()
         XCTAssertTrue(panel.appears(within: 5))
+        // The row starts below the fold, where a click could miss it.
+        let filter = app.textFields["transform-filter"].firstMatch
+        filter.typeText("Spanish")
         let spanish = app.buttons["transform-row-translate-es"].firstMatch
         XCTAssertTrue(spanish.appears(within: 5))
         spanish.click()
@@ -191,11 +194,9 @@ final class PeekDockUITests: XCTestCase {
         app.typeKey("k", modifierFlags: .command)
         XCTAssertTrue(panel.appears(within: 5), "⌘K opens the panel while a transform runs")
         XCTAssertTrue(
-            SynthesizedInput.waitForKeyboardFocus(
-                app.textFields["transform-filter"].firstMatch, timeout: 3),
+            SynthesizedInput.waitForKeyboardFocus(filter, timeout: 3),
             "typing filters the panel at once")
         let pin = app.buttons["action-row-pin"].firstMatch
-        XCTAssertTrue(pin.exists)
         XCTAssertTrue(pin.isEnabled, "clip verbs stay runnable")
         XCTAssertFalse(spanish.isEnabled, "a new transform waits for the running one")
         app.typeKey(.escape, modifierFlags: [])
@@ -233,6 +234,9 @@ final class PeekDockUITests: XCTestCase {
         app.typeKey("k", modifierFlags: .command)
         let shortcuts = app.buttons["action-row-shortcuts"].firstMatch
         XCTAssertTrue(shortcuts.appears(within: 5), "Actions lists Keyboard shortcuts")
+        // The row starts below the fold of a compact panel, where a click would miss it.
+        app.typeText("Keyboard")
+        XCTAssertTrue(app.buttons["action-row-paste"].waitForNonexistence(timeout: 3))
         shortcuts.click()
         XCTAssertTrue(
             app.descendants(matching: .any)["panel-shortcuts"].firstMatch.appears(within: 3),
