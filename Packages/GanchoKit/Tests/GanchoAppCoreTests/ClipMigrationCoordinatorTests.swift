@@ -258,6 +258,37 @@ struct ClipMigrationCoordinatorTests {
         #expect(items.last?.createdAt == daysAgo(5))
     }
 
+    @Test("A new install keeps imported copy dates and clips older than 30 days")
+    func freshInstallImportKeepsOlderClips() async throws {
+        let suite = "com.johnny4young.gancho.tests.migration.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        RetentionPolicy.bootstrapIfNeeded(in: defaults, storeDirectory: nil)
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("migration-fresh-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = try GRDBClipboardStore(directory: dir)
+        let now = Date(timeIntervalSinceReferenceDate: 800_000_000)
+        let copied = now.addingTimeInterval(-200 * 86_400)
+        let coordinator = ClipMigrationCoordinator()
+
+        let plan = try await coordinator.preview(
+            .init(candidates: [.init(text: "old note", copiedAt: copied)]),
+            sourceName: "Storage.sqlite",
+            configuration: .init(
+                retentionPolicy: RetentionPolicy.effectivePolicyForRestore(in: defaults)),
+            store: store, now: now)
+        _ = try await RetentionPolicy.withRestorePolicy(
+            in: defaults, syncIsOn: { false },
+            { _ in
+                try await coordinator.execute(plan, store: store, syncEngine: ImportSyncSpy())
+            })
+        let purge = try await RetentionEngine(store: store).runPurge(
+            policy: RetentionPolicy.load(from: defaults), now: now)
+        #expect(purge.totalRowsPurged == 0)
+        #expect(try await store.items().map(\.createdAt) == [copied])
+    }
+
     @Test("Protected rows ignore the source copy date, so secrets keep their full lifetime")
     func protectedRowsIgnoreCopyDate() async throws {
         let store = InMemoryClipboardStore()

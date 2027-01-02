@@ -36,6 +36,11 @@
             try await index.indexSearchableItems(items)
         }
 
+        public func remove(_ ids: [UUID]) async throws {
+            try await CSSearchableIndex.default()
+                .deleteSearchableItems(withIdentifiers: ids.map(\.uuidString))
+        }
+
         public func removeAll() async throws {
             try await CSSearchableIndex.default()
                 .deleteSearchableItems(withDomainIdentifiers: [Self.domain])

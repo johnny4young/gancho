@@ -32,10 +32,6 @@
                 runningProcessNames ?? { WorkspaceRunningApplicationNames.shared.current() }
         }
 
-        @MainActor public func isScreenSharePresumed() -> Bool {
-            sharingAppName() != nil
-        }
-
         /// The app presumed to be sharing the screen, or nil when none is.
         @MainActor public func sharingAppName() -> String? {
             runningProcessNames().lazy.compactMap { Self.shareHelpers[$0] }.first

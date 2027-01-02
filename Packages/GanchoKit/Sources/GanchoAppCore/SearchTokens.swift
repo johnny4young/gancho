@@ -177,12 +177,22 @@ public enum PanelSearchMode: String, CaseIterable, Sendable {
         }
     }
 
-    /// Cycles modes starting from Fuzzy so a keyboard shortcut steps cleanly
-    /// through Exact, Regex, and (when available) Meaning.
+    /// The modes in display order, from Fuzzy; Meaning only when available.
+    public static func available(includingMeaning: Bool) -> [Self] {
+        includingMeaning ? [.fuzzy, .exact, .regex, .meaning] : [.fuzzy, .exact, .regex]
+    }
+
+    /// Cycles the available modes, wrapping around.
     public func next(includingMeaning: Bool) -> Self {
-        let order: [Self] =
-            includingMeaning ? [.fuzzy, .exact, .regex, .meaning] : [.fuzzy, .exact, .regex]
+        let order = Self.available(includingMeaning: includingMeaning)
         guard let index = order.firstIndex(of: self) else { return .fuzzy }
         return order[(index + 1) % order.count]
+    }
+
+    /// The neighbouring available mode, stopping at either end.
+    public func stepped(by delta: Int, includingMeaning: Bool) -> Self {
+        let order = Self.available(includingMeaning: includingMeaning)
+        guard let index = order.firstIndex(of: self) else { return .fuzzy }
+        return order[min(max(index + delta, 0), order.count - 1)]
     }
 }

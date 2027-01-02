@@ -911,16 +911,25 @@ extension GRDBClipboardStore: SyncLocalStore {
     /// instead of `delete(id:)` when sync is active so the deletion can
     /// propagate before the row is forgotten.
     public func deleteForSync(id: UUID, now: Date = .now) async throws {
-        let blobHash = try await writer.write { db -> String? in
-            let hash = try ClipRow
-                .filter(key: id.uuidString)
-                .fetchOne(db)?.contentBlobHash
+        _ = try await deleteForSync(id: id, now: now, cutoff: nil)
+    }
+
+    public func deleteForSync(
+        id: UUID, now: Date, unlessSavedAfter cutoff: Date
+    ) async throws -> Bool {
+        try await deleteForSync(id: id, now: now, cutoff: cutoff)
+    }
+
+    private func deleteForSync(id: UUID, now: Date, cutoff: Date?) async throws -> Bool {
+        let (deleted, blobHash) = try await writer.write { db -> (Bool, String?) in
+            let row = try ClipRow.filter(key: id.uuidString).fetchOne(db)
+            if RecopyPolicy.isSavedAgain(row?.item, after: cutoff) { return (false, nil) }
             try db.execute(
                 sql:
                     "INSERT OR REPLACE INTO sync_tombstone (recordID, deletedAt) VALUES (?, ?)",
                 arguments: [id.uuidString, now])
             try db.execute(sql: "DELETE FROM clip WHERE id = ?", arguments: [id.uuidString])
-            return hash
+            return (true, row?.contentBlobHash)
         }
         // Post-commit maintenance, and non-throwing on purpose: see
         // `removeBlobIfOrphaned`. The tombstone and the row removal are already
@@ -928,6 +937,7 @@ extension GRDBClipboardStore: SyncLocalStore {
         // failed deletion — the caller would then skip propagating a removal
         // that already happened locally.
         await removeBlobIfOrphaned(blobHash)
+        return deleted
     }
 
     /// How many clips have been uploaded to iCloud (carry stored system

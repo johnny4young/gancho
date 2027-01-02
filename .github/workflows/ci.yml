@@ -36,6 +36,9 @@ jobs:
       run_macos: ${{ steps.diff.outputs.run_macos }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          sparse-checkout: scripts/classify-ci-changes.py
+          sparse-checkout-cone-mode: false
 
       - id: diff
         env:
@@ -444,8 +447,8 @@ jobs:
           retention-days: 14
 
   # About 14 minutes of simulator boot, a cold build and a warm-up for one
-  # check, while the iOS app is not distributed yet: it runs weekly and by hand,
-  # not on every merge. The Wednesday UI suite runs the whole iOS target too.
+  # check, while the iOS app is not distributed yet: it runs by hand, not on
+  # every merge. The manual UI suite runs the whole iOS target too.
   ios-ui:
     name: iOS suggestion accessibility and toolbar
     if: github.event_name == 'workflow_dispatch'
@@ -556,3 +559,44 @@ jobs:
             build/ios-reuse.xcresult
             build/ios-reuse-evidence
           retention-days: 14
+
+  # Forward-compat canary: build against the NEXT Xcode/SDK when the runner
+  # image carries a beta. Never blocking, never on PRs (manual only)
+  # — betas live exclusively on cloud runners, by repo policy.
+  sdk-next-canary:
+    name: Xcode beta canary (non-blocking)
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: macos-latest
+    continue-on-error: true
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Select newest Xcode (betas included)
+        run: |
+          NEWEST=$(find /Applications -maxdepth 1 -type d -name 'Xcode*.app' -print \
+            | sort -V | tail -1)
+          echo "Selected: $NEWEST" | tee -a "$GITHUB_STEP_SUMMARY"
+          sudo xcode-select -s "$NEWEST"
+          xcodebuild -version | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_INSTALL_CLEANUP: "1"
+
+      - name: Build everything against the newest SDK
+        run: |
+          ./scripts/fetch-sparkle.sh
+          xcodegen generate
+          swift test --disable-automatic-resolution --disable-index-store --package-path Packages/GanchoKit
+          xcodebuild -disableAutomaticPackageResolution \
+            -project Gancho.xcodeproj -scheme Gancho -configuration Debug \
+            COMPILER_INDEX_STORE_ENABLE=NO CODE_SIGNING_ALLOWED=NO build
+          # iOS too: "everything" excluded half the product, so an iOS-only
+          # SDK regression was invisible to the canary whose whole job is
+          # seeing one early.
+          xcodebuild -disableAutomaticPackageResolution \
+            -project Gancho.xcodeproj -scheme GanchoiOS -configuration Debug \
+            -destination 'generic/platform=iOS' COMPILER_INDEX_STORE_ENABLE=NO CODE_SIGNING_ALLOWED=NO build

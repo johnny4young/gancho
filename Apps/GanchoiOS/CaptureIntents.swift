@@ -41,6 +41,8 @@ enum ClipKindFilterAppEnum: String, AppEnum {
 struct SearchClipIntent: AppIntent {
     static let title: LocalizedStringResource = "Search Clips"
     static let description = IntentDescription("Finds clips in your Gancho history.")
+    /// No clip preview is shown from a locked iPhone.
+    static let authenticationPolicy: IntentAuthenticationPolicy = .requiresLocalDeviceAuthentication
 
     @Parameter(title: "Search for")
     var query: String
@@ -91,6 +93,7 @@ struct CopyLastURLIntent: AppIntent {
 }
 
 /// Panic button: wipe everything sensitive, now.
+/// Runs while the device is locked, since it deletes and shows no clip.
 struct ClearSensitiveIntent: AppIntent {
     static let title: LocalizedStringResource = "Clear Sensitive Clips"
     static let description = IntentDescription(
@@ -111,6 +114,8 @@ struct AskClipboardIntent: AppIntent {
     static let title: LocalizedStringResource = "Ask Your Clipboard"
     static let description = IntentDescription(
         "Answers a question grounded only in your clip history, on-device.")
+    /// The answer quotes the history, so a locked iPhone never gives one.
+    static let authenticationPolicy: IntentAuthenticationPolicy = .requiresLocalDeviceAuthentication
 
     @Parameter(title: "Question")
     var question: String
@@ -149,6 +154,8 @@ struct AskClipboardIntent: AppIntent {
 /// raw clipboard history to Spotlight.
 struct ClipEntity: AppEntity, Identifiable {
     static let typeDisplayRepresentation: TypeDisplayRepresentation = "Clip"
+    /// Siri and Shortcuts can list clips before an intent runs. iOS reads this from 27.3 on.
+    static let authenticationPolicy: IntentAuthenticationPolicy = .requiresLocalDeviceAuthentication
     static let defaultQuery = ClipEntityQuery()
 
     let id: UUID

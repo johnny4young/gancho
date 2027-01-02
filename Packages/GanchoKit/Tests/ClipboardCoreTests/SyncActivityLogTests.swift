@@ -1,7 +1,8 @@
-import ClipboardCore
 import Foundation
 import GanchoKit
 import Testing
+
+@testable import ClipboardCore
 
 @Suite("Sync activity log — metadata only, newest first")
 struct SyncActivityLogTests {
@@ -68,5 +69,29 @@ struct SyncActivityLogTests {
         #expect(recorder.eventCount(since: .distantPast) == ignoredTotal)
         #expect(recorder.countsByReason(since: .distantPast).values.reduce(0, +) == ignoredTotal)
         #expect(recorder.recentSyncEvents(limit: syncTotal).count == syncTotal)
+    }
+
+    @Test("Both buffers stay bounded and drop the oldest entries")
+    func boundedHistoryDropsOldest() {
+        let recorder = InMemoryPrivacyEventRecorder()
+        let eventCap = InMemoryPrivacyEventRecorder.maxEvents
+        let syncCap = InMemoryPrivacyEventRecorder.maxSyncEvents
+        let oldestKept = Date(timeIntervalSince1970: 1)
+        for index in 0...eventCap {
+            recorder.record(
+                IgnoredCaptureEvent(
+                    reason: .sensitiveType,
+                    occurredAt: Date(timeIntervalSince1970: Double(index))))
+        }
+        for index in 0...syncCap {
+            recorder.record(
+                sync: SyncActivityEvent(
+                    kind: .synced, occurredAt: Date(timeIntervalSince1970: Double(index))))
+        }
+        #expect(recorder.allEvents().count == eventCap)
+        #expect(recorder.allEvents().first?.occurredAt == oldestKept)
+        let sync = recorder.recentSyncEvents(limit: .max)
+        #expect(sync.count == syncCap)
+        #expect(sync.last?.occurredAt == oldestKept)
     }
 }

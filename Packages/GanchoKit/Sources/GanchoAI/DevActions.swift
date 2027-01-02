@@ -280,15 +280,15 @@ public enum DevActions {
     }
 
     static func sha256Hex(_ text: String) throws -> String {
-        SHA256.hash(data: Data(text.utf8)).map { String(format: "%02x", $0) }.joined()
+        ContentDigest.sha256Hex(of: Data(text.utf8))
     }
 
     static func sha1Hex(_ text: String) throws -> String {
-        Insecure.SHA1.hash(data: Data(text.utf8)).map { String(format: "%02x", $0) }.joined()
+        Insecure.SHA1.hash(data: Data(text.utf8)).lowercasedHex
     }
 
     static func md5Hex(_ text: String) throws -> String {
-        Insecure.MD5.hash(data: Data(text.utf8)).map { String(format: "%02x", $0) }.joined()
+        Insecure.MD5.hash(data: Data(text.utf8)).lowercasedHex
     }
 
     static func urlEncode(_ text: String) throws -> String {

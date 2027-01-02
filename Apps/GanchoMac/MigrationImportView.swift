@@ -11,6 +11,7 @@ import UniformTypeIdentifiers
 struct MigrationImportView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var phase: Phase = .choose
     @State private var operation: Task<Void, Never>?
@@ -22,12 +23,20 @@ struct MigrationImportView: View {
         VStack(spacing: 0) {
             header
             Divider()
-            content
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            ZStack {
+                content
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .id(phase.stage)
+                    .transition(GanchoMotion.replaceUnscaled(reduceMotion: reduceMotion))
+            }
+            .animation(GanchoMotion.smooth(reduceMotion: reduceMotion), value: phase.stage)
             Divider()
             footer
         }
-        .frame(width: 520, height: 430)
+        // A fixed height cuts off header and footer when longer copy wraps.
+        .frame(width: 520)
+        .frame(minHeight: 430)
+        .fixedSize(horizontal: false, vertical: true)
         .background(Color(nsColor: .windowBackgroundColor))
         .task { applyUITestSeedIfRequested() }
         .onExitCommand {
@@ -158,7 +167,7 @@ struct MigrationImportView: View {
                 try Task.checkCancellation()
                 phase = .review(plan)
             } catch is CancellationError {
-                phase = .choose
+                // Whoever cancelled already set the phase.
             } catch {
                 phase = .failed(FailureReason(error))
             }
@@ -177,7 +186,7 @@ struct MigrationImportView: View {
                 try Task.checkCancellation()
                 phase = .review(plan)
             } catch is CancellationError {
-                phase = .choose
+                // Whoever cancelled already set the phase.
             } catch {
                 phase = .failed(FailureReason(error))
             }
@@ -188,14 +197,16 @@ struct MigrationImportView: View {
         _ document: ClipImporter.Document,
         sourceName: String
     ) async throws -> ClipMigrationCoordinator.Plan {
-        try await coordinator.preview(
-            document,
-            sourceName: sourceName,
-            configuration: .init(
-                retentionPolicy: model.retentionPolicy,
-                detectSecrets: model.intelligence.detectSecrets,
-                tier: model.tier),
-            store: model.migrationStore)
+        try await model.planningRestore { policy in
+            try await coordinator.preview(
+                document,
+                sourceName: sourceName,
+                configuration: .init(
+                    retentionPolicy: policy,
+                    detectSecrets: model.intelligence.detectSecrets,
+                    tier: model.tier),
+                store: model.migrationStore)
+        }
     }
 
     private func execute(_ plan: ClipMigrationCoordinator.Plan) {
@@ -203,15 +214,18 @@ struct MigrationImportView: View {
         phase = .importing
         operation = Task { @MainActor in
             do {
-                let summary = try await coordinator.execute(
-                    plan,
-                    store: model.migrationStore,
-                    syncEngine: model.syncController.engine)
+                let summary = try await model.withRestorePolicy { _ in
+                    try Task.checkCancellation()
+                    return try await coordinator.execute(
+                        plan,
+                        store: model.migrationStore,
+                        syncEngine: model.syncController.engine)
+                }
                 await model.refreshRecents()
                 model.notifyStoreChanged(for: .clips)
                 phase = .complete(summary)
             } catch is CancellationError {
-                phase = .choose
+                // Whoever cancelled already set the phase.
             } catch {
                 phase = .failed(.unknown)
             }
@@ -267,6 +281,18 @@ extension MigrationImportView {
         case importing
         case complete(ClipMigrationCoordinator.Summary)
         case failed(FailureReason)
+
+        /// Which screen shows, without what it carries.
+        var stage: Int {
+            switch self {
+            case .choose: 0
+            case .checking: 1
+            case .review: 2
+            case .importing: 3
+            case .complete: 4
+            case .failed: 5
+            }
+        }
     }
 
     private enum FailureReason {
