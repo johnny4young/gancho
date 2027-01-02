@@ -260,6 +260,8 @@ jobs:
             COMPILER_INDEX_STORE_ENABLE=NO
         run: |
           brew install xcodegen
+          # Fetches Sparkle outside the log: Tart's `shasum` prints locale warnings.
+          make project
           mkdir -p build
           set -o pipefail
           make build build-ios 2>&1 | tee build/app-compile.log
