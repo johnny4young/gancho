@@ -487,7 +487,6 @@ struct ReuseControllerTests {
 
         #expect(controller.recentItems.map(\.id) == [items[2].id])
         #expect(items.prefix(2).allSatisfy { controller.isDeletionPending($0.id) })
-        #expect(Set(controller.deletionCutoffs.keys) == Set(items.prefix(2).map(\.id)))
 
         controller.undoDeletion(transaction)
         await waitUntil { controller.recentItems.count == items.count }

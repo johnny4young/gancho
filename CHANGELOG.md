@@ -69,6 +69,11 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
   Spotlight off, and one that hangs no longer blocks the next. On iOS, snippets
   and pins deleted on another device now leave Spotlight when sync finishes, and
   restored ones appear after a restore.
+- **Deleted clips stay deleted during Undo** (macOS): a clip you just deleted no
+  longer goes into a backup, answers an Ask question or holds a Free pin or
+  snippet place while it can still be undone. Quitting finishes the delete, and
+  after a crash the next launch does. Restoring a backup in those seconds no
+  longer loses the restored copy.
 - **A clip you save again while its delete can be undone stays** (macOS): copying
   the same content within the Undo time no longer loses it when that time ends.
 - **Typing after naming a board** (macOS): pressing Return in the panel's board
