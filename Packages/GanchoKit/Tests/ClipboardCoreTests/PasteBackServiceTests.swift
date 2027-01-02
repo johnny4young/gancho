@@ -99,11 +99,14 @@
         concealedLifetime: Duration = PasteBackService.defaultConcealedLifetime,
         conceals: @escaping @Sendable (String) -> Bool = { _ in false },
         onSecret: @escaping @MainActor (Bool) -> Void = { _ in },
-        sleep: @escaping @MainActor (Duration) async -> Void = { _ in await Task.yield() }
+        sleep: @escaping @MainActor (Duration) async -> Void = { _ in await Task.yield() },
+        clearSleep: @escaping @MainActor (Duration) async -> Void = {
+            try? await Task.sleep(for: $0)
+        }
     ) -> PasteBackService {
         PasteBackService(
             copier: SecretAwareCopier(
-                writer: writer, concealedLifetime: concealedLifetime,
+                writer: writer, concealedLifetime: concealedLifetime, sleep: clearSleep,
                 conceals: { conceals }, onSecret: onSecret),
             poster: poster,
             keyCodeForV: { keyCode },
@@ -286,9 +289,9 @@
         func concealedPasteWithRestore() async {
             let writer = SpyWriter()
             writer.current = "what was there before"
+            // A scheduled clear fires at once, ahead of the restore queued after it.
             let service = makeService(
-                writer: writer, poster: SpyPoster(), trusted: true,
-                concealedLifetime: .milliseconds(10))
+                writer: writer, poster: SpyPoster(), trusted: true, clearSleep: { _ in })
 
             service.paste(.text("s3cr3t"), restorePrevious: true, concealed: true)
             for _ in 0..<200 where writer.writes.count < 2 {
