@@ -391,53 +391,62 @@ struct DeletionCoordinatorTests {
         #expect(!coordinator.hasPending)
     }
 
+    /// `commitPending` closes the windows here, not a short timer: a timer could
+    /// close the second one just before the undo, with its delete not started yet.
     @Test(
-        "Starting another delete during an in-flight commit ignores the committing clip and keeps the new one pending"
-    )
-    func beginDeletionDuringInFlightDeleteDoesNotClobberPending() async {
+        "Starting another delete during an in-flight commit ignores the committing clip and keeps the new one pending",
+        .timeLimit(.minutes(1)), arguments: [true, false])
+    func beginDeletionDuringInFlightDeleteDoesNotClobberPending(undoesInTime: Bool) async {
         let first = UUID()
         let second = UUID()
-        let coordinator = DeletionCoordinator(grace: .milliseconds(1))
-        var deleteStarted = false
-        var release: CheckedContinuation<Void, Never>?
-        var firstFinished = false
+        let coordinator = DeletionCoordinator(grace: .seconds(600))
+        let firstDelete = SearchGate()
+        let secondDelete = SearchGate()
+        var finished: [UUID] = []
+        var undone = false
 
         coordinator.beginDeletion(
-            [first],
-            performDelete: { _ in
-                deleteStarted = true
-                await withCheckedContinuation { release = $0 }
-            },
-            didFinish: { _ in firstFinished = true })
-        await waitUntil { deleteStarted }
-
-        var secondRelease: CheckedContinuation<Void, Never>?
-        var secondFinished = false
+            [first], performDelete: { _ in await firstDelete.hold() },
+            didFinish: { finished += $0 })
+        let firstCommit = Task { await coordinator.commitPending() }
+        #expect(await firstDelete.waitUntilEntered())
 
         let duplicate = coordinator.beginDeletion(
             [first], performDelete: { _ in }, didFinish: { _ in })
         #expect(duplicate.clipIDs.isEmpty)
 
         let overlapping = coordinator.beginDeletion(
-            [first, second],
-            performDelete: { _ in
-                await withCheckedContinuation { secondRelease = $0 }
-            },
-            didFinish: { _ in secondFinished = true })
+            [first, second], performDelete: { _ in await secondDelete.hold() },
+            didFinish: { finished += $0 })
         #expect(overlapping.clipIDs == [second])
+        #expect(coordinator.pendingIDs == [first, second])
 
-        release?.resume()
-        await waitUntil { firstFinished }
+        await firstDelete.release()
+        await firstCommit.value
+        #expect(finished == [first])
+        #expect(coordinator.pendingIDs == [second])
 
-        #expect(!coordinator.isPending(first))
-        #expect(coordinator.isPending(second))
-
-        coordinator.undo(overlapping, then: { _ in })
-        if let secondRelease {
-            secondRelease.resume()
-            await waitUntil { secondFinished }
+        if undoesInTime {
+            await withCheckedContinuation { restored in
+                coordinator.undo(overlapping) { _ in
+                    undone = true
+                    restored.resume()
+                }
+                #expect(!coordinator.hasPending, "an accepted undo shows the clip at once")
+            }
+            await coordinator.commitPending()
+        } else {
+            let secondCommit = Task { await coordinator.commitPending() }
+            #expect(await secondDelete.waitUntilEntered())
+            coordinator.undo(overlapping) { _ in undone = true }
+            #expect(coordinator.pendingIDs == [second], "too late: hidden until the delete lands")
+            await secondDelete.release()
+            await secondCommit.value
         }
-        #expect(!coordinator.isPending(second))
+
+        #expect(undone == undoesInTime)
+        #expect(finished == (undoesInTime ? [first] : [first, second]))
+        #expect(!coordinator.hasPending)
     }
 
     @Test("Folding several overlapping batches keeps a deterministic clip order")
