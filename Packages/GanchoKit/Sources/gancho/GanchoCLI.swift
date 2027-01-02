@@ -260,8 +260,7 @@ struct GanchoCLI {
                 signal: { MCPAccessSignal.post() }))
         // The runner owns the live enabled/grant checks. Keep the protocol edge
         // open so enabling or renewing can take effect without restarting stdio.
-        let server = MCPServer(
-            runner: runner, isEnabled: true, serverVersion: MCPServer.defaultServerVersion)
+        let server = MCPServer(runner: runner, isEnabled: true)
         let resolution = MCPServerConfig.load(fromStoreDirectory: directory)
             .resolveGrant(id: grantID)
         switch resolution {

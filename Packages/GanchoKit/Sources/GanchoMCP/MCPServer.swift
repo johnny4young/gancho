@@ -3,27 +3,36 @@ import GanchoKit
 
 /// JSON-RPC 2.0 dispatcher implementing the slice of MCP a clipboard server
 /// needs: `initialize`, `server/discover`, `tools/list`, `tools/call`, and
-/// `ping`. Transport is someone else's job — feed it decoded requests, get
-/// responses (or `nil` for notifications) back. That keeps the whole protocol
-/// layer unit-testable without a pipe.
+/// `ping`. Transport is someone else's job — feed it decoded requests, get responses (or `nil` for
+/// notifications) back. That keeps the whole protocol layer unit-testable
+/// without a pipe.
 ///
 /// When the feature is OFF (`isEnabled == false`) the server still completes
 /// the handshake so a client can connect, but advertises zero tools and
 /// refuses every `tools/call` — opt-in, enforced at the protocol edge.
 public struct MCPServer: Sendable {
-    /// Kept in sync with `project.yml` `MARKETING_VERSION` (verified by
-    /// `ReleaseMetadataTests` and `scripts/check-version-sync.sh`) so SwiftPM
-    /// builds report the release version without an embedded Info.plist.
+    /// Must match `project.yml` `MARKETING_VERSION` (`make release-check` fails
+    /// on drift): SwiftPM builds of the CLI carry no Info.plist to read it from.
     public static let defaultServerVersion = "0.16.0"
+    /// The stateless revision: every request states it in `_meta`.
     public static let latestProtocolVersion = "2026-07-28"
-    /// Fallback MCP revision when the client doesn't state one; we echo the
-    /// client's requested version when it does, for maximum compatibility.
+    /// `initialize` answer when the client states no revision, or an unknown one.
     public static let defaultProtocolVersion = "2025-06-18"
     public static let supportedProtocolVersions = [latestProtocolVersion, defaultProtocolVersion]
+    /// Revisions `initialize` answers verbatim; later ones have no handshake.
+    private static let handshakeProtocolVersions = [
+        "2024-11-05", "2025-03-26", defaultProtocolVersion, "2025-11-25"
+    ]
 
-    private static let metaKey = "_meta"
     private static let protocolVersionMetaKey = "io.modelcontextprotocol/protocolVersion"
+    private static let capabilitiesMetaKey = "io.modelcontextprotocol/clientCapabilities"
     private static let serverInfoMetaKey = "io.modelcontextprotocol/serverInfo"
+    private static let completeResult: [String: JSONValue] = ["resultType": .string("complete")]
+    /// Listing and discovery results must carry cache hints. Never cache: grants
+    /// change at any time, and an update changes the version.
+    private static let uncachedResult = completeResult.merging([
+        "ttlMs": .int(0), "cacheScope": .string("private")
+    ]) { _, new in new }
 
     private let runner: MCPToolRunner
     private let isEnabled: Bool
@@ -44,17 +53,11 @@ public struct MCPServer: Sendable {
     public func handle(_ request: JSONRPCRequest) async -> JSONRPCResponse? {
         if request.isNotification { return nil }
         let id = request.id ?? .null
-        let requestedVersion = requestedMetaProtocolVersion(in: request.params)
-
-        if request.method != "initialize",
-            let requestedVersion,
-            !Self.supportedProtocolVersions.contains(requestedVersion)
-        {
-            return JSONRPCResponse(
-                id: id,
-                error: .unsupportedProtocolVersion(
-                    requested: requestedVersion,
-                    supported: Self.supportedProtocolVersions))
+        let stateless: Bool
+        do {
+            stateless = try isStateless(request)
+        } catch {
+            return JSONRPCResponse(id: id, error: error)
         }
 
         switch request.method {
@@ -62,15 +65,14 @@ public struct MCPServer: Sendable {
             return JSONRPCResponse(
                 id: id, result: await initializeResult(params: request.params))
         case "server/discover":
-            return JSONRPCResponse(id: id, result: await discoverResult())
-        case "ping":
+            return JSONRPCResponse(id: id, result: discoverResult())
+        // The stateless revision removed `ping`.
+        case "ping" where !stateless:
             return JSONRPCResponse(id: id, result: .object([:]))
         case "tools/list":
-            return JSONRPCResponse(
-                id: id, result: await toolsListResult(protocolVersion: requestedVersion))
+            return JSONRPCResponse(id: id, result: await toolsListResult(stateless: stateless))
         case "tools/call":
-            return await toolsCallResult(
-                id: id, params: request.params, protocolVersion: requestedVersion)
+            return await toolsCallResult(id: id, params: request.params, stateless: stateless)
         default:
             return JSONRPCResponse(id: id, error: .methodNotFound(request.method))
         }
@@ -78,63 +80,85 @@ public struct MCPServer: Sendable {
 
     // MARK: - Methods
 
-    private func requestedMetaProtocolVersion(in params: JSONValue?) -> String? {
-        params?[Self.metaKey]?[Self.protocolVersionMetaKey]?.stringValue
-    }
-
-    private func serverInstructions() async -> String {
-        if !isEnabled {
-            return "Gancho MCP access is currently off. Enable it in Gancho Settings."
-        }
-        return switch await runner.grantResolution() {
-        case .active(let grant):
-            "Gancho client \(grant.safeClientName) is approved with \(grant.scope.rawValue) scope and \(grant.accessMode.rawValue) access."
-        case .disabled:
-            "Gancho MCP access is currently off. Enable it in Gancho Settings."
-        case .missing:
-            "This MCP process has no approved client grant. Create one in Gancho Settings."
-        case .invalidContext:
-            "This MCP client grant has no explicit context. Create a new grant in Gancho Settings."
-        case .expired:
-            "This MCP client grant expired. Renew it in Gancho Settings."
-        case .revoked:
-            "This MCP client grant was revoked. Create a new grant in Gancho Settings."
+    /// Whether the request follows the stateless revision, rejecting metadata
+    /// that revision calls malformed and versions the server does not speak.
+    private func isStateless(_ request: JSONRPCRequest) throws(JSONRPCError) -> Bool {
+        // `initialize` selects handshake semantics whatever `_meta` says.
+        if request.method == "initialize" { return false }
+        let meta = request.params?["_meta"]
+        switch meta?[Self.protocolVersionMetaKey] {
+        case .string(let version):
+            guard Self.supportedProtocolVersions.contains(version) else {
+                throw .unsupportedProtocolVersion(
+                    requested: version, supported: Self.supportedProtocolVersions)
+            }
+            guard version == Self.latestProtocolVersion else { return false }
+            guard case .object = meta?[Self.capabilitiesMetaKey] else {
+                throw .invalidParams("missing client capabilities")
+            }
+            return true
+        // Handshake-era requests carry no version; `server/discover` needs one.
+        case nil where request.method != "server/discover":
+            return false
+        default:
+            throw .invalidParams("missing or invalid protocol version")
         }
     }
 
     private func initializeResult(params: JSONValue?) async -> JSONValue {
-        let version = params?["protocolVersion"]?.stringValue ?? Self.defaultProtocolVersion
-        let instructions = await serverInstructions()
+        let requested = params?["protocolVersion"]?.stringValue ?? Self.defaultProtocolVersion
+        let version =
+            Self.handshakeProtocolVersions.contains(requested)
+            ? requested : Self.defaultProtocolVersion
+        let resolution = await runner.grantResolution()
+        let instructions: String
+        if !isEnabled {
+            instructions = "Gancho MCP access is currently off. Enable it in Gancho Settings."
+        } else {
+            instructions =
+                switch resolution {
+                case .active(let grant):
+                    "Gancho client \(grant.safeClientName) is approved with \(grant.scope.rawValue) scope and \(grant.accessMode.rawValue) access."
+                case .disabled:
+                    "Gancho MCP access is currently off. Enable it in Gancho Settings."
+                case .missing:
+                    "This MCP process has no approved client grant. Create one in Gancho Settings."
+                case .invalidContext:
+                    "This MCP client grant has no explicit context. Create a new grant in Gancho Settings."
+                case .expired:
+                    "This MCP client grant expired. Renew it in Gancho Settings."
+                case .revoked:
+                    "This MCP client grant was revoked. Create a new grant in Gancho Settings."
+                }
+        }
         return .object([
             "protocolVersion": .string(version),
             "capabilities": .object(["tools": .object([:])]),
-            "serverInfo": .object([
-                "name": .string("gancho"),
-                "version": .string(serverVersion)
-            ]),
+            "serverInfo": serverInfo,
             "instructions": .string(instructions)
         ])
     }
 
-    private func discoverResult() async -> JSONValue {
-        let instructions = await serverInstructions()
-        return .object([
-            "resultType": .string("complete"),
-            "supportedVersions": .array(Self.supportedProtocolVersions.map(JSONValue.string)),
-            "capabilities": .object(["tools": .object([:])]),
-            Self.metaKey: .object([
-                Self.serverInfoMetaKey: .object([
-                    "name": .string("gancho"),
-                    "version": .string(serverVersion)
-                ])
-            ]),
-            "instructions": .string(instructions),
-            "ttlMs": .int(0),
-            "cacheScope": .string("private")
-        ])
+    private var serverInfo: JSONValue {
+        .object(["name": .string("gancho"), "version": .string(serverVersion)])
     }
 
-    private func toolsListResult(protocolVersion: String?) async -> JSONValue {
+    /// Reads neither the enabled switch, the grant nor the store, so every
+    /// caller gets the same answer before any access is checked.
+    private func discoverResult() -> JSONValue {
+        adding(
+            Self.uncachedResult,
+            to: .object([
+                "supportedVersions": .array(Self.supportedProtocolVersions.map(JSONValue.string)),
+                "capabilities": .object(["tools": .object([:])]),
+                "_meta": .object([Self.serverInfoMetaKey: serverInfo]),
+                "instructions": .string(
+                    "Gancho lists tools only while MCP access is on and this client has a "
+                        + "live grant. Manage both in Gancho Settings.")
+            ]))
+    }
+
+    private func toolsListResult(stateless: Bool) async -> JSONValue {
         let resolution = await runner.grantResolution()
         let tools: [MCPToolDescriptor]
         if isEnabled, case .active(let grant) = resolution {
@@ -145,20 +169,13 @@ public struct MCPServer: Sendable {
         } else {
             tools = []
         }
-        var object: [String: JSONValue] = [
-            "tools": (try? JSONValue(encoding: tools)) ?? .array([])
-        ]
-        if protocolVersion == Self.latestProtocolVersion {
-            // Live grant state can revoke or disable tools at any time; never cache.
-            object["resultType"] = .string("complete")
-            object["ttlMs"] = .int(0)
-            object["cacheScope"] = .string("private")
-        }
-        return .object(object)
+        let listed =
+            (try? JSONValue(encoding: ToolsList(tools: tools))) ?? .object(["tools": .array([])])
+        return stateless ? adding(Self.uncachedResult, to: listed) : listed
     }
 
     private func toolsCallResult(
-        id: JSONValue, params: JSONValue?, protocolVersion: String?
+        id: JSONValue, params: JSONValue?, stateless: Bool
     ) async -> JSONRPCResponse {
         guard let name = params?["name"]?.stringValue else {
             return JSONRPCResponse(id: id, error: .invalidParams("missing tool name"))
@@ -166,25 +183,26 @@ public struct MCPServer: Sendable {
         guard isEnabled else {
             let denied = MCPToolResult(
                 text: "Gancho MCP access is OFF. Enable it in Gancho → Settings.", isError: true)
-            return JSONRPCResponse(
-                id: id, result: withResultType(encode(denied), for: protocolVersion))
+            return JSONRPCResponse(id: id, result: encode(denied, stateless: stateless))
         }
         let arguments = params?["arguments"] ?? .object([:])
         let result = await runner.call(tool: name, arguments: arguments)
-        return JSONRPCResponse(
-            id: id, result: withResultType(encode(result), for: protocolVersion))
+        return JSONRPCResponse(id: id, result: encode(result, stateless: stateless))
     }
 
-    private func withResultType(_ result: JSONValue, for protocolVersion: String?) -> JSONValue {
-        guard protocolVersion == Self.latestProtocolVersion,
-            case .object(var object) = result
-        else { return result }
-        object["resultType"] = .string("complete")
-        return .object(object)
-    }
-
-    private func encode(_ result: MCPToolResult) -> JSONValue {
-        (try? JSONValue(encoding: result))
+    private func encode(_ result: MCPToolResult, stateless: Bool) -> JSONValue {
+        let encoded =
+            (try? JSONValue(encoding: result))
             ?? .object(["content": .array([]), "isError": .bool(true)])
+        return stateless ? adding(Self.completeResult, to: encoded) : encoded
+    }
+
+    private func adding(_ fields: [String: JSONValue], to result: JSONValue) -> JSONValue {
+        guard case .object(let members) = result else { return result }
+        return .object(members.merging(fields) { _, new in new })
+    }
+
+    private struct ToolsList: Encodable {
+        let tools: [MCPToolDescriptor]
     }
 }

@@ -9,6 +9,9 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **MCP 2026-07-28** (`gancho mcp`): clients can use the stateless protocol and
+  `server/discover`. Clients that start with `initialize` keep working, and a
+  revision without that handshake is now answered with 2025-06-18.
 - **Auto-clear externally copied secrets from the clipboard** (macOS): on by
   default in **Settings > Privacy**, Gancho clears detected secrets, card
   numbers, and bare JWTs from the system clipboard after 60 seconds unless you
@@ -70,6 +73,8 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **The MCP server reports its release version** (`gancho mcp`) instead of
+  0.1.0.
 - **The direct pasting permission is named as System Settings shows it**
   (macOS): Accessibility on macOS 15–26, Device Control and Data Access on 27.0–27.2,
   System & App Protection Override from 27.3. Onboarding no longer calls it the
