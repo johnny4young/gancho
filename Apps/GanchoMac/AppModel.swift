@@ -70,6 +70,10 @@ final class AppModel {
     /// Shared reuse-session owner; views continue to consume this model's
     /// facade properties and commands rather than reaching through directly.
     let reuseController: ReuseController
+    /// Deletes inside their undo window: still stored, held out of the lists.
+    let deletions: DeletionCoordinator
+    /// The latest "Deleted" toast and the clips its Undo brings back.
+    @ObservationIgnored private var undoToast: (clipIDs: [UUID], toast: Int)?
     var recentItems: [ClipItem] { reuseController.recentItems }
     /// Clips inside an undo window. The panel watches this to reconcile its
     /// cached list on the delete AND on the undo; `recentItems` only moves on
@@ -169,6 +173,7 @@ final class AppModel {
     /// argument context). `@ObservationIgnored` — it is infrastructure, never
     /// observed.
     @ObservationIgnored private var spotlightCoordinator: SpotlightCoordinator?
+    private let spotlight = LibrarySpotlightService(index: CoreSpotlightIndexer())
     let welcomeWindow = WelcomeWindowController()
     let privacyCenterWindow = PrivacyCenterWindowController()
     let paywallWindow = PaywallWindowController()
@@ -457,10 +462,16 @@ final class AppModel {
         }
         let loadedRememberSearches =
             appDefaults.object(forKey: "remember-searches") as? Bool ?? true
+        // Only for the real store: a test store must not settle its deletes.
+        let deletions = DeletionCoordinator(
+            journal: storeRequest == .production
+                ? PendingDeletionJournal(defaults: appDefaults) : nil)
+        self.deletions = deletions
         self.reuseController = ReuseController(
             store: self.store,
             usageStore: grdb,
             rememberSearches: loadedRememberSearches,
+            deletionCoordinator: deletions,
             onRememberSearchesChanged: {
                 appDefaults.set($0, forKey: "remember-searches")
             })
@@ -723,6 +734,7 @@ final class AppModel {
             self?.applyTier(tier)
         }
         Task {
+            await finishInterruptedDeletions()
             if forceFreeTier {
                 applyTier(.free)  // deterministic free tier: skip StoreKit + forcePro
             } else {
@@ -785,7 +797,6 @@ final class AppModel {
         // launch repair and the bus-driven refresh. Reads the store and toggle
         // at reconcile time via `[weak self]`, so it always donates the current
         // set (and stays correct across a store re-key).
-        let spotlight = LibrarySpotlightService(index: CoreSpotlightIndexer())
         let coordinator = SpotlightCoordinator(
             coalescer: SpotlightCoordinator.defaultCoalescer,
             reconcile: { [weak self] in
@@ -1737,7 +1748,8 @@ final class AppModel {
     /// live in the facade; only these strings are macOS's own.
     func askClipboard(_ question: String) async -> ClipboardAnswer? {
         switch await intelligenceFacade.ask(
-            question, store: fullStore, useSemantic: intelligence.semanticSearch)
+            question, store: fullStore, useSemantic: intelligence.semanticSearch,
+            excluding: pendingDeletionIDs)
         {
         case .unavailable:
             return nil
@@ -1882,8 +1894,8 @@ final class AppModel {
     /// Deferred + reversible delete. The clip disappears from the list at once,
     /// but the destructive removal (and the sync tombstone that propagates it to
     /// every device) only commits after the undo window — so a mis-tap never
-    /// loses history, and pins/boards/timestamps survive an Undo intact. If the
-    /// app quits mid-window the commit never runs, so the clip is kept (safe).
+    /// loses history, and pins/boards/timestamps survive an Undo intact. Quitting
+    /// commits it first; after a crash the next launch does.
     func delete(_ item: ClipItem) {
         delete([item])
     }
@@ -1901,24 +1913,57 @@ final class AppModel {
             items,
             performDelete: { [weak self] ids in
                 guard let self else { return }
-                let outcome = await deletionWorkflow.delete(
-                    ids: ids,
-                    store: store,
-                    syncStore: fullStore,
-                    engine: syncController.engine,
-                    syncEnabled: syncController.isEnabled,
-                    cutoffs: reuseController.deletionCutoffs)
-                reportDeletionFailure(outcome)
-                // After the COMMIT, not the intent — an undone delete must
-                // keep its Spotlight entry.
-                notifyStoreChanged(for: .clips)
+                // The window is closed: the toast can't offer an Undo any more.
+                if let shown = undoToast, shown.clipIDs == ids { toasts.dismiss(shown.toast) }
+                await commitDeletion(ids)
             })
-        toasts.show(
+        let toast = toasts.show(
             GanchoToast(
                 message: "Deleted",
                 action: .undo { [weak self] in
                     self?.reuseController.undoDeletion(transaction)
                 }))
+        undoToast = (transaction.clipIDs, toast)
+    }
+
+    private func commitDeletion(_ ids: [UUID]) async {
+        let outcome = await deletionWorkflow.delete(
+            ids: ids,
+            store: store,
+            syncStore: fullStore,
+            engine: syncController.engine,
+            // Not `isEnabled`: at launch the sync engine is not configured yet, and
+            // a row whose upload was never confirmed would leave no tombstone.
+            syncEnabled: syncOptIn.allowsSync,
+            cutoffs: deletions.cutoffs)
+        reportDeletionFailure(outcome)
+        // After the COMMIT, not the intent — an undone delete must
+        // keep its Spotlight entry.
+        notifyStoreChanged(for: .clips)
+    }
+
+    /// Quitting closes every undo window. Sync is stopping too, so its next start
+    /// sends the tombstones.
+    func commitDeletionsBeforeQuitting() {
+        let (workflow, store, fullStore) = (deletionWorkflow, store, fullStore)
+        let (syncEnabled, spotlight) = (syncOptIn.allowsSync, spotlight)
+        deletions.commitPendingBeforeExit { ids, cutoffs in
+            let failed = await workflow.delete(
+                ids: ids, store: store, syncStore: fullStore, engine: NoopSyncEngine(),
+                syncEnabled: syncEnabled, cutoffs: cutoffs
+            ).failedIDs(of: ids)
+            await spotlight.remove(ids.filter { !failed.contains($0) })
+            return failed
+        }
+    }
+
+    /// Deletes what an earlier launch hid but did not live to delete. Runs before
+    /// sync starts, which then sends the tombstones it finds.
+    private func finishInterruptedDeletions() async {
+        guard fullStore != nil else { return }
+        await deletions.commitInterrupted(
+            performDelete: { [weak self] ids in await self?.commitDeletion(ids) },
+            didFinish: { [weak self] _ in await self?.refreshRecents() })
     }
 
     func togglePause() {
@@ -2558,7 +2603,8 @@ final class AppModel {
         guard let fullStore else { return }
         Task {
             switch await curationController.togglePin(
-                item, tier: tier, store: fullStore, engine: syncController.engine)
+                item, tier: tier, store: fullStore, engine: syncController.engine,
+                deletions: deletions)
             {
             case .pinned:
                 toasts.show(GanchoToast(message: "Pinned"))
@@ -2586,7 +2632,7 @@ final class AppModel {
         guard let fullStore else { return }
         Task {
             switch await curationController.promoteToSnippet(
-                item, tier: tier, store: fullStore)
+                item, tier: tier, store: fullStore, deletions: deletions)
             {
             case .promoted:
                 toasts.show(GanchoToast(message: "Saved as snippet"))

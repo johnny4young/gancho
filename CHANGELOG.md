@@ -72,11 +72,19 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A double-click that closes an overlay no longer pastes** (macOS): double-clicking
   outside the board picker, the shortcuts card or the filter popover closes it and
   leaves the clip underneath alone.
+- **Large copies no longer stall while they are classified** (macOS, iOS): a
+  pasted log or document of several megabytes could keep Gancho busy for many
+  seconds looking for a link, date or phone number that spans the whole text.
 - **Spotlight keeps up with your library** (macOS, iOS): an older update still
   running no longer puts back titles you removed by deleting a snippet or turning
   Spotlight off, and one that hangs no longer blocks the next. On iOS, snippets
   and pins deleted on another device now leave Spotlight when sync finishes, and
   restored ones appear after a restore.
+- **Deleted clips stay deleted during Undo** (macOS): a clip you just deleted no
+  longer goes into a backup, answers an Ask question or holds a Free pin or
+  snippet place while it can still be undone. Quitting finishes the delete, and
+  after a crash the next launch does. Restoring a backup in those seconds no
+  longer loses the restored copy.
 - **A clip you save again while its delete can be undone stays** (macOS): copying
   the same content within the Undo time no longer loses it when that time ends.
 - **Typing after naming a board** (macOS): pressing Return in the panel's board
@@ -84,6 +92,21 @@ and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Panel keyboard focus** (macOS): clearing the search with the keyboard puts
   the cursor back in the field, and Shift-Tab no longer leaves the board or
   filter ring behind.
+- **Shortcuts that read or pin clips ask you to unlock first** (iOS): Search Clips,
+  Ask Your Clipboard and Pin Clip no longer run on a locked iPhone. Clear
+  Sensitive Clips still does.
+- **More secrets hidden from on-device AI and Spotlight** (macOS, iOS): inside an
+  ordinary clip, Gancho now redacts Stripe, GitHub, GitLab, Hugging Face, Google,
+  npm and Azure keys, temporary AWS keys, Slack and Discord webhooks, PGP private
+  keys, `Authorization` headers, logins inside URLs, and passwords, tokens and API
+  keys written as one quoted word. Automatic titles and Spotlight previews no
+  longer show the start of a key that they cut short.
+- **Ask and board suggestions skip protected clips** (macOS, iOS): a JWT or card
+  number is never a source for an answer or a suggestion, and protected clips that
+  match a question no longer crowd out the one that answers it.
+- **Selections sent from VS Code stay out of the process list**: the extension
+  pipes the text to `gancho save` instead of passing it as an argument, which also
+  lifts the size limit.
 - Align post-release documentation, the bilingual website (including the
   zero-analytics public copy), the Sparkle feed mirror, and Homebrew cask
   metadata with the published v0.16.0 DMG. Physical-device and macOS 15 VM

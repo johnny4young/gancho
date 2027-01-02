@@ -1,4 +1,5 @@
 import ClipboardCore
+import CryptoKit
 import Foundation
 import GanchoAI
 import GanchoKit
@@ -24,6 +25,8 @@ public struct SpotlightEntry: Sendable, Hashable {
 public protocol SpotlightIndexing: Sendable {
     /// Replace the entire Gancho domain with `entries` (wipe + index).
     func replaceAll(with entries: [SpotlightEntry]) async throws
+    /// Remove these clips, leaving the rest of the domain.
+    func remove(_ ids: [UUID]) async throws
     /// Remove every Gancho donation from the system index.
     func removeAll() async throws
 }
@@ -72,6 +75,8 @@ public struct LibrarySpotlightService: Sendable {
     /// read. The cap is defensive — tiers bound pins far below it.
     static let pageSize = 50
     static let maxPinned = 500
+    /// Stored previews are the first 120 characters of a clip, whole or cut.
+    static let previewLength = 120
 
     private let index: any SpotlightIndexing
     private let landed = LandedEntries()
@@ -87,17 +92,30 @@ public struct LibrarySpotlightService: Sendable {
     /// redaction the model inputs use — a vendor token hiding inside an
     /// otherwise ordinary pinned memo must not become system-searchable just
     /// because the detector didn't classify the whole clip.
-    public static func entry(for item: ClipItem) -> SpotlightEntry? {
-        guard !item.isSensitive, item.expiresAt == nil, !item.kind.prefersMaskedPreview
+    /// `text` is the clip's full text, needed when the preview may be a cut of it:
+    /// half a secret matches no pattern, so without it a cut clip stays out.
+    public static func entry(for item: ClipItem, text: String? = nil) -> SpotlightEntry? {
+        guard isDonatable(item), let source = text ?? (needsText(item) ? nil : item.preview)
         else { return nil }
-        let firstLine = item.preview.split(separator: "\n").first.map(String.init) ?? ""
-        let title = item.title.isEmpty ? firstLine : item.title
+        let summary = ModelInputSanitizer.sanitizedPrefix(
+            of: source, length: max(previewLength, item.preview.count))
+        let firstLine = summary.split(separator: "\n").first.map(String.init) ?? ""
+        let title =
+            item.title.isEmpty
+            ? firstLine
+            : HeuristicAnnotator.sanitizedTitle(item.title, of: source, kind: item.kind)
         guard !title.isEmpty else { return nil }
         return SpotlightEntry(
-            id: item.id,
-            title: ModelInputSanitizer.sanitized(title),
-            summary: ModelInputSanitizer.sanitized(item.preview),
-            kindLabel: item.kind.rawValue)
+            id: item.id, title: title, summary: summary, kindLabel: item.kind.rawValue)
+    }
+
+    /// Image and file previews are labels, not cuts of a text.
+    private static func needsText(_ item: ClipItem) -> Bool {
+        item.preview.count >= previewLength && item.kind != .image && item.kind != .fileReference
+    }
+
+    private static func isDonatable(_ item: ClipItem) -> Bool {
+        !item.isSensitive && item.expiresAt == nil && !item.kind.prefersMaskedPreview
     }
 
     /// Recomputes the curated set (snippets + pinned, de-duplicated, safety-
@@ -122,18 +140,29 @@ public struct LibrarySpotlightService: Sendable {
                 return false
             }
         }
-        let items: [ClipItem]
+        var entries: [SpotlightEntry] = []
         do {
-            items = try await store.snippets() + pinnedItems(store: store)
+            var seen = Set<UUID>()
+            for item in try await store.snippets() + pinnedItems(store: store)
+            where seen.insert(item.id).inserted && Self.isDonatable(item) {
+                var text: String?
+                if Self.needsText(item) {
+                    do {
+                        text = try await store.content(for: item.id)?.plainText.map {
+                            ContentNormalizer.canonicalText($0, kind: item.kind)
+                        }
+                    } catch is CryptoKitError {
+                        // Sealed under a lost key, so it never reads again. Giving up here
+                        // would keep every later removal out of the index.
+                        continue
+                    }
+                }
+                if let entry = Self.entry(for: item, text: text) { entries.append(entry) }
+            }
         } catch {
             // A failed read is not an empty library: leave the index alone
             // instead of replacing it with nothing.
             return false
-        }
-        var seen = Set<UUID>()
-        let entries = items.compactMap { item -> SpotlightEntry? in
-            guard seen.insert(item.id).inserted else { return nil }
-            return Self.entry(for: item)
         }
         let set = Set(entries)
         guard let write = await landed.beginWrite(set) else { return true }
@@ -145,6 +174,14 @@ public struct LibrarySpotlightService: Sendable {
             await landed.finish(write, landed: nil)
             return false
         }
+    }
+
+    /// Takes deleted clips out of the index without a full pass, for a process
+    /// about to exit. The next pass writes the whole set again.
+    public func remove(_ ids: [UUID]) async {
+        let write = await landed.beginWrite()
+        try? await index.remove(ids)
+        await landed.finish(write, landed: nil)
     }
 
     /// The pinned prefix of the browse order, page by page: pins float first,
